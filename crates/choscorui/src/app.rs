@@ -3,10 +3,11 @@ use crate::context::{
     AppContext, CloseHandler, DesktopHook, ErrorHandler, Hook, Hooks, Look, Recipes,
 };
 use crate::diagnostics::{Session, default_log};
+use crate::documents::{DocumentApp, Documents};
 use crate::menus::Commands;
 use crate::{CloseReply, Scene, WindowId};
 use choscorui_compose::view::{
-    AppActions, CommandMenu, Env, IntoLive, Live, Storage, View, ViewError,
+    AppActions, CommandMenu, DocumentContent, Env, IntoLive, Live, Storage, View, ViewError,
 };
 use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{ControlKind, Recipe};
@@ -64,6 +65,7 @@ pub struct App {
     on_tick: Option<Hook>,
     on_desktop_event: Option<DesktopHook>,
     stay_open: bool,
+    documents: Option<Rc<dyn DocumentApp>>,
     on_error: ErrorHandler,
     id: Option<String>,
     settings_path: Option<PathBuf>,
@@ -101,6 +103,7 @@ impl App {
             on_tick: None,
             on_desktop_event: None,
             stay_open: false,
+            documents: None,
             on_error: Rc::new(|_, _| {}),
             id: None,
             settings_path: None,
@@ -144,6 +147,13 @@ impl App {
     #[must_use]
     pub fn scene(mut self, scene: Scene) -> Self {
         self.scenes.push(scene);
+        self
+    }
+
+    #[must_use]
+    pub fn documents<C: DocumentContent>(mut self, documents: &Documents<C>) -> Self {
+        documents.create();
+        self.documents = Some(Rc::new(documents.clone()));
         self
     }
 
@@ -272,19 +282,32 @@ impl App {
                     .stay_open
                     .then(|| self.scenes.first().cloned())
                     .flatten(),
+                documents: self.documents.clone(),
             },
         );
+        if let Some(documents) = &self.documents {
+            documents.start(&mut context);
+        }
         context.stay_open = self.stay_open;
         context.recipes = self.recipes;
-        let commands = self
-            .commands
-            .unwrap_or_else(|| CommandMenu::standard().into());
+        let commands = self.commands.unwrap_or_else(|| {
+            let [app, edit, window] = CommandMenu::standard();
+            let file = self.documents.iter().map(|documents| documents.menu());
+            [app]
+                .into_iter()
+                .chain(file)
+                .chain([edit, window])
+                .collect()
+        });
         if !commands.is_empty() {
             context.commands = Some(Commands::new(&context, commands));
             context.install_menu()?;
         }
         for scene in self.scenes {
             context.open(scene)?;
+        }
+        if let Some(documents) = self.documents {
+            documents.tick(&mut context);
         }
         Ok(context)
     }

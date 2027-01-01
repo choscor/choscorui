@@ -1,3 +1,5 @@
+mod files;
+pub use files::replace_file;
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
 mod pose;

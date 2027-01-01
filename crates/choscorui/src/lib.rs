@@ -16,12 +16,14 @@ mod app;
 mod backend;
 mod context;
 mod diagnostics;
+mod documents;
 mod menus;
 mod scene;
 mod windows;
 pub use app::{App, AppError};
 pub use backend::platform;
 pub use context::{AppContext, Waker};
+pub use documents::Documents;
 pub use scene::{CloseReply, Scene, WindowEnv, WindowId};
 
 pub use choscorui_core::{BackendCapabilities, Condition, KeyConvention, Support};
@@ -32,7 +34,7 @@ pub fn capabilities() -> BackendCapabilities {
 
 pub mod prelude {
     pub use crate::capabilities;
-    pub use crate::{App, AppContext, AppError, CloseReply, Scene, WindowEnv, WindowId};
+    pub use crate::{App, AppContext, AppError, CloseReply, Documents, Scene, WindowEnv, WindowId};
     pub use choscorui_compose::Runtime;
     pub use choscorui_compose::t;
     pub use choscorui_compose::view::*;

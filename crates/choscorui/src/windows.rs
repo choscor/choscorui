@@ -1,5 +1,5 @@
 use crate::backend::NativeWindow;
-use crate::context::{AppContext, AppWindow};
+use crate::context::{AppContext, AppWindow, CloseHandler};
 use crate::diagnostics::{SLOW_FRAME, SlowWork, milliseconds};
 use crate::scene::Parent;
 use crate::{AppError, CloseReply, Scene, WindowId};
@@ -253,12 +253,16 @@ impl AppContext {
     }
 
     pub fn request_quit(&mut self) -> bool {
-        let app = self.hooks.on_quit_request.iter();
-        let windows = self
+        let agrees = |ask: &CloseHandler| ask() == CloseReply::Close;
+        let app = self.hooks.on_quit_request.as_ref().is_none_or(agrees);
+        if let Some(documents) = &self.hooks.documents {
+            documents.quitting(app);
+        }
+        let mut windows = self
             .windows
             .iter()
             .filter_map(|entry| entry.on_close_request.as_ref());
-        let allowed = app.chain(windows).all(|ask| ask() == CloseReply::Close);
+        let allowed = app && windows.all(agrees);
         self.log().write(
             &LogRecord::new(LogLevel::Info, "choscorui.app", "asked to quit")
                 .field("allowed", allowed),

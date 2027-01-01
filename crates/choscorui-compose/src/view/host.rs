@@ -873,6 +873,14 @@ pub struct ViewHost {
     modifiers: ShortcutModifiers,
 }
 
+impl Drop for ViewHost {
+    fn drop(&mut self) {
+        if let Some(scope) = self.root_scope.take() {
+            self.inner.dispose_scope(scope);
+        }
+    }
+}
+
 impl ViewHost {
     pub fn new(
         size: Size,

@@ -1,5 +1,6 @@
 use crate::backend::{NativeWindow, Platform};
 use crate::diagnostics::{SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds};
+use crate::documents::DocumentApp;
 use crate::menus::Commands;
 use crate::scene::{Openings, Parent};
 use crate::{AppError, CloseReply, Scene, WindowId};
@@ -36,6 +37,7 @@ pub(crate) struct Hooks {
     pub(crate) on_desktop_event: Option<DesktopHook>,
     pub(crate) on_error: ErrorHandler,
     pub(crate) reopen: Option<Scene>,
+    pub(crate) documents: Option<Rc<dyn DocumentApp>>,
 }
 
 pub(crate) type Recipes = Vec<(ControlKind, Rc<dyn Recipe>)>;
@@ -292,6 +294,9 @@ impl AppContext {
         if let Some(tick) = self.hooks.on_tick.clone() {
             tick(self);
         }
+        if let Some(documents) = self.hooks.documents.clone() {
+            documents.tick(self);
+        }
         self.run_actions();
         self.track_windows();
         watch.lap_without("tick", self.services().dialog_time());
@@ -332,6 +337,9 @@ impl AppContext {
     fn answer_desktop(&mut self) {
         let events = self.events.take();
         for event in &events {
+            if let Some(documents) = &self.hooks.documents {
+                documents.desktop(event);
+            }
             if let Some(handler) = self.hooks.on_desktop_event.clone() {
                 handler(self, event);
             }
