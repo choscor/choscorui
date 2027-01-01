@@ -3,13 +3,21 @@ use crate::ffi::imaging::Codecs;
 use choscorui_core::{Image, ImageError, Support, exif_orientation, orient};
 
 const MAX_PIXELS: usize = 64 * 1024 * 1024;
-const NO_CODEC: HResult = HResult(0x8898_2F50_u32 as i32);
-const UNKNOWN_FORMAT: HResult = HResult(0x8898_2F07_u32 as i32);
+const DAMAGE: [HResult; 7] = [
+    HResult(0x8898_2F60_u32 as i32),
+    HResult(0x8898_2F61_u32 as i32),
+    HResult(0x8898_2F62_u32 as i32),
+    HResult(0x8898_2F63_u32 as i32),
+    HResult(0x8898_2F70_u32 as i32),
+    HResult(0x8898_2F72_u32 as i32),
+    HResult(0x8898_2F73_u32 as i32),
+];
 
 fn decode_error(error: HResult) -> ImageError {
-    match error {
-        NO_CODEC | UNKNOWN_FORMAT => ImageError::UnsupportedFormat,
-        _ => ImageError::DecodeFailed,
+    if DAMAGE.contains(&error) {
+        ImageError::DecodeFailed
+    } else {
+        ImageError::UnsupportedFormat
     }
 }
 
