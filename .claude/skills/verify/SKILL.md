@@ -13,7 +13,7 @@ Read the diff first. Then run each row that applies to it.
 
 | Change | Checks |
 | --- | --- |
-| Any Rust code | The `check` commands from CONTRIBUTING.md |
+| Any Rust code | The fast checks from CONTRIBUTING.md |
 | `choscorui-core`, `choscorui-compose`, `crates/choscorui-macos/src/metal`, or `verification` | The [verify-models](../verify-models/SKILL.md) skill |
 | A backend, a control, text, paint, or input | The [verify-app](../verify-app/SKILL.md) skill |
 | Markdown | `scripts/check-docs.sh` |

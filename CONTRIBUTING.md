@@ -27,7 +27,7 @@ Install these tools:
 - Rust 1.88 for the minimum version check: `rustup toolchain install 1.88`
 - the Windows and Linux targets for the portable app check: `rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu`
 
-Run the fast checks from the CI `check` job. CI supports only macOS, so it leaves out the Windows and Linux backend crates:
+Run the fast checks. CI leaves out the Windows and Linux backend crates, so these commands leave them out too:
 
 ```sh
 scripts/check-docs.sh
@@ -43,7 +43,7 @@ cargo publish --workspace --dry-run --locked
 
 The two `--target` commands check that the facade and the gallery build on a target without a backend. They only compile, so they need no other SDK. The dry run checks that the published crates package and build from their own files.
 
-For backend or UI changes, also run the native checks from the CI `native` job.
+For backend or UI changes, also run the native checks from the CI `macos` job.
 
 > **Caution:** The native checks open foreground AppKit windows. Run them one at a time. Runs at the same time can change the focus and make input tests fail.
 
@@ -91,11 +91,48 @@ The Metal painter loads the precompiled library `crates/choscorui-macos/src/shad
 
 The test `shader_library_matches_source` of `choscorui-macos` fails when the source or the library does not match the stamp.
 
-The [CI workflow](.github/workflows/ci.yml) and the commands in this document are the reference.
+### Checks in CI
+
+The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
+
+| Job | Pull request | `main` and release |
+| --- | --- | --- |
+| `lint`: documents, format, lints for both Mac architectures, minimum Rust version, portable builds, packages | yes | yes |
+| `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
+| `headless`: tests that need no window system, on Linux | yes | yes |
+| `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
+| `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
+| `macos` on Intel | no | yes |
+
+A pull request that changes only Markdown files runs only the `lint` job. The `passed` job fails when a job that must run does not pass. Merge only when `ci passed` is green.
+
+Use these rules when you add a job:
+
+- Run it on Linux if it does not need a Mac. Mac runners are few, and their queue is long.
+- Put it in the pull request size only if it finds errors that the other jobs do not find.
+- Limit a slow job to `main` and releases with the condition `github.event_name != 'pull_request'`.
+- Add the job to the `needs` list of `passed`.
+
+To run the full size on a branch, start the `ci` workflow manually on that branch.
+
+## Release a version
+
+The [release workflow](.github/workflows/release.yml) starts when you push a version tag. It compares the tag with the crate versions and with `main`. It then runs the full CI checks. It publishes the crates and creates the GitHub release only when all checks pass.
+
+> **Caution:** A published version is permanent on crates.io. Do not run `cargo publish` by hand, because that command skips the checks.
+
+1. On the reference machine, run the benchmark check of [the maintainer checks](#before-submitting-a-maintainer-change). CI cannot check time budgets.
+2. Set the new version in each `Cargo.toml` and in each dependency on a workspace crate.
+3. Run `cargo update -w`.
+4. Merge the change as `chore(release): X.Y.Z`.
+5. Push the tag `vX.Y.Z` on that commit of `main`.
+6. Examine the text of the GitHub release, and correct it if necessary.
+
+The `publish` job reads the secret `CARGO_REGISTRY_TOKEN` of the `crates-io` environment.
 
 ## Comments and documents
 
-The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `check` job runs it.
+The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
 
 The tool reports each comment in Rust, shader, shell, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
 
@@ -115,7 +152,7 @@ Make the code clear with names, types, and tests. Put the reason for a change in
 
 ## Static analysis
 
-Install the tools at their pinned versions:
+The CI `analysis` job runs these tools on each code change. Install the tools at their pinned versions:
 
 ```sh
 rustup component add clippy

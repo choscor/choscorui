@@ -22,7 +22,7 @@ rustup target add aarch64-apple-darwin
 cargo clippy -p choscorui-macos --target aarch64-apple-darwin --all-targets --locked -- -D warnings
 ```
 
-This command does not run the backend. Get the result of the native tests from the CI `native` job.
+This command does not run the backend. Get the result of the native tests from the CI `macos` job.
 
 ## On a Mac with a display
 

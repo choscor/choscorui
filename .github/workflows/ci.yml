@@ -1,73 +1,227 @@
 name: ci
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
 jobs:
-  check:
-    name: build and test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+  scope:
+    name: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      formal: ${{ steps.changes.outputs.formal }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Find changes outside Markdown
+        id: changes
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: |
+          code=true
+          formal=true
+          verified='^(crates/choscorui-(core|compose)/|crates/choscorui-macos/src/(metal/|address_map\.rs$)|verification/|scripts/verify\.sh$|\.github/workflows/ci\.yml$)'
+          if [ "$PULL_REQUEST" = true ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            printf '%s\n' "$changed"
+            grep -qv '\.md$' <<<"$changed" || code=false
+            grep -qE "$verified" <<<"$changed" || formal=false
+          fi
+          printf 'code=%s\nformal=%s\n' "$code" "$formal" >>"$GITHUB_OUTPUT"
+
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Toolchains
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup toolchain install 1.88 --profile minimal
-          rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-apple-darwin,x86_64-apple-darwin,x86_64-pc-windows-gnu
+          rustup toolchain install 1.88 --profile minimal --target aarch64-apple-darwin
       - name: Docs
         run: scripts/check-docs.sh
-      - name: No comments or stray documents
-        run: cargo run -p choscorui-tidy --locked
       - name: Format
         run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
+      - name: No comments or stray documents
+        run: cargo run -p choscorui-tidy --locked
+      - name: Lint for Apple silicon
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+      - name: Lint for Intel
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Minimum supported Rust version
-        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked
-      - name: Tests
-        run: cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
+        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target aarch64-apple-darwin
       - name: Portable app layer
         run: |
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
       - name: Crate packages
-        if: matrix.os == 'macos-15'
-        run: cargo publish --workspace --dry-run --locked
+        run: cargo publish --workspace --dry-run --locked --target aarch64-apple-darwin
 
-  native:
-    name: native macOS app (${{ matrix.os }})
-    needs: check
+  analysis:
+    name: architecture and size limits
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tools
+        with:
+          path: ~/.cargo/analysis
+          key: analysis-${{ runner.os }}-rustquty-0.4.3-machete-0.9.2-bylaw-0.1.0
+      - name: Install the pinned tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install rustquty --version 0.4.3 --locked --root ~/.cargo/analysis
+          cargo install cargo-machete --version 0.9.2 --locked --root ~/.cargo/analysis
+          cargo install cargo-bylaw --version 0.1.0 --locked --root ~/.cargo/analysis
+      - name: Add the tools to the path
+        run: echo "$HOME/.cargo/analysis/bin" >>"$GITHUB_PATH"
+      - name: Crate layers
+        run: cargo bylaw check
+      - name: Unused dependencies
+        run: cargo machete --with-metadata
+      - name: File and function size
+        run: |
+          rustquty qa --profile full --verbose \
+            --disable-collector tests \
+            --disable-collector coverage \
+            --disable-collector deny \
+            --disable-collector audit \
+            --disable-collector hack \
+            --disable-collector mutants \
+            --disable-collector duplicates \
+            --disable-collector complexity
+
+  headless:
+    name: headless tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal
+      - name: Tests
+        run: cargo test -p choscorui-core -p choscorui-controls -p choscorui-compose -p choscorui-render -p choscorui-gallery -p choscorui-tidy --locked
+
+  formal:
+    name: formal verification
+    needs: scope
+    if: needs.scope.outputs.formal == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/choscorui-verify
+          key: verify-${{ runner.os }}-${{ hashFiles('scripts/verify.sh') }}
+      - name: Models, proofs, and replay
+        run: scripts/verify.sh models proofs replay
+      - name: Install Kani
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Proofs on the Rust code
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: scripts/verify.sh kani
+
+  macos:
+    name: macOS (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15"]' || '["macos-15", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
-    env:
-      NSZombieEnabled: "YES"
-      MallocScribble: "1"
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal
+      - name: Tests
+        run: cargo test ${{ github.event_name == 'pull_request' && '-p choscorui -p choscorui-macos -p choscorui-bench' || '--workspace --exclude choscorui-windows --exclude choscorui-linux' }} --locked
       - name: Smoke tests
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
         run: |
           cargo test -p choscorui-macos --test window_smoke --locked
           cargo test -p choscorui-macos --test menu_smoke --locked
           NSDeallocateZombies=YES cargo test -p choscorui-macos --test lifetime_smoke --locked
           cargo test -p choscorui --test app_smoke --locked
-          cargo test -p choscorui --test metal_parity_smoke --locked
           CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
       - name: Gallery first frame
+        env:
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
         run: CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
       - name: Gallery autopilot
+        env:
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
         run: CHOSCORUI_GALLERY_SETTINGS="$RUNNER_TEMP/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery --locked
+      - name: Metal and software painters agree
+        env:
+          CHOSCORUI_RUN_MACOS_SMOKE: "1"
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+        run: cargo test -p choscorui --test metal_parity_smoke --locked
+
+  passed:
+    name: ci passed
+    needs: [scope, lint, analysis, headless, formal, macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was out of scope
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
