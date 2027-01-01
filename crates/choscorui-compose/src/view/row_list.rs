@@ -79,10 +79,13 @@ impl<K: Clone + PartialEq + 'static> Choice<K> {
 
 type KeyOf<T, K> = Rc<dyn Fn(&T) -> K>;
 
+type OnKey<K> = Rc<dyn Fn(&K)>;
+type OnMove = Rc<dyn Fn(&[usize], usize)>;
+
 struct Actions<K> {
-    activate: Option<Rc<dyn Fn(&K)>>,
+    activate: Option<OnKey<K>>,
     delete: Option<Rc<dyn Fn(Vec<K>)>>,
-    reorder: Option<Rc<dyn Fn(&[usize], usize)>>,
+    reorder: Option<OnMove>,
 }
 
 pub struct RowList<T, K> {
@@ -493,6 +496,7 @@ where
             act: self.act,
             flags: flags.clone(),
         }));
+        cx.inner.data(node).access.named_by_text = true;
         let gap = cx.inner.themes.application().gap(Space::S2);
         let style = LayoutStyle {
             kind: LayoutKind::Stack {

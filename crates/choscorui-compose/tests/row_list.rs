@@ -299,3 +299,47 @@ fn rows_land_before_the_target_position() {
     assert_eq!(moved(&[1], 99), "acdb");
     assert_eq!(moved(&[], 1), "abcd");
 }
+
+struct Players(Rc<Cell<Option<State<i32>>>>);
+
+impl View for Players {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        let score = cx.state(3);
+        self.0.set(Some(score));
+        RowList::new(
+            vec!["An", "Binh"],
+            |name| *name,
+            ROW,
+            move |name| {
+                (
+                    Text::new(*name),
+                    Text::new(move || format!("{} points", score.get())),
+                )
+            },
+        )
+    }
+}
+
+#[test]
+fn the_text_in_a_row_names_it_and_stays_current() {
+    let score = Rc::new(Cell::new(None));
+    let mut host = ViewHost::new(
+        Size::new(300.0, 100.0),
+        DesignTokens::light(),
+        Env::default(),
+        Runtime::new(),
+        Rc::new(EstimatedText),
+    );
+    host.mount(Players(score.clone()));
+    let names = |host: &mut ViewHost| -> Vec<String> {
+        let (snapshot, _) = host.semantics();
+        let rows = snapshot
+            .into_iter()
+            .filter(|entry| entry.node.role == SemanticRole::ListItem);
+        rows.map(|entry| entry.node.name).collect()
+    };
+    assert_eq!(names(&mut host), ["An, 3 points", "Binh, 3 points"]);
+    score.get().unwrap().set(4);
+    host.flush();
+    assert_eq!(names(&mut host), ["An, 4 points", "Binh, 4 points"]);
+}

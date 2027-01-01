@@ -1,11 +1,11 @@
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
-    Cx, Env, LazyVStack, ScrollAlign, ScrollMetrics, ScrollPosition, ScrollSnap, ScrollTarget,
-    ScrollView, Text, VStack, View, ViewExt, ViewHost, with_animation,
+    Cx, Env, Frame, LazyVStack, ScrollAlign, ScrollMetrics, ScrollPosition, ScrollSnap,
+    ScrollTarget, ScrollView, Text, VStack, View, ViewExt, ViewHost, with_animation,
 };
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
-    Animation, DesignTokens, Key, KeyEvent, Point, PointerEvent, Rect, Size, WheelUnit,
+    Animation, DesignTokens, Key, KeyEvent, Point, PointerEvent, Rect, Size, Space, WheelUnit,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -342,4 +342,27 @@ fn hidden_indicators_keep_the_keyboard() {
     );
     stage.host.layout();
     assert!(stage.position.metrics().at_end());
+}
+
+#[test]
+fn a_scroll_view_with_a_fixed_frame_does_not_stretch_the_views_around_it() {
+    let fixed = ScrollView::new(Text::new("Inside")).frame(Frame::size(80.0, 30.0));
+    let group = VStack::new((fixed, Text::new("Below"))).spacing(Space::S0);
+    let mut host = host(
+        Runtime::new(),
+        VStack::new((group, Text::new("Next group"))).spacing(Space::S0),
+    );
+    let mut top = |name: &str| {
+        let node = host.find(name).unwrap();
+        host.tree().bounds(node).unwrap()
+    };
+    assert_eq!(top("Next group").min_y(), top("Below").max_y());
+
+    let tall = ScrollView::new(Text::new("Inside")).frame(Frame::new().width(80.0));
+    let mut filled = self::host(
+        Runtime::new(),
+        VStack::new((VStack::new((tall, Text::new("Below"))), Text::new("Last"))),
+    );
+    let last = filled.find("Last").unwrap();
+    assert!((filled.tree().bounds(last).unwrap().max_y() - VIEW).abs() < 0.5);
 }

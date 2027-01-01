@@ -125,6 +125,7 @@ pub(crate) struct Access {
     pub relations: Vec<choscorui_core::SemanticRelation>,
     pub role: Option<SemanticRole>,
     pub busy: bool,
+    pub named_by_text: bool,
 }
 
 impl Access {
@@ -249,6 +250,7 @@ pub(crate) struct Inner {
     errors: Vec<ViewError>,
     arrange: BTreeSet<NodeId>,
     pub scrolls: BTreeMap<NodeId, Rc<Scroller>>,
+    flex_held: Option<NodeId>,
     pub watched: BTreeMap<NodeId, Watched>,
     pub aspects: BTreeSet<NodeId>,
     focus: Option<NodeId>,
@@ -429,8 +431,10 @@ impl Inner {
 
     pub(crate) fn make_flexible(&mut self, node: NodeId, flex: Flex) {
         let root = self.tree.root();
-        let (mut node, mut flex) = (node, flex);
-        while flex.any() && node != root {
+        let mut next = Some((node, flex));
+        while let Some((node, flex)) = next
+            && node != root
+        {
             let have = self.data(node).flex;
             let added = Flex {
                 wide: flex.wide && !have.wide,
@@ -444,19 +448,35 @@ impl Inner {
                 tall: have.tall || added.tall,
             };
             self.apply_flex(node);
-            let Some(parent) = self.tree.parent(node) else {
-                return;
-            };
-            let style = self.engine.style(parent).cloned().unwrap_or_default();
-            if !matches!(style.kind, LayoutKind::Stack { .. } | LayoutKind::Overlay) {
-                return;
-            }
-            flex = Flex {
-                wide: added.wide && style.width == Length::Auto,
-                tall: added.tall && style.height == Length::Auto,
-            };
-            node = parent;
+            next = self.parent_flex(node, added);
         }
+    }
+
+    pub(crate) fn hold_flex(&mut self, below: Option<NodeId>) -> Option<NodeId> {
+        std::mem::replace(&mut self.flex_held, below)
+    }
+
+    pub(crate) fn spread_flex(&mut self, node: NodeId) {
+        let flex = self.data(node).flex;
+        if let Some((parent, flex)) = self.parent_flex(node, flex) {
+            self.make_flexible(parent, flex);
+        }
+    }
+
+    fn parent_flex(&self, node: NodeId, flex: Flex) -> Option<(NodeId, Flex)> {
+        let parent = self
+            .tree
+            .parent(node)
+            .filter(|parent| self.flex_held != Some(*parent))?;
+        let style = self.engine.style(parent).cloned().unwrap_or_default();
+        let passes = matches!(style.kind, LayoutKind::Stack { .. } | LayoutKind::Overlay);
+        passes.then_some((
+            parent,
+            Flex {
+                wide: flex.wide && style.width == Length::Auto,
+                tall: flex.tall && style.height == Length::Auto,
+            },
+        ))
     }
 
     pub(crate) fn apply_flex(&mut self, node: NodeId) {
@@ -898,6 +918,7 @@ impl ViewHost {
             errors: Vec::new(),
             arrange: BTreeSet::new(),
             scrolls: BTreeMap::new(),
+            flex_held: None,
             watched: BTreeMap::new(),
             aspects: BTreeSet::new(),
             focus: None,
@@ -1535,6 +1556,8 @@ impl ViewHost {
         };
         if all {
             self.inner.semantic_dirty.clear();
+        } else {
+            self.add_nodes_named_by(&mut candidates);
         }
         candidates.retain(|node| self.inner.tree.contains(*node));
         for node in candidates {
@@ -1563,6 +1586,47 @@ impl ViewHost {
             changes.push(change);
         }
         (self.inner.semantics.snapshot(&self.inner.tree), changes)
+    }
+
+    fn add_nodes_named_by(&self, changed: &mut Vec<NodeId>) {
+        let inner = &self.inner;
+        let named = |id: &NodeId| {
+            let data = inner.nodes.get(id);
+            data.is_some_and(|data| data.access.named_by_text)
+        };
+        let owners: Vec<NodeId> = changed
+            .iter()
+            .filter_map(|node| {
+                std::iter::successors(inner.tree.parent(*node), |node| inner.tree.parent(*node))
+                    .find(named)
+            })
+            .collect();
+        for owner in owners {
+            if !changed.contains(&owner) {
+                changed.push(owner);
+            }
+        }
+    }
+
+    fn text_inside(&self, node: NodeId) -> String {
+        let inner = &self.inner;
+        let mut texts = Vec::new();
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            let data = inner.nodes.get(&node);
+            if data.is_some_and(|data| data.access.hidden) {
+                continue;
+            }
+            if data.is_some_and(|data| data.text)
+                && let Some(text) = self.semantic_node(node)
+                && !text.name.is_empty()
+            {
+                texts.push(text.name);
+            }
+            let children = inner.tree.children(node).unwrap_or_default();
+            waiting.extend(children.iter().rev());
+        }
+        texts.join(", ")
     }
 
     fn sync_tooltip_node(&mut self) {
@@ -1611,6 +1675,8 @@ impl ViewHost {
         };
         if let Some(label) = &data.access.label {
             semantic.name.clone_from(label);
+        } else if data.access.named_by_text {
+            semantic.name = self.text_inside(node);
         }
         if let Some(role) = data.access.role {
             semantic.role = role;

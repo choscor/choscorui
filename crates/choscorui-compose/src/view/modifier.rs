@@ -543,6 +543,10 @@ impl<V: View> View for Styled<V> {
     fn mount(self, cx: &mut Cx) {
         let Styled { view, modifiers } = self;
         let (env, fragment) = enter_styled(cx, &modifiers);
+        let framed = modifiers
+            .iter()
+            .any(|modifier| matches!(modifier, Modifier::Frame(_)));
+        let held = framed.then(|| cx.inner.hold_flex(Some(cx.parent)));
         {
             let mut inside = Cx {
                 inner: &mut *cx.inner,
@@ -553,7 +557,13 @@ impl<V: View> View for Styled<V> {
             };
             inside.mount(view);
         }
-        finish_styled(cx, &env, fragment, modifiers);
+        let node = finish_styled(cx, &env, fragment, modifiers);
+        if let Some(held) = held {
+            cx.inner.hold_flex(held);
+            if let Some(node) = node {
+                cx.inner.spread_flex(node);
+            }
+        }
     }
 }
 
@@ -565,11 +575,16 @@ fn enter_styled(cx: &mut Cx, modifiers: &[Modifier]) -> (Env, FragmentId) {
 }
 
 #[inline(never)]
-fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Modifier>) {
+fn finish_styled(
+    cx: &mut Cx,
+    env: &Env,
+    fragment: FragmentId,
+    modifiers: Vec<Modifier>,
+) -> Option<NodeId> {
     let only_environment = modifiers.iter().all(Modifier::is_environment);
     if only_environment {
         cx.inner.fragments.dissolve(fragment);
-        return;
+        return None;
     }
     let nodes = cx.inner.fragments.nodes(fragment);
     let single = nodes.len() == 1 && cx.inner.fragments.children(fragment).is_empty();
@@ -619,6 +634,7 @@ fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Mo
         cx.inner.data(target.node).content = Some(inner_node);
     }
     cx.inner.fragments.dissolve(fragment);
+    Some(target.node)
 }
 
 fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
