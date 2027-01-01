@@ -8,13 +8,14 @@ use choscorui_compose::view::{AnyView, DragRequest, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
-    DesignTokens, DisplayList, DragFormat, DragOperation, DragOperations, Feedback, MenuBarModel,
-    MenuCommandId, MenuError, MenuRole, Point, PointerEvent, SemanticChange, SemanticEntry,
-    ServiceError, Services, Size, Support, WindowCommand, WindowGeometry, WindowOptions,
-    WindowState,
+    DesignTokens, DisplayList, DragFormat, DragItem, DragOperation, DragOperations, Feedback,
+    MenuBarModel, MenuCommandId, MenuError, MenuRole, NativeFrame, Point, PointerEvent,
+    SemanticChange, SemanticEntry, Service, ServiceError, Services, Size, Support, WindowCommand,
+    WindowGeometry, WindowOptions, WindowState,
 };
 use choscorui_linux::atspi::{AccessibleWindow, Bridge};
-use choscorui_linux::services::{NativeServices, ServiceOptions, TextClipboard};
+use choscorui_linux::dbus::Connection;
+use choscorui_linux::services::{DesktopClipboard, NativeServices, ServiceOptions};
 use choscorui_linux::{
     Application, ContextMenu, Error, ImeEvent, LinuxTextShaper, MainMenu, Modifiers,
     SystemClipboard, TextInputState, Window, WindowEvent,
@@ -91,7 +92,10 @@ pub(crate) fn capabilities() -> BackendCapabilities {
     capabilities.status_items = services.status_items;
     capabilities.open_urls = services.open_urls;
     capabilities.system_appearance = services.system_appearance;
+    capabilities.power = services.power;
+    capabilities.trash = services.trash;
     capabilities.native_dialogs = Support::Supported;
+    capabilities.alerts = Support::Supported;
     capabilities.accessibility = choscorui_linux::atspi::accessibility_support();
     capabilities
 }
@@ -122,18 +126,22 @@ pub(crate) struct Platform {
 
 struct Selection(SystemClipboard);
 
-impl TextClipboard for Selection {
-    fn text(&self) -> Result<Option<String>, ServiceError> {
+impl DesktopClipboard for Selection {
+    fn read(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError> {
         self.0
-            .read_text()
-            .map_err(|_| ServiceError::Failed(choscorui_core::Service::Clipboard))
+            .read(formats)
+            .map_err(|_| ServiceError::Failed(Service::Clipboard))
     }
 
-    fn set_text(&self, text: &str) -> Result<(), ServiceError> {
-        self.0.write_text(text).map_err(|error| match error {
+    fn write(&self, items: &[DragItem]) -> Result<(), ServiceError> {
+        self.0.write(items).map_err(|error| match error {
             Error::InvalidClipboardText => ServiceError::InvalidText,
-            _ => ServiceError::Failed(choscorui_core::Service::Clipboard),
+            _ => ServiceError::Failed(Service::Clipboard),
         })
+    }
+
+    fn changes(&self) -> u64 {
+        self.0.changes()
     }
 }
 
@@ -153,10 +161,10 @@ impl Platform {
         if let Some(id) = id {
             application.set_app_id(id);
         }
-        let services = NativeServices::new(ServiceOptions::new(id.unwrap_or_default()));
+        let mut services = NativeServices::new(ServiceOptions::new(id.unwrap_or_default()));
         services.set_base_capabilities(capabilities());
         if capabilities().clipboard.is_supported() {
-            services.set_clipboard(Some(Box::new(Selection(application.clipboard()))));
+            services.set_desktop_clipboard(Some(Box::new(Selection(application.clipboard()))));
         }
         services.open_launch_arguments(std::env::args_os().skip(1));
         services.update_desktop_font();
@@ -168,12 +176,16 @@ impl Platform {
         if let Some(bridge) = &accessibility {
             application.attach_bus(bridge.connection().clone());
         }
+        if let Ok(system_bus) = Connection::system() {
+            let _ = services.watch_sleep(&system_bus);
+        }
         let modal = Rc::new(modal::Modal::new(
             application.clone(),
             accessibility.clone(),
             Self::text_measure(),
         ));
         services.set_file_dialog_fallback(Some(modal::file_dialog_fallback(&modal)));
+        services.set_alert_presenter(Some(modal::alert_presenter(&modal)));
         services.set_portal_session(Some(modal::portal_session(&application)));
         Ok(Self {
             application,
@@ -493,6 +505,8 @@ impl NativeWindow {
     pub(crate) fn present(&self, list: DisplayList) {
         self.window.set_display_list(list);
     }
+
+    pub(crate) fn set_native_views(&self, _frames: &[NativeFrame]) {}
 
     pub(crate) fn set_cursor(&self, shape: CursorShape) {
         let shape = match &self.chrome {

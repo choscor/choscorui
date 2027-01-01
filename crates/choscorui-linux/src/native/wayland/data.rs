@@ -92,6 +92,7 @@ pub(crate) struct DataState {
     device: Option<Proxy>,
     offers: HashMap<ObjectId, Offer>,
     selection: Option<ObjectId>,
+    changes: u64,
     source: Option<(Proxy, Rc<Payload>)>,
     machine: crate::Clipboard,
     incoming: Option<Incoming>,
@@ -151,6 +152,10 @@ impl Client {
         drop(data);
         self.flush();
         Ok(())
+    }
+
+    pub(crate) fn selection_changes(&self) -> u64 {
+        self.data.borrow().changes
     }
 
     pub(crate) fn selection(&self) -> Contents {
@@ -290,6 +295,7 @@ impl Client {
             }
             DEVICE_SELECTION => {
                 let mut data = self.data.borrow_mut();
+                data.changes += 1;
                 let previous = data.selection.take();
                 if let Some(previous) = previous {
                     self.forget_offer(&mut data, previous);

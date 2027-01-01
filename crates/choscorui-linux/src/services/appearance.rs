@@ -1,6 +1,6 @@
 use super::portal;
 use crate::dbus::{Connection, Error, MatchRule, Subscription, Value};
-use choscorui_core::AccessibilityPreferences;
+use choscorui_core::{AccessibilityPreferences, Color};
 use std::cell::{Cell, RefCell};
 
 const INTERFACE: &str = "org.freedesktop.portal.Settings";
@@ -12,6 +12,18 @@ pub struct SystemAppearance {
     pub prefers_dark: bool,
     pub accessibility: AccessibilityPreferences,
     pub font_name: Option<String>,
+    pub accent: Option<Color>,
+}
+
+fn accent(value: &Value) -> Option<Color> {
+    let channels = value.as_struct()?;
+    let channel = |index: usize| {
+        let value = channels.get(index)?.as_f64()?;
+        (0.0..=1.0)
+            .contains(&value)
+            .then_some((value * 255.0).round() as u8)
+    };
+    Some(Color::rgb8(channel(0)?, channel(1)?, channel(2)?))
 }
 
 impl SystemAppearance {
@@ -23,6 +35,7 @@ impl SystemAppearance {
             (APPEARANCE, "contrast") => {
                 self.accessibility.high_contrast = value.as_u32() == Some(1);
             }
+            (APPEARANCE, "accent-color") => self.accent = accent(value),
             (GNOME, "enable-animations") => {
                 self.accessibility.reduced_motion = value.as_bool() == Some(false);
             }
@@ -142,6 +155,17 @@ impl AppearanceWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_accent_outside_the_unit_range_means_no_accent() {
+        let color =
+            |red: f64| Value::Struct(vec![Value::from(red), Value::from(0.5), Value::from(1.0)]);
+        let mut appearance = SystemAppearance::default();
+        appearance.apply(APPEARANCE, "accent-color", &color(0.2));
+        assert_eq!(appearance.accent, Some(Color::rgb8(51, 128, 255)));
+        appearance.apply(APPEARANCE, "accent-color", &color(-1.0));
+        assert_eq!(appearance.accent, None);
+    }
 
     #[test]
     fn settings_map_to_the_appearance() {

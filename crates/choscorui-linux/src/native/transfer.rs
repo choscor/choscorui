@@ -8,6 +8,7 @@ const TEXT_PLAIN: &str = "text/plain";
 const UTF8_STRING: &str = "UTF8_STRING";
 const URI_LIST: &str = "text/uri-list";
 const MOZ_URL: &str = "text/x-moz-url";
+const HTML: &str = "text/html";
 const PNG: &str = "image/png";
 const OTHER_IMAGES: [&str; 6] = [
     "image/jpeg",
@@ -102,6 +103,14 @@ pub(crate) fn encode(items: &[DragItem]) -> Result<Payload, Error> {
                         .push((mime.to_owned(), text.as_bytes().to_vec()));
                 }
             }
+            DragItem::Html(html) => {
+                if html.contains('\0') {
+                    return Err(Error::InvalidClipboardText);
+                }
+                payload
+                    .offers
+                    .push((HTML.to_owned(), html.as_bytes().to_vec()));
+            }
             DragItem::Files(paths) => {
                 let mut list = Vec::new();
                 for path in paths {
@@ -150,6 +159,9 @@ pub(crate) fn formats(
     let mut formats = Vec::new();
     if [TEXT, UTF8_STRING, TEXT_PLAIN].into_iter().any(has) {
         formats.push(DragFormat::Text);
+    }
+    if has(HTML) {
+        formats.push(DragFormat::Html);
     }
     let uris = if has(URI_LIST) {
         fetch(URI_LIST).map(|list| parse_uri_list(&list))
@@ -206,6 +218,15 @@ fn read_one(
                 Err(_) => return None,
             };
             Some(DragItem::Text(text))
+        }
+        DragFormat::Html => {
+            let bytes = fetch(HTML).filter(|_| has(HTML))?;
+            let html = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+                decode_moz_url(&bytes)?
+            } else {
+                String::from_utf8(bytes).ok()?
+            };
+            Some(DragItem::Html(html))
         }
         DragFormat::Files => {
             let list = parse_uri_list(&fetch(URI_LIST).filter(|_| has(URI_LIST))?);
@@ -355,6 +376,31 @@ mod tests {
         .unwrap();
         assert_eq!(both.data(URI_LIST).unwrap(), b"file:///a\r\n");
         assert_eq!(both.formats(), [DragFormat::Files, DragFormat::Url]);
+    }
+
+    #[test]
+    fn html_travels_beside_its_plain_text() {
+        let items = [
+            DragItem::Html("<b>Xin chào</b>".into()),
+            DragItem::Text("Xin chào".into()),
+        ];
+        let payload = encode(&items).unwrap();
+        assert_eq!(payload.formats(), [DragFormat::Text, DragFormat::Html]);
+        assert_eq!(payload.read(&[DragFormat::Html, DragFormat::Text]), items);
+        let wide: Vec<u8> = "\u{feff}<i>é</i>"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(
+            read(&[DragFormat::Html], &[HTML.to_owned()], &mut |_| Some(
+                wide.clone()
+            )),
+            [DragItem::Html("<i>é</i>".into())]
+        );
+        assert!(matches!(
+            encode(&[DragItem::Html("a\0b".into())]),
+            Err(Error::InvalidClipboardText)
+        ));
     }
 
     #[test]

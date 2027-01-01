@@ -311,6 +311,19 @@ pub(crate) fn file_dialog_fallback(
     })
 }
 
+pub(crate) fn alert_presenter(modal: &Rc<Modal>) -> choscorui_linux::services::AlertPresenter {
+    let modal = Rc::downgrade(modal);
+    Box::new(move |request| {
+        let failed = ServiceError::Failed(choscorui_core::Service::Alerts);
+        let modal = modal.upgrade().ok_or(failed.clone())?;
+        let spec = AlertSpec::try_from(request).map_err(|_| ServiceError::InvalidText)?;
+        match modal.alert(&spec, None) {
+            Ok(AlertResponse::Button(index)) => Ok(index),
+            _ => Err(failed),
+        }
+    })
+}
+
 pub(crate) fn portal_session(
     application: &Rc<Application>,
 ) -> choscorui_linux::services::PortalSessionFactory {

@@ -4,10 +4,10 @@
 mod support;
 
 use choscorui_core::{
-    ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, Image, MenuCommandId,
-    MenuEntry, MenuItemState, MenuSpec, NotificationAction, NotificationSound, Point, Rect,
-    Service, ServiceBackend, ServiceError, Size, StatusItemSpec, Support, SystemNotification,
-    TextShaper, TextStyle, user_settings_path,
+    Awake, ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, Image,
+    MenuCommandId, MenuEntry, MenuItemState, MenuSpec, NotificationAction, NotificationSound,
+    Point, Rect, Service, ServiceBackend, ServiceError, Size, StatusItemSpec, Support,
+    SystemNotification, TextShaper, TextStyle, user_settings_path,
 };
 use choscorui_linux::LinuxTextShaper;
 use choscorui_linux::dbus::{Connection, Error, Message, Reply, Value};
@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use support::bus::TestBus;
-use support::fake::{FakeService, Object};
+use support::fake::{Emit, FakeService, Object};
 use support::notifications::FakeNotifications;
 use support::portal::{FakePortal, PortalScript};
 use support::watcher::FakeWatcher;
@@ -433,6 +433,97 @@ fn urls_open_through_the_portal() {
         services.open_url("not a url"),
         Err(choscorui_linux::services::DesktopError::InvalidUrl)
     );
+}
+
+#[test]
+fn the_portal_keeps_the_computer_awake_until_the_guard_drops() {
+    let bus = TestBus::start();
+    let portal = FakePortal::start(bus.address(), PortalScript::default());
+    let services = services(&bus, false);
+    services.set_parent_window("x11:2a");
+    let guard = services.keep_awake(Awake::Display, "A film plays").unwrap();
+    let call = portal.service.wait_for("Inhibit");
+    assert_eq!(call.arg(0).as_str(), Some("x11:2a"));
+    assert_eq!(call.arg(1).as_u32(), Some(4 | 8));
+    let reason = call.arg(2).get("reason").and_then(Value::as_str);
+    assert_eq!(reason, Some("A film plays"));
+    assert!(portal.service.calls_of("Close").is_empty());
+    drop(guard);
+    let close = portal.service.wait_for("Close");
+    assert_eq!(close.path, support::portal::request_path(&call));
+}
+
+#[test]
+fn a_desktop_without_the_portal_keeps_awake_through_its_screen_saver() {
+    let bus = TestBus::start();
+    let services = services(&bus, false);
+    assert_eq!(
+        services.keep_awake(Awake::System, "A copy runs").err(),
+        Some(ServiceError::Failed(Service::Power))
+    );
+    let saver = FakeService::start(
+        bus.address(),
+        &["org.freedesktop.ScreenSaver"],
+        vec![Object::new(
+            "/org/freedesktop/ScreenSaver",
+            Box::new(|call, _| {
+                Reply::Return(if call.member == "Inhibit" {
+                    vec![Value::from(77u32)]
+                } else {
+                    Vec::new()
+                })
+            }),
+        )],
+    );
+    drop(services.keep_awake(Awake::System, "A copy runs").unwrap());
+    assert_eq!(
+        saver.wait_for("Inhibit").arg(1).as_str(),
+        Some("A copy runs")
+    );
+    assert_eq!(saver.wait_for("UnInhibit").arg(0).as_u32(), Some(77));
+}
+
+#[test]
+fn the_idle_time_comes_from_the_compositor() {
+    let bus = TestBus::start();
+    let services = services(&bus, false);
+    assert_eq!(
+        services.idle_time(),
+        Err(ServiceError::Unsupported(Service::Power))
+    );
+    let _monitor = FakeService::start(
+        bus.address(),
+        &["org.gnome.Mutter.IdleMonitor"],
+        vec![Object::new(
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            Box::new(|_, _| Reply::Return(vec![Value::from(1_500u64)])),
+        )],
+    );
+    assert_eq!(services.idle_time(), Ok(Duration::from_millis(1_500)));
+}
+
+#[test]
+fn sleep_and_wake_arrive_as_events() {
+    let bus = TestBus::start();
+    let login = FakeService::start(bus.address(), &["org.freedesktop.login1"], Vec::new());
+    let mut services = services(&bus, false);
+    let system_bus = bus.connect();
+    services.watch_sleep(&system_bus).unwrap();
+    for sleeping in [true, false] {
+        login.emit(Emit::new(
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+            "PrepareForSleep",
+            vec![Value::from(sleeping)],
+        ));
+    }
+    let connections = services.item_connections();
+    let mut events = Vec::new();
+    pump_until(&connections.iter().collect::<Vec<_>>(), || {
+        events.extend(services.take_events());
+        (events.len() == 2).then_some(())
+    });
+    assert_eq!(events, [DesktopEvent::Sleeping, DesktopEvent::Woke]);
 }
 
 #[test]

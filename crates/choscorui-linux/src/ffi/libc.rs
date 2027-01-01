@@ -19,6 +19,20 @@ super::macros::ffi_struct! {
         pub(crate) it_interval: Timespec,
         pub(crate) it_value: Timespec,
     }
+
+    pub(crate) struct Tm = "struct tm" {
+        tm_sec: CInt,
+        tm_min: CInt,
+        tm_hour: CInt,
+        tm_mday: CInt,
+        tm_mon: CInt,
+        tm_year: CInt,
+        tm_wday: CInt,
+        tm_yday: CInt,
+        tm_isdst: CInt,
+        tm_gmtoff: CLong,
+        tm_zone: *const CChar,
+    }
 }
 
 super::macros::c_consts! {
@@ -50,6 +64,7 @@ super::macros::c_consts! {
 
 super::macros::libc_functions! {
     headers: ["stdlib.h", "poll.h", "unistd.h", "fcntl.h", "sys/eventfd.h", "sys/timerfd.h", "sys/mman.h", "sys/shm.h", "errno.h", "time.h", "locale.h"];
+    fn localtime_r(time: *const CLong, result: *mut Tm) -> *mut Tm;
     fn free(pointer: *mut c_void);
     fn poll(fds: *mut PollFd, count: u64, timeout: CInt) -> CInt;
     fn read(fd: CInt, buffer: *mut c_void, count: usize) -> isize;
@@ -179,6 +194,35 @@ pub(crate) fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     // SAFETY: the call returned a new write end that nothing else owns.
     let write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
     Ok((read, write))
+}
+
+pub(crate) fn local_time(seconds: i64) -> Option<String> {
+    let mut time = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null(),
+    };
+    // SAFETY: both pointers are valid for the call.
+    let result = unsafe { localtime_r(&seconds, &mut time) };
+    (!result.is_null()).then(|| {
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+            time.tm_year + 1900,
+            time.tm_mon + 1,
+            time.tm_mday,
+            time.tm_hour,
+            time.tm_min,
+            time.tm_sec
+        )
+    })
 }
 
 fn ctype_locale(locale: Option<&std::ffi::CStr>) -> Option<std::ffi::CString> {

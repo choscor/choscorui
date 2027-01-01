@@ -648,6 +648,11 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    fn windows_can_open() -> bool {
+        !cfg!(target_os = "linux")
+            || std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
+    }
+
     struct Folder(PathBuf);
 
     impl Folder {
@@ -695,6 +700,9 @@ mod tests {
 
     #[test]
     fn each_file_has_one_window_and_a_blank_window_is_used_first() {
+        if !windows_can_open() {
+            return;
+        }
         let folder = Folder::new("windows");
         let (one, two) = (folder.file("one.txt", "1"), folder.file("two.txt", "2"));
         let (mut app, notes) = start(&folder);
@@ -720,6 +728,9 @@ mod tests {
 
     #[test]
     fn an_edited_document_asks_before_it_closes_or_quits() {
+        if !windows_can_open() {
+            return;
+        }
         let folder = Folder::new("close");
         let one = folder.file("one.txt", "1");
         let (mut app, notes) = start(&folder);
@@ -747,6 +758,9 @@ mod tests {
 
     #[test]
     fn a_change_from_another_app_arrives_or_asks() {
+        if !windows_can_open() {
+            return;
+        }
         let folder = Folder::new("outside");
         let one = folder.file("one.txt", "1");
         let (mut app, notes) = start(&folder);

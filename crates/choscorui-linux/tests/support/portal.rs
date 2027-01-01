@@ -11,6 +11,7 @@ pub struct PortalScript {
     pub file_chooser: Option<(u32, Vec<String>)>,
     pub settings: Option<Vec<(String, String, Value)>>,
     pub hold_response: bool,
+    pub inhibit: bool,
 }
 
 impl Default for PortalScript {
@@ -19,6 +20,7 @@ impl Default for PortalScript {
             file_chooser: Some((1, Vec::new())),
             settings: None,
             hold_response: false,
+            inhibit: true,
         }
     }
 }
@@ -112,6 +114,9 @@ fn behavior(script: PortalScript) -> Behavior {
                     }
                 }
             }
+            ("org.freedesktop.portal.Inhibit", "Inhibit") if script.inhibit => {
+                Reply::Return(vec![Value::object_path(request_path(call))])
+            }
             (NOTIFICATION, "AddNotification" | "RemoveNotification") => Reply::Return(Vec::new()),
             _ => unknown(),
         }
@@ -128,7 +133,13 @@ impl FakePortal {
             service: FakeService::start(
                 address,
                 &[NAME],
-                vec![Object::new(PATH, behavior(script))],
+                vec![
+                    Object::new(PATH, behavior(script)),
+                    Object::fallback(
+                        "/org/freedesktop/portal/desktop/request",
+                        Box::new(|_, _| Reply::Return(Vec::new())),
+                    ),
+                ],
             ),
         }
     }

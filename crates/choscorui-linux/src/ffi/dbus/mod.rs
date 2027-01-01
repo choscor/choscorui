@@ -544,11 +544,18 @@ pub enum NameReply {
 
 impl Connection {
     pub fn session() -> Result<Self, Error> {
+        Self::well_known(DBusBusType::DBUS_BUS_SESSION)
+    }
+
+    pub fn system() -> Result<Self, Error> {
+        Self::well_known(DBusBusType::DBUS_BUS_SYSTEM)
+    }
+
+    fn well_known(bus: DBusBusType) -> Result<Self, Error> {
         let lib = lib()?;
         let mut error = ErrorSlot::new(lib);
         // SAFETY: the error is initialized storage for the call.
-        let raw =
-            unsafe { (lib.dbus_bus_get_private)(DBusBusType::DBUS_BUS_SESSION, error.pointer()) };
+        let raw = unsafe { (lib.dbus_bus_get_private)(bus, error.pointer()) };
         let Some(raw) = NonNull::new(raw) else {
             return Err(connect_error(&mut error));
         };

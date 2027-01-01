@@ -108,6 +108,8 @@ pub(crate) struct Selections {
     machine: crate::Clipboard,
     source: Option<(Rc<Payload>, u32)>,
     pub(crate) drag: Option<Rc<Payload>>,
+    seen: Option<(u32, u32)>,
+    changes: u64,
     sends: Vec<Send>,
 }
 
@@ -260,6 +262,32 @@ impl Client {
             .claim(mimes.iter().map(String::as_str).chain(["private"]));
         selections.source = Some((Rc::new(payload), time));
         Ok(())
+    }
+
+    pub(crate) fn selection_changes(&self) -> u64 {
+        let clipboard = self.transfer_atoms.clipboard;
+        let owner = self.connection.selection_owner(clipboard);
+        let own = (owner == self.selection_window)
+            .then(|| {
+                self.selections
+                    .borrow()
+                    .source
+                    .as_ref()
+                    .map(|(_, time)| *time)
+            })
+            .flatten();
+        let time = own.or_else(|| {
+            let (_, bytes) = (owner != 0)
+                .then(|| self.convert(clipboard, self.transfer_atoms.timestamp, 0))
+                .flatten()?;
+            words(&bytes).first().copied()
+        });
+        let current = (owner, time.unwrap_or(0));
+        let mut selections = self.selections.borrow_mut();
+        if selections.seen.replace(current) != Some(current) {
+            selections.changes += 1;
+        }
+        selections.changes
     }
 
     pub(crate) fn selection(&self) -> Contents {

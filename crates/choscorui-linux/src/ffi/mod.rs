@@ -65,6 +65,7 @@ pub(crate) fn declarations() -> (
         libc::PollFd::layout(),
         libc::Timespec::layout(),
         libc::Itimerspec::layout(),
+        libc::Tm::layout(),
         process::Timeval::layout(),
         process::Rusage::layout(),
         wl::WlMessage::layout(),

@@ -1,3 +1,4 @@
+use crate::{AlertKind, AlertRequest};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DialogError {
     EmptyMessage,
@@ -60,6 +61,23 @@ pub struct AlertSpec {
     detail: Option<String>,
     buttons: Vec<AlertButton>,
     style: AlertStyle,
+}
+
+impl TryFrom<&AlertRequest> for AlertSpec {
+    type Error = DialogError;
+
+    fn try_from(request: &AlertRequest) -> Result<Self, DialogError> {
+        let buttons = request.buttons.iter().map(AlertButton::new);
+        let spec = Self::new(&request.message, buttons)?.with_style(match request.kind {
+            AlertKind::Information => AlertStyle::Informational,
+            AlertKind::Warning => AlertStyle::Warning,
+            AlertKind::Critical => AlertStyle::Critical,
+        });
+        match &request.detail {
+            Some(detail) => spec.with_detail(detail),
+            None => Ok(spec),
+        }
+    }
 }
 
 impl AlertSpec {

@@ -1,13 +1,12 @@
 use crate::{
-    AlertButton, AlertResponse, AlertSpec, AlertStyle, AppEvent, Clipboard, ContextMenu,
-    DesktopError, Error, FileDialogSpec, StatusItem,
+    AlertResponse, AlertSpec, AppEvent, Clipboard, ContextMenu, DesktopError, Error,
+    FileDialogSpec, StatusItem,
 };
 use choscorui_core::{
-    AlertKind, AlertRequest, AppInfo, Attention, Awake, BackendCapabilities, ColorScheme,
-    Condition, DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, KeepAwake,
-    MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect,
-    Screen, Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance,
-    SystemNotification,
+    AlertRequest, AppInfo, Attention, Awake, BackendCapabilities, ColorScheme, Condition,
+    DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, KeepAwake, MediaPlayer,
+    MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect, Screen,
+    Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -132,21 +131,7 @@ impl ServiceBackend for NativeServices {
     }
 
     fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
-        let invalid = |_| ServiceError::InvalidText;
-        let buttons = request
-            .buttons
-            .iter()
-            .map(|title| AlertButton::new(title.clone()));
-        let mut spec = AlertSpec::new(request.message.clone(), buttons)
-            .map_err(invalid)?
-            .with_style(match request.kind {
-                AlertKind::Information => AlertStyle::Informational,
-                AlertKind::Warning => AlertStyle::Warning,
-                AlertKind::Critical => AlertStyle::Critical,
-            });
-        if let Some(detail) = &request.detail {
-            spec = spec.with_detail(detail.clone()).map_err(invalid)?;
-        }
+        let spec = AlertSpec::try_from(request).map_err(|_| ServiceError::InvalidText)?;
         match crate::dialog::show_alert(&spec) {
             Ok(AlertResponse::Button(index)) => Ok(index),
             _ => Err(ServiceError::Failed(Service::Alerts)),
