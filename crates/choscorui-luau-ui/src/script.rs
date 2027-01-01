@@ -153,11 +153,18 @@ impl Script {
     }
 
     pub fn act(&self, action: &Function) {
-        drop(self.start(action));
+        drop(self.start(action, ()));
     }
 
-    pub fn start(&self, action: &Function) -> Option<TaskHandle> {
-        match self.host()?.runtime().spawn(action, ()) {
+    pub fn table(&self) -> mlua::Result<Table> {
+        let host = self
+            .host()
+            .ok_or_else(|| mlua::Error::runtime("the app has closed"))?;
+        host.runtime().lua().create_table()
+    }
+
+    pub fn start(&self, action: &Function, args: impl IntoLuaMulti) -> Option<TaskHandle> {
+        match self.host()?.runtime().spawn(action, args) {
             Ok(task) => Some(task),
             Err(fault) => {
                 self.report(Problem::error(&Site::default(), fault.message));

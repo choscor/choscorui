@@ -1,4 +1,5 @@
 mod controls;
+mod desktop;
 mod errors;
 mod harness;
 mod lifetime;

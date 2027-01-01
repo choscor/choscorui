@@ -2,7 +2,7 @@ use crate::problem::unknown;
 use choscorui::compose::view::{Alignment, HorizontalAlignment, VerticalAlignment};
 use choscorui::controls::ShortcutModifiers;
 use choscorui::core::{Axis, Color, FontWeight, Icon, Key, ShadowScale, TextPreset};
-use choscorui_luau::mlua::{Table, Value};
+use choscorui_luau::mlua::{Function, Table, Value};
 
 pub(crate) type Parsed<T> = Result<T, String>;
 
@@ -52,6 +52,13 @@ pub(crate) fn boolean(value: &Value) -> Parsed<bool> {
     match value {
         Value::Boolean(value) => Ok(*value),
         value => Err(expected("true or false", value)),
+    }
+}
+
+pub(crate) fn function(value: &Value) -> Parsed<Function> {
+    match value {
+        Value::Function(function) => Ok(function.clone()),
+        value => Err(expected("a function", value)),
     }
 }
 

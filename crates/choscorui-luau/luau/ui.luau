@@ -140,6 +140,12 @@ export type ThemeOptions = {
 
 export type Theme = { read __theme: true }
 
+export type NotificationEvent = {
+	id: string,
+	action: string,
+	reply: string?,
+}
+
 export type AppOptions = {
 	title: Live<string>,
 	width: number?,
@@ -148,6 +154,8 @@ export type AppOptions = {
 	minHeight: number?,
 	id: string?,
 	theme: Live<Theme>?,
+	onClose: (() -> boolean?)?,
+	onNotification: ((event: NotificationEvent) -> ())?,
 	body: () -> Child,
 }
 

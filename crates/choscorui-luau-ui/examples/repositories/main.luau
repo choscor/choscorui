@@ -1,4 +1,5 @@
 local datetime = require("@choscorui/datetime")
+local desktop = require("@choscorui/desktop")
 local errors = require("@choscorui/errors")
 local github = require("./github")
 local log = require("@choscorui/log")
@@ -32,6 +33,11 @@ local function Card(repository: ui.Row<Repository>, busy: ui.State<boolean>, rem
 				return repository.value.id
 			end):font("headline"),
 			ui.Spacer(),
+			ui.Button("Open", function()
+				desktop.open(`https://github.com/{repository:peek().id}`)
+			end)
+				:style("quiet")
+				:accessibilityLabel(`Open {repository:peek().id}`),
 			ui.Button("Remove", remove)
 				:style("quiet")
 				:disabled(busy)
