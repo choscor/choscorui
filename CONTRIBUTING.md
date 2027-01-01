@@ -70,6 +70,16 @@ target/release/choscorui-bench --check bench/budgets.txt
 
 Raise a budget only for a stated reason that the user can see.
 
+### Formal verification
+
+For changes to `choscorui-core`, `choscorui-compose`, the Metal code of `choscorui-macos`, or `verification/`, also run the formal checks:
+
+```sh
+scripts/verify.sh
+```
+
+The script checks the TLA+ models, the Lean proofs, and the Kani proofs. It also replays the traces of the models against the Rust code. It needs Java, Lean, and Kani, and it shows how to install a missing tool. The [verify-models skill](.claude/skills/verify-models/SKILL.md) describes each property and its limits.
+
 ### Metal shaders
 
 The Metal painter loads the precompiled library `crates/choscorui-macos/src/shaders/ui.metallib`, so a build does not need the Metal toolchain. You need the toolchain only to change `ui.metal`. To change the shaders, do these steps:
@@ -87,7 +97,7 @@ The [CI workflow](.github/workflows/ci.yml) and the commands in this document ar
 
 The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `check` job runs it.
 
-The tool reports each comment in Rust, shader, shell, TOML, YAML, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
+The tool reports each comment in Rust, shader, shell, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
 
 - the shebang on the first line of a script
 - the version after an action that a full commit hash pins, such as `# v7`, which Dependabot updates

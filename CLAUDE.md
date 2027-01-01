@@ -5,6 +5,10 @@
 - Rust change: run the CI `check` job commands from
   [CONTRIBUTING.md](CONTRIBUTING.md#before-submitting-a-maintainer-change).
   Backend or UI change: also run the CI `native` job commands.
+- Before a commit or a pull request: use the
+  [verify](.claude/skills/verify/SKILL.md) skill. It selects the checks.
+- Undo, reactive, frame pacing, ordering, date, or geometry change: run
+  `scripts/verify.sh`. Never weaken a model, a limit, or a proof to pass.
 - Markdown change: run `scripts/check-docs.sh`.
 - New or renamed file, or any comment question: run
   `cargo run -p choscorui-tidy --locked`.
