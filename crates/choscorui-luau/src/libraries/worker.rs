@@ -10,7 +10,7 @@ use mlua::{FromLua, IntoLua, Lua, UserData, UserDataRef, Value};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver as Woken, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex as Lock, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError};
 use std::thread;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::{Mutex, watch};
@@ -125,23 +125,42 @@ struct Worker {
 
 impl UserData for Worker {}
 
+#[derive(Default)]
+struct Stop {
+    requested: bool,
+    halt: Option<Halt>,
+}
+
 struct Control {
-    stopped: AtomicBool,
-    halt: OnceLock<Halt>,
+    stop: Lock<Stop>,
     wake: SyncSender<()>,
 }
 
 impl Control {
     fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-        if let Some(halt) = self.halt.get() {
+        let mut stop = self.stopping();
+        stop.requested = true;
+        if let Some(halt) = &stop.halt {
             halt.halt();
         }
+        drop(stop);
         let _ = self.wake.try_send(());
     }
 
+    fn halt_with(&self, halt: Halt) {
+        let mut stop = self.stopping();
+        if stop.requested {
+            halt.halt();
+        }
+        stop.halt = Some(halt);
+    }
+
     fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+        self.stopping().requested
+    }
+
+    fn stopping(&self) -> MutexGuard<'_, Stop> {
+        self.stop.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -181,8 +200,7 @@ fn start(
 ) -> Result<(Channel, Worker), Fault> {
     let (wake, woken) = sync_channel(1);
     let control = Arc::new(Control {
-        stopped: AtomicBool::new(false),
-        halt: OnceLock::new(),
+        stop: Lock::default(),
         wake,
     });
     let (ours, theirs) = Channel::pair();
@@ -234,7 +252,7 @@ fn run(job: Job) -> Result<Message, Failure> {
             RuntimeError::Load(failure) => failure,
             other => Failure::without_source(Fault::new(Kind::System, other.to_string())),
         })?;
-    let _ = job.control.halt.set(runtime.halt_handle());
+    job.control.halt_with(runtime.halt_handle());
     let lua = runtime.lua();
     lua.set_app_data(job.channel);
     let broken = |error: mlua::Error| Failure::from_error(&error);

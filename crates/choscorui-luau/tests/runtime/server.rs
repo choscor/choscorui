@@ -49,14 +49,14 @@ impl Request {
 
 pub struct Server {
     pub port: u16,
-    pub requests: Arc<Mutex<Vec<Request>>>,
+    pub requests: Arc<Mutex<Vec<Arc<Request>>>>,
 }
 
 impl Server {
     pub fn start(answer: impl Fn(&Request, &mut TcpStream) + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let requests: Arc<Mutex<Vec<Request>>> = Arc::default();
+        let requests: Arc<Mutex<Vec<Arc<Request>>>> = Arc::default();
         let (seen, answer) = (requests.clone(), Arc::new(answer));
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -64,8 +64,9 @@ impl Server {
                 let (seen, answer) = (seen.clone(), answer.clone());
                 thread::spawn(move || {
                     if let Some(request) = Request::read(&stream) {
+                        let request = Arc::new(request);
+                        seen.lock().unwrap().push(request.clone());
                         answer(&request, &mut stream);
-                        seen.lock().unwrap().push(request);
                     }
                 });
             }

@@ -148,11 +148,15 @@ fn cancelling_or_stopping_ends_a_worker_that_never_waits() {
                 return worker.run("spin")
             end)
             assert(not ok and failure.kind == "timeout")
-            local spin = worker.start("spin")
-            task.sleep(0.05)
-            spin:stop()
-            ok, failure = pcall(spin.await, spin)
-            assert(not ok and failure.kind == "cancelled")
+            for _, delay in { 0, 0.0005, 0.001, 0.002, 0.004, 0.05 } do
+                local spin = worker.start("spin")
+                if delay > 0 then
+                    task.sleep(delay)
+                end
+                spin:stop()
+                ok, failure = pcall(spin.await, spin)
+                assert(not ok and failure.kind == "cancelled")
+            end
             "#,
         ))
         .unwrap();
