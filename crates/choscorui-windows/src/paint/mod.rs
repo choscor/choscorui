@@ -4,7 +4,7 @@ mod shapes;
 use crate::ffi::com::HResult;
 use crate::ffi::direct_write::DWRITE_GLYPH_OFFSET;
 use crate::ffi::direct2d::{
-    Bitmap, BitmapUse, Brush, Canvas, D2D_RECT_F, D2D_RECT_U, D2D1_COLOR_F, Geometry,
+    Bitmap, BitmapUse, Brush, Canvas, D2D_RECT_F, D2D_RECT_U, D2D1_COLOR_F, Geometry, Page,
 };
 use crate::ffi::graphics::GraphicsDevice;
 use crate::ffi::system::UntilExit;
@@ -87,28 +87,37 @@ impl Renderer {
         scale: f64,
         damage: Option<D2D_RECT_U>,
     ) -> Result<(), PaintError> {
-        let canvas = &self.canvas;
-        canvas.begin(target);
-        let mut painter = Painter {
+        self.canvas.begin(target);
+        let mut painter = self.painter(Some(size), scale);
+        if let Some(damage) = damage {
+            painter.push(State::Damage(damage));
+        }
+        self.canvas.clear(D2D1_COLOR_F::default());
+        let drawn = painter.draw(list);
+        self.canvas.end()?;
+        drawn
+    }
+
+    pub(crate) fn page(&self, list: &DisplayList, scale: f64) -> Result<Page, PaintError> {
+        let page = self.canvas.begin_page()?;
+        let drawn = self.painter(None, scale).draw(list);
+        self.canvas.end_page(&page)?;
+        drawn.map(|()| page)
+    }
+
+    fn painter(&self, pixels: Option<(u32, u32)>, scale: f64) -> Painter<'_> {
+        let painter = Painter {
             renderer: self,
-            shapes: Shapes { canvas },
-            size,
+            shapes: Shapes {
+                canvas: &self.canvas,
+            },
+            pixels,
             transform: Transform::scale(scale, scale),
             stack: Vec::new(),
             failed: None,
         };
         painter.set_transform();
-        if let Some(damage) = damage {
-            painter.push(State::Damage(damage));
-        }
-        canvas.clear(D2D1_COLOR_F::default());
-        for command in list.commands() {
-            painter.execute(command);
-        }
-        while painter.pop() {}
-        let failed = painter.failed;
-        canvas.end()?;
-        failed.map_or(Ok(()), Err)
+        painter
     }
 }
 
@@ -170,7 +179,7 @@ enum State {
 struct Painter<'a> {
     renderer: &'a Renderer,
     shapes: Shapes<'a>,
-    size: (u32, u32),
+    pixels: Option<(u32, u32)>,
     transform: Transform,
     stack: Vec<State>,
     failed: Option<PaintError>,
@@ -187,6 +196,14 @@ pub(crate) fn color_f(color: Color) -> D2D1_COLOR_F {
 }
 
 impl Painter<'_> {
+    fn draw(mut self, list: &DisplayList) -> Result<(), PaintError> {
+        for command in list.commands() {
+            self.execute(command);
+        }
+        while self.pop() {}
+        self.failed.map_or(Ok(()), Err)
+    }
+
     fn canvas(&self) -> &Canvas {
         self.shapes.canvas
     }
@@ -418,12 +435,15 @@ impl Painter<'_> {
     }
 
     fn backdrop_blur(&mut self, rect: Rect, radii: [f64; 4], blur: f64) {
+        let Some(pixels) = self.pixels else {
+            return;
+        };
         for state in self.stack.iter().rev() {
             self.leave(state);
         }
         let deviation = blur * self.scale();
         let bounds = self.transform.apply_rect(rect);
-        let copied = self.renderer.copy_region(bounds, deviation, self.size);
+        let copied = self.renderer.copy_region(bounds, deviation, pixels);
         for state in &self.stack {
             self.enter(state);
         }

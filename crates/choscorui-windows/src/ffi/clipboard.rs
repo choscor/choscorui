@@ -54,6 +54,13 @@ impl Global {
         Some(memory)
     }
 
+    /// # Safety
+    ///
+    /// `raw` must be null or a live block whose ownership moves to the value.
+    pub(super) unsafe fn from_raw(raw: *mut c_void) -> Option<Self> {
+        (!raw.is_null()).then_some(Self(raw))
+    }
+
     pub(super) fn as_raw(&self) -> *mut c_void {
         self.0
     }

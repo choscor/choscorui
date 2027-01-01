@@ -4,7 +4,9 @@ use super::direct_write::{
     run_face,
 };
 use super::graphics::{DXGI_FORMAT_B8G8R8A8_UNORM, GraphicsDevice, SwapChain};
+use super::imaging::Codecs;
 use super::macros::{constants, functions, interfaces, structs};
+use super::printing::Printout;
 use std::ffi::c_void;
 
 functions! {
@@ -19,6 +21,15 @@ functions! {
 }
 
 structs! {
+    struct D2D_SIZE_F {
+        width: f32,
+        height: f32,
+    }
+    struct D2D1_PRINT_CONTROL_PROPERTIES {
+        fontSubset: u32,
+        rasterDPI: f32,
+        colorSpace: u32,
+    }
     struct D2D1_FACTORY_OPTIONS {
         debugLevel: u32,
     }
@@ -104,6 +115,8 @@ structs! {
 }
 
 constants! {
+    D2D1_COLOR_SPACE_SRGB: u32 = 1;
+    D2D1_PRINT_FONT_SUBSET_MODE_DEFAULT: u32 = 0;
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE: u32 = 0;
     D2D1_ANTIALIAS_MODE_ALIASED: u32 = 1;
     D2D1_ALPHA_MODE_PREMULTIPLIED: u32 = 1;
@@ -139,6 +152,7 @@ constants! {
 }
 
 const GAUSSIAN_BLUR: Guid = Guid::parse("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5");
+const PRINT_RASTER: f32 = 300.0;
 const EVERYWHERE: D2D_RECT_F = D2D_RECT_F {
     left: -f32::MAX,
     top: -f32::MAX,
@@ -161,6 +175,25 @@ interfaces! {
     }
     interface ID2D1Device: Unknown = "47dd575d-ac05-4cdd-8049-9b02cd16f44c" {
         4 => fn CreateDeviceContext(options: u32, deviceContext: *mut *mut c_void) -> HResult;
+        5 => fn CreatePrintControl(
+            wicFactory: *mut c_void,
+            documentTarget: *mut c_void,
+            printControlProperties: PrintPropertiesPointer,
+            printControl: *mut *mut c_void,
+        ) -> HResult;
+    }
+    interface ID2D1PrintControl: Unknown = "2c1d867d-c290-41c8-ae7e-34a98702e9a5" {
+        3 => fn AddPage(
+            commandList: *mut c_void,
+            pageSize: D2D_SIZE_F,
+            pagePrintTicketStream: *mut c_void,
+            tag1: *mut u64,
+            tag2: *mut u64,
+        ) -> HResult;
+        4 => fn Close() -> HResult;
+    }
+    interface ID2D1CommandList: Unknown = "b4f34a19-2383-4d76-94f6-ec343657c3dc" {
+        5 => fn Close() -> HResult;
     }
     interface ID2D1RenderTarget: Unknown = "2cd90694-12e2-11dc-9fed-001143a055f9" {
         8 => fn CreateSolidColorBrush(
@@ -241,6 +274,7 @@ interfaces! {
             bitmap: *mut *mut c_void,
         ) -> HResult;
         63 => fn CreateEffect(effectId: *const Guid, effect: *mut *mut c_void) -> HResult;
+        67 => fn CreateCommandList(commandList: *mut *mut c_void) -> HResult;
         74 => fn SetTarget(image: *mut c_void);
         83 => fn DrawImage(
             image: ImagePointer,
@@ -306,6 +340,16 @@ impl super::checks::CValue for ImagePointer {
     }
 }
 
+#[repr(transparent)]
+struct PrintPropertiesPointer(*const D2D1_PRINT_CONTROL_PROPERTIES);
+
+#[cfg(test)]
+impl super::checks::CValue for PrintPropertiesPointer {
+    fn value() -> String {
+        "static_cast<const D2D1_PRINT_CONTROL_PROPERTIES*>(nullptr)".to_owned()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Brush(ID2D1Brush);
 
@@ -326,7 +370,34 @@ pub(crate) enum BitmapUse {
     Read,
 }
 
+pub(crate) struct Page(ID2D1CommandList);
+
+pub(crate) struct PrintControl(ID2D1PrintControl);
+
+impl PrintControl {
+    pub(crate) fn add(&self, page: &Page, (width, height): (f32, f32)) -> Result<(), HResult> {
+        // SAFETY: the page is closed, and the null arguments select the ticket
+        // of the job and no tags.
+        unsafe {
+            self.0.AddPage(
+                page.0.as_raw(),
+                D2D_SIZE_F { width, height },
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()
+    }
+
+    pub(crate) fn close(self) -> Result<(), HResult> {
+        // SAFETY: the call has no conditions.
+        unsafe { self.0.Close() }.ok()
+    }
+}
+
 pub(crate) struct Canvas {
+    device: ID2D1Device,
     factory: ID2D1Factory1,
     context: ID2D1DeviceContext,
 }
@@ -371,7 +442,11 @@ impl Canvas {
         let context: ID2D1DeviceContext = unsafe { created(call) }?;
         // SAFETY: the value is one of the modes of Direct2D.
         unsafe { context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
-        Ok(Self { factory, context })
+        Ok(Self {
+            device,
+            factory,
+            context,
+        })
     }
 
     pub(crate) fn window_target(&self, chain: &SwapChain) -> Result<Bitmap, HResult> {
@@ -441,6 +516,46 @@ impl Canvas {
         // SAFETY: a null target releases the bitmap.
         unsafe { self.context.SetTarget(std::ptr::null_mut()) };
         status.ok()
+    }
+
+    pub(crate) fn begin_page(&self) -> Result<Page, HResult> {
+        // SAFETY: the result is valid storage.
+        let call = |list: *mut *mut c_void| unsafe { self.context.CreateCommandList(list) };
+        // SAFETY: a successful call stores a new list.
+        let list: ID2D1CommandList = unsafe { created(call) }?;
+        // SAFETY: the list is a target of the device of this context.
+        unsafe { self.context.SetTarget(list.as_raw()) };
+        // SAFETY: the call has no conditions.
+        unsafe { self.context.BeginDraw() };
+        Ok(Page(list))
+    }
+
+    pub(crate) fn end_page(&self, page: &Page) -> Result<(), HResult> {
+        self.end()?;
+        // SAFETY: the list is not the target of a context.
+        unsafe { page.0.Close() }.ok()
+    }
+
+    pub(crate) fn print_control(&self, printout: &Printout) -> Result<PrintControl, HResult> {
+        let properties = D2D1_PRINT_CONTROL_PROPERTIES {
+            fontSubset: D2D1_PRINT_FONT_SUBSET_MODE_DEFAULT,
+            rasterDPI: PRINT_RASTER,
+            colorSpace: D2D1_COLOR_SPACE_SRGB,
+        };
+        let codecs = Codecs::new()?;
+        let call = |control: *mut *mut c_void| {
+            // SAFETY: each object is live, and the properties are valid.
+            unsafe {
+                self.device.CreatePrintControl(
+                    codecs.0.as_raw(),
+                    printout.target.as_raw(),
+                    PrintPropertiesPointer(&raw const properties),
+                    control,
+                )
+            }
+        };
+        // SAFETY: a successful call stores a new control.
+        unsafe { created(call) }.map(PrintControl)
     }
 
     pub(crate) fn clear(&self, color: D2D1_COLOR_F) {

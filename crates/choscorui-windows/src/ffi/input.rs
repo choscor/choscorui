@@ -1,3 +1,4 @@
+use super::clipboard::path_units;
 use super::macros::{constants, functions, structs};
 use super::window::{Hwnd, POINT};
 use std::ffi::c_void;
@@ -5,18 +6,29 @@ use std::rc::Rc;
 
 functions! {
     link "user32" {
+        fn CopyIcon(hIcon: *mut c_void) -> *mut c_void;
         fn CreateIconIndirect(piconinfo: *const ICONINFO) -> *mut c_void;
         fn DestroyIcon(hIcon: *mut c_void) -> i32;
         fn GetCursorPos(lpPoint: *mut POINT) -> i32;
         fn GetKeyState(nVirtKey: i32) -> i16;
         fn GetPointerPenInfo(pointerId: u32, penInfo: *mut POINTER_PEN_INFO) -> i32;
         fn LoadCursorW(hInstance: *mut c_void, lpCursorName: *const u16) -> *mut c_void;
+        fn LoadIconW(hInstance: *mut c_void, lpIconName: *const u16) -> *mut c_void;
         fn MapVirtualKeyW(uCode: u32, uMapType: u32) -> u32;
         fn MessageBeep(uType: u32) -> i32;
         fn ReleaseCapture() -> i32;
         fn SetCapture(hWnd: *mut c_void) -> *mut c_void;
         fn SetCursor(hCursor: *mut c_void) -> *mut c_void;
         fn TrackMouseEvent(lpEventTrack: *mut TRACKMOUSEEVENT) -> i32;
+    }
+    link "shell32" {
+        fn ExtractIconExW(
+            lpszFile: *const u16,
+            nIconIndex: i32,
+            phiconLarge: *mut *mut c_void,
+            phiconSmall: *mut *mut c_void,
+            nIcons: u32,
+        ) -> u32;
     }
     link "gdi32" {
         fn CreateBitmap(
@@ -130,13 +142,66 @@ pub(crate) enum SystemCursor {
     Hand = 32649,
 }
 
+const IDI_APPLICATION: usize = 32512;
+
 struct Owned(*mut c_void);
 
 impl Drop for Owned {
     fn drop(&mut self) {
-        // SAFETY: this value owns the cursor, and Windows keeps the picture
+        // SAFETY: this value owns the cursor or the icon, and Windows keeps the picture
         // of a cursor that shows now.
         unsafe { DestroyIcon(self.0) };
+    }
+}
+
+fn picture(
+    (width, height): (u32, u32),
+    pixels: &[u8],
+    icon: i32,
+    (x, y): (u32, u32),
+) -> Option<Owned> {
+    let row = width.div_ceil(16) as usize * 2;
+    let mask = vec![0_u8; row * height as usize];
+    let color = bitmap((width, height), 32, pixels)?;
+    let mask = bitmap((width, height), 1, &mask)?;
+    let info = ICONINFO {
+        fIcon: icon,
+        xHotspot: x,
+        yHotspot: y,
+        hbmMask: mask.0,
+        hbmColor: color.0,
+    };
+    // SAFETY: the two bitmaps live through the call, which copies them.
+    let handle = unsafe { CreateIconIndirect(&raw const info) };
+    (!handle.is_null()).then(|| Owned(handle))
+}
+
+pub(crate) struct Icon(Owned);
+
+impl Icon {
+    pub(crate) fn of_program() -> Option<Self> {
+        let program = path_units(&std::env::current_exe().ok()?);
+        let mut small = std::ptr::null_mut();
+        // SAFETY: the path ends with a zero, and there is storage for one
+        // small icon.
+        unsafe { ExtractIconExW(program.as_ptr(), 0, std::ptr::null_mut(), &raw mut small, 1) };
+        if !small.is_null() {
+            return Some(Self(Owned(small)));
+        }
+        let name = IDI_APPLICATION as *const u16;
+        // SAFETY: the name is the number of a system icon.
+        let shared = unsafe { LoadIconW(std::ptr::null_mut(), name) };
+        // SAFETY: the system icon is null or live.
+        let copy = unsafe { CopyIcon(shared) };
+        (!copy.is_null()).then(|| Self(Owned(copy)))
+    }
+
+    pub(crate) fn from_bgra(size: (u32, u32), pixels: &[u8]) -> Option<Self> {
+        picture(size, pixels, 1, (0, 0)).map(Self)
+    }
+
+    pub(super) fn as_raw(&self) -> *mut c_void {
+        self.0.0
     }
 }
 
@@ -163,22 +228,10 @@ impl Cursor {
         pixels: &[u8],
         (x, y): (u32, u32),
     ) -> Option<Self> {
-        let row = width.div_ceil(16) as usize * 2;
-        let mask = vec![0_u8; row * height as usize];
-        let color = bitmap((width, height), 32, pixels)?;
-        let mask = bitmap((width, height), 1, &mask)?;
-        let info = ICONINFO {
-            fIcon: 0,
-            xHotspot: x,
-            yHotspot: y,
-            hbmMask: mask.0,
-            hbmColor: color.0,
-        };
-        // SAFETY: the two bitmaps live through the call, which copies them.
-        let handle = unsafe { CreateIconIndirect(&raw const info) };
-        (!handle.is_null()).then(|| Self {
-            handle,
-            _owner: Some(Rc::new(Owned(handle))),
+        let owner = picture((width, height), pixels, 0, (x, y))?;
+        Some(Self {
+            handle: owner.0,
+            _owner: Some(Rc::new(owner)),
         })
     }
 

@@ -102,9 +102,7 @@ macro_rules! constants {
     };
 }
 
-macro_rules! interfaces {
-    (@size) => { 0 };
-    (@size $ret:ty) => { size_of::<$ret>() };
+macro_rules! interface_types {
     ($(
         interface $name:ident: $base:ty = $iid:literal {$(
             $slot:literal => fn $method:ident($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)?;
@@ -151,6 +149,22 @@ macro_rules! interfaces {
                 }
             )*}
         )*
+    };
+}
+
+macro_rules! interfaces {
+    (@size) => { 0 };
+    (@size $ret:ty) => { size_of::<$ret>() };
+    ($(
+        interface $name:ident: $base:ty = $iid:literal {$(
+            $slot:literal => fn $method:ident($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)?;
+        )*}
+    )*) => {
+        $crate::ffi::macros::interface_types! {$(
+            interface $name: $base = $iid {$(
+                $slot => fn $method($($arg: $ty),*) $(-> $ret)?;
+            )*}
+        )*}
 
         #[cfg(test)]
         pub(super) fn interfaces() -> Vec<$crate::ffi::checks::InterfaceItem> {
@@ -173,4 +187,4 @@ macro_rules! interfaces {
     };
 }
 
-pub(super) use {constants, functions, interfaces, structs};
+pub(super) use {constants, functions, interface_types, interfaces, structs};

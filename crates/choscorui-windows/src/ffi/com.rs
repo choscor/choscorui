@@ -46,6 +46,7 @@ impl Guid {
 pub struct HResult(pub(crate) i32);
 
 pub(crate) const S_OK: HResult = HResult(0);
+pub(crate) const E_NOTIMPL: HResult = HResult(0x8000_4001_u32 as i32);
 pub(crate) const E_NOINTERFACE: HResult = HResult(0x8000_4002_u32 as i32);
 pub(crate) const E_POINTER: HResult = HResult(0x8000_4003_u32 as i32);
 pub(crate) const E_FAIL: HResult = HResult(0x8000_4005_u32 as i32);

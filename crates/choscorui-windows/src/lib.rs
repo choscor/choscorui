@@ -6,6 +6,7 @@ mod ffi;
 mod imaging;
 mod native;
 mod paint;
+mod printing;
 pub mod services;
 mod text;
 

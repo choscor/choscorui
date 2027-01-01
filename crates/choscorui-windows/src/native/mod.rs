@@ -5,6 +5,8 @@ mod keyboard;
 mod paint;
 mod pointer;
 mod pump;
+mod status_items;
+mod taskbar;
 mod transfer;
 mod types;
 mod window;
@@ -14,16 +16,17 @@ pub use choscorui_core::{
     Timer, WindowEvent,
 };
 pub use clipboard::SystemClipboard;
+pub use status_items::StatusItems;
 pub use types::{Error, Painter};
 pub use window::Window;
 
-use crate::ffi::window::callback_panics;
+use crate::ffi::window::{active_window, callback_panics};
 use crate::ffi::{com, display, input};
 use crate::imaging::image_codecs_support;
 use crate::paint::Renderer;
 use choscorui_core::{
-    BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Point, Rect, Screen,
-    Size, Support, TaskQueue, Timers, WindowOptions,
+    Attention, BackendCapabilities, DesktopEvent, KeyConvention, MenuBarModel, MenuError, MenuRole,
+    Point, Rect, Screen, Size, Support, TaskQueue, Timers, WindowOptions,
 };
 use pump::Pump;
 use std::cell::{Cell, RefCell};
@@ -134,12 +137,66 @@ impl Application {
         callback_panics()
     }
 
+    pub(crate) fn work_aside<T: Send>(&self, work: impl FnOnce() -> T + Send) -> Option<T> {
+        const FRAME: Duration = Duration::from_millis(10);
+        let window = active_window();
+        if let Some(window) = window {
+            window.set_enabled(false);
+        }
+        let result = std::thread::scope(|scope| {
+            let worker = scope.spawn(work);
+            while !worker.is_finished() {
+                self.pump.run(FRAME);
+            }
+            worker.join().ok()
+        });
+        if let Some(window) = window {
+            window.set_enabled(true);
+            window.activate();
+        }
+        result
+    }
+
     pub fn beep(&self) {
         input::beep();
     }
 
     pub fn clipboard(&self) -> SystemClipboard {
         SystemClipboard::new(self.pump.window())
+    }
+
+    pub fn status_items(
+        &self,
+        report: impl Fn(DesktopEvent) + 'static,
+    ) -> Result<StatusItems, Error> {
+        StatusItems::new(&self.pump, report)
+    }
+
+    pub fn set_progress(&self, fraction: Option<f64>) -> Result<(), Error> {
+        let shown = self
+            .pump
+            .taskbar
+            .set_progress(&self.taskbar_windows(), fraction);
+        shown
+            .then_some(())
+            .ok_or(Error::Unsupported("taskbar progress"))
+    }
+
+    pub fn set_badge(&self, text: Option<&str>) -> Result<(), Error> {
+        let shown = self.pump.taskbar.set_badge(&self.taskbar_windows(), text);
+        shown
+            .then_some(())
+            .ok_or(Error::Unsupported("taskbar badges"))
+    }
+
+    pub fn request_attention(&self, attention: Attention) {
+        taskbar::request_attention(&self.open_windows(), attention);
+    }
+
+    fn taskbar_windows(&self) -> Vec<Rc<WindowShared>> {
+        let mut windows = self.open_windows();
+        windows.retain(|window| window.visible.get() && !window.has_parent.get());
+        windows
     }
 
     pub fn is_active(&self) -> bool {
@@ -218,10 +275,6 @@ impl Application {
 
     pub fn screens(&self) -> Vec<Screen> {
         screens()
-    }
-
-    pub fn screen_source(&self) -> impl Fn() -> Vec<Screen> + 'static {
-        screens
     }
 }
 

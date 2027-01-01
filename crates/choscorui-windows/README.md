@@ -26,4 +26,9 @@ Without Direct3D 11, the backend name is `headless` and `App::run` returns an er
 - The file dialogs, the recycle bin, the links, the font files, and the power requests use the services of Windows.
 - An app can claim the links of its own scheme, but not `http`, `https`, or `file`. The user selects the app for those links in the Windows settings.
 - The image formats depend on the codecs that the user installs. HEIC and WebP can need an extension from the Microsoft Store.
-- The capabilities give `Unsupported` for notifications, status items, the app icon, printing, spelling, and accessibility. An app can examine them with `choscorui::capabilities()`.
+- Notifications need an app id. The first one writes the name of the app to `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`.
+- A status item shows its image near the clock. Its title is the tooltip.
+- The badge and the progress show on the taskbar button of each window. Windows has no Dock, so the Dock menu gives `Unsupported`.
+- The spelling checker uses the languages that the user installs.
+- The printer "Microsoft Print to PDF" makes the PDF files. Without this printer, `pdf` gives `Unsupported`.
+- The capabilities give `Unsupported` for accessibility. An app can examine them with `choscorui::capabilities()`.

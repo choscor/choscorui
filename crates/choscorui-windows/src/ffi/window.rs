@@ -204,6 +204,7 @@ constants! {
     WS_EX_TOOLWINDOW: u32 = 0x80;
     WS_EX_TOPMOST: u32 = 8;
     WM_APP: u32 = 0x8000;
+    WM_SETTINGCHANGE: u32 = 0x1A;
     WM_CANCELMODE: u32 = 0x001F;
     WM_CAPTURECHANGED: u32 = 0x0215;
     WM_CHAR: u32 = 0x0102;

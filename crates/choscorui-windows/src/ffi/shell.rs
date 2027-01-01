@@ -1,6 +1,6 @@
 use super::clipboard::{path_from_units, path_units, wide};
-use super::com::{Guid, HResult, Interface, Unknown, created, enter};
-use super::imaging::create_instance;
+use super::com::{E_FAIL, E_INVALIDARG, Guid, HResult, Interface, Unknown, created, enter};
+use super::imaging::{IStream, create_instance};
 use super::macros::{constants, functions, interfaces, structs};
 use super::system::{text, wide as wide_text};
 use super::window::Hwnd;
@@ -53,6 +53,7 @@ functions! {
             pszOut: *mut u16,
             pcchOut: *mut u32,
         ) -> HResult;
+        fn SHCreateMemStream(pInit: *const u8, cbInit: u32) -> *mut c_void;
     }
 }
 
@@ -229,18 +230,35 @@ fn item(path: &Path) -> Result<IShellItem, HResult> {
     unsafe { created(call) }
 }
 
+pub(super) fn read_stream(bytes: &[u8]) -> Result<IStream, HResult> {
+    let length = u32::try_from(bytes.len()).map_err(|_| E_INVALIDARG)?;
+    // SAFETY: the bytes have the stated length, and the stream copies them.
+    let stream = unsafe { SHCreateMemStream(bytes.as_ptr(), length) };
+    // SAFETY: the result is null or a new stream.
+    let stream = unsafe { Unknown::from_raw(stream) };
+    stream.map(IStream::from_unknown).ok_or(E_FAIL)
+}
+
+/// # Safety
+///
+/// `text` must be a live text that ends with a zero. The caller must own it,
+/// and must not use it after this call.
+pub(super) unsafe fn take_text(text: *mut u16) -> Vec<u16> {
+    // SAFETY: the text ends with a zero.
+    let length = unsafe { lstrlenW(text) };
+    // SAFETY: the text has the length of the line above.
+    let units = unsafe { std::slice::from_raw_parts(text, length as usize) }.to_vec();
+    // SAFETY: the caller gives the text to this function.
+    unsafe { CoTaskMemFree(text.cast()) };
+    units
+}
+
 fn path_of(item: &IShellItem) -> Result<PathBuf, HResult> {
     let mut name = std::ptr::null_mut();
     // SAFETY: the result is valid storage.
     unsafe { item.GetDisplayName(SIGDN_FILESYSPATH, &raw mut name) }.ok()?;
-    // SAFETY: a success stores a text that ends with a zero.
-    let length = unsafe { lstrlenW(name) };
-    // SAFETY: the text has the length of the line above.
-    let units = unsafe { std::slice::from_raw_parts(name, length as usize) };
-    let path = path_from_units(units);
-    // SAFETY: this function owns the text.
-    unsafe { CoTaskMemFree(name.cast()) };
-    Ok(path)
+    // SAFETY: a success stores a text that the caller owns.
+    Ok(path_from_units(&unsafe { take_text(name) }))
 }
 
 pub(crate) fn recycle(path: &Path) -> Result<bool, HResult> {

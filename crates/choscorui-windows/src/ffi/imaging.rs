@@ -1,5 +1,5 @@
 use super::com::{Guid, HResult, Interface, Unknown, created, enter};
-use super::macros::{constants, functions, interfaces};
+use super::macros::{constants, functions, interfaces, structs};
 use std::ffi::c_void;
 
 functions! {
@@ -20,7 +20,24 @@ functions! {
     }
 }
 
+structs! {
+    struct STATSTG {
+        pwcsName: *mut u16,
+        r#type: u32,
+        cbSize: u64,
+        mtime: [u32; 2],
+        ctime: [u32; 2],
+        atime: [u32; 2],
+        grfMode: u32,
+        grfLocksSupported: u32,
+        clsid: Guid,
+        grfStateBits: u32,
+        reserved: u32,
+    }
+}
+
 constants! {
+    STATFLAG_NONAME: u32 = 1;
     CLSCTX_INPROC_SERVER: u32 = 1;
     WICBitmapDitherTypeNone: u32 = 0;
     WICBitmapEncoderNoCache: u32 = 2;
@@ -29,7 +46,9 @@ constants! {
 }
 
 interfaces! {
-    interface IStream: Unknown = "0000000c-0000-0000-c000-000000000046" {}
+    interface IStream: Unknown = "0000000c-0000-0000-c000-000000000046" {
+        12 => fn Stat(pstatstg: *mut STATSTG, grfStatFlag: u32) -> HResult;
+    }
     interface IWICStream: IStream = "135ff860-22b7-4ddf-b0f6-218f4f299a43" {
         16 => fn InitializeFromMemory(pbBuffer: *mut u8, cbBufferSize: u32) -> HResult;
     }
@@ -98,7 +117,7 @@ const PNG: Guid = Guid::parse("1b7cfaf4-713f-473c-bbcd-6137425faeaf");
 const RGBA: Guid = Guid::parse("f5c7ad2d-6a8d-43dd-a7a8-a29935261ae9");
 const BGRA: Guid = Guid::parse("6fddc324-4e03-4bfe-b185-3d77768dc90f");
 
-pub(crate) struct Codecs(IWICImagingFactory);
+pub(crate) struct Codecs(pub(super) IWICImagingFactory);
 
 pub(crate) struct Frame<'a> {
     source: IWICFormatConverter,
@@ -197,12 +216,7 @@ impl Codecs {
         if u64::from(width) * u64::from(height) * 4 != u64::from(length) {
             return Err(super::com::E_INVALIDARG);
         }
-        let create = |result| {
-            // SAFETY: null asks for new memory that the stream owns.
-            unsafe { CreateStreamOnHGlobal(std::ptr::null_mut(), 1, result) }
-        };
-        // SAFETY: a success stores a new object.
-        let stream: IStream = unsafe { created(create) }?;
+        let stream = memory_stream()?;
         let create = |result| {
             // SAFETY: null asks for any encoder.
             unsafe { self.0.CreateEncoder(&PNG, std::ptr::null(), result) }
@@ -237,12 +251,26 @@ impl Codecs {
     }
 }
 
-fn written(stream: &IStream) -> Result<Vec<u8>, HResult> {
+pub(super) fn memory_stream() -> Result<IStream, HResult> {
+    let create = |result| {
+        // SAFETY: null asks for new memory that the stream owns.
+        unsafe { CreateStreamOnHGlobal(std::ptr::null_mut(), 1, result) }
+    };
+    // SAFETY: a success stores a new object.
+    unsafe { created(create) }
+}
+
+pub(super) fn written(stream: &IStream) -> Result<Vec<u8>, HResult> {
+    let mut status = STATSTG::default();
+    // SAFETY: the status is valid storage, and the flag asks for no name.
+    unsafe { stream.Stat(&raw mut status, STATFLAG_NONAME) }.ok()?;
     let mut memory = std::ptr::null_mut();
     // SAFETY: the stream came from CreateStreamOnHGlobal.
     unsafe { GetHGlobalFromStream(stream.as_raw(), &raw mut memory) }.ok()?;
     // SAFETY: the stream keeps the block.
-    unsafe { super::clipboard::global_bytes(memory) }.ok_or(super::com::E_FAIL)
+    let mut bytes = unsafe { super::clipboard::global_bytes(memory) }.ok_or(super::com::E_FAIL)?;
+    bytes.truncate(status.cbSize as usize);
+    Ok(bytes)
 }
 
 impl Frame<'_> {

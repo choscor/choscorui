@@ -1,3 +1,4 @@
+use super::taskbar::Taskbar;
 use super::types::Error;
 use crate::ffi::fiber::{self, Coroutine};
 use crate::ffi::system::PreciseTimer;
@@ -15,6 +16,7 @@ const SLICE: Duration = Duration::from_millis(8);
 const LAST_TURNS: usize = 100;
 
 pub(super) struct Pump {
+    pub(super) taskbar: Taskbar,
     timer: PreciseTimer,
     wake: Cell<Hwnd>,
     turns: OnceCell<Coroutine>,
@@ -51,6 +53,7 @@ impl WakeHandle {
 impl Pump {
     pub(super) fn new() -> Result<Rc<Self>, Error> {
         let pump = Rc::new(Self {
+            taskbar: Taskbar::new(),
             timer: PreciseTimer::new().ok_or(Error::Window("a timer"))?,
             wake: Cell::default(),
             turns: OnceCell::new(),
