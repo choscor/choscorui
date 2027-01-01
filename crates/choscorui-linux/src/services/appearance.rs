@@ -7,21 +7,11 @@ const INTERFACE: &str = "org.freedesktop.portal.Settings";
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const GNOME: &str = "org.gnome.desktop.interface";
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SystemAppearance {
     pub prefers_dark: bool,
     pub accessibility: AccessibilityPreferences,
     pub font_name: Option<String>,
-}
-
-impl Default for SystemAppearance {
-    fn default() -> Self {
-        Self {
-            prefers_dark: false,
-            accessibility: AccessibilityPreferences::default(),
-            font_name: None,
-        }
-    }
 }
 
 impl SystemAppearance {

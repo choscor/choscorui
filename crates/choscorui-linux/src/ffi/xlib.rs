@@ -735,10 +735,10 @@ impl Drop for InputMethod {
         if self.is_alive() {
             unsafe { (self.display.lib().XCloseIM)(self.im) };
             self.display.flush();
-        } else if self.display.lost() {
-            if let Some(watch) = self.watch.take() {
-                Box::leak(watch);
-            }
+        } else if self.display.lost()
+            && let Some(watch) = self.watch.take()
+        {
+            Box::leak(watch);
         }
     }
 }
