@@ -153,10 +153,12 @@ The `publish` job reads the secret `CARGO_REGISTRY_TOKEN` of the `crates-io` env
 
 ## Comments and documents
 
-The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
+The code has no comments except safety notes, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
 
-The tool reports each comment in Rust, shader, shell, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
+The tool reports each comment in Rust, shader, shell, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
 
+- a `// SAFETY:` comment in Rust that tells why the `unsafe` code below it is correct
+- a `/// # Safety` section on an `unsafe` function, with only the conditions that the caller must keep
 - the shebang on the first line of a script
 - the version after an action that a full commit hash pins, such as `# v7`, which Dependabot updates
 
@@ -231,9 +233,9 @@ Use these rules for code size:
 
 Fix first-party warnings and lint findings. An `#[allow(...)]` or `#[expect(...)]` names one specific lint at the narrowest location. Write the reason in the `reason` field of the attribute. Do not add blanket lint allowances, test retries, or fixes that only increase a timeout.
 
-The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use has a focused test.
+The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use documents its safety invariant and has a focused test.
 
-In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies blocks with more than one `unsafe` operation.
+In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies undocumented `unsafe` blocks and blocks with more than one `unsafe` operation.
 
 The native smoke tests are the exception: the public API has no seam to read AppKit state. Each `unsafe` item in a smoke test allows `unsafe_code` by itself, with its reason.
 

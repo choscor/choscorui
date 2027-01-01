@@ -216,6 +216,8 @@ impl Poster {
         state.tasks.insert(token, Box::new(task));
         let dispatcher = state.dispatcher;
         if dispatcher == 0
+            // SAFETY: a nonzero value is the hidden dispatcher HWND. Drop
+            // clears it before destroying that window.
             || unsafe { PostMessageW(dispatcher as Hwnd, WM_APP_TASK, token, 0) } == 0
         {
             state.tasks.remove(&token);
@@ -272,6 +274,7 @@ impl Application {
             post: Some(Arc::clone(&post)),
         });
         let raw = Arc::as_ptr(&state) as *mut c_void;
+        // SAFETY: registered class and creation payload match window_proc.
         let hwnd = unsafe {
             CreateWindowExW(
                 0,

@@ -51,14 +51,18 @@ c_functions! {
 }
 
 pub(super) fn get_class(name: &CStr) -> Option<&'static AnyClass> {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
 pub(super) fn get_protocol(name: &CStr) -> Option<&'static AnyProtocol> {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call.
     unsafe { objc_getProtocol(name.as_ptr()) }
 }
 
 pub(super) fn register_selector(name: &CStr) -> Sel {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call;
+    // the runtime copies it and never returns null.
     unsafe { sel_registerName(name.as_ptr()) }
 }
 
@@ -66,6 +70,8 @@ fn runtime_name(name: *const c_char) -> String {
     if name.is_null() {
         return String::new();
     }
+    // SAFETY: the runtime returns a NUL-terminated name that it never frees;
+    // the pointer is not null.
     let name = unsafe { CStr::from_ptr(name) };
     name.to_string_lossy().into_owned()
 }
@@ -79,6 +85,8 @@ pub(super) fn selector_name(selector: Sel) -> String {
 }
 
 pub(super) fn allocate_class(superclass: &AnyClass, name: &CStr) -> Option<&'static AnyClass> {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call;
+    // the runtime copies it.
     unsafe { objc_allocateClassPair(superclass, name.as_ptr(), 0) }
 }
 
@@ -86,12 +94,18 @@ pub(super) fn add_protocol(class: &AnyClass, protocol: &AnyProtocol) -> bool {
     class_addProtocol(class, protocol).get()
 }
 
+/// # Safety
+///
+/// `imp` is an `extern "C"` function whose parameters and return type
+/// match `types`: the receiver, the selector, and then the arguments.
+/// `types` lives as long as the class.
 pub(super) unsafe fn add_method(
     class: &AnyClass,
     name: Sel,
     imp: *const (),
     types: &'static CStr,
 ) -> bool {
+    // SAFETY: the caller guarantees that `imp` matches `types`.
     unsafe { class_addMethod(class, name, imp, types.as_ptr()) }.get()
 }
 
@@ -99,7 +113,12 @@ pub(super) fn register_class(class: &AnyClass) {
     objc_registerClassPair(class);
 }
 
+/// # Safety
+///
+/// `class` is a class pair from [`allocate_class`] that is not registered,
+/// so it has no instances and no subclasses. Nothing uses it afterward.
 pub(super) unsafe fn dispose_class(class: &'static AnyClass) {
+    // SAFETY: the caller guarantees an unused, unregistered class pair.
     unsafe { objc_disposeClassPair(class) };
 }
 
@@ -139,6 +158,8 @@ fn copy_types(types: *const c_char) -> Option<String> {
     if types.is_null() {
         return None;
     }
+    // SAFETY: the runtime keeps method type strings for the life of the
+    // process; the pointer is not null.
     let types = unsafe { CStr::from_ptr(types) };
     Some(types.to_string_lossy().into_owned())
 }

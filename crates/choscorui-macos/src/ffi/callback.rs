@@ -94,6 +94,8 @@ pub(in crate::ffi) fn define(class: ClassDef) -> Result<(), Error> {
         .all(|protocol| runtime::add_protocol(new, protocol))
         && class.methods.iter().all(|method| add_method(new, method));
     if !complete {
+        // SAFETY: `new` is the class pair allocated above. It is not
+        // registered, so it has no instances and no subclasses.
         unsafe { runtime::dispose_class(new) };
         return Err(Error::AppKitUnavailable);
     }
@@ -106,6 +108,8 @@ fn add_method(class: &AnyClass, method: &Method) -> bool {
         return false;
     };
     let types: &'static CStr = Box::leak(types.into_boxed_c_str());
+    // SAFETY: `define_classes!` builds `imp` and `encoding` from one list of
+    // argument and return types, so the trampoline matches `types`.
     unsafe { runtime::add_method(class, Sel::register(method.selector), method.imp, types) }
 }
 
