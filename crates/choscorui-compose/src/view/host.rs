@@ -1,11 +1,12 @@
 use super::View;
 use super::animate::{Tickers, Transaction, Transactions};
 use super::env::{Corner, Elevation, Env, Fill};
+use super::find::MarkPlace;
 use super::fragment::{FragmentId, Fragments};
-use super::layout::ScrollShared;
 use super::lazy::LazyHook;
 use super::present::Anchor;
 use super::scope::{self, Owned};
+use super::scroll::{Scroller, Watched};
 use super::state::{Binding, Live, Memo, State};
 use super::storage::StorageError;
 use super::transition::{Effect, MotionState, Presence};
@@ -125,6 +126,7 @@ pub(crate) struct Access {
     pub relations: Vec<choscorui_core::SemanticRelation>,
     pub role: Option<SemanticRole>,
     pub busy: bool,
+    pub named_by_text: bool,
 }
 
 impl Access {
@@ -159,7 +161,7 @@ pub(crate) struct NodeData {
     pub kind: Option<ControlKind>,
     pub child_align: Option<(ItemAlign, ItemAlign)>,
     pub grid_columns: Option<usize>,
-    pub scroll: Option<Rc<ScrollShared>>,
+    pub scroll_id: Option<u64>,
     pub internal: Option<InternalHandler>,
     pub aspect: Option<f64>,
     pub focus_binding: Option<Binding<bool>>,
@@ -248,10 +250,12 @@ pub(crate) struct Inner {
     pub gestures: super::gesture::Gestures,
     errors: Vec<ViewError>,
     arrange: BTreeSet<NodeId>,
-    pub scrolls: BTreeSet<NodeId>,
+    pub scrolls: BTreeMap<NodeId, Rc<Scroller>>,
+    flex_held: Option<NodeId>,
+    pub watched: BTreeMap<NodeId, Watched>,
     pub aspects: BTreeSet<NodeId>,
     focus: Option<NodeId>,
-    reveal: Option<NodeId>,
+    pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,
@@ -363,62 +367,16 @@ impl Inner {
         for (layer, anchor) in self.anchors.clone() {
             again |= super::present::place_anchored(self, layer, &anchor);
         }
-        if let Some(node) = self.reveal.take() {
-            again |= self.reveal_node(node);
+        if let Some((node, mark)) = self.reveal.take() {
+            let mark = mark.and_then(|mark| mark());
+            again |= self.reveal_node(node, mark);
         }
-        for node in &self.scrolls {
-            if let Some(shared) = self.nodes.get(node).and_then(|data| data.scroll.as_ref()) {
-                shared.offset.set(self.engine.scroll_offset(*node));
-                let bounds = self.tree.bounds(*node).unwrap_or_default();
-                shared
-                    .content
-                    .set(self.engine.content_size(*node).unwrap_or(bounds.size));
-            }
-        }
+        again |= self.settle_scrolls();
         let hooks: Vec<LazyHook> = self.lazies.values().cloned().collect();
         for hook in hooks {
-            again |= hook(self);
+            again |= (hook.update)(self);
         }
         again
-    }
-
-    fn reveal_node(&mut self, node: NodeId) -> bool {
-        let Some(target) = self.tree.bounds(node) else {
-            return false;
-        };
-        let mut moved = false;
-        let mut current = self.tree.parent(node);
-        while let Some(id) = current {
-            if self.scrolls.contains(&id)
-                && let Some(view) = self.tree.bounds(id)
-            {
-                let offset = self.engine.scroll_offset(id);
-                let mut next = offset;
-                if target.min_y() < view.min_y() {
-                    next.y -= view.min_y() - target.min_y();
-                } else if target.max_y() > view.max_y() {
-                    next.y += (target.max_y() - view.max_y()).min(target.min_y() - view.min_y());
-                }
-                let rtl = self
-                    .nodes
-                    .get(&id)
-                    .and_then(|data| data.scroll.as_ref())
-                    .is_some_and(|shared| shared.rtl.get());
-                let sign = if rtl { -1.0 } else { 1.0 };
-                if target.min_x() < view.min_x() {
-                    next.x -= sign * (view.min_x() - target.min_x());
-                } else if target.max_x() > view.max_x() {
-                    next.x +=
-                        sign * (target.max_x() - view.max_x()).min(target.min_x() - view.min_x());
-                }
-                if next != offset {
-                    super::layout::set_scroll(self, id, next);
-                    moved = true;
-                }
-            }
-            current = self.tree.parent(id);
-        }
-        moved
     }
 
     fn sync_focus(&mut self) {
@@ -439,7 +397,7 @@ impl Inner {
         super::tooltip::follow_focus(self, old, focus);
         super::hover_card::follow_focus(self, old, focus);
         if focus.is_some() {
-            self.reveal = focus;
+            self.reveal = focus.map(|focus| (focus, None));
             self.needs_layout = true;
         }
     }
@@ -474,8 +432,10 @@ impl Inner {
 
     pub(crate) fn make_flexible(&mut self, node: NodeId, flex: Flex) {
         let root = self.tree.root();
-        let (mut node, mut flex) = (node, flex);
-        while flex.any() && node != root {
+        let mut next = Some((node, flex));
+        while let Some((node, flex)) = next
+            && node != root
+        {
             let have = self.data(node).flex;
             let added = Flex {
                 wide: flex.wide && !have.wide,
@@ -489,19 +449,35 @@ impl Inner {
                 tall: have.tall || added.tall,
             };
             self.apply_flex(node);
-            let Some(parent) = self.tree.parent(node) else {
-                return;
-            };
-            let style = self.engine.style(parent).cloned().unwrap_or_default();
-            if !matches!(style.kind, LayoutKind::Stack { .. } | LayoutKind::Overlay) {
-                return;
-            }
-            flex = Flex {
-                wide: added.wide && style.width == Length::Auto,
-                tall: added.tall && style.height == Length::Auto,
-            };
-            node = parent;
+            next = self.parent_flex(node, added);
         }
+    }
+
+    pub(crate) fn hold_flex(&mut self, below: Option<NodeId>) -> Option<NodeId> {
+        std::mem::replace(&mut self.flex_held, below)
+    }
+
+    pub(crate) fn spread_flex(&mut self, node: NodeId) {
+        let flex = self.data(node).flex;
+        if let Some((parent, flex)) = self.parent_flex(node, flex) {
+            self.make_flexible(parent, flex);
+        }
+    }
+
+    fn parent_flex(&self, node: NodeId, flex: Flex) -> Option<(NodeId, Flex)> {
+        let parent = self
+            .tree
+            .parent(node)
+            .filter(|parent| self.flex_held != Some(*parent))?;
+        let style = self.engine.style(parent).cloned().unwrap_or_default();
+        let passes = matches!(style.kind, LayoutKind::Stack { .. } | LayoutKind::Overlay);
+        passes.then_some((
+            parent,
+            Flex {
+                wide: flex.wide && style.width == Length::Auto,
+                tall: flex.tall && style.height == Length::Auto,
+            },
+        ))
     }
 
     pub(crate) fn apply_flex(&mut self, node: NodeId) {
@@ -723,6 +699,7 @@ impl Inner {
             self.touched.remove(node);
             self.semantic_dirty.remove(node);
             self.scrolls.remove(node);
+            self.watched.remove(node);
             self.aspects.remove(node);
             self.arrange.remove(node);
             self.anchors.remove(node);
@@ -941,7 +918,9 @@ impl ViewHost {
             gestures: super::gesture::Gestures::default(),
             errors: Vec::new(),
             arrange: BTreeSet::new(),
-            scrolls: BTreeSet::new(),
+            scrolls: BTreeMap::new(),
+            flex_held: None,
+            watched: BTreeMap::new(),
             aspects: BTreeSet::new(),
             focus: None,
             reveal: None,
@@ -1187,6 +1166,16 @@ impl ViewHost {
         if !self.inner.needs_layout {
             return;
         }
+        self.settle_layout();
+        if self.inner.tell_scrolls() {
+            self.flush();
+            if self.inner.needs_layout {
+                self.settle_layout();
+            }
+        }
+    }
+
+    fn settle_layout(&mut self) {
         for _ in 0..LAYOUT_PASSES {
             self.layout_pass();
             let inner = &mut self.inner;
@@ -1341,12 +1330,12 @@ impl ViewHost {
         {
             self.observe_press(position);
         }
-        let used = self.wheel_gesture(event, modifiers)
+        let used = self.wheel_gesture(event, self.modifiers)
             || self
                 .inner
                 .controls
                 .dispatch_pointer_with(&mut self.inner.tree, event, details);
-        self.pointer_gestures(event, modifiers, details.click_count, used);
+        self.pointer_gestures(event, self.modifiers, details.click_count, used);
         self.inner.needs_paint = true;
         self.after_input();
     }
@@ -1590,6 +1579,8 @@ impl ViewHost {
         };
         if all {
             self.inner.semantic_dirty.clear();
+        } else {
+            self.add_nodes_named_by(&mut candidates);
         }
         candidates.retain(|node| self.inner.tree.contains(*node));
         for node in candidates {
@@ -1618,6 +1609,47 @@ impl ViewHost {
             changes.push(change);
         }
         (self.inner.semantics.snapshot(&self.inner.tree), changes)
+    }
+
+    fn add_nodes_named_by(&self, changed: &mut Vec<NodeId>) {
+        let inner = &self.inner;
+        let named = |id: &NodeId| {
+            let data = inner.nodes.get(id);
+            data.is_some_and(|data| data.access.named_by_text)
+        };
+        let owners: Vec<NodeId> = changed
+            .iter()
+            .filter_map(|node| {
+                std::iter::successors(inner.tree.parent(*node), |node| inner.tree.parent(*node))
+                    .find(named)
+            })
+            .collect();
+        for owner in owners {
+            if !changed.contains(&owner) {
+                changed.push(owner);
+            }
+        }
+    }
+
+    fn text_inside(&self, node: NodeId) -> String {
+        let inner = &self.inner;
+        let mut texts = Vec::new();
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            let data = inner.nodes.get(&node);
+            if data.is_some_and(|data| data.access.hidden) {
+                continue;
+            }
+            if data.is_some_and(|data| data.text)
+                && let Some(text) = self.semantic_node(node)
+                && !text.name.is_empty()
+            {
+                texts.push(text.name);
+            }
+            let children = inner.tree.children(node).unwrap_or_default();
+            waiting.extend(children.iter().rev());
+        }
+        texts.join(", ")
     }
 
     fn sync_tooltip_node(&mut self) {
@@ -1666,6 +1698,8 @@ impl ViewHost {
         };
         if let Some(label) = &data.access.label {
             semantic.name.clone_from(label);
+        } else if data.access.named_by_text {
+            semantic.name = self.text_inside(node);
         }
         if let Some(role) = data.access.role {
             semantic.role = role;

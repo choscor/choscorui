@@ -104,6 +104,7 @@ The `parts` table of a style changes one part of a control:
 | `Progress` | `fill` |
 | `Dialog` | `backdrop` |
 | `Tooltip` | `arrow` |
+| `Menu` | `item`, `separator` |
 
 The command `choscorui-run` reads a theme file again when you save it. The app keeps its state. Put the theme in a different file from the main file.
 

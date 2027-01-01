@@ -7,6 +7,7 @@ use choscorui_core::{
 };
 use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 const HIGHLIGHT: f64 = 0.25;
 const LINE_BREAK_WIDTH: f64 = 4.0;
@@ -18,23 +19,38 @@ enum DragUnit {
     Paragraph(Range<usize>),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRow {
+    pub range: Range<usize>,
+    pub rect: Rect,
+    pub rtl: bool,
+    pub offsets: Rc<[f64]>,
+}
+
 #[derive(Clone, Debug)]
 struct SelectableLine {
     graphemes: Range<usize>,
-    offsets: Vec<f64>,
+    offsets: Rc<[f64]>,
+    rect: Rect,
+    rtl: bool,
 }
 
 impl SelectableLine {
-    fn width(&self) -> f64 {
-        self.offsets.last().copied().unwrap_or(0.0)
-    }
-
-    fn offset(&self, caret: usize) -> f64 {
+    fn x(&self, caret: usize) -> f64 {
         let local = caret.clamp(self.graphemes.start, self.graphemes.end) - self.graphemes.start;
-        self.offsets[local]
+        if self.rtl {
+            self.rect.max_x() - self.offsets[local]
+        } else {
+            self.rect.origin.x + self.offsets[local]
+        }
     }
 
-    fn nearest(&self, offset: f64) -> usize {
+    fn nearest(&self, x: f64) -> usize {
+        let offset = if self.rtl {
+            self.rect.max_x() - x
+        } else {
+            x - self.rect.origin.x
+        };
         self.offsets
             .iter()
             .enumerate()
@@ -49,33 +65,17 @@ impl SelectableLine {
 struct Geometry {
     ranges: Vec<Range<usize>>,
     spec: Option<TypeSpec>,
-    bounds: Rect,
-    align: TextAlign,
     rtl: bool,
-    line_height: f64,
     lines: Vec<SelectableLine>,
 }
 
 impl Geometry {
-    fn rect(&self, index: usize) -> Rect {
-        let width = self.lines[index].width();
-        let x = align_x(self.bounds, width, self.align, self.rtl);
-        let y = self.bounds.origin.y + self.line_height * index as f64;
-        Rect::from_xywh(x, y, width, self.line_height)
-    }
-
     fn caret_at(&self, point: Point) -> usize {
-        if self.lines.is_empty() {
-            return 0;
-        }
-        let row = ((point.y - self.bounds.origin.y) / self.line_height).floor();
-        let index = (row.max(0.0) as usize).min(self.lines.len() - 1);
-        let rect = self.rect(index);
-        self.lines[index].nearest(if self.rtl {
-            rect.max_x() - point.x
-        } else {
-            point.x - rect.origin.x
-        })
+        self.lines
+            .iter()
+            .rfind(|line| line.rect.min_y() <= point.y)
+            .or(self.lines.first())
+            .map_or(0, |line| line.nearest(point.x))
     }
 
     fn line_of(&self, caret: usize) -> usize {
@@ -85,15 +85,6 @@ impl Geometry {
             .unwrap_or(0)
     }
 
-    fn caret_x(&self, index: usize, caret: usize) -> f64 {
-        let (rect, offset) = (self.rect(index), self.lines[index].offset(caret));
-        if self.rtl {
-            rect.max_x() - offset
-        } else {
-            rect.origin.x + offset
-        }
-    }
-
     fn vertical(&self, caret: usize, down: bool) -> Option<usize> {
         let index = self.line_of(caret);
         let next = if down {
@@ -101,30 +92,31 @@ impl Geometry {
         } else {
             index.checked_sub(1)?
         };
-        (next < self.lines.len()).then(|| {
-            let y = self.rect(next).center().y;
-            self.caret_at(Point::new(self.caret_x(index, caret), y))
-        })
+        (next < self.lines.len()).then(|| self.lines[next].nearest(self.lines[index].x(caret)))
     }
 
     fn highlights(&self, selection: &Range<usize>) -> Vec<Rect> {
         let mut rects = Vec::new();
-        for (index, line) in self.lines.iter().enumerate() {
+        for line in &self.lines {
             let start = selection.start.max(line.graphemes.start);
             let end = selection.end.min(line.graphemes.end);
             let continues = selection.end > line.graphemes.end;
             if start > end || (start == end && !continues) {
                 continue;
             }
-            let (a, b) = (self.caret_x(index, start), self.caret_x(index, end));
+            let (a, b) = (line.x(start), line.x(end));
             let (mut left, mut right) = (a.min(b), a.max(b));
-            if continues && self.rtl {
+            if continues && line.rtl {
                 left -= LINE_BREAK_WIDTH;
             } else if continues {
                 right += LINE_BREAK_WIDTH;
             }
-            let y = self.rect(index).origin.y;
-            rects.push(Rect::from_xywh(left, y, right - left, self.line_height));
+            rects.push(Rect::from_xywh(
+                left,
+                line.rect.origin.y,
+                right - left,
+                line.rect.size.height,
+            ));
         }
         rects
     }
@@ -173,10 +165,37 @@ impl TextSelection {
             geometry.ranges = ranges.to_vec();
             geometry.spec = Some(*spec);
         }
-        geometry.bounds = cx.bounds;
-        geometry.align = align;
         geometry.rtl = cx.rtl;
-        geometry.line_height = spec.line_height;
+        for (index, line) in geometry.lines.iter_mut().enumerate() {
+            let width = line.offsets.last().copied().unwrap_or(0.0);
+            let x = align_x(cx.bounds, width, align, cx.rtl);
+            let y = cx.bounds.origin.y + spec.line_height * index as f64;
+            line.rect = Rect::from_xywh(x, y, width, spec.line_height);
+            line.rtl = cx.rtl;
+        }
+        self.show(cx, &geometry);
+    }
+
+    pub fn paint_rows(&self, cx: &mut PaintContext<'_>, rows: &[TextRow]) {
+        let mut geometry = self.geometry.borrow_mut();
+        geometry.rtl = cx.rtl;
+        geometry.lines = rows
+            .iter()
+            .filter_map(|row| {
+                let start = self.buffer.byte_to_grapheme(row.range.start)?;
+                let end = start + row.offsets.len().checked_sub(1)?;
+                Some(SelectableLine {
+                    graphemes: start..end,
+                    offsets: row.offsets.clone(),
+                    rect: row.rect,
+                    rtl: row.rtl,
+                })
+            })
+            .collect();
+        self.show(cx, &geometry);
+    }
+
+    fn show(&self, cx: &mut PaintContext<'_>, geometry: &Geometry) {
         cx.cursor(cx.bounds, Cursor::Text);
         if cx.state.focused() {
             let color = cx.tokens.color(ColorRole::Primary).with_alpha(HIGHLIGHT);
@@ -194,13 +213,15 @@ impl TextSelection {
     ) -> Option<SelectableLine> {
         let text = self.buffer.as_str().get(range.clone())?;
         let start = self.buffer.byte_to_grapheme(range.start)?;
-        let offsets: Vec<f64> = grapheme_boundaries(text)
+        let offsets: Rc<[f64]> = grapheme_boundaries(text)
             .into_iter()
             .map(|end| cx.text.width(&text[..end], spec))
             .collect();
         Some(SelectableLine {
             graphemes: start..start + offsets.len() - 1,
             offsets,
+            rect: Rect::default(),
+            rtl: false,
         })
     }
 

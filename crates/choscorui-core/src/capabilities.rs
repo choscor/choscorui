@@ -67,6 +67,7 @@ pub struct BackendCapabilities {
     pub gpu_painting: Support,
     pub keyboard: KeyConvention,
     pub app_icon: Support,
+    pub spelling: Support,
     pub window_styles: Support,
 }
 
@@ -91,6 +92,7 @@ impl BackendCapabilities {
             gpu_painting: Support::Unsupported,
             keyboard: KeyConvention::Pc,
             app_icon: Support::Unsupported,
+            spelling: Support::Unsupported,
             window_styles: Support::Unsupported,
         }
     }

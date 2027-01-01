@@ -1,6 +1,6 @@
 use crate::harness::{Folder, PRELUDE, open, run};
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::{Color, Point, PointerEvent};
+use choscorui::core::{Color, DisplayCommand, Point, PointerEvent, SemanticAction};
 
 const DANGER: Color = Color::rgb8(0xdd, 0x33, 0x33);
 const HOVER: Color = Color::rgb8(0x11, 0x22, 0x33);
@@ -370,4 +370,28 @@ fn a_tooltip_with_an_extreme_corner_still_shows() {
         app.ui.update();
     }
     assert!(paints(&mut app, DANGER));
+}
+
+#[test]
+fn the_edit_menu_of_a_text_field_stands_on_a_solid_panel_that_a_theme_can_change() {
+    let menu = |theme: &str| {
+        let mut app = sample("ui.TextField(\"City\", ui.state(\"Hue\"))", theme);
+        let field = app.node("City");
+        assert!(app.host().perform(field, SemanticAction::ShowMenu, None));
+        app.host().advance(1.0);
+        app.ui.update();
+        app
+    };
+    let solid = |app: &mut crate::harness::Running, color: Color| {
+        app.paint().iter().any(|command| {
+            matches!(command, DisplayCommand::FillRect { rect, color: fill }
+                if *fill == color && rect.size.width >= 100.0 && rect.size.height >= 60.0)
+        })
+    };
+    assert!(solid(&mut menu("{}"), Color::WHITE));
+    let mut own = menu(
+        "{ styles = { Menu = { background = \"#112233\", parts = { item = { foreground = \"#DD3333\" } } } } }",
+    );
+    assert!(solid(&mut own, HOVER));
+    assert!(paints(&mut own, DANGER));
 }

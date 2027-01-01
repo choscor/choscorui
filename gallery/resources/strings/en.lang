@@ -57,6 +57,9 @@ page.toggle-group = Toggle group
 page.kbd = Keyboard key
 page.media = Images and selectable text
 page.gestures = Gestures
+page.scrolling = Scrolling
+page.row-list = Row list
+page.markdown = Markdown and find
 page.motion = Motion
 page.window = Window and Dock
 page.select = Select
@@ -1245,3 +1248,17 @@ media.fit = Contain, cover, and stretch
 media.select = Drag over the text, then copy it
 media.landscape = A lake between hills
 media.paragraph = People can select this text by character, by word with a double click, or by paragraph with a triple click. Shift and the arrow keys extend the selection.
+
+scrolling.position = Read and move the position
+scrolling.pages = Stop at each page
+scrolling.row = Row {index}
+scrolling.top = Top
+scrolling.end = End
+scrolling.progress = {percent}% scrolled
+
+rows.name = Rows
+rows.move = Select rows, drag them to move them, or press Delete
+rows.chosen = Selected rows: {count}
+
+markdown.document = Document
+markdown.find = Find in this document

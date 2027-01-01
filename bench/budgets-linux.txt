@@ -30,4 +30,4 @@ semantics.canvas_errors <= 0
 
 windows.leaked_native_windows <= 0
 
-size.choscorui-gallery_mib <= 5.93
+size.choscorui-gallery_mib <= 6.23

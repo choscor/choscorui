@@ -1,10 +1,11 @@
 use choscorui_compose::Runtime;
-use choscorui_compose::view::{Cx, Env, Input, Text, VStack, View, ViewExt, ViewHost};
+use choscorui_compose::view::{Cx, Env, Input, RowList, Text, VStack, View, ViewExt, ViewHost};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
-    Catalog, DesignTokens, Key, KeyConvention, KeyEvent, Locale, SemanticAction, Size,
+    Catalog, DesignTokens, Key, KeyConvention, KeyEvent, Locale, NodeId, PointerButton,
+    PointerEvent, SemanticAction, Size,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 const CTRL: ShortcutModifiers = ShortcutModifiers {
@@ -104,4 +105,57 @@ fn an_input_view_follows_the_pc_editing_keys() {
     assert_eq!(value(&mut host), "hello big world");
     chord(&mut host, CTRL, Key::Character('y'));
     assert_eq!(value(&mut host), ">hello big world");
+}
+
+fn click(host: &mut ViewHost, node: NodeId, modifiers: ShortcutModifiers) {
+    let position = host.tree().window_bounds(node).unwrap().center();
+    let button = PointerButton::Primary;
+    host.pointer(PointerEvent::Down { position, button }, modifiers);
+    host.pointer(PointerEvent::Up { position, button }, modifiers);
+    host.layout();
+}
+
+#[test]
+fn a_tap_with_ctrl_reports_the_command_modifier_on_pc() {
+    let seen = Rc::new(Cell::new(None));
+    let tapped = seen.clone();
+    let card = Text::new("Card").on_tap(move |tap| tapped.set(Some(tap.modifiers)));
+    let mut pc = host(card, Some(KeyConvention::Pc));
+    let card = pc.find("Card").unwrap();
+    click(&mut pc, card, CTRL);
+    assert_eq!(seen.get(), Some(COMMAND));
+}
+
+#[test]
+fn ctrl_click_adds_a_row_to_the_selection_on_pc() {
+    struct Rows(Rc<RefCell<Vec<u32>>>);
+
+    impl View for Rows {
+        fn body(&self, cx: &mut Cx) -> impl View {
+            let rows = cx.state(vec![1_u32, 2, 3]);
+            let chosen = cx.state(Vec::new());
+            let seen = self.0.clone();
+            cx.effect(move || *seen.borrow_mut() = chosen.get());
+            RowList::new(
+                rows,
+                |row: &u32| *row,
+                20.0,
+                |row: &u32| Text::new(format!("Row {row}")),
+            )
+            .selection(chosen.binding())
+        }
+    }
+
+    let chosen = Rc::new(RefCell::new(Vec::new()));
+    let mut pc = host(Rows(chosen.clone()), Some(KeyConvention::Pc));
+    let steps: [(&str, ShortcutModifiers, &[u32]); 3] = [
+        ("Row 1", ShortcutModifiers::default(), &[1]),
+        ("Row 3", CTRL, &[1, 3]),
+        ("Row 2", COMMAND, &[2]),
+    ];
+    for (row, modifiers, expected) in steps {
+        let row = pc.find(row).unwrap();
+        click(&mut pc, row, modifiers);
+        assert_eq!(*chosen.borrow(), expected);
+    }
 }

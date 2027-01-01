@@ -56,6 +56,9 @@ page.toggle-group = Nhóm nút bật tắt
 page.kbd = Phím bàn phím
 page.media = Hình ảnh và văn bản chọn được
 page.gestures = Cử chỉ
+page.scrolling = Cuộn
+page.row-list = Danh sách hàng
+page.markdown = Markdown và tìm kiếm
 page.motion = Chuyển động
 page.window = Cửa sổ và Dock
 page.select = Hộp chọn
@@ -1239,3 +1242,17 @@ media.fit = Vừa khung, phủ kín và kéo giãn
 media.select = Kéo qua văn bản rồi sao chép
 media.landscape = Hồ nước giữa những ngọn đồi
 media.paragraph = Bạn có thể chọn văn bản này theo ký tự, theo từ bằng nhấp đúp, hoặc theo đoạn bằng nhấp ba lần. Phím Shift và các phím mũi tên mở rộng vùng chọn.
+
+scrolling.position = Đọc và đổi vị trí cuộn
+scrolling.pages = Dừng ở từng trang
+scrolling.row = Hàng {index}
+scrolling.top = Đầu
+scrolling.end = Cuối
+scrolling.progress = Đã cuộn {percent}%
+
+rows.name = Các hàng
+rows.move = Chọn hàng, kéo để di chuyển hoặc nhấn Delete
+rows.chosen = Số hàng đã chọn: {count}
+
+markdown.document = Tài liệu
+markdown.find = Tìm trong tài liệu này

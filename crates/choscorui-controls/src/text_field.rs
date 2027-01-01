@@ -923,6 +923,10 @@ impl TextField {
         self.state_for(host.focused()).with(host)
     }
 
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub(crate) fn hosted_semantics(&self, strings: &Localizer) -> SemanticNode {
         self.semantics_for(false, strings).shared()
     }

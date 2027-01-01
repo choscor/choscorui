@@ -349,7 +349,10 @@ fn removed_node_rejects_edits_and_read_only_blocks_changes() {
     let semantics = editor.semantics();
     assert!(semantics.state.read_only);
     assert!(semantics.text.unwrap().multiline);
-    assert_eq!(semantics.actions, vec![SemanticAction::Focus]);
+    assert_eq!(
+        semantics.actions,
+        [SemanticAction::Focus, SemanticAction::ShowMenu]
+    );
 }
 
 #[test]

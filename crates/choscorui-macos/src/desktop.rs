@@ -350,6 +350,7 @@ pub fn capabilities() -> choscorui_core::BackendCapabilities {
         Conditional(Condition::AppBundle)
     };
     capabilities.app_icon = Supported;
+    capabilities.spelling = Supported;
     capabilities.window_styles = Supported;
     capabilities.open_urls = Supported;
     capabilities.system_appearance = Supported;

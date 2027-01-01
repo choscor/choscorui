@@ -1,8 +1,8 @@
 use super::appkit::{NSApplication, NSButton, NSControl, NSEvent, NSImage, NSResponder};
 use super::appkit::{NSScreen, NSView, NSWindow};
 use super::class::{Obj, Sel, objc_class};
-use super::foundation::{NSObject, NSString, NsUrl};
-use super::geometry::{NSPoint, NSRect, NSSize};
+use super::foundation::{NSArray, NSObject, NSString, NsUrl};
+use super::geometry::{NSPoint, NSRange, NSRect, NSSize};
 use super::msg::{Autoreleased, messages};
 use super::sdk::{c_functions, sdk_const};
 
@@ -10,6 +10,7 @@ objc_class!(NSColor: NSObject);
 objc_class!(NSDockTile: NSObject);
 objc_class!(NSImageView: NSControl: NSView: NSResponder: NSObject);
 objc_class!(NSProgressIndicator: NSView: NSResponder: NSObject);
+objc_class!(NSSpellChecker: NSObject);
 objc_class!(NSVisualEffectView: NSView: NSResponder: NSObject);
 
 sdk_const! {
@@ -134,6 +135,15 @@ messages! {
         (bool) -> ();
     pub(crate) SET_MAX_VALUE: instance NSProgressIndicator, c"setMaxValue:", (f64) -> ();
     pub(crate) SET_DOUBLE_VALUE: instance NSProgressIndicator, c"setDoubleValue:", (f64) -> ();
+
+    pub(crate) SPELL_CHECKER: class NSSpellChecker, c"sharedSpellChecker",
+        () -> Autoreleased<NSSpellChecker>;
+    pub(crate) CHECK_SPELLING: instance NSSpellChecker, c"checkSpellingOfString:startingAt:",
+        (&Obj<NSString>, isize) -> NSRange;
+    pub(crate) SPELLING_GUESSES: instance NSSpellChecker,
+        c"guessesForWordRange:inString:language:inSpellDocumentWithTag:",
+        (NSRange, &Obj<NSString>, Option<&Obj<NSString>>, isize) -> Autoreleased<NSArray>;
+    pub(crate) LEARN_WORD: instance NSSpellChecker, c"learnWord:", (&Obj<NSString>) -> ();
 
     pub(crate) SET_IMAGE: instance NSButton, c"setImage:", (Option<&Obj<NSImage>>) -> ();
     pub(crate) SET_IMAGE_POSITION: instance NSButton, c"setImagePosition:", (usize) -> ();
