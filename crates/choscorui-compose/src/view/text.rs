@@ -5,7 +5,7 @@ use super::modifier::update_style;
 use super::state::{IntoLive, Live, State};
 use choscorui_controls::{
     ControlContext, ControlEvent, CustomControl, MeasureContext, PaintContext, TextAlign, TextLine,
-    TextMeasure, TextOverflow, draw_text,
+    TextMeasure, TextOverflow, TextSelection, draw_text,
 };
 use choscorui_core::{
     Color, ColorRole, DesignTokens, Dirty, EventReply, FontWeight, Measured, Rect, SemanticNode,
@@ -13,6 +13,7 @@ use choscorui_core::{
 };
 use std::cell::RefCell;
 use std::fmt::Display;
+use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -196,40 +197,55 @@ impl TextData {
     }
 }
 
-pub(super) fn wrap_lines(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) -> Vec<String> {
+fn wrap_ranges(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
+    let mut at = 0;
     for paragraph in text.split('\n') {
-        let mut line = String::new();
+        let mut line = at..at;
         for word in paragraph.split(' ') {
-            let candidate = if line.is_empty() {
-                word.to_owned()
+            let end = at + word.len();
+            if line.is_empty() || measure(&text[line.start..end]) > width {
+                if !line.is_empty() {
+                    lines.push(line);
+                }
+                line = at..end;
             } else {
-                format!("{line} {word}")
-            };
-            if line.is_empty() || measure(&candidate) <= width {
-                line = candidate;
-            } else {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_owned();
+                line.end = end;
             }
+            at = end + 1;
         }
         lines.push(line);
     }
     lines
 }
 
+pub(super) fn wrap_lines(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) -> Vec<String> {
+    wrap_ranges(text, width, measure)
+        .into_iter()
+        .map(|line| text[line].to_owned())
+        .collect()
+}
+
 struct TextLeaf {
     data: Rc<RefCell<TextData>>,
+    selection: Option<TextSelection>,
 }
 
 impl TextLeaf {
-    fn lines(&self, spec: &TypeSpec, width: f64, measure: &dyn TextMeasure) -> Vec<String> {
+    fn lines(&self, spec: &TypeSpec, width: f64, measure: &dyn TextMeasure) -> Vec<Range<usize>> {
         let data = self.data.borrow();
         if data.wrap && width.is_finite() && measure.width(&data.content, spec) > width {
-            wrap_lines(&data.content, width, &|line| measure.width(line, spec))
-        } else {
-            data.content.split('\n').map(str::to_owned).collect()
+            return wrap_ranges(&data.content, width, &|line| measure.width(line, spec));
         }
+        let mut start = 0;
+        data.content
+            .split('\n')
+            .map(|line| {
+                let range = start..start + line.len();
+                start = range.end + 1;
+                range
+            })
+            .collect()
     }
 }
 
@@ -237,9 +253,10 @@ impl CustomControl for TextLeaf {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let spec = self.data.borrow().spec(cx.tokens);
         let lines = self.lines(&spec, cx.constraints.max.width, cx.text);
+        let content = &self.data.borrow().content;
         let width = lines
             .iter()
-            .map(|line| cx.text.width(line, &spec))
+            .map(|line| cx.text.width(&content[line.clone()], &spec))
             .fold(0.0, f64::max);
         let count = lines.len().max(1) as f64;
         Measured {
@@ -248,8 +265,17 @@ impl CustomControl for TextLeaf {
         }
     }
 
-    fn event(&mut self, _cx: &mut ControlContext<'_>, _event: &ControlEvent) -> EventReply {
-        EventReply::Continue
+    fn arrange(&mut self, _cx: &MeasureContext<'_>, _bounds: Rect) {
+        if let Some(selection) = &mut self.selection {
+            selection.set_text(&self.data.borrow().content);
+        }
+    }
+
+    fn event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
+        match &mut self.selection {
+            Some(selection) => selection.event(cx, event),
+            None => EventReply::Continue,
+        }
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
@@ -259,6 +285,10 @@ impl CustomControl for TextLeaf {
         };
         let bounds = cx.bounds;
         let lines = self.lines(&spec, bounds.size.width + 0.5, cx.text);
+        if let Some(selection) = &self.selection {
+            selection.paint(cx, &lines, &spec, align);
+        }
+        let content = &self.data.borrow().content;
         for (index, line) in lines.iter().enumerate() {
             let rect = Rect::from_xywh(
                 bounds.origin.x,
@@ -267,7 +297,7 @@ impl CustomControl for TextLeaf {
                 spec.line_height,
             );
             let line = TextLine {
-                text: line,
+                text: &content[line.clone()],
                 spec,
                 color,
                 align,
@@ -294,6 +324,10 @@ impl CustomControl for TextLeaf {
     }
 
     fn focusable(&self) -> bool {
+        self.selection.is_some()
+    }
+
+    fn tab_stop(&self) -> bool {
         false
     }
 }
@@ -310,7 +344,10 @@ impl View for Text {
             align: self.align,
             wrap: self.wrap,
         }));
-        let node = cx.control(Box::new(TextLeaf { data: data.clone() }));
+        let node = cx.control(Box::new(TextLeaf {
+            data: data.clone(),
+            selection: env.text_env().selectable.then(TextSelection::new),
+        }));
         cx.inner.data(node).text = true;
         if self.wrap {
             update_style(cx.inner, node, |style| style.shrink = true);

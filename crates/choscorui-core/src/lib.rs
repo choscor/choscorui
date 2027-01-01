@@ -341,6 +341,7 @@ struct Node {
     children: Vec<NodeId>,
     dirty: Dirty,
     focusable: bool,
+    tab_stop: bool,
     visible: bool,
     hit_testable: bool,
     revision: u64,
@@ -374,6 +375,7 @@ impl Tree {
                 children: Vec::new(),
                 dirty: Dirty(Dirty::LAYOUT.0 | Dirty::PAINT.0 | Dirty::SEMANTICS.0),
                 focusable: false,
+                tab_stop: true,
                 visible: true,
                 hit_testable: true,
                 revision: 0,
@@ -486,6 +488,7 @@ impl Tree {
                 children: Vec::new(),
                 dirty: Dirty(Dirty::LAYOUT.0 | Dirty::PAINT.0 | Dirty::SEMANTICS.0),
                 focusable: false,
+                tab_stop: true,
                 visible: true,
                 hit_testable: true,
                 revision: 0,
@@ -705,6 +708,14 @@ impl Tree {
         Ok(())
     }
 
+    pub fn set_tab_stop(&mut self, id: NodeId, tab_stop: bool) -> Result<(), TreeError> {
+        self.nodes
+            .get_mut(&id)
+            .ok_or(TreeError::MissingNode)?
+            .tab_stop = tab_stop;
+        Ok(())
+    }
+
     pub fn focus_next(&mut self, reverse: bool) -> Option<NodeId> {
         self.focus_next_within(self.root, reverse)
     }
@@ -721,7 +732,7 @@ impl Tree {
             if !node.visible {
                 continue;
             }
-            if node.focusable {
+            if node.focusable && (node.tab_stop || self.focus == Some(id)) {
                 order.push(id);
             }
             pending.extend(node.children.iter().rev().copied());

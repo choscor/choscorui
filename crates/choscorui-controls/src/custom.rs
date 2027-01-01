@@ -278,6 +278,10 @@ pub trait CustomControl {
         true
     }
 
+    fn tab_stop(&self) -> bool {
+        true
+    }
+
     fn window_shortcuts(&self) -> &[Shortcut] {
         &[]
     }
@@ -383,6 +387,7 @@ impl ControlHost {
     ) -> Result<NodeId, TreeError> {
         let node = tree.attach(parent, Rect::default())?;
         tree.set_focusable(node, control.focusable())?;
+        tree.set_tab_stop(node, control.tab_stop())?;
         tree.invalidate(node, Dirty::LAYOUT)?;
         tree.invalidate(node, Dirty::SEMANTICS)?;
         self.controls.insert(node, control);
@@ -413,6 +418,7 @@ impl ControlHost {
         let enabled = !self.disabled.contains(&node);
         control.set_enabled(enabled);
         tree.set_focusable(node, enabled && control.focusable())?;
+        tree.set_tab_stop(node, control.tab_stop())?;
         self.controls.insert(node, control);
         self.unarranged.insert(node);
         Self::mark(tree, node);

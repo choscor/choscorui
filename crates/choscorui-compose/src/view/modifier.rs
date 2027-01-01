@@ -200,6 +200,7 @@ pub(crate) enum Modifier {
     TextStyle(Live<TextPreset>),
     Weight(Live<FontWeight>),
     Tracking(Live<Tracking>),
+    TextSelection(bool),
     Theme(Live<(BaseColor, ColorScheme)>),
     Scheme(Live<ColorScheme>),
     Token(ColorRole, Live<Fill>),
@@ -237,6 +238,7 @@ impl Modifier {
                 | Self::TextStyle(_)
                 | Self::Weight(_)
                 | Self::Tracking(_)
+                | Self::TextSelection(_)
                 | Self::Variant(_)
                 | Self::Size(_)
                 | Self::Disabled(_)
@@ -329,6 +331,7 @@ modifiers! {
     fn text_style<M>(preset: impl IntoLive<TextPreset, M>) => Modifier::TextStyle(preset.into_live());
     fn font_weight<M>(weight: impl IntoLive<FontWeight, M>) => Modifier::Weight(weight.into_live());
     fn tracking<M>(tracking: impl IntoLive<Tracking, M>) => Modifier::Tracking(tracking.into_live());
+    fn text_selection(enabled: bool) => Modifier::TextSelection(enabled);
     fn tint<M>(fill: impl IntoLive<Fill, M>) => Modifier::Token(ColorRole::Primary, fill.into_live());
     fn theme<M>(theme: impl IntoLive<(BaseColor, ColorScheme), M>) => Modifier::Theme(theme.into_live());
     fn color_scheme<M>(scheme: impl IntoLive<ColorScheme, M>) => Modifier::Scheme(scheme.into_live());
@@ -592,6 +595,7 @@ fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
             Modifier::TextStyle(preset) => env.text.preset = Some(preset.clone()),
             Modifier::Weight(weight) => env.text.weight = Some(weight.clone()),
             Modifier::Tracking(tracking) => env.text.tracking = Some(tracking.clone()),
+            Modifier::TextSelection(enabled) => env.text.selectable = *enabled,
             Modifier::Variant(variant) => env.button_variant = Some(variant.clone()),
             Modifier::Size(size) => env.control_size = Some(size.clone()),
             Modifier::Disabled(disabled) => {

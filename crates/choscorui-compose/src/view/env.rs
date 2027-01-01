@@ -145,6 +145,7 @@ pub struct TextEnv {
     pub weight: Option<Live<FontWeight>>,
     pub tracking: Option<Live<Tracking>>,
     pub foreground: Option<Live<Fill>>,
+    pub selectable: bool,
 }
 
 #[derive(Clone)]
