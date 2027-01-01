@@ -22,6 +22,7 @@ objc_class!(AVPlayerView: NSView: NSResponder: NSObject);
 
 ffi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    #[repr(packed(4))]
     pub(crate) struct CMTime = CMTime {
         value: i64,
         timescale: i32,
