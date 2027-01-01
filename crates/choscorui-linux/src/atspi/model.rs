@@ -1,6 +1,7 @@
-use super::tree::{Node, WindowTree};
 use crate::native::{Surface, WindowShared};
-use choscorui_core::{NodeId, Point, Rect, SemanticAction};
+use choscorui_core::{
+    AccessibleNode, AccessibleRequest, AccessibleTree, Point, Rect, SemanticAction,
+};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -8,14 +9,6 @@ pub const PATH_PREFIX: &str = "/org/a11y/atspi/accessible/";
 pub const ROOT_PATH: &str = "/org/a11y/atspi/accessible/root";
 pub const NULL_PATH: &str = "/org/a11y/atspi/null";
 pub const CACHE_PATH: &str = "/org/a11y/atspi/cache";
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AccessibilityActionRequest {
-    pub node: NodeId,
-    pub part: Option<u64>,
-    pub action: SemanticAction,
-    pub value: Option<String>,
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
@@ -52,10 +45,10 @@ impl Target {
 }
 
 pub struct WindowModel {
-    pub tree: WindowTree,
+    pub tree: AccessibleTree,
     shared: Rc<WindowShared>,
     surface: Rc<dyn Surface>,
-    pub actions: Vec<AccessibilityActionRequest>,
+    pub actions: Vec<AccessibleRequest>,
     pub title: String,
 }
 
@@ -63,7 +56,7 @@ impl WindowModel {
     pub fn new(shared: Rc<WindowShared>, surface: Rc<dyn Surface>) -> Self {
         let title = shared.title.borrow().clone();
         Self {
-            tree: WindowTree::default(),
+            tree: AccessibleTree::default(),
             shared,
             surface,
             actions: Vec::new(),
@@ -94,23 +87,15 @@ impl WindowModel {
     }
 
     pub fn request(&mut self, node: u64, action: SemanticAction, value: Option<String>) -> bool {
-        let Some(node) = self.tree.nodes.get(&node) else {
+        let Some(request) = self.tree.request(node, action, value) else {
             return false;
         };
-        if !node.entry.node.actions.contains(&action) {
-            return false;
-        }
-        self.actions.push(AccessibilityActionRequest {
-            node: node.entry.id,
-            part: node.entry.part,
-            action,
-            value,
-        });
+        self.actions.push(request);
         true
     }
 
-    pub fn node(&self, node: u64) -> Option<&Node> {
-        self.tree.nodes.get(&node)
+    pub fn node(&self, node: u64) -> Option<&AccessibleNode> {
+        self.tree.node(node)
     }
 }
 

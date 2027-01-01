@@ -1,5 +1,6 @@
 use super::taskbar::Taskbar;
 use super::types::Error;
+use crate::ffi::com::Apartment;
 use crate::ffi::fiber::{self, Coroutine};
 use crate::ffi::system::PreciseTimer;
 use crate::ffi::window::{
@@ -25,6 +26,7 @@ pub(super) struct Pump {
     modal: Cell<u32>,
     dragging: Cell<bool>,
     closing: Cell<bool>,
+    _apartment: Apartment,
 }
 
 struct Wakes(Weak<Pump>);
@@ -52,6 +54,7 @@ impl WakeHandle {
 
 impl Pump {
     pub(super) fn new() -> Result<Rc<Self>, Error> {
+        let apartment = Apartment::enter();
         let pump = Rc::new(Self {
             taskbar: Taskbar::new(),
             timer: PreciseTimer::new().ok_or(Error::Window("a timer"))?,
@@ -62,6 +65,7 @@ impl Pump {
             modal: Cell::new(0),
             dragging: Cell::new(false),
             closing: Cell::new(false),
+            _apartment: apartment,
         });
         let window = create_message_window(Rc::new(Wakes(Rc::downgrade(&pump))))
             .ok_or(Error::Window("the message window"))?;

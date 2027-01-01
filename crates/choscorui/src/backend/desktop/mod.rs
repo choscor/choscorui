@@ -12,9 +12,9 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, DragRequest, Frame, VStack, ViewExt, ViewHost};
 use choscorui_controls::ShortcutModifiers;
 use choscorui_core::{
-    AnnouncementPriority, ColorScheme, CompositionEvent, CursorShape, DisplayList, DragFormat,
-    DragOperation, DragOperations, MenuCommandId, NativeFrame, Point, PointerEvent, SemanticChange,
-    SemanticEntry, Size, WindowCommand, WindowGeometry, WindowState,
+    AccessibleRequest, AnnouncementPriority, ColorScheme, CompositionEvent, CursorShape,
+    DisplayList, DragFormat, DragOperation, DragOperations, MenuCommandId, NativeFrame, Point,
+    PointerEvent, SemanticChange, SemanticEntry, Size, WindowCommand, WindowGeometry, WindowState,
 };
 use menus::{MenuBar, Menus};
 use std::rc::Rc;
@@ -126,6 +126,15 @@ pub(crate) trait Accessible {
     fn perform_actions(&self, host: &mut ViewHost);
     fn announce(&self, text: &str, priority: AnnouncementPriority);
     fn publish(&self, snapshot: &[SemanticEntry]);
+}
+
+pub(super) fn perform(requests: Vec<AccessibleRequest>, host: &mut ViewHost) {
+    for request in requests {
+        match request.part {
+            Some(part) => host.perform_part(request.node, part, request.action),
+            None => host.perform(request.node, request.action, request.value.as_deref()),
+        };
+    }
 }
 
 pub(crate) type AddAccessible = dyn Fn(&Window) -> Box<dyn Accessible>;

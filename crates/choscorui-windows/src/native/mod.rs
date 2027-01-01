@@ -21,7 +21,7 @@ pub use types::{Error, Painter};
 pub use window::Window;
 
 use crate::ffi::window::{active_window, callback_panics};
-use crate::ffi::{com, display, input};
+use crate::ffi::{display, input};
 use crate::imaging::image_codecs_support;
 use crate::paint::Renderer;
 use choscorui_core::{
@@ -33,7 +33,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use window::WindowShared;
+pub(crate) use window::WindowShared;
 
 pub(super) fn points(rect: crate::ffi::window::RECT, scale: f64) -> Rect {
     Rect::new(
@@ -61,7 +61,6 @@ impl Application {
     pub fn new() -> Result<Self, Error> {
         static SCALES: OnceLock<()> = OnceLock::new();
         SCALES.get_or_init(display::use_monitor_scales);
-        com::enter();
         let pump = Pump::new()?;
         let waker = pump.waker();
         Ok(Self {

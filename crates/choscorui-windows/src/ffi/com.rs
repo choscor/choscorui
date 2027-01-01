@@ -1,7 +1,9 @@
 use super::macros::functions;
 use std::ffi::c_void;
 use std::fmt;
+use std::marker::PhantomData;
 use std::ptr::NonNull;
+use std::sync::Once;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -141,19 +143,44 @@ impl Drop for Unknown {
 
 functions! {
     link "ole32" {
+        fn CoIncrementMTAUsage(pCookie: *mut *mut c_void) -> HResult;
         fn OleInitialize(pvReserved: *mut c_void) -> HResult;
+        fn OleUninitialize();
     }
 }
 
-pub(crate) fn enter() {
-    thread_local! {
-        static ENTERED: HResult = {
-            // SAFETY: the argument is always null. Each thread enters once and
-            // stays entered, because its objects can live until it ends.
-            unsafe { OleInitialize(std::ptr::null_mut()) }
-        };
+pub(super) fn permit_objects() {
+    static SHARED: Once = Once::new();
+    SHARED.call_once(|| {
+        let mut cookie = std::ptr::null_mut();
+        // SAFETY: the cookie is valid storage.
+        unsafe { CoIncrementMTAUsage(&raw mut cookie) };
+    });
+}
+
+pub(crate) struct Apartment {
+    entered: bool,
+    thread: PhantomData<*const ()>,
+}
+
+impl Apartment {
+    pub(crate) fn enter() -> Self {
+        // SAFETY: the argument is always null.
+        let entered = unsafe { OleInitialize(std::ptr::null_mut()) }.ok().is_ok();
+        Self {
+            entered,
+            thread: PhantomData,
+        }
     }
-    ENTERED.with(|_| ());
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.entered {
+            // SAFETY: this value entered the apartment on the same thread.
+            unsafe { OleUninitialize() };
+        }
+    }
 }
 
 pub(crate) trait Interface: Sized {

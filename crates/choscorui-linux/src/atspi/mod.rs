@@ -2,14 +2,13 @@ mod handler;
 mod interfaces;
 mod model;
 mod roles;
-mod text;
 mod tree;
-
-pub use model::AccessibilityActionRequest;
 
 use crate::dbus::{self, Connection, Export, Message, Value};
 use crate::native::Window;
-use choscorui_core::{AnnouncementPriority, SemanticEntry, Support};
+use choscorui_core::{
+    AccessibleRequest, AnnouncementPriority, SemanticEntry, Support, semantic_text as text,
+};
 use model::{Model, ROOT_PATH, Target, WindowModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -246,7 +245,8 @@ impl AccessibleWindow {
             let title = window.current_title();
             let renamed = (title != window.title).then(|| title.clone());
             window.title = title;
-            (window.tree.reconcile(snapshot), renamed)
+            let changes = window.tree.reconcile(snapshot);
+            (tree::events(&window.tree, changes), renamed)
         };
         let window = Target::Window(self.id);
         if let Some(title) = title {
@@ -384,7 +384,7 @@ impl AccessibleWindow {
         );
     }
 
-    pub fn take_actions(&self) -> Vec<AccessibilityActionRequest> {
+    pub fn take_requests(&self) -> Vec<AccessibleRequest> {
         self.bridge
             .model
             .borrow_mut()

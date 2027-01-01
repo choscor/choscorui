@@ -116,6 +116,18 @@ const PRELUDE: &str = r#"
 extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void);
 extern "C" HRESULT WINAPI SHDoDragDrop(HWND, IDataObject *, IDropSource *, DWORD, DWORD *);
 
+extern "C" BOOL WINAPI UiaClientsAreListening(void);
+#ifndef UIA_IsReadOnlyAttributeId
+static const long UIA_IsReadOnlyAttributeId = 40015;
+#endif
+#ifndef __IRawElementProviderSimple2_INTERFACE_DEFINED__
+struct IRawElementProviderSimple2 : IRawElementProviderSimple {
+    virtual HRESULT STDMETHODCALLTYPE ShowContextMenu() = 0;
+};
+__CRT_UUID_DECL(IRawElementProviderSimple2, 0xa0a839a9, 0x8da1, 0x4a82, 0x80, 0x6a, 0x8e, 0x0d,
+    0x44, 0xe7, 0x9f, 0x56)
+#endif
+
 template <class T, class = void> struct pointee { static constexpr size_t size = 0; };
 template <class T> struct pointee<T, std::void_t<decltype(sizeof(T))>> {
     static constexpr size_t size = std::is_function<T>::value ? 0 : sizeof(T);

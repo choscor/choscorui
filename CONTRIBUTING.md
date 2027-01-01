@@ -120,6 +120,8 @@ For changes to `choscorui-windows`, to the facade, or to the controls, also run 
 
 The binding check compiles C++ code against the Windows headers, so it needs MinGW-w64 `g++` on the path. To use a compiler that is not on the path, set `CHOSCORUI_WINDOWS_CXX`.
 
+In [accessibility_smoke.rs](crates/choscorui-windows/tests/accessibility_smoke.rs), Windows PowerShell compiles and starts a client of UI Automation. The client is a separate process that reads and controls a test window.
+
 ### Formal verification
 
 For changes to `choscorui-core`, `choscorui-compose`, the Metal code of `choscorui-macos`, or `verification/`, also run the formal checks:
@@ -320,7 +322,7 @@ Use these rules:
 The unit tests and the smoke and autopilot runs check behavior on real AppKit and Win32 windows, and on headless sway and Xvfb. They do not verify these items:
 
 - text input with real input methods (IBus, Fcitx, and the input methods of macOS and Windows)
-- VoiceOver and Orca
+- VoiceOver, Orca, Narrator, and NVDA
 - real GPU drivers on Linux and Windows
 - GNOME (mutter) and KDE (KWin) behavior, including client-side decorations under mutter
 - HiDPI and fractional scaling on real monitors

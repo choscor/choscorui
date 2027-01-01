@@ -1,4 +1,4 @@
-use choscorui_core::{SemanticEntry, SemanticRole};
+use crate::{SemanticEntry, SemanticRole};
 use std::ops::Range;
 
 pub fn content(entry: &SemanticEntry) -> Option<&str> {

@@ -13,7 +13,7 @@ native() {
     export CHOSCORUI_RUN_WINDOWS_SMOKE=1
     cargo test -p choscorui-windows --lib --locked -- --test-threads=1
     cargo test -p choscorui-windows --test window_smoke --test clipboard_smoke --test services_smoke \
-        --locked -- --test-threads=1
+        --test accessibility_smoke --locked -- --test-threads=1
     cargo test -p choscorui --test app_smoke --locked
     cargo test -p choscorui --test errors_and_capabilities --locked
     cargo test -p choscorui --lib --locked documents:: -- --test-threads=1

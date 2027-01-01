@@ -1,5 +1,5 @@
 use super::clipboard::{path_from_units, path_units, wide};
-use super::com::{E_FAIL, E_INVALIDARG, Guid, HResult, Interface, Unknown, created, enter};
+use super::com::{E_FAIL, E_INVALIDARG, Guid, HResult, Interface, Unknown, created};
 use super::imaging::{IStream, create_instance};
 use super::macros::{constants, functions, interfaces, structs};
 use super::system::{text, wide as wide_text};
@@ -130,7 +130,6 @@ pub(crate) enum OpenFailure {
 }
 
 pub(crate) fn open(target: &OsStr) -> Result<(), OpenFailure> {
-    enter();
     let target = wide(target);
     // SAFETY: the target ends with a zero, and each other pointer can be null.
     let code = unsafe {
@@ -151,7 +150,6 @@ pub(crate) fn open(target: &OsStr) -> Result<(), OpenFailure> {
 }
 
 pub(crate) fn reveal(path: &Path) -> bool {
-    enter();
     let path = path_units(path);
     // SAFETY: the path ends with a zero.
     let list = unsafe { ILCreateFromPathW(path.as_ptr()) };
@@ -218,7 +216,6 @@ pub(crate) fn handlers_changed() {
 }
 
 fn item(path: &Path) -> Result<IShellItem, HResult> {
-    enter();
     let path = path_units(path);
     let call = |item| {
         // SAFETY: the path ends with a zero, and the result is storage.

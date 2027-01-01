@@ -1,4 +1,4 @@
-use super::com::{Guid, HResult, Interface, Unknown, created, enter};
+use super::com::{Guid, HResult, Interface, Unknown, created, permit_objects};
 use super::macros::{constants, functions, interfaces, structs};
 use std::ffi::c_void;
 
@@ -129,7 +129,7 @@ pub(crate) struct Frame<'a> {
 ///
 /// `class` must name a class that runs in this process.
 pub(super) unsafe fn create_instance<T: Interface>(class: &Guid) -> Result<T, HResult> {
-    enter();
+    permit_objects();
     let create = |result| {
         // SAFETY: the caller names a class, and the other pointers are valid.
         unsafe {

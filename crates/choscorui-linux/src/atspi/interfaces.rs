@@ -4,10 +4,9 @@ use super::handler::{
 };
 use super::model::{Target, WindowModel};
 use super::roles;
-use super::text::{self, Unit};
-use super::tree::Node;
 use crate::dbus::{Reply, Value};
-use choscorui_core::{SemanticAction, SemanticRole};
+use choscorui_core::semantic_text::{self as text, Unit};
+use choscorui_core::{AccessibleNode, AccessibleTable, SemanticAction};
 
 pub fn properties(
     call: &Call<'_>,
@@ -47,10 +46,10 @@ pub fn properties(
         }
         SELECTION => Some(vec![(
             "NSelectedChildren",
-            Value::from(count(selected(window, node).len())),
+            Value::from(count(window.tree.selected_children(node_id).len())),
         )]),
         TABLE => {
-            let table = Table::new(window, node);
+            let table = AccessibleTable::new(&window.tree, node);
             Some(vec![
                 ("NRows", Value::from(count(table.row_count()))),
                 ("NColumns", Value::from(count(table.columns))),
@@ -91,7 +90,7 @@ pub fn answer(
     }
 }
 
-fn actions(node: &Node) -> Vec<(SemanticAction, &str)> {
+fn actions(node: &AccessibleNode) -> Vec<(SemanticAction, &str)> {
     let custom = &node.entry.custom_actions;
     node.entry
         .node
@@ -143,7 +142,7 @@ fn action(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &str)
     Reply::Return(values)
 }
 
-fn caret(node: &Node) -> usize {
+fn caret(node: &AccessibleNode) -> usize {
     text::selection(&node.entry).map_or(0, |range| range.end)
 }
 
@@ -287,23 +286,11 @@ fn editable(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &st
     Reply::Return(vec![Value::from(done)])
 }
 
-fn selected(window: &WindowModel, node: &Node) -> Vec<u64> {
-    node.children
-        .iter()
-        .copied()
-        .filter(|&child| {
-            window
-                .node(child)
-                .is_some_and(|child| child.entry.node.state.selected == Some(true))
-        })
-        .collect()
-}
-
 fn selection(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &str) -> Reply {
     let Some(node) = window.node(node_id) else {
         return Reply::unknown_method(call.message);
     };
-    let chosen = selected(window, node);
+    let chosen = window.tree.selected_children(node_id);
     let index = usize::try_from(call.int(0)).ok();
     let child = index.and_then(|index| node.children.get(index).copied());
     let values = match member {
@@ -338,88 +325,11 @@ fn window_id_of(call: &Call<'_>) -> u32 {
     }
 }
 
-struct Table {
-    rows: Vec<(usize, u64)>,
-    headers: Vec<u64>,
-    columns: usize,
-    item_count: Option<usize>,
-    selected: Vec<usize>,
-    cells: Vec<Vec<u64>>,
-}
-
-impl Table {
-    fn new(window: &WindowModel, node: &Node) -> Self {
-        let mut rows = Vec::new();
-        let mut headers = Vec::new();
-        let mut cells = Vec::new();
-        let mut selected = Vec::new();
-        let mut collect_headers = |children: &[u64]| {
-            for &child in children {
-                if window
-                    .node(child)
-                    .is_some_and(|child| child.entry.node.role == SemanticRole::ColumnHeader)
-                {
-                    headers.push(child);
-                }
-            }
-        };
-        collect_headers(&node.children);
-        for &child in &node.children {
-            let Some(row) = window.node(child) else {
-                continue;
-            };
-            if row.entry.node.role != SemanticRole::Row {
-                continue;
-            }
-            let number = row.entry.item_index.unwrap_or(rows.len());
-            if row.children.iter().all(|&cell| {
-                window
-                    .node(cell)
-                    .is_some_and(|cell| cell.entry.node.role == SemanticRole::ColumnHeader)
-            }) && !row.children.is_empty()
-            {
-                collect_headers(&row.children);
-                continue;
-            }
-            if row.entry.node.state.selected == Some(true) {
-                selected.push(number);
-            }
-            rows.push((number, child));
-            cells.push(row.children.clone());
-        }
-        let collection = node.entry.collection;
-        let widest = cells.iter().map(Vec::len).max().unwrap_or(0);
-        Self {
-            columns: collection
-                .and_then(|collection| collection.column_count)
-                .unwrap_or(widest.max(headers.len())),
-            item_count: collection.map(|collection| collection.item_count),
-            rows,
-            headers,
-            selected,
-            cells,
-        }
-    }
-
-    fn row_count(&self) -> usize {
-        self.item_count.unwrap_or(self.rows.len())
-    }
-
-    fn selected_rows(&self) -> &[usize] {
-        &self.selected
-    }
-
-    fn cell(&self, row: usize, column: usize) -> Option<u64> {
-        let position = self.rows.iter().position(|&(number, _)| number == row)?;
-        self.cells.get(position)?.get(column).copied()
-    }
-}
-
 fn table(call: &Call<'_>, window: &WindowModel, node_id: u64, member: &str) -> Reply {
     let Some(node) = window.node(node_id) else {
         return Reply::unknown_method(call.message);
     };
-    let table = Table::new(window, node);
+    let table = AccessibleTable::new(&window.tree, node);
     let window_id = window_id_of(call);
     let reference = |node: Option<u64>| {
         node.map_or_else(

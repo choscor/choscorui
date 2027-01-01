@@ -1,11 +1,11 @@
 macro_rules! functions {
     ($(
-        link $library:literal {$(
+        link $(as $kind:literal)? $library:literal {$(
             fn $name:ident($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)?;
         )*}
     )*) => {
         $(
-            #[link(name = $library)]
+            #[link(name = $library $(, kind = $kind)?)]
             #[allow(non_snake_case, reason = "the arguments keep the names of the headers")]
             unsafe extern "system" {$(
                 pub(super) fn $name($($arg: $ty),*) $(-> $ret)?;

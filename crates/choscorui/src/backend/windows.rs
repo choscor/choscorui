@@ -1,16 +1,17 @@
 use super::desktop::menus::Menus;
 use super::desktop::modal::{self, Modal};
+use super::desktop::{Accessibility, Accessible, perform};
 pub(crate) use super::desktop::{NativeMenu, NativeWindow};
 use crate::{AppError, Waker};
 use choscorui_compose::Runtime;
-use choscorui_compose::view::{AnyView, Env, Live};
+use choscorui_compose::view::{AnyView, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, TextMeasure};
 use choscorui_core::{
-    BackendCapabilities, ColorScheme, DesignTokens, Feedback, MenuBarModel, MenuError, MenuRole,
-    Services, Support, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, DesignTokens, Feedback, MenuBarModel,
+    MenuError, MenuRole, SemanticEntry, Services, Support, WindowOptions,
 };
 use choscorui_windows::services::{self, NativeServices, ServiceOptions};
-use choscorui_windows::{Application, Error, Window, WindowsTextShaper};
+use choscorui_windows::{AccessibleWindow, Application, Error, Window, WindowsTextShaper};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -62,6 +63,7 @@ pub(crate) struct Platform {
     pub(super) modal: Rc<Modal>,
     services: Rc<NativeServices>,
     menus: Menus,
+    accessibility: Accessibility,
 }
 
 impl Platform {
@@ -70,7 +72,14 @@ impl Platform {
         if let Some(id) = id {
             application.set_app_id(id);
         }
-        let modal = Rc::new(Modal::new(application.clone(), None, Self::text_measure()));
+        let accessibility: Accessibility = Some(Rc::new(|window: &Window| {
+            Box::new(AccessibleWindow::new(window))
+        }));
+        let modal = Rc::new(Modal::new(
+            application.clone(),
+            accessibility.clone(),
+            Self::text_measure(),
+        ));
         let services = NativeServices::new(ServiceOptions {
             app_id: id.unwrap_or_default().to_owned(),
             application: application.clone(),
@@ -83,6 +92,7 @@ impl Platform {
             modal,
             services: Rc::new(services),
             menus: Menus::default(),
+            accessibility,
         })
     }
 
@@ -116,7 +126,7 @@ impl Platform {
             .application
             .create_window(options.clone())
             .map_err(app_error)?;
-        Ok(NativeWindow::new(window, &None))
+        Ok(NativeWindow::new(window, &self.accessibility))
     }
 
     pub(crate) fn frame(
@@ -153,5 +163,21 @@ impl Platform {
 
     pub(crate) fn perform_role(&self, role: MenuRole) {
         self.application.perform_role(role);
+    }
+}
+
+impl Accessible for AccessibleWindow {
+    fn set_active(&self, _active: bool) {}
+
+    fn perform_actions(&self, host: &mut ViewHost) {
+        perform(self.take_requests(), host);
+    }
+
+    fn announce(&self, text: &str, priority: AnnouncementPriority) {
+        self.announce(text, priority);
+    }
+
+    fn publish(&self, snapshot: &[SemanticEntry]) {
+        self.publish(snapshot);
     }
 }

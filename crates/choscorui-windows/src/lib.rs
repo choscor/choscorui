@@ -1,6 +1,7 @@
 #![cfg(windows)]
 #![deny(unsafe_code)]
 
+mod accessibility;
 #[allow(unsafe_code)]
 mod ffi;
 mod imaging;
@@ -10,6 +11,7 @@ mod printing;
 pub mod services;
 mod text;
 
+pub use accessibility::AccessibleWindow;
 pub use ffi::com::HResult;
 pub use imaging::{decode_image, encode_png, image_codecs_support};
 pub use native::*;

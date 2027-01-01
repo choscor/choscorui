@@ -1,10 +1,9 @@
 use super::interfaces;
 use super::model::{Model, NULL_PATH, Target, WindowModel};
 use super::roles::{self, StateSet, state};
-use super::text;
-use super::tree::Node;
 use crate::dbus::{Connection, Message, PROPERTIES, Reply, Value};
-use choscorui_core::{Point, Rect, SemanticAction, SemanticRelation, SemanticRole};
+use choscorui_core::semantic_text as text;
+use choscorui_core::{AccessibleNode, Point, Rect, SemanticAction, SemanticRelation, SemanticRole};
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -93,7 +92,7 @@ fn contains(rect: Rect, point: Point) -> bool {
         && point.y < rect.origin.y + rect.size.height
 }
 
-pub fn node_interfaces(node: &Node) -> Vec<&'static str> {
+pub fn node_interfaces(node: &AccessibleNode) -> Vec<&'static str> {
     let semantic = &node.entry.node;
     let mut list = vec![ACCESSIBLE, COMPONENT];
     if semantic
@@ -456,7 +455,7 @@ impl Call<'_> {
             "GetAccessibleAtPoint" => {
                 let point = Point::new(self.int(0) as f64, self.int(1) as f64);
                 let point = to_window(window, point, parent, self.uint(2));
-                let hit = deepest(window, node, point);
+                let hit = window.tree.deepest(node, point);
                 vec![hit.map_or_else(
                     || self.null(),
                     |hit| self.reference(Target::Node(window_id, hit)),
@@ -562,7 +561,7 @@ fn children(model: &Model, target: Target) -> Vec<Target> {
     }
 }
 
-fn node_of(model: &Model, target: Target) -> Option<&Node> {
+fn node_of(model: &Model, target: Target) -> Option<&AccessibleNode> {
     match target {
         Target::Node(window, node) => model.windows.get(&window)?.node(node),
         _ => None,
@@ -652,24 +651,5 @@ fn attributes(model: &Model, target: Target) -> Value {
             .into_iter()
             .map(|(key, value)| (Value::from(key), Value::from(value)))
             .collect(),
-    }
-}
-
-fn deepest(window: &WindowModel, from: Option<u64>, point: Point) -> Option<u64> {
-    let mut found = None;
-    let mut level = window.tree.children(from);
-    loop {
-        let hit = level.iter().rev().copied().find(|&child| {
-            window.node(child).is_some_and(|node| {
-                !node.entry.node.state.hidden && contains(node.entry.bounds, point)
-            })
-        });
-        match hit {
-            Some(hit) => {
-                found = Some(hit);
-                level = window.tree.children(Some(hit));
-            }
-            None => return found,
-        }
     }
 }

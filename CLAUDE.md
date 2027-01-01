@@ -24,7 +24,7 @@
 - Fix findings; do not add suppressions. An unavoidable `#[allow]`/`#[expect]`
   names one lint at the narrowest scope, with its `reason = "..."`.
 - Report exact commands and outcomes, and name relevant checks not run and why.
-- Automation never verifies real input methods, VoiceOver, Orca, a notarized
+- Automation never verifies real input methods, VoiceOver, Orca, Narrator, a notarized
   clean install, Intel hardware, real GPU drivers, GNOME or KDE,
   HiDPI monitors, or budgets off the reference machine. Do not claim it.
 
