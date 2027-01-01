@@ -17,6 +17,10 @@ use std::{cell::Cell, rc::Rc};
 mod native;
 
 #[cfg(target_os = "macos")]
+#[path = "window_smoke/scroll.rs"]
+mod scroll;
+
+#[cfg(target_os = "macos")]
 fn main() {
     if std::env::var_os("CHOSCORUI_RUN_MACOS_SMOKE").is_none() {
         return;
@@ -1070,7 +1074,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn send_native_scroll_event(units: u32, y: i32) {
-    let event = native::scroll_event(units, y);
+    let event = scroll::event(units, y);
     native::send::<_, ()>(native::content_view(), c"scrollWheel:", (event,));
 }
 

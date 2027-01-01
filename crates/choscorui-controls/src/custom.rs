@@ -775,6 +775,24 @@ impl ControlHost {
         self.sync_modal(tree);
     }
 
+    pub fn cancel_pointer(&mut self, tree: &mut Tree) {
+        let captured = tree.pointer_capture();
+        let _ = tree.set_pointer_capture(None);
+        let Some(node) = captured else {
+            return;
+        };
+        let modal = self.controls.get(&node).is_some_and(|c| c.modal());
+        let event = if modal {
+            ControlEvent::Pointer(PointerEvent::Up {
+                position: Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+                button: PointerButton::Primary,
+            })
+        } else {
+            ControlEvent::Dismiss
+        };
+        self.deliver(tree, node, EventPhase::Target, &event);
+    }
+
     fn route_pointer(&mut self, tree: &mut Tree, event: PointerEvent) {
         let target = self.route(tree, event.position());
         if matches!(event, PointerEvent::Move { .. } | PointerEvent::Down { .. }) {

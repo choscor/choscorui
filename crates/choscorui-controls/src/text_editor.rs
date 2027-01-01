@@ -764,7 +764,9 @@ impl TextEditor {
                     position: to_layout(*position),
                 }
             }
-            ControlEvent::Pointer(PointerEvent::Up { .. }) if self.pressed => {
+            ControlEvent::Pointer(PointerEvent::Up { .. }) | ControlEvent::Dismiss
+                if self.pressed =>
+            {
                 self.pressed = false;
                 cx.capture_pointer(false);
                 TextEditorInput::PointerUp
@@ -904,6 +906,7 @@ impl CustomControl for TextEditor {
                 }
             };
             cx.list.push_clip(inner);
+            let shown = inner.inset(-text.text.line_height);
             for rect in self.selection_rects(layout) {
                 fill_area(cx.list, place(rect), cx.rtl, &selection);
             }
@@ -917,6 +920,9 @@ impl CustomControl for TextEditor {
                     width,
                     text.text.line_height,
                 ));
+                if !shown.intersects(rect) {
+                    continue;
+                }
                 cx.label(rect, &source[line.bytes.clone()], &text, TextAlign::Start);
             }
             if state.focused()

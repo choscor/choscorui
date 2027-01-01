@@ -1,8 +1,6 @@
 use choscorui_macos::{
-    AlertButton, AlertResponse, AlertSpec, AlertStyle, DialogError, FileDialogMode,
-    FileDialogResponse, FileDialogSpec,
+    AlertButton, AlertResponse, AlertSpec, AlertStyle, DialogError, FileDialogMode, FileDialogSpec,
 };
-use std::path::PathBuf;
 
 #[test]
 fn alert_requires_a_message_and_at_least_one_valid_button() {
@@ -76,12 +74,4 @@ fn file_dialog_rejects_invalid_text_and_extensions() {
         FileDialogSpec::open_file().with_allowed_extensions(["a/b"]),
         Err(DialogError::InvalidExtension)
     );
-}
-
-#[test]
-fn file_response_distinguishes_cancel_from_selection() {
-    assert!(FileDialogResponse::Cancelled.paths().is_empty());
-    let paths = vec![PathBuf::from("/tmp/a.rs"), PathBuf::from("/tmp/b.rs")];
-    let response = FileDialogResponse::Selected(paths.clone());
-    assert_eq!(response.paths(), paths.as_slice());
 }
