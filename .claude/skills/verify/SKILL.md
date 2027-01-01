@@ -16,6 +16,7 @@ Read the diff first. Then run each row that applies to it.
 | Any Rust code | The fast checks from CONTRIBUTING.md |
 | `choscorui-core`, `choscorui-compose`, `crates/choscorui-macos/src/metal`, or `verification` | The [verify-models](../verify-models/SKILL.md) skill |
 | A backend, a control, text, paint, or input | The [verify-app](../verify-app/SKILL.md) skill |
+| `choscorui-luau` | `cargo test -p choscorui-luau --locked` and `scripts/check-luau.sh` |
 | Markdown | `scripts/check-docs.sh` |
 | A new file, a script, or a workflow | `cargo run -p choscorui-tidy --locked` |
 
