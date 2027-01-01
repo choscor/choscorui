@@ -49,6 +49,7 @@ impl AppContext {
         );
         host.set_feedback(self.platform.feedback());
         host.set_key_convention(crate::capabilities().keyboard);
+        host.allow_inspector(self.developer_tools);
         for (kind, recipe) in &self.recipes {
             host.styles_mut()
                 .set_recipe(RecipeSet::DEFAULT, *kind, recipe.clone());

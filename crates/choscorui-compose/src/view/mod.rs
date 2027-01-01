@@ -35,6 +35,8 @@ mod image_load;
 pub use image_load::ImageSource;
 mod image_view;
 pub use image_view::{ImageFit, ImageView};
+mod inspector;
+pub use inspector::ViewInfo;
 mod layout;
 mod lazy;
 mod link;

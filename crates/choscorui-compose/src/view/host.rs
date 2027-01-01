@@ -267,6 +267,7 @@ pub(crate) struct Inner {
     pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
+    pub inspector: super::inspector::Inspector,
     pub sizes: BTreeMap<NodeId, super::adapt::SizeWatch>,
     pub natives: BTreeMap<NodeId, choscorui_core::NativeContent>,
     pub covers: BTreeMap<NodeId, super::native::Cover>,
@@ -984,6 +985,7 @@ impl ViewHost {
             reveal: None,
             anchors: HashMap::new(),
             lazies: BTreeMap::new(),
+            inspector: super::inspector::Inspector::default(),
             sizes: BTreeMap::new(),
             natives: BTreeMap::new(),
             covers: BTreeMap::new(),
@@ -1292,6 +1294,7 @@ impl ViewHost {
         self.layout();
         self.inner.needs_paint = false;
         super::paint::paint(&self.inner, list);
+        self.paint_inspector(list);
     }
 
     pub fn cursor(&self) -> choscorui_core::CursorShape {
@@ -1387,6 +1390,9 @@ impl ViewHost {
         modifiers: ShortcutModifiers,
         details: PointerDetails,
     ) {
+        if self.inspector_pointer(event) {
+            return;
+        }
         self.inner.controls.set_modifiers(modifiers);
         self.modifiers = self.inner.controls.modifiers();
         if let PointerEvent::Down {
@@ -1444,6 +1450,9 @@ impl ViewHost {
         self.inner.controls.set_modifiers(modifiers);
         let modifiers = self.inner.controls.modifiers();
         self.modifiers = modifiers;
+        if self.inspector_key(event, modifiers) {
+            return true;
+        }
         if let KeyEvent::Down { key, .. } = event
             && modifiers == ShortcutModifiers::default()
             && !self.inner.controls.captures_keys(&self.inner.tree)
@@ -1746,7 +1755,7 @@ impl ViewHost {
         self.own_semantics(node)
     }
 
-    fn own_semantics(&self, node: NodeId) -> Option<SemanticNode> {
+    pub(super) fn own_semantics(&self, node: NodeId) -> Option<SemanticNode> {
         let data = self.inner.nodes.get(&node)?;
         if data.silent || data.access.hidden {
             return None;

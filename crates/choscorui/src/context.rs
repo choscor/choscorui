@@ -80,6 +80,8 @@ pub(crate) struct AppWindow {
 impl AppWindow {
     fn finish_frame(&mut self, log: &Log, now: Duration, watch: &Stopwatch) {
         self.frames += 1;
+        self.host
+            .record_frame(watch.parts().iter().map(|(_, part)| *part).sum());
         if log.enabled(LogLevel::Trace) {
             let mut record = LogRecord::new(LogLevel::Trace, "choscorui.frame", "frame drawn")
                 .field("window", self.id.0)
@@ -117,6 +119,7 @@ pub struct AppContext {
     pub(crate) active: Option<WindowId>,
     pub(crate) openings: Openings,
     pub(crate) stay_open: bool,
+    pub(crate) developer_tools: bool,
     pub(crate) commands: Option<Commands>,
     pub(crate) hooks: Hooks,
     pub(crate) quit: bool,
@@ -176,6 +179,7 @@ impl AppContext {
             active: None,
             openings,
             stay_open: false,
+            developer_tools: false,
             commands: None,
             hooks,
             recipes: Recipes::new(),

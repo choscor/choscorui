@@ -65,6 +65,7 @@ pub struct App {
     on_tick: Option<Hook>,
     on_desktop_event: Option<DesktopHook>,
     stay_open: bool,
+    developer_tools: bool,
     documents: Option<Rc<dyn DocumentApp>>,
     on_error: ErrorHandler,
     id: Option<String>,
@@ -103,6 +104,7 @@ impl App {
             on_tick: None,
             on_desktop_event: None,
             stay_open: false,
+            developer_tools: false,
             documents: None,
             on_error: Rc::new(|_, _| {}),
             id: None,
@@ -225,6 +227,12 @@ impl App {
     }
 
     #[must_use]
+    pub fn developer_tools(mut self, allowed: bool) -> Self {
+        self.developer_tools = allowed;
+        self
+    }
+
+    #[must_use]
     pub fn log(mut self, log: Log) -> Self {
         self.log = Some(log);
         self
@@ -289,6 +297,7 @@ impl App {
             documents.start(&mut context);
         }
         context.stay_open = self.stay_open;
+        context.developer_tools = self.developer_tools;
         context.recipes = self.recipes;
         let commands = self.commands.unwrap_or_else(|| {
             let [app, edit, window] = CommandMenu::standard();
