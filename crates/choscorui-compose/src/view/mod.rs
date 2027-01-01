@@ -15,6 +15,8 @@ mod file_dialog;
 mod focus;
 mod form;
 mod fragment;
+mod gesture;
+pub use gesture::{Drag, DragPhase, Tap, Wheel};
 mod host;
 mod hover_card;
 mod layout;

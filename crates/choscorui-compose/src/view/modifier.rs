@@ -2,6 +2,7 @@ use super::View;
 use super::env::{Corner, Elevation, Env, Fill, Metric};
 use super::file_dialog::{self, DialogResult};
 use super::fragment::FragmentId;
+use super::gesture::{Drag, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
 use super::layout::{Alignment, parent_tokens};
 use super::menus::{self, MenuChoice};
@@ -17,14 +18,15 @@ use choscorui_controls::{
     Variant,
 };
 use choscorui_core::{
-    Axis, BaseColor, ColorRole, ColorScheme, Contrast, DesignTokens, Dirty, FileDialogKind,
-    FileDialogRequest, FontWeight, Insets, ItemAlign, Key, LayoutDirection, LayoutKind,
-    LayoutStyle, Length, Locale, NodeId, Point, RecipeSet, SemanticRole, ServiceError, Size,
-    TextPreset, Tracking,
+    Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
+    FileDialogKind, FileDialogRequest, FontWeight, Insets, ItemAlign, Key, LayoutDirection,
+    LayoutKind, LayoutStyle, Length, Locale, NodeId, Point, RecipeSet, SemanticRole, ServiceError,
+    Size, TextPreset, Tracking,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edges {
@@ -214,6 +216,8 @@ pub(crate) enum Modifier {
     Shortcut(Key, ShortcutModifiers, Rc<dyn Fn()>),
     KeyPress(Key, Rc<dyn Fn()>),
     Press(Rc<dyn Fn(Point)>),
+    Gesture(Gesture),
+    Cursor(Live<CursorShape>),
     OnMessage(Handler),
     Focused(Binding<bool>),
     Focusable(bool),
@@ -344,6 +348,16 @@ modifiers! {
     fn keyboard_shortcut(key: Key, modifiers: ShortcutModifiers, action: impl Fn() + 'static) => Modifier::Shortcut(key, modifiers, Rc::new(action));
     fn on_key_press(key: Key, action: impl Fn() + 'static) => Modifier::KeyPress(key, Rc::new(action));
     fn on_press(action: impl Fn(Point) + 'static) => Modifier::Press(Rc::new(action));
+    fn on_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::Hover(Rc::new(action)));
+    fn on_pointer_move(action: impl Fn(Option<Point>) + 'static) => Modifier::Gesture(Gesture::PointerMove(Rc::new(action)));
+    fn cursor<M>(shape: impl IntoLive<CursorShape, M>) => Modifier::Cursor(shape.into_live());
+    fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
+    fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
+    fn on_long_press(after: Duration, action: impl Fn(Point) + 'static) => Modifier::Gesture(Gesture::LongPress(after, Rc::new(action)));
+    fn on_drag(action: impl Fn(Drag) + 'static) => Modifier::Gesture(Gesture::Drag(Rc::new(action)));
+    fn on_magnify(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Magnify(Rc::new(action)));
+    fn on_rotate(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Rotate(Rc::new(action)));
+    fn on_wheel(action: impl Fn(Wheel) -> bool + 'static) => Modifier::Gesture(Gesture::Wheel(Rc::new(action)));
     fn on_submit(action: impl Fn() + 'static) => Modifier::OnMessage(Rc::new(move |message: &ControlMessage| {
         if *message == ControlMessage::Activated {
             action();
@@ -1026,6 +1040,24 @@ fn apply(
             node: inner_node,
             action,
         }),
+        Modifier::Gesture(gesture) => {
+            let enabled: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+            let live = enabled.clone();
+            cx.bind(env.disabled.clone(), move |_, disabled| live.set(!disabled));
+            cx.inner.gestures.add(target.node, enabled, gesture);
+        }
+        Modifier::Cursor(shape) => {
+            let current: Rc<RefCell<CursorShape>> = Rc::default();
+            let live = current.clone();
+            cx.bind(shape, move |inner, shape| {
+                live.replace(shape);
+                inner.needs_paint = true;
+            });
+            let gesture = Gesture::Cursor(current, inner_node);
+            cx.inner
+                .gestures
+                .add(target.node, Rc::new(Cell::new(true)), gesture);
+        }
         Modifier::OnMessage(handler) => cx.inner.data(inner_node).handlers.push(handler),
         Modifier::Focused(binding) => {
             let node = inner_node;

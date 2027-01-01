@@ -768,11 +768,12 @@ impl ControlHost {
         tree: &mut Tree,
         event: PointerEvent,
         details: PointerDetails,
-    ) {
+    ) -> bool {
         self.pointer = details;
         self.pointer_at = Some(event.position());
-        self.route_pointer(tree, event);
+        let used = self.route_pointer(tree, event);
         self.sync_modal(tree);
+        used
     }
 
     pub fn cancel_pointer(&mut self, tree: &mut Tree) {
@@ -793,7 +794,7 @@ impl ControlHost {
         self.deliver(tree, node, EventPhase::Target, &event);
     }
 
-    fn route_pointer(&mut self, tree: &mut Tree, event: PointerEvent) {
+    fn route_pointer(&mut self, tree: &mut Tree, event: PointerEvent) -> bool {
         let target = self.route(tree, event.position());
         if matches!(event, PointerEvent::Move { .. } | PointerEvent::Down { .. }) {
             self.update_hover(tree, target);
@@ -801,7 +802,7 @@ impl ControlHost {
         if let PointerEvent::Down { .. } = event {
             tree.set_input_modality(choscorui_core::InputModality::Pointer);
             if self.dismiss_overlays(tree, target).1 {
-                return;
+                return true;
             }
             if let Some(target) = target
                 && tree.contains(target)
@@ -812,7 +813,7 @@ impl ControlHost {
             }
         }
         let Some(target) = target.filter(|target| tree.contains(*target)) else {
-            return;
+            return false;
         };
         let overlay = self
             .controls
@@ -820,17 +821,21 @@ impl ControlHost {
             .and_then(|control| control.overlay())
             .is_some_and(|rect| rect.contains(event.position()));
         if overlay || tree.pointer_capture() == Some(target) {
-            self.deliver(
+            let reply = self.deliver(
                 tree,
                 target,
                 EventPhase::Target,
                 &ControlEvent::Pointer(event),
             );
-            return;
+            return reply == EventReply::Stop;
         }
+        let mut used = false;
         tree.dispatch_pointer_to(target, event, |tree, node, phase, event| {
-            self.deliver(tree, node, phase, &ControlEvent::Pointer(event))
+            let reply = self.deliver(tree, node, phase, &ControlEvent::Pointer(event));
+            used |= reply == EventReply::Stop;
+            reply
         });
+        used
     }
 
     pub fn dispatch_gesture(&mut self, tree: &mut Tree, event: GestureEvent) -> bool {

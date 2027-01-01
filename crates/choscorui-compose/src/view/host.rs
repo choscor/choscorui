@@ -238,6 +238,7 @@ pub(crate) struct Inner {
     pub shortcuts: Vec<ShortcutEntry>,
     pub key_presses: Vec<ShortcutEntry>,
     pub presses: Vec<PressEntry>,
+    pub gestures: super::gesture::Gestures,
     errors: Vec<ViewError>,
     arrange: BTreeSet<NodeId>,
     pub scrolls: BTreeSet<NodeId>,
@@ -728,6 +729,7 @@ impl Inner {
         self.key_presses
             .retain(|entry| self.tree.contains(entry.node));
         self.presses.retain(|entry| self.tree.contains(entry.node));
+        self.gestures.prune(&self.tree);
         self.controls.prune(&self.tree);
         self.engine.prune(&self.tree);
         self.themes.prune(&self.tree);
@@ -922,6 +924,7 @@ impl ViewHost {
             shortcuts: Vec::new(),
             key_presses: Vec::new(),
             presses: Vec::new(),
+            gestures: super::gesture::Gestures::default(),
             errors: Vec::new(),
             arrange: BTreeSet::new(),
             scrolls: BTreeSet::new(),
@@ -1190,10 +1193,12 @@ impl ViewHost {
     }
 
     pub fn cursor(&self) -> choscorui_core::CursorShape {
-        self.inner
-            .controls
-            .cursor()
-            .shape(self.inner.direction == LayoutDirection::Rtl)
+        self.gesture_cursor().unwrap_or_else(|| {
+            self.inner
+                .controls
+                .cursor()
+                .shape(self.inner.direction == LayoutDirection::Rtl)
+        })
     }
 
     pub fn needs_frame(&self) -> bool {
@@ -1207,7 +1212,9 @@ impl ViewHost {
     }
 
     pub fn next_deadline(&self) -> Option<f64> {
-        self.inner.controls.next_deadline(&self.inner.tree)
+        let control = self.inner.controls.next_deadline(&self.inner.tree);
+        let gesture = self.inner.gestures.deadline();
+        control.into_iter().chain(gesture).reduce(f64::min)
     }
 
     pub fn set_window_visible(&mut self, visible: bool) {
@@ -1221,7 +1228,8 @@ impl ViewHost {
     pub fn advance(&mut self, time: f64) -> bool {
         self.inner.time = time;
         self.inner.controls.set_time(time);
-        let fired = self.inner.controls.advance(&mut self.inner.tree, time);
+        let fired =
+            self.inner.controls.advance(&mut self.inner.tree, time) | self.advance_gestures(time);
         if fired || self.inner.controls.animating(&self.inner.tree, time) {
             self.inner.needs_paint = true;
         }
@@ -1277,9 +1285,12 @@ impl ViewHost {
         {
             self.observe_press(position);
         }
-        self.inner
-            .controls
-            .dispatch_pointer_with(&mut self.inner.tree, event, details);
+        let used = self.wheel_gesture(event, modifiers)
+            || self
+                .inner
+                .controls
+                .dispatch_pointer_with(&mut self.inner.tree, event, details);
+        self.pointer_gestures(event, modifiers, details.click_count, used);
         self.inner.needs_paint = true;
         self.after_input();
     }
@@ -1311,7 +1322,8 @@ impl ViewHost {
         let used = self
             .inner
             .controls
-            .dispatch_gesture(&mut self.inner.tree, event);
+            .dispatch_gesture(&mut self.inner.tree, event)
+            || self.touch_gesture(event);
         self.inner.needs_paint |= used;
         self.after_input();
         used
@@ -1666,6 +1678,7 @@ impl ViewHost {
     }
 
     pub fn cancel_interaction(&mut self) {
+        self.cancel_gestures();
         self.inner.controls.cancel_pointer(&mut self.inner.tree);
         self.inner.needs_paint = true;
         self.after_input();
