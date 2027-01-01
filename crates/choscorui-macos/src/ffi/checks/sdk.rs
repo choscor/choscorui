@@ -26,7 +26,10 @@ const FLAGS: &[&str] = &[
 ];
 
 const PRELUDE: &str = r#"#import <AppKit/AppKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <AVKit/AVKit.h>
 #import <Carbon/Carbon.h>
+#import <CoreMedia/CoreMedia.h>
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>

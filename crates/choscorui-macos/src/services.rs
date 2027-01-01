@@ -1,12 +1,14 @@
 use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
 use choscorui_core::{
     Attention, BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind,
-    FileDialogRequest, MenuSpec, NotificationPermission, Point, PrintJob, Screen, Service,
-    ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
+    FileDialogRequest, MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PrintJob,
+    Screen, Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance,
+    SystemNotification,
 };
 use std::cell::RefCell;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 #[derive(Default)]
 pub struct NativeServices {
@@ -131,6 +133,10 @@ impl ServiceBackend for NativeServices {
 
     fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
         crate::print(job).map_err(desktop(Service::Printing))
+    }
+
+    fn media_player(&self, source: &MediaSource) -> Result<Rc<dyn MediaPlayer>, ServiceError> {
+        crate::media_player(source).map_err(desktop(Service::Media))
     }
 
     fn screens(&self) -> Vec<Screen> {

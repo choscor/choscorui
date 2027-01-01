@@ -15,6 +15,7 @@ pub(crate) mod graphics;
 pub(crate) mod header;
 pub(crate) mod image_io;
 pub(crate) mod keys;
+pub(crate) mod media;
 pub(crate) mod metal;
 pub(crate) mod msg;
 pub(crate) mod pdf;

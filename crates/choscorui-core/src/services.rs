@@ -1,6 +1,7 @@
 use crate::{
     AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, Image, ImageDecoder,
-    MenuCommandId, MenuSpec, Point, PrintJob, Rect, Screen, Support, SystemNotification,
+    MediaPlayer, MediaSource, MenuCommandId, MenuSpec, Point, PrintJob, Rect, Screen, Support,
+    SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -19,6 +20,7 @@ pub enum Service {
     AppIcon,
     Spelling,
     Printing,
+    Media,
 }
 
 impl Service {
@@ -33,6 +35,7 @@ impl Service {
             Self::AppIcon => "the app icon",
             Self::Spelling => "the spelling checker",
             Self::Printing => "printing",
+            Self::Media => "media playback",
         }
     }
 
@@ -47,6 +50,7 @@ impl Service {
             Self::AppIcon => capabilities.app_icon,
             Self::Spelling => capabilities.spelling,
             Self::Printing => capabilities.printing,
+            Self::Media => capabilities.media,
         }
     }
 }
@@ -359,6 +363,11 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::Printing))
     }
 
+    fn media_player(&self, source: &MediaSource) -> Result<Rc<dyn MediaPlayer>, ServiceError> {
+        let _ = source;
+        Err(ServiceError::Unsupported(Service::Media))
+    }
+
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
@@ -643,6 +652,10 @@ impl Services {
 
     pub fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
         self.check(Service::Printing)?.print(job)
+    }
+
+    pub fn media_player(&self, source: &MediaSource) -> Result<Rc<dyn MediaPlayer>, ServiceError> {
+        self.check(Service::Media)?.media_player(source)
     }
 
     pub fn screens(&self) -> Vec<Screen> {

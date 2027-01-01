@@ -259,6 +259,8 @@ pub(crate) struct Inner {
     pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
+    pub natives: BTreeMap<NodeId, choscorui_core::NativeContent>,
+    pub covers: BTreeMap<NodeId, super::native::Cover>,
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,
     tooltip_node: Option<NodeId>,
     pub menu_press: MenuPress,
@@ -705,6 +707,8 @@ impl Inner {
             self.arrange.remove(node);
             self.anchors.remove(node);
             self.lazies.remove(node);
+            self.natives.remove(node);
+            self.covers.remove(node);
         }
         let tree = &self.tree;
         self.anchors
@@ -935,6 +939,8 @@ impl ViewHost {
             reveal: None,
             anchors: HashMap::new(),
             lazies: BTreeMap::new(),
+            natives: BTreeMap::new(),
+            covers: BTreeMap::new(),
             tooltips: Rc::default(),
             tooltip_node: None,
             menu_press: Rc::default(),

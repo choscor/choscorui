@@ -25,6 +25,8 @@ pub use display::{
     TextRun, damage,
 };
 mod icons;
+mod media;
+pub use media::{MediaPlayer, MediaSource, MediaStatus, NativeContent, NativeFrame};
 mod printing;
 pub use printing::{PageRules, PageSetup, PrintJob};
 mod oklch;

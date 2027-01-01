@@ -25,7 +25,7 @@ pub enum ImageFit {
 }
 
 impl ImageFit {
-    fn measure(self, natural: Size, constraints: Constraints) -> Size {
+    pub(super) fn measure(self, natural: Size, constraints: Constraints) -> Size {
         let max = constraints.max;
         let room = Size::new(
             if max.width.is_finite() {

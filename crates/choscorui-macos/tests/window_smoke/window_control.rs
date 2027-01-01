@@ -1,12 +1,12 @@
 use super::pump_until;
 use choscorui_core::{
-    Attention, Image, Point, Size, TitleBar, WindowBackdrop, WindowCommand, WindowLevel,
-    WindowMaterial, WindowState, WindowStyle,
+    Attention, Image, MediaSource, NativeFrame, Point, Rect, Size, TitleBar, WindowBackdrop,
+    WindowCommand, WindowLevel, WindowMaterial, WindowState, WindowStyle,
 };
 use choscorui_macos::{
     AppEvent, Application, DesktopError, StatusItem, Window, WindowEvent, WindowOptions, badge,
-    misspelled, pointer_position, request_attention, screens, set_badge, set_progress,
-    spelling_suggestions,
+    media_player, misspelled, pointer_position, request_attention, screens, set_badge,
+    set_progress, spelling_suggestions,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -25,6 +25,7 @@ pub(super) fn check(app: &Application) {
     check_commands(app, &mut window);
     check_child(app, &window);
     check_dock();
+    check_media(app, &window);
     check_spelling(app);
     check_status_click(app);
     let screens = screens();
@@ -139,6 +140,69 @@ fn check_spelling(app: &Application) {
             .unwrap()
             .contains(&"quick".to_owned())
     );
+}
+
+fn silence(seconds: u32) -> Vec<u8> {
+    let (rate, length) = (8_000_u32, 8_000 * seconds);
+    let mut wave = b"RIFF".to_vec();
+    wave.extend((36 + length).to_le_bytes());
+    wave.extend(b"WAVEfmt ");
+    wave.extend(16_u32.to_le_bytes());
+    wave.extend(1_u16.to_le_bytes());
+    wave.extend(1_u16.to_le_bytes());
+    wave.extend(rate.to_le_bytes());
+    wave.extend(rate.to_le_bytes());
+    wave.extend(1_u16.to_le_bytes());
+    wave.extend(8_u16.to_le_bytes());
+    wave.extend(b"data");
+    wave.extend(length.to_le_bytes());
+    wave.resize(wave.len() + length as usize, 128);
+    wave
+}
+
+fn check_media(app: &Application, window: &Window) {
+    let missing = MediaSource::File(PathBuf::from("/no/such/file.wav"));
+    assert!(media_player(&missing).is_err());
+    let path = std::env::temp_dir().join(format!("choscorui-tone-{}.wav", std::process::id()));
+    std::fs::write(&path, silence(2)).unwrap();
+    let player = media_player(&MediaSource::File(path.clone())).unwrap();
+    pump_until(
+        app,
+        Duration::from_secs(20),
+        Duration::from_millis(10),
+        || player.status().ready,
+    );
+    assert!(player.status().ready, "{:?}", player.status());
+    let status = player.status();
+    assert!((status.duration.unwrap() - 2.0).abs() < 0.1, "{status:?}");
+    assert!(!status.playing && !status.ended, "{status:?}");
+    player.seek(1.0);
+    let sought = || (player.status().position - 1.0).abs() < 0.1;
+    pump_until(
+        app,
+        Duration::from_secs(20),
+        Duration::from_millis(10),
+        sought,
+    );
+    assert!(sought(), "{:?}", player.status());
+
+    let content = player.picture(true).unwrap();
+    let area = |y: f64| Rect::from_xywh(20.0, y, 120.0, 60.0);
+    let shown = |y: f64, visible| NativeFrame {
+        content: content.clone(),
+        frame: area(y),
+        visible,
+    };
+    window
+        .set_native_views(&[shown(30.0, Some(area(30.0)))])
+        .unwrap();
+    let part = Rect::from_xywh(20.0, 0.0, 120.0, 40.0);
+    window
+        .set_native_views(&[shown(-20.0, Some(part))])
+        .unwrap();
+    window.set_native_views(&[shown(-20.0, None)]).unwrap();
+    window.set_native_views(&[]).unwrap();
+    std::fs::remove_file(path).unwrap();
 }
 
 fn check_dock() {

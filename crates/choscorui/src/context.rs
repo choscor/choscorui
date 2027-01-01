@@ -411,6 +411,7 @@ impl AppContext {
             let list = entry.native.paint(&mut entry.host);
             watch.lap("paint");
             entry.native.present(list);
+            entry.native.set_native_views(&entry.host.native_frames());
             entry.native.set_cursor(entry.host.cursor());
             watch.lap("present");
             let (snapshot, changes) = entry.host.semantics();

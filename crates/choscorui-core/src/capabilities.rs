@@ -71,6 +71,8 @@ pub struct BackendCapabilities {
     pub app_icon: Support,
     pub spelling: Support,
     pub printing: Support,
+    pub native_views: Support,
+    pub media: Support,
     pub window_styles: Support,
 }
 
@@ -97,6 +99,8 @@ impl BackendCapabilities {
             app_icon: Support::Unsupported,
             spelling: Support::Unsupported,
             printing: Support::Unsupported,
+            native_views: Support::Unsupported,
+            media: Support::Unsupported,
             window_styles: Support::Unsupported,
         }
     }

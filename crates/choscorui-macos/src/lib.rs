@@ -41,6 +41,10 @@ mod window_style;
 pub use dock::{
     badge, request_attention, set_badge, set_dock_menu, set_dock_visible, set_progress,
 };
+mod media;
+pub use media::media_player;
+mod native_view;
+pub use native_view::AppKitView;
 mod printing;
 pub use printing::{pdf, print};
 mod spelling;
@@ -622,6 +626,7 @@ impl Application {
             window,
             parent: RefCell::new(None),
             backdrop,
+            native_views: RefCell::default(),
             events,
             paint,
             ime,
@@ -761,6 +766,7 @@ pub struct Window {
     window: Retained<NSWindow>,
     parent: RefCell<Option<Retained<NSWindow>>>,
     backdrop: RefCell<Option<window_style::Backdrop>>,
+    native_views: RefCell<Vec<native_view::Placed>>,
     events: WindowQueue,
     paint: PaintHandle,
     ime: ImeHandle,

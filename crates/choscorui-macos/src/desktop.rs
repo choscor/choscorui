@@ -248,7 +248,7 @@ pub(crate) fn ns_string(value: &str) -> Result<Retained<NSString>, DesktopError>
     })
 }
 
-fn ns_url(url: &str) -> Result<Retained<NsUrl>, DesktopError> {
+pub(crate) fn ns_url(url: &str) -> Result<Retained<NsUrl>, DesktopError> {
     let text = ns_string(url).map_err(|_| DesktopError::InvalidUrl)?;
     let url = URL_WITH_STRING
         .class_send((&text,))?
@@ -354,6 +354,8 @@ pub fn capabilities() -> choscorui_core::BackendCapabilities {
     capabilities.app_icon = Supported;
     capabilities.spelling = Supported;
     capabilities.printing = Supported;
+    capabilities.native_views = Supported;
+    capabilities.media = Supported;
     capabilities.window_styles = Supported;
     capabilities.open_urls = Supported;
     capabilities.system_appearance = Supported;
