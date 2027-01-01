@@ -9,6 +9,7 @@ type Native = {
 	derive: (compute: () -> any) -> Signal,
 	derived: (signal: Signal) -> any,
 	focus: () -> Signal,
+	gather: () -> Signal,
 	remember: ((file: string, line: number, state: any) -> any)?,
 	effect: (run: () -> ()) -> boolean,
 	task: (run: () -> ()) -> boolean,
@@ -215,6 +216,7 @@ export type View = {
 	tooltip: (self: View, text: Live<string>) -> View,
 	focused: (self: View, focused: State<boolean>) -> View,
 	focusedValue: (self: View, target: State<any>, value: Live<any>) -> View,
+	gives: (self: View, target: State<any>, value: Live<any>) -> View,
 	windowValue: (self: View, target: State<any>, value: Live<any>) -> View,
 	onSubmit: (self: View, action: () -> ()) -> View,
 	shortcut: (self: View, keys: string, action: () -> ()) -> View,
@@ -554,8 +556,7 @@ local function derived<T>(compute: () -> T): State<T>
 	})
 end
 
-local function focusedValue<T>(): State<T?>
-	local signal = native.focus()
+local function given(signal: Signal): any
 	return makeRef({
 		__signal = signal,
 		__peek = function()
@@ -563,6 +564,14 @@ local function focusedValue<T>(): State<T?>
 		end,
 		__write = false,
 	})
+end
+
+local function focusedValue<T>(): State<T?>
+	return given(native.focus())
+end
+
+local function gathered<T>(): State<{ T }>
+	return given(native.gather())
 end
 
 local function binding<T>(get: () -> T, set: (value: T) -> ()): State<T>
@@ -648,6 +657,7 @@ for _, name in
 		"tooltip",
 		"focused",
 		"focusedValue",
+		"gives",
 		"windowValue",
 		"onSubmit",
 		"shortcut",
@@ -1182,6 +1192,7 @@ return {
 	state = state,
 	derived = derived,
 	focusedValue = focusedValue,
+	gathered = gathered,
 	binding = binding,
 	effect = effect,
 	task = task,

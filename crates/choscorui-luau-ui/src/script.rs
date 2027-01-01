@@ -3,7 +3,7 @@ use crate::parse::Parsed;
 use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
 use crate::watch::Themes;
-use choscorui::compose::view::{FocusedValue, WindowActions};
+use choscorui::compose::view::{FocusedValue, Gathered, WindowActions};
 use choscorui::{Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
@@ -61,6 +61,7 @@ enum Source {
     Version(Property<u64>),
     Derived(Property<Value>),
     Focused(FocusedValue<Value>),
+    Gathered(Gathered<Value>),
 }
 
 struct Signal {
@@ -76,6 +77,7 @@ impl Drop for Signal {
             Source::Version(property) => property.identity(),
             Source::Derived(property) => property.identity(),
             Source::Focused(value) => value.identity(),
+            Source::Gathered(values) => values.identity(),
         };
         self.dead.borrow_mut().push(id);
     }
@@ -298,6 +300,7 @@ impl Script {
                     Source::Version(property) => property.with(|_| ()),
                     Source::Derived(property) => property.with(|_| ()),
                     Source::Focused(value) => drop(value.get()),
+                    Source::Gathered(values) => values.track(),
                 }
                 Ok(script.phase() == Some(Phase::Build))
             })?,
@@ -307,7 +310,7 @@ impl Script {
             lua.create_function(|_, signal: AnyUserData| {
                 let property = match &signal.borrow::<Signal>()?.source {
                     Source::Version(property) => property.clone(),
-                    Source::Derived(_) | Source::Focused(_) => return Ok(()),
+                    Source::Derived(_) | Source::Focused(_) | Source::Gathered(_) => return Ok(()),
                 };
                 property.update(|version| *version += 1);
                 Ok(())
@@ -331,12 +334,23 @@ impl Script {
                 Ok(script.signal(Source::Focused(value)))
             })?,
         )?;
+        let script = self.clone();
+        table.raw_set(
+            "gather",
+            lua.create_function(move |_, ()| {
+                let values = Gathered::new(&script.reactive);
+                Ok(script.signal(Source::Gathered(values)))
+            })?,
+        )?;
         table.raw_set(
             "derived",
-            lua.create_function(|_, signal: AnyUserData| {
+            lua.create_function(|lua, signal: AnyUserData| {
                 Ok(match &signal.borrow::<Signal>()?.source {
                     Source::Derived(property) => property.get_untracked(),
                     Source::Focused(value) => value.get_untracked().unwrap_or(Value::Nil),
+                    Source::Gathered(values) => {
+                        Value::Table(lua.create_sequence_from(values.get_untracked())?)
+                    }
                     Source::Version(_) => Value::Nil,
                 })
             })?,
@@ -388,19 +402,30 @@ impl Script {
     }
 }
 
-pub(crate) fn focused_value(value: &Value) -> Parsed<FocusedValue<Value>> {
-    let signal = match value {
-        Value::Table(table) if is_ref(table) => table.raw_get::<Option<AnyUserData>>("__signal"),
-        _ => Ok(None),
+fn with_source<T>(value: &Value, pick: impl FnOnce(&Source) -> Option<T>) -> Option<T> {
+    let Value::Table(table) = value else {
+        return None;
     };
-    let signal = signal.ok().flatten();
-    let source = signal
-        .as_ref()
-        .and_then(|signal| signal.borrow::<Signal>().ok());
-    match source.as_deref().map(|signal| &signal.source) {
-        Some(Source::Focused(value)) => Ok(value.clone()),
-        _ => Err("expected a value from ui.focusedValue()".to_owned()),
-    }
+    let signal = is_ref(table).then(|| table.raw_get::<Option<AnyUserData>>("__signal"));
+    let signal = signal?.ok()??;
+    let signal = signal.borrow::<Signal>().ok()?;
+    pick(&signal.source)
+}
+
+pub(crate) fn focused_value(value: &Value) -> Parsed<FocusedValue<Value>> {
+    with_source(value, |source| match source {
+        Source::Focused(value) => Some(value.clone()),
+        _ => None,
+    })
+    .ok_or_else(|| "expected a value from ui.focusedValue()".to_owned())
+}
+
+pub(crate) fn gathered(value: &Value) -> Parsed<Gathered<Value>> {
+    with_source(value, |source| match source {
+        Source::Gathered(values) => Some(values.clone()),
+        _ => None,
+    })
+    .ok_or_else(|| "expected a value from ui.gathered()".to_owned())
 }
 
 pub(crate) fn is_ref(table: &Table) -> bool {

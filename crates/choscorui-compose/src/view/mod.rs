@@ -28,6 +28,7 @@ mod focus;
 mod focused_value;
 mod form;
 mod fragment;
+mod gathered;
 mod gesture;
 mod panels;
 mod sheet_stops;
@@ -102,6 +103,7 @@ pub use field::{Field, FieldContent, FieldGroup, FieldSeparator, FieldSet, Field
 pub use focus::FocusFrame;
 pub use focused_value::{FocusContent, FocusedValue};
 pub use form::{Form, FormRow};
+pub use gathered::Gathered;
 pub use host::{Cx, ViewError, ViewHost};
 pub use layout::{
     Alignment, Divider, Grid, GridItem, Group, HStack, HorizontalAlignment, Spacer, VStack,
@@ -109,7 +111,7 @@ pub use layout::{
 };
 pub use lazy::{LazyHStack, LazyVStack};
 pub use menus::MenuChoice;
-pub use modifier::{Edges, Frame, Styled, ViewExt};
+pub use modifier::{Edges, Frame, Styled, ViewExt, ViewModifier};
 pub use panels::{Searchable, SidePanel};
 pub use resizable::Resizable;
 pub use sheet_stops::SheetStop;

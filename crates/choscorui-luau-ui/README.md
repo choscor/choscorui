@@ -54,6 +54,8 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `power()`, `idleTime()` | The battery, and the seconds since the last input |
 | `keepAwake(reason, what)` | Keep the `system` or the `display` awake. Call the result to stop. |
 | `about()` | The name and the version of the app |
+| `usage()` | The processor time and the memory that the app uses |
+| `lastCrash()` | The last log records of the previous run, if it stopped with a crash |
 
 A printed page uses the colors that the theme had when the window opened.
 
@@ -84,6 +86,10 @@ A view function runs one time. A function argument, such as `Text(function() ret
 | `ui.onCleanup(run)` | Run one time when the view leaves |
 
 A state freezes its table. Use `state:update` to change it.
+
+`ui.focusedValue()` is a state with the value of the view that has the keyboard focus. Give the value with `:focusedValue(state, value)`, and give the value of the window with `:windowValue(state, value)`. A menu command can read it.
+
+`ui.gathered()` is a state with a list of values from the views below. Each view adds one value with `:gives(state, value)`, and the list has the order of the views.
 
 ## Lists
 

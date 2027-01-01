@@ -119,7 +119,7 @@ fn is_menu(role: SemanticRole) -> bool {
 }
 
 impl Inner {
-    fn path_to(&self, node: Option<NodeId>) -> Vec<NodeId> {
+    pub(super) fn path_to(&self, node: Option<NodeId>) -> Vec<NodeId> {
         std::iter::successors(node, |node| self.tree.parent(*node)).collect()
     }
 

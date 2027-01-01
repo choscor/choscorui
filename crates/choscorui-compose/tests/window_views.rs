@@ -1,6 +1,6 @@
 use choscorui_compose::view::{
-    Branch, Button, Env, FocusedValue, HStack, Menubar, Text, VStack, View, ViewExt, ViewHost,
-    WindowAction, WindowActions, WindowBar,
+    Branch, Button, Env, FocusedValue, ForEach, Gathered, HStack, Menubar, Text, VStack, View,
+    ViewExt, ViewHost, ViewModifier, WindowAction, WindowActions, WindowBar,
 };
 use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
@@ -198,4 +198,48 @@ fn restyling_adds_up_and_refuses_a_style_that_is_not_valid() {
     let sent = commands(&window);
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[1], WindowCommand::Restyle(style));
+}
+
+struct Titled(Gathered<String>, &'static str);
+
+impl ViewModifier for Titled {
+    fn modify(self, content: impl View) -> impl View {
+        VStack::new((Text::new(self.1), content)).gives(&self.0, self.1.to_owned())
+    }
+}
+
+#[test]
+fn a_parent_gathers_the_values_of_its_children_in_their_order() {
+    let runtime = Runtime::new();
+    let titles = Gathered::<String>::new(&runtime);
+    let rows = runtime.property(vec!["b", "d"]);
+    let last = runtime.property("end".to_owned());
+    let (shown, listed, given) = (titles.clone(), rows.clone(), titles.clone());
+    let end = last.clone();
+    let view = VStack::new((
+        Text::new(move || shown.get().join(" ")),
+        Button::new("Body", || {}).modifier(Titled(titles.clone(), "first")),
+        ForEach::new(
+            move || listed.get(),
+            |row| *row,
+            move |row: &&'static str| Text::new(*row).gives(&given, (*row).to_owned()),
+        ),
+        Text::new("last").gives(&titles, move || end.get()),
+    ));
+    let mut host = host(&WindowActions::default(), runtime, view);
+    let mut check = |expected: &str| {
+        for _ in 0..2 {
+            host.flush();
+            host.layout();
+        }
+        assert_eq!(titles.get_untracked().join(" "), expected);
+        assert!(host.find(expected).is_some(), "{expected}");
+    };
+    check("first b d end");
+    rows.set(vec!["d", "a", "b"]);
+    check("first d a b end");
+    last.set("done".to_owned());
+    check("first d a b done");
+    rows.set(Vec::new());
+    check("first done");
 }
