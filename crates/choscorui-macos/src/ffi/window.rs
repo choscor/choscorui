@@ -1,7 +1,8 @@
 use super::appkit::{NSApplication, NSButton, NSControl, NSEvent, NSImage, NSResponder};
 use super::appkit::{NSScreen, NSView, NSWindow};
+use super::block::{Block, SpellingArgs};
 use super::class::{Obj, Sel, objc_class};
-use super::foundation::{NSArray, NSObject, NSString, NsUrl};
+use super::foundation::{NSArray, NSDictionary, NSObject, NSString, NsUrl};
 use super::geometry::{NSPoint, NSRange, NSRect, NSSize};
 use super::msg::{Autoreleased, messages};
 use super::sdk::{c_functions, sdk_const};
@@ -14,6 +15,7 @@ objc_class!(NSSpellChecker: NSObject);
 objc_class!(NSVisualEffectView: NSView: NSResponder: NSObject);
 
 sdk_const! {
+    pub(crate) CHECK_TYPE_SPELLING: usize = 1 << 1, sdk = NSTextCheckingTypeSpelling;
     pub(crate) STYLE_FULL_SIZE_CONTENT: usize = 1 << 15,
         sdk = NSWindowStyleMaskFullSizeContentView;
     pub(crate) TITLE_VISIBLE: isize = 0, sdk = NSWindowTitleVisible;
@@ -140,6 +142,10 @@ messages! {
         () -> Autoreleased<NSSpellChecker>;
     pub(crate) CHECK_SPELLING: instance NSSpellChecker, c"checkSpellingOfString:startingAt:",
         (&Obj<NSString>, isize) -> NSRange;
+    pub(crate) REQUEST_CHECKING: instance NSSpellChecker,
+        c"requestCheckingOfString:range:types:options:inSpellDocumentWithTag:completionHandler:",
+        (&Obj<NSString>, NSRange, usize, Option<&Obj<NSDictionary>>, isize, &Block<SpellingArgs>)
+            -> isize;
     pub(crate) SPELLING_GUESSES: instance NSSpellChecker,
         c"guessesForWordRange:inString:language:inSpellDocumentWithTag:",
         (NSRange, &Obj<NSString>, Option<&Obj<NSString>>, isize) -> Autoreleased<NSArray>;

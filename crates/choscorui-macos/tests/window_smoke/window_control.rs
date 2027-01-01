@@ -4,8 +4,9 @@ use choscorui_core::{
     WindowMaterial, WindowState, WindowStyle,
 };
 use choscorui_macos::{
-    AppEvent, Application, StatusItem, Window, WindowEvent, WindowOptions, badge, misspelled,
-    pointer_position, request_attention, screens, set_badge, set_progress, spelling_suggestions,
+    AppEvent, Application, DesktopError, StatusItem, Window, WindowEvent, WindowOptions, badge,
+    misspelled, pointer_position, request_attention, screens, set_badge, set_progress,
+    spelling_suggestions,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -24,7 +25,7 @@ pub(super) fn check(app: &Application) {
     check_commands(app, &mut window);
     check_child(app, &window);
     check_dock();
-    check_spelling();
+    check_spelling(app);
     check_status_click(app);
     let screens = screens();
     assert!(screens[0].primary && screens[0].scale >= 1.0);
@@ -121,7 +122,13 @@ fn check_child(app: &Application, window: &Window) {
     assert!(!child.is_attached());
 }
 
-fn check_spelling() {
+fn check_spelling(app: &Application) {
+    pump_until(
+        app,
+        Duration::from_secs(60),
+        Duration::from_millis(50),
+        || misspelled("quik") != Err(DesktopError::Starting),
+    );
     let text = "😀 The quik brown fox";
     let found = misspelled(text).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");

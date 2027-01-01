@@ -776,6 +776,10 @@ impl TextEditor {
     ) -> EventReply {
         let modifiers = cx.modifiers();
         self.key_convention = cx.key_convention();
+        if self.spelling.is_waiting() {
+            self.check_spelling(cx);
+            cx.request_paint();
+        }
         let input = match event {
             ControlEvent::Pointer(PointerEvent::Down {
                 position,

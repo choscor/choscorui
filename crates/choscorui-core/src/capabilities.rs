@@ -13,6 +13,7 @@ pub enum Support {
 pub enum Condition {
     AppBundle,
     StatusNotifierHost,
+    Starting,
 }
 
 impl Condition {
@@ -20,6 +21,7 @@ impl Condition {
         match self {
             Self::AppBundle => "choscorui.condition.app_bundle",
             Self::StatusNotifierHost => "choscorui.condition.status_notifier_host",
+            Self::Starting => "choscorui.condition.starting",
         }
     }
 

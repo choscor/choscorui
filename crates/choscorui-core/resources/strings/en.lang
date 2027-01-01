@@ -114,6 +114,7 @@ choscorui.file_dialog.replace = Replace
 choscorui.file_dialog.replace.title = “{name}” already exists
 choscorui.file_dialog.replace.message = Replacing it overwrites its contents.
 
+choscorui.condition.starting = Needs more time to start
 choscorui.condition.app_bundle = Needs an app bundle with a bundle identifier
 choscorui.condition.status_notifier_host = Needs a status notifier host
 

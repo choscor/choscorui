@@ -4,8 +4,8 @@ use choscorui_controls::{
     ControlMessage, ControlValue, Input, ShortcutModifiers, TextEditor, Textarea,
 };
 use choscorui_core::{
-    BackendCapabilities, DisplayCommand, Key, Point, PointerButton, PointerEvent, SemanticAction,
-    ServiceBackend, ServiceError, Services, Support,
+    BackendCapabilities, Condition, DisplayCommand, Key, Point, PointerButton, PointerEvent,
+    SemanticAction, Service, ServiceBackend, ServiceError, Services, Support,
 };
 use hosted::Harness;
 use std::cell::{Cell, RefCell};
@@ -21,6 +21,7 @@ const COMMAND: ShortcutModifiers = ShortcutModifiers {
 
 #[derive(Default)]
 struct Speller {
+    starting: Cell<bool>,
     learned: RefCell<Vec<String>>,
     checks: Cell<usize>,
     clipboard: RefCell<String>,
@@ -45,6 +46,12 @@ impl ServiceBackend for Speller {
 
     fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
         self.checks.set(self.checks.get() + 1);
+        if self.starting.get() {
+            return Err(ServiceError::Unavailable {
+                service: Service::Spelling,
+                condition: Condition::Starting,
+            });
+        }
         if self.learned.borrow().iter().any(|word| word == "teh") {
             return Ok(Vec::new());
         }
@@ -141,6 +148,25 @@ fn only_a_changed_paragraph_is_checked_again_and_the_typed_word_waits() {
 
     let (plain, silent) = mount(Textarea::new("Notes", "teh").with_spell_check(false));
     assert_eq!((marks(&plain), silent.checks.get()), (0, 0));
+}
+
+#[test]
+fn a_checker_that_starts_late_marks_the_text_without_an_edit() {
+    let speller = Rc::new(Speller::default());
+    speller.starting.set(true);
+    let mut h = Harness::new(Textarea::new("Notes", "teh first\nsecond line"));
+    h.host.set_services(Services::new(speller.clone()));
+    h.focus();
+    assert_eq!((marks(&h), speller.checks.get()), (0, 1));
+
+    speller.starting.set(false);
+    let position = h.bounds().center();
+    h.host
+        .dispatch_pointer(&mut h.tree, PointerEvent::Move { position });
+    assert_eq!((marks(&h), speller.checks.get()), (1, 3));
+    h.host
+        .dispatch_pointer(&mut h.tree, PointerEvent::Move { position });
+    assert_eq!(speller.checks.get(), 3);
 }
 
 #[test]

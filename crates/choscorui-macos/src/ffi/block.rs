@@ -1,7 +1,7 @@
 use super::callback::report_panic;
 use super::class::Obj;
 use super::encode::{Bool, Encode};
-use super::foundation::NSObject;
+use super::foundation::{NSArray, NSObject, array_items};
 use super::sdk::c_functions;
 use std::ffi::{CStr, c_char, c_void};
 use std::marker::{PhantomData, PhantomPinned};
@@ -164,6 +164,51 @@ impl<C: 'static> GlobalBlock<(Option<&'static Obj<C>>,)> {
             flags: GLOBAL_FLAGS,
             reserved: 0,
             invoke: object_invoke::<C, H> as *const (),
+            descriptor: &DESCRIPTOR.0,
+            _args: PhantomData,
+        }
+    }
+}
+
+pub(crate) type SpellingArgs = (
+    isize,
+    Option<&'static Obj<NSObject>>,
+    Option<&'static Obj<NSObject>>,
+    isize,
+);
+
+pub(crate) trait SpellingHandler: 'static {
+    fn checked(mistakes: usize);
+}
+
+extern "C" fn spelling_invoke<H: SpellingHandler>(
+    _: &Block<SpellingArgs>,
+    _: isize,
+    results: Option<&Obj<NSObject>>,
+    _: Option<&Obj<NSObject>>,
+    _: isize,
+) {
+    let checked = catch_unwind(AssertUnwindSafe(|| {
+        let results = results.and_then(Obj::downcast::<NSArray>);
+        H::checked(results.map_or(0, |results| array_items(results).count()));
+    }));
+    if checked.is_err() {
+        report_panic("the spelling completion block");
+    }
+}
+
+impl GlobalBlock<SpellingArgs> {
+    pub(crate) fn spelling<H: SpellingHandler>() -> Self {
+        static DESCRIPTOR: SyncDescriptor = SyncDescriptor(BlockDescriptor {
+            reserved: 0,
+            size: std::mem::size_of::<GlobalBlock<()>>(),
+            signature: c"v@?q@@q".as_ptr(),
+        });
+        Self {
+            isa: (&raw const _NSConcreteGlobalBlock).cast(),
+            flags: GLOBAL_FLAGS,
+            reserved: 0,
+            invoke: spelling_invoke::<H> as *const (),
             descriptor: &DESCRIPTOR.0,
             _args: PhantomData,
         }

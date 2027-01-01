@@ -1,11 +1,12 @@
 use crate::custom::ControlContext;
-use choscorui_core::TextBuffer;
+use choscorui_core::{Condition, ServiceError, TextBuffer};
 use std::collections::HashMap;
 use std::ops::Range;
 
 pub(super) struct SpellCheck {
     enabled: bool,
     typing: bool,
+    waiting: bool,
     checked: HashMap<String, Vec<Range<usize>>>,
     marks: Vec<Range<usize>>,
 }
@@ -15,6 +16,7 @@ impl Default for SpellCheck {
         Self {
             enabled: true,
             typing: false,
+            waiting: false,
             checked: HashMap::new(),
             marks: Vec::new(),
         }
@@ -37,12 +39,17 @@ impl SpellCheck {
         self.checked.clear();
     }
 
+    pub fn is_waiting(&self) -> bool {
+        self.waiting
+    }
+
     pub fn set_typing(&mut self, typing: bool) {
         self.typing = typing;
     }
 
     pub fn refresh(&mut self, cx: &ControlContext<'_>, buffer: &TextBuffer) {
         self.marks.clear();
+        self.waiting = false;
         if !self.enabled || !cx.services().capabilities().spelling.is_supported() {
             return;
         }
@@ -53,10 +60,17 @@ impl SpellCheck {
                 let ranges = before.remove(paragraph).or_else(|| {
                     let blank = paragraph.trim().is_empty();
                     if blank {
-                        Some(Vec::new())
-                    } else {
-                        cx.services().misspelled(paragraph).ok()
+                        return Some(Vec::new());
                     }
+                    let found = cx.services().misspelled(paragraph);
+                    self.waiting = matches!(
+                        found,
+                        Err(ServiceError::Unavailable {
+                            condition: Condition::Starting,
+                            ..
+                        })
+                    );
+                    found.ok()
                 });
                 let Some(ranges) = ranges else {
                     return;
