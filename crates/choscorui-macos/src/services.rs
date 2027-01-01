@@ -5,6 +5,7 @@ use choscorui_core::{
     ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
 };
 use std::cell::RefCell;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -106,6 +107,18 @@ impl ServiceBackend for NativeServices {
 
     fn set_dock_visible(&self, visible: bool) -> Result<(), ServiceError> {
         crate::set_dock_visible(visible).map_err(desktop(Service::AppIcon))
+    }
+
+    fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
+        crate::misspelled(text).map_err(desktop(Service::Spelling))
+    }
+
+    fn spelling_suggestions(&self, word: &str) -> Result<Vec<String>, ServiceError> {
+        crate::spelling_suggestions(word).map_err(desktop(Service::Spelling))
+    }
+
+    fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
+        crate::learn_spelling(word).map_err(desktop(Service::Spelling))
     }
 
     fn screens(&self) -> Vec<Screen> {

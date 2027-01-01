@@ -1,17 +1,19 @@
 use super::View;
 use super::env::{Env, Fill};
+use super::find::Searched;
 use super::host::Cx;
 use super::modifier::update_style;
 use super::state::{IntoLive, Live, State};
 use choscorui_controls::{
-    ControlContext, ControlEvent, CustomControl, MeasureContext, PaintContext, TextAlign, TextLine,
-    TextMeasure, TextOverflow, TextSelection, draw_text,
+    ControlContext, ControlEvent, CustomControl, ELLIPSIS, MeasureContext, PaintContext, TextAlign,
+    TextLine, TextMarks, TextMeasure, TextOverflow, TextSelection, align_x, draw_text,
 };
 use choscorui_core::{
-    Color, ColorRole, DesignTokens, Dirty, EventReply, FontWeight, Measured, Rect, SemanticNode,
-    SemanticRole, SemanticState, Size, TextPreset, TextSize, Tracking, TypeSpec,
+    Color, ColorRole, DesignTokens, Dirty, EventReply, FontSlant, FontWeight, Measured, Rect,
+    SemanticNode, SemanticRole, SemanticState, Size, TextPreset, TextSize, Tracking, TypeSpec,
 };
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::ops::Range;
 use std::rc::Rc;
@@ -170,8 +172,32 @@ struct TextData {
     weight: Option<FontWeight>,
     tracking: Option<Tracking>,
     foreground: Option<Fill>,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+    line_limit: Option<usize>,
+    line_spacing: f64,
+    marks: TextMarks,
     align: TextAlign,
     wrap: bool,
+}
+
+struct TextLines {
+    ranges: Vec<Range<usize>>,
+    cut: bool,
+}
+
+impl TextLines {
+    fn shown<'a>(&self, content: &'a str, index: usize) -> Cow<'a, str> {
+        let line = &self.ranges[index];
+        let text = &content[line.clone()];
+        let ends = self.cut && index + 1 == self.ranges.len() && line.end < content.len();
+        if ends {
+            Cow::Owned(format!("{text}{ELLIPSIS}"))
+        } else {
+            Cow::Borrowed(text)
+        }
+    }
 }
 
 impl TextData {
@@ -186,6 +212,10 @@ impl TextData {
         if let Some(tracking) = self.tracking {
             spec = spec.with_tracking(tracking);
         }
+        if self.italic {
+            spec.slant = FontSlant::Italic;
+        }
+        spec.line_height += self.line_spacing;
         spec
     }
 
@@ -229,23 +259,81 @@ pub(super) fn wrap_lines(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) 
 struct TextLeaf {
     data: Rc<RefCell<TextData>>,
     selection: Option<TextSelection>,
+    found: Rc<Cell<Option<Rect>>>,
 }
 
 impl TextLeaf {
-    fn lines(&self, spec: &TypeSpec, width: f64, measure: &dyn TextMeasure) -> Vec<Range<usize>> {
+    fn lines(&self, spec: &TypeSpec, width: f64, measure: &dyn TextMeasure) -> TextLines {
         let data = self.data.borrow();
-        if data.wrap && width.is_finite() && measure.width(&data.content, spec) > width {
-            return wrap_ranges(&data.content, width, &|line| measure.width(line, spec));
+        let content = &data.content;
+        let wraps = data.wrap && width.is_finite() && measure.width(content, spec) > width;
+        let mut ranges = if wraps {
+            wrap_ranges(content, width, &|line| measure.width(line, spec))
+        } else {
+            let mut start = 0;
+            content
+                .split('\n')
+                .map(|line| {
+                    let range = start..start + line.len();
+                    start = range.end + 1;
+                    range
+                })
+                .collect()
+        };
+        let limit = data.line_limit.unwrap_or(usize::MAX);
+        let cut = ranges.len() > limit;
+        ranges.truncate(limit);
+        if let Some(last) = ranges.last_mut().filter(|_| cut) {
+            let rest = &content[last.start..];
+            last.end = last.start + rest.find('\n').unwrap_or(rest.len());
         }
-        let mut start = 0;
-        data.content
-            .split('\n')
-            .map(|line| {
-                let range = start..start + line.len();
-                start = range.end + 1;
-                range
-            })
-            .collect()
+        TextLines { ranges, cut }
+    }
+
+    fn mark_rect(&self, cx: &MeasureContext<'_>, bounds: Rect) -> Option<Rect> {
+        let mark = self.data.borrow().marks.active_range()?;
+        let (spec, align) = {
+            let data = self.data.borrow();
+            (data.spec(cx.tokens), data.align)
+        };
+        let lines = self.lines(&spec, bounds.size.width + 0.5, cx.text).ranges;
+        let index = lines.partition_point(|line| line.end <= mark.start);
+        let line = lines.get(index)?.clone();
+        let part = mark.start..mark.end.min(line.end);
+        let place = Place {
+            content: &self.data.borrow().content,
+            spec: &spec,
+            align,
+            rtl: cx.rtl(),
+            bounds,
+            measure: cx.text,
+        };
+        Some(place.rect(index, &line, &part))
+    }
+}
+
+struct Place<'a> {
+    content: &'a str,
+    spec: &'a TypeSpec,
+    align: TextAlign,
+    rtl: bool,
+    bounds: Rect,
+    measure: &'a dyn TextMeasure,
+}
+
+impl Place<'_> {
+    fn rect(&self, index: usize, line: &Range<usize>, part: &Range<usize>) -> Rect {
+        let width = |range: Range<usize>| self.measure.width(&self.content[range], self.spec);
+        let total = width(line.clone());
+        let left = align_x(self.bounds, total, self.align, self.rtl);
+        let (before, long) = (width(line.start..part.start), width(part.clone()));
+        let x = if self.rtl {
+            left + total - before - long
+        } else {
+            left + before
+        };
+        let y = self.bounds.origin.y + self.spec.line_height * index as f64;
+        Rect::from_xywh(x, y, long, self.spec.line_height)
     }
 }
 
@@ -254,18 +342,18 @@ impl CustomControl for TextLeaf {
         let spec = self.data.borrow().spec(cx.tokens);
         let lines = self.lines(&spec, cx.constraints.max.width, cx.text);
         let content = &self.data.borrow().content;
-        let width = lines
-            .iter()
-            .map(|line| cx.text.width(&content[line.clone()], &spec))
+        let width = (0..lines.ranges.len())
+            .map(|index| cx.text.width(&lines.shown(content, index), &spec))
             .fold(0.0, f64::max);
-        let count = lines.len().max(1) as f64;
+        let count = lines.ranges.len().max(1) as f64;
         Measured {
             size: Size::new(width.ceil(), spec.line_height * count),
             baseline: Some(spec.baseline()),
         }
     }
 
-    fn arrange(&mut self, _cx: &MeasureContext<'_>, _bounds: Rect) {
+    fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
+        self.found.set(self.mark_rect(cx, bounds));
         if let Some(selection) = &mut self.selection {
             selection.set_text(&self.data.borrow().content);
         }
@@ -286,27 +374,48 @@ impl CustomControl for TextLeaf {
         let bounds = cx.bounds;
         let lines = self.lines(&spec, bounds.size.width + 0.5, cx.text);
         if let Some(selection) = &self.selection {
-            selection.paint(cx, &lines, &spec, align);
+            selection.paint(cx, &lines.ranges, &spec, align);
         }
-        let content = &self.data.borrow().content;
-        for (index, line) in lines.iter().enumerate() {
+        let data = self.data.borrow();
+        let content = &data.content;
+        if !data.marks.is_empty() {
+            data.marks.paint(cx, &lines.ranges, |cx, index, part| {
+                let place = Place {
+                    content,
+                    spec: &spec,
+                    align,
+                    rtl: cx.rtl,
+                    bounds,
+                    measure: cx.text,
+                };
+                place.rect(index, &lines.ranges[index], &part)
+            });
+        }
+        for index in 0..lines.ranges.len() {
             let rect = Rect::from_xywh(
                 bounds.origin.x,
                 bounds.origin.y + spec.line_height * index as f64,
                 bounds.size.width,
                 spec.line_height,
             );
+            let shown = lines.shown(content, index);
             let line = TextLine {
-                text: &content[line.clone()],
+                text: &shown,
                 spec,
                 color,
                 align,
                 rtl: cx.rtl,
-                underline: false,
+                underline: data.underline,
                 mark: None,
                 overflow: TextOverflow::Ellipsis,
             };
-            draw_text(cx.list, rect, &line, cx.text);
+            let drawn = draw_text(cx.list, rect, &line, cx.text);
+            if data.strikethrough && !shown.is_empty() {
+                let y = rect.origin.y + spec.baseline() - spec.size * 0.3;
+                let thickness = (spec.size / 14.0).max(1.0);
+                let strike = Rect::from_xywh(drawn.origin.x, y, drawn.size.width, thickness);
+                cx.list.fill_rect(strike, color);
+            }
         }
     }
 
@@ -341,12 +450,20 @@ impl View for Text {
             weight: None,
             tracking: None,
             foreground: None,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            line_limit: env.text_env().line_limit,
+            line_spacing: env.text_env().line_spacing,
+            marks: TextMarks::default(),
             align: self.align,
             wrap: self.wrap,
         }));
+        let found: Rc<Cell<Option<Rect>>> = Rc::default();
         let node = cx.control(Box::new(TextLeaf {
             data: data.clone(),
             selection: env.text_env().selectable.then(TextSelection::new),
+            found: found.clone(),
         }));
         cx.inner.data(node).text = true;
         if self.wrap {
@@ -361,8 +478,23 @@ impl View for Text {
             if changed {
                 shared.borrow_mut().content = text;
                 inner.touch(node, Dirty::LAYOUT.with(Dirty::SEMANTICS));
+                if let Some(find) = &content_env.text_env().find {
+                    find.text_changed();
+                }
             }
         });
+        if let Some(find) = &env.text_env().find {
+            let (read, mark) = (data.clone(), data.clone());
+            find.add(
+                cx,
+                Searched {
+                    node,
+                    text: Rc::new(move || read.borrow().content.clone()),
+                    mark: Rc::new(move |marks| mark.borrow_mut().marks = marks),
+                    place: Rc::new(move || found.get()),
+                },
+            );
+        }
         let style = env.text_env().clone();
         if let Some(fill) = style.foreground.clone() {
             let shared = data.clone();
@@ -375,14 +507,25 @@ impl View for Text {
             let preset = style.preset.as_ref().map(Live::get);
             let weight = style.weight.as_ref().map(Live::get);
             let tracking = style.tracking.as_ref().map(Live::get);
+            let on = |live: &Option<Live<bool>>| live.as_ref().is_some_and(Live::get);
+            let italic = on(&style.italic);
+            let (underline, strikethrough) = (on(&style.underline), on(&style.strikethrough));
             let mut current = data.borrow_mut();
-            let layout = current.preset != preset
+            let layout = current.italic != italic
+                || current.preset != preset
                 || current.weight != weight
                 || current.tracking != tracking;
             current.preset = preset;
             current.weight = weight;
             current.tracking = tracking;
+            current.italic = italic;
+            let lines = (current.underline, current.strikethrough) != (underline, strikethrough);
+            current.underline = underline;
+            current.strikethrough = strikethrough;
             drop(current);
+            if lines {
+                inner.touch(node, Dirty::PAINT);
+            }
             if layout {
                 inner.touch(node, Dirty::LAYOUT);
             }

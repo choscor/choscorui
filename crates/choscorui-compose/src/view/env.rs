@@ -1,4 +1,5 @@
 use super::actions::{AppActions, WindowActions};
+use super::find::TextFind;
 use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
@@ -145,7 +146,13 @@ pub struct TextEnv {
     pub weight: Option<Live<FontWeight>>,
     pub tracking: Option<Live<Tracking>>,
     pub foreground: Option<Live<Fill>>,
+    pub italic: Option<Live<bool>>,
+    pub underline: Option<Live<bool>>,
+    pub strikethrough: Option<Live<bool>>,
+    pub line_limit: Option<usize>,
+    pub line_spacing: f64,
     pub selectable: bool,
+    pub(crate) find: Option<TextFind>,
 }
 
 #[derive(Clone)]

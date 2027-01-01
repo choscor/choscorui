@@ -69,7 +69,7 @@ StrokePath { path: Path { elements: [MoveTo(Point { x: 22.0, y: 26.0 }), LineTo(
 PopClip
 # input Ltr
 bounds Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 36.0 } }
-semantics SemanticNode { role: TextField, name: "Email", description: "", value: Some(""), state: SemanticState { disabled: false, checked: None, selected: None, expanded: None, read_only: false, invalid: false, hidden: false }, relations: [], actions: [SetValue, Focus], text: Some(SemanticText { character_count_utf16: 0, selection_utf16: 0..0, multiline: false }) }
+semantics SemanticNode { role: TextField, name: "Email", description: "", value: Some(""), state: SemanticState { disabled: false, checked: None, selected: None, expanded: None, read_only: false, invalid: false, hidden: false }, relations: [], actions: [SetValue, Focus, ShowMenu], text: Some(SemanticText { character_count_utf16: 0, selection_utf16: 0..0, multiline: false }) }
 PushClip(Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 36.0 } })
 DrawShadow { rect: Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 36.0 } }, radius: 8.0, shadow: Shadow { offset: Point { x: 0.0, y: 1.0 }, blur: 2.0, spread: 0.0, color: Color { red: 0, green: 0, blue: 0, alpha: 13 }, inset: false } }
 StrokeRoundedRect { rect: Rect { origin: Point { x: 10.5, y: 10.5 }, size: Size { width: 239.0, height: 35.0 } }, radius: 7.5, color: Color { red: 229, green: 229, blue: 229, alpha: 255 }, width: 1.0 }
@@ -99,7 +99,7 @@ StrokePath { path: Path { elements: [MoveTo(Point { x: 237.66666666666666, y: 27
 PopClip
 # textarea Ltr
 bounds Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 64.0 } }
-semantics SemanticNode { role: TextField, name: "Message", description: "", value: Some(""), state: SemanticState { disabled: false, checked: None, selected: None, expanded: None, read_only: false, invalid: false, hidden: false }, relations: [], actions: [SetValue, Focus], text: Some(SemanticText { character_count_utf16: 0, selection_utf16: 0..0, multiline: true }) }
+semantics SemanticNode { role: TextField, name: "Message", description: "", value: Some(""), state: SemanticState { disabled: false, checked: None, selected: None, expanded: None, read_only: false, invalid: false, hidden: false }, relations: [], actions: [SetValue, Focus, ShowMenu], text: Some(SemanticText { character_count_utf16: 0, selection_utf16: 0..0, multiline: true }) }
 PushClip(Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 64.0 } })
 DrawShadow { rect: Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 240.0, height: 64.0 } }, radius: 8.0, shadow: Shadow { offset: Point { x: 0.0, y: 1.0 }, blur: 2.0, spread: 0.0, color: Color { red: 0, green: 0, blue: 0, alpha: 13 }, inset: false } }
 StrokeRoundedRect { rect: Rect { origin: Point { x: 10.5, y: 10.5 }, size: Size { width: 239.0, height: 63.0 } }, radius: 7.5, color: Color { red: 229, green: 229, blue: 229, alpha: 255 }, width: 1.0 }

@@ -3,10 +3,11 @@ use crate::custom::{
 };
 use crate::style::{ControlKind, PaintContext, ResolvedStyle, Slot, StyleQuery};
 use crate::text_field::{TextField, ValidationState};
+use crate::text_menu::{TextMenu, TextMenuAction, TextMenuContent, TextMenuReply};
 use crate::{CharClass, DateInput, InputFilter, InputMask, NumberInput, ValidationError};
 use choscorui_core::{
-    EventPhase, EventReply, Key, KeyEvent, Localizer, Measured, SemanticAction, SemanticNode,
-    SemanticRole, Size, TextInputInfo,
+    EventPhase, EventReply, Key, KeyEvent, Localizer, Measured, Point, Rect, SemanticAction,
+    SemanticNode, SemanticParts, SemanticRole, Size, TextInputInfo,
 };
 use std::rc::Rc;
 
@@ -84,6 +85,7 @@ pub struct Input {
     rule: Rule,
     validation: ValidationState,
     own: ValidationState,
+    menu: TextMenu,
 }
 
 impl Input {
@@ -102,6 +104,7 @@ impl Input {
             rule: Rule::None,
             validation: ValidationState::Valid,
             own: ValidationState::Valid,
+            menu: TextMenu::default(),
         }
     }
 
@@ -230,6 +233,30 @@ impl Input {
         valid
     }
 
+    fn checks(&self) -> bool {
+        !matches!(self.rule, Rule::None) || self.kind != InputType::Text
+    }
+
+    fn edited(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
+        let before = self.value().to_owned();
+        let bounds = cx.bounds();
+        let reply = self.editor.hosted_event(cx, event, bounds);
+        if self.checks() && self.value() != before {
+            self.own = self.typed();
+            self.sync();
+        }
+        reply
+    }
+
+    fn open_menu(&mut self, cx: &mut ControlContext<'_>, at: Point, keyboard: bool) {
+        let content = TextMenuContent {
+            selected: !self.editor.selected_text().is_empty(),
+            editable: true,
+            ..TextMenuContent::default()
+        };
+        self.menu.open(cx, (at, keyboard), content);
+    }
+
     fn style(&self, style: impl Fn(StyleQuery) -> ResolvedStyle) -> ResolvedStyle {
         style(StyleQuery::new(ControlKind::Input, Slot::Root))
     }
@@ -255,11 +282,28 @@ impl CustomControl for Input {
         }
     }
 
+    fn arrange(&mut self, cx: &MeasureContext<'_>, _bounds: Rect) {
+        self.menu.arrange(cx);
+    }
+
     fn event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         if cx.phase() != EventPhase::Target {
             return EventReply::Continue;
         }
-        let checks = !matches!(self.rule, Rule::None) || self.kind != InputType::Text;
+        if self.editor.is_enabled() {
+            match self.menu.event(cx, event) {
+                TextMenuReply::Ignored => {}
+                TextMenuReply::Chosen(TextMenuAction::Edit(command)) => {
+                    return self.edited(cx, &ControlEvent::Edit(command));
+                }
+                TextMenuReply::Opens { at, keyboard } => {
+                    self.open_menu(cx, at, keyboard);
+                    return EventReply::Stop;
+                }
+                TextMenuReply::Handled | TextMenuReply::Chosen(_) => return EventReply::Stop,
+            }
+        }
+        let checks = self.checks();
         match event {
             ControlEvent::Key(KeyEvent::Down {
                 key: Key::Enter, ..
@@ -274,14 +318,7 @@ impl CustomControl for Input {
             }
             _ => {}
         }
-        let before = self.value().to_owned();
-        let bounds = cx.bounds();
-        let reply = self.editor.hosted_event(cx, event, bounds);
-        if checks && self.value() != before {
-            self.own = self.typed();
-            self.sync();
-        }
-        reply
+        self.edited(cx, event)
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
@@ -303,7 +340,26 @@ impl CustomControl for Input {
         if self.kind == InputType::Search && node.role == SemanticRole::TextField {
             node.role = SemanticRole::SearchField;
         }
+        if self.editor.is_enabled() {
+            node.actions.push(SemanticAction::ShowMenu);
+        }
         node
+    }
+
+    fn overlay(&self) -> Option<Rect> {
+        self.menu.overlay()
+    }
+
+    fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
+        self.menu.paint(cx);
+    }
+
+    fn animating(&self, time: f64) -> bool {
+        self.menu.animating(time)
+    }
+
+    fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
+        self.menu.semantic_parts(parts);
     }
 
     fn text_input(&self) -> Option<TextInputInfo> {
@@ -328,6 +384,12 @@ impl CustomControl for Input {
             }
             SemanticAction::Focus => {
                 cx.request_focus();
+                true
+            }
+            SemanticAction::ShowMenu if self.editor.is_enabled() => {
+                cx.request_focus();
+                let at = cx.bounds().center();
+                self.open_menu(cx, at, true);
                 true
             }
             _ => false,

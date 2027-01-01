@@ -1,7 +1,8 @@
 use super::View;
 use super::drag::Dropped;
-use super::env::{Corner, Elevation, Env, Fill, Metric};
+use super::env::{Corner, Elevation, Env, Fill, Metric, TextEnv};
 use super::file_dialog::{self, DialogResult};
+use super::find::TextFind;
 use super::fragment::FragmentId;
 use super::gesture::{Drag, DragPhase, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
@@ -209,6 +210,8 @@ pub(crate) enum Modifier {
     Weight(Live<FontWeight>),
     Tracking(Live<Tracking>),
     TextSelection(bool),
+    TextLook(Rc<dyn Fn(&mut TextEnv)>),
+    FindScope(TextFind),
     Theme(Live<(BaseColor, ColorScheme)>),
     Scheme(Live<ColorScheme>),
     Token(ColorRole, Live<Fill>),
@@ -229,6 +232,8 @@ pub(crate) enum Modifier {
     Gesture(Gesture),
     Cursor(Live<CursorShape>),
     WindowDrag,
+    ScrollId(u64),
+    Visible(f64, Rc<dyn Fn(bool)>),
     OnMessage(Handler),
     Focused(Binding<bool>),
     Focusable(bool),
@@ -248,6 +253,7 @@ impl Modifier {
                 | Self::Weight(_)
                 | Self::Tracking(_)
                 | Self::TextSelection(_)
+                | Self::TextLook(_)
                 | Self::Animation(_)
                 | Self::Variant(_)
                 | Self::Size(_)
@@ -349,6 +355,12 @@ modifiers! {
     fn text_style<M>(preset: impl IntoLive<TextPreset, M>) => Modifier::TextStyle(preset.into_live());
     fn font_weight<M>(weight: impl IntoLive<FontWeight, M>) => Modifier::Weight(weight.into_live());
     fn tracking<M>(tracking: impl IntoLive<Tracking, M>) => Modifier::Tracking(tracking.into_live());
+    fn italic<M>(italic: impl IntoLive<bool, M>) => text_look(italic.into_live(), |text, live| text.italic = Some(live));
+    fn underline<M>(underline: impl IntoLive<bool, M>) => text_look(underline.into_live(), |text, live| text.underline = Some(live));
+    fn strikethrough<M>(strikethrough: impl IntoLive<bool, M>) => text_look(strikethrough.into_live(), |text, live| text.strikethrough = Some(live));
+    fn line_limit(lines: usize) => Modifier::TextLook(Rc::new(move |text| text.line_limit = Some(lines.max(1))));
+    fn line_spacing(points: f64) => Modifier::TextLook(Rc::new(move |text| text.line_spacing = if points.is_finite() { points.max(0.0) } else { 0.0 }));
+    fn find_scope(find: &TextFind) => Modifier::FindScope(find.clone());
     fn text_selection(enabled: bool) => Modifier::TextSelection(enabled);
     fn tint<M>(fill: impl IntoLive<Fill, M>) => Modifier::Token(ColorRole::Primary, fill.into_live());
     fn theme<M>(theme: impl IntoLive<(BaseColor, ColorScheme), M>) => Modifier::Theme(theme.into_live());
@@ -373,6 +385,9 @@ modifiers! {
     fn on_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::Hover(Rc::new(action)));
     fn on_pointer_move(action: impl Fn(Option<Point>) + 'static) => Modifier::Gesture(Gesture::PointerMove(Rc::new(action)));
     fn cursor<M>(shape: impl IntoLive<CursorShape, M>) => Modifier::Cursor(shape.into_live());
+    fn scroll_id(id: impl Hash) => Modifier::ScrollId(transition::hashed(&id));
+    fn on_visible(action: impl Fn(bool) + 'static) => Modifier::Visible(0.0, Rc::new(action));
+    fn on_visible_part(part: f64, action: impl Fn(bool) + 'static) => Modifier::Visible(part.clamp(0.0, 1.0), Rc::new(action));
     fn window_drag_area() => Modifier::WindowDrag;
     fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
     fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
@@ -528,6 +543,10 @@ impl<V: View> View for Styled<V> {
     fn mount(self, cx: &mut Cx) {
         let Styled { view, modifiers } = self;
         let (env, fragment) = enter_styled(cx, &modifiers);
+        let framed = modifiers
+            .iter()
+            .any(|modifier| matches!(modifier, Modifier::Frame(_)));
+        let held = framed.then(|| cx.inner.hold_flex(Some(cx.parent)));
         {
             let mut inside = Cx {
                 inner: &mut *cx.inner,
@@ -538,7 +557,13 @@ impl<V: View> View for Styled<V> {
             };
             inside.mount(view);
         }
-        finish_styled(cx, &env, fragment, modifiers);
+        let node = finish_styled(cx, &env, fragment, modifiers);
+        if let Some(held) = held {
+            cx.inner.hold_flex(held);
+            if let Some(node) = node {
+                cx.inner.spread_flex(node);
+            }
+        }
     }
 }
 
@@ -550,11 +575,16 @@ fn enter_styled(cx: &mut Cx, modifiers: &[Modifier]) -> (Env, FragmentId) {
 }
 
 #[inline(never)]
-fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Modifier>) {
+fn finish_styled(
+    cx: &mut Cx,
+    env: &Env,
+    fragment: FragmentId,
+    modifiers: Vec<Modifier>,
+) -> Option<NodeId> {
     let only_environment = modifiers.iter().all(Modifier::is_environment);
     if only_environment {
         cx.inner.fragments.dissolve(fragment);
-        return;
+        return None;
     }
     let nodes = cx.inner.fragments.nodes(fragment);
     let single = nodes.len() == 1 && cx.inner.fragments.children(fragment).is_empty();
@@ -604,6 +634,7 @@ fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Mo
         cx.inner.data(target.node).content = Some(inner_node);
     }
     cx.inner.fragments.dissolve(fragment);
+    Some(target.node)
 }
 
 fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
@@ -615,6 +646,8 @@ fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
             Modifier::Weight(weight) => env.text.weight = Some(weight.clone()),
             Modifier::Tracking(tracking) => env.text.tracking = Some(tracking.clone()),
             Modifier::Animation(animation) => env.animation = *animation,
+            Modifier::TextLook(change) => change(&mut env.text),
+            Modifier::FindScope(find) => env.text.find = Some(find.clone()),
             Modifier::TextSelection(enabled) => env.text.selectable = *enabled,
             Modifier::Variant(variant) => env.button_variant = Some(variant.clone()),
             Modifier::Size(size) => env.control_size = Some(size.clone()),
@@ -797,6 +830,10 @@ fn add_fill(
     cx.animate_fill(env, node, live, move |inner, fill| {
         set_layer(inner, node, index, layer(fill));
     });
+}
+
+fn text_look(live: Live<bool>, set: fn(&mut TextEnv, Live<bool>)) -> Modifier {
+    Modifier::TextLook(Rc::new(move |text| set(text, live.clone())))
 }
 
 fn uniform(scale: Live<f64>) -> Live<Size> {
@@ -1130,6 +1167,20 @@ fn apply(
             let live = enabled.clone();
             cx.bind(env.disabled.clone(), move |_, disabled| live.set(!disabled));
             cx.inner.gestures.add(target.node, enabled, gesture);
+        }
+        Modifier::ScrollId(id) => cx.inner.data(target.node).scroll_id = Some(id),
+        Modifier::Visible(part, action) => cx.inner.watch(target.node, part, action),
+        Modifier::FindScope(find) => {
+            let opened = find.clone();
+            cx.inner.shortcuts.push(ShortcutEntry {
+                node: inner_node,
+                key: Key::Character('f'),
+                modifiers: ShortcutModifiers {
+                    command: true,
+                    ..ShortcutModifiers::default()
+                },
+                action: Rc::new(move || opened.open()),
+            });
         }
         Modifier::WindowDrag => {
             let (window, zoomed) = (env.window().clone(), env.window().clone());

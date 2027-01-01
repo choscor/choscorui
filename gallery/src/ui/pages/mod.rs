@@ -19,6 +19,7 @@ pub mod overlay;
 mod own_controls;
 pub mod popups;
 pub mod range;
+pub mod reading;
 pub mod recipes;
 pub mod sections;
 pub mod selection;
@@ -31,7 +32,7 @@ mod variants;
 pub mod window;
 
 pub fn find(id: &str) -> Option<Build> {
-    let groups: [fn(&str) -> Option<Build>; 23] = [
+    let groups: [fn(&str) -> Option<Build>; 24] = [
         chat::page,
         containers::page,
         data::page,
@@ -48,6 +49,7 @@ pub fn find(id: &str) -> Option<Build> {
         overlay::page,
         popups::page,
         range::page,
+        reading::page,
         recipes::page,
         sections::page,
         selection::page,

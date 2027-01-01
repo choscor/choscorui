@@ -1,8 +1,6 @@
 use super::input::default_width;
 use super::measured::measured_layout;
-use crate::custom::{
-    ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
-};
+use crate::custom::{ControlContext, ControlEvent, ControlValue, CustomControl, MeasureContext};
 use crate::style::{
     ControlKind, EstimatedText, PaintContext, Slot, StyleQuery, TextAlign, TextMeasure,
     VisualState, content_rect, fill_area,
@@ -13,8 +11,9 @@ use crate::text_editor::{
 };
 use crate::{OverlayScrollBar, ScrollOrientation};
 use choscorui_core::{
-    DesignTokens, EventPhase, EventReply, FontWeight, Measured, Point, Rect, SemanticAction,
-    SemanticNode, Size, TextInputInfo, TextLayout, TextSize, Tree, TypeSpec,
+    DesignTokens, EventPhase, EventReply, FontWeight, Localizer, Measured, Point, Rect,
+    SemanticAction, SemanticNode, SemanticParts, Size, TextInputInfo, TextLayout, TextSize, Tree,
+    TypeSpec,
 };
 use std::cell::{Cell, RefCell};
 
@@ -56,6 +55,12 @@ impl Textarea {
     #[must_use]
     pub fn with_max_height(mut self, height: f64) -> Self {
         self.max_height = Some(height).filter(|height| height.is_finite());
+        self
+    }
+
+    #[must_use]
+    pub fn with_spell_check(mut self, enabled: bool) -> Self {
+        self.editor.set_spell_check(enabled);
         self
     }
 
@@ -127,15 +132,8 @@ impl Textarea {
         let Some(layout) = self.current_layout() else {
             return;
         };
-        let node = cx.node();
-        let change = self
-            .editor
-            .handle(cx.tree_mut(), node, &layout, input)
-            .unwrap_or(TextEditorChange::None);
+        let change = self.editor.apply_in(cx, &layout, input);
         if change == TextEditorChange::Edited {
-            cx.emit(ControlMessage::Changed(ControlValue::Text(
-                self.editor.value().to_string(),
-            )));
             cx.request_layout();
         }
         if change != TextEditorChange::None {
@@ -166,6 +164,7 @@ impl CustomControl for Textarea {
         self.spec = Some(style.text);
         self.rtl = cx.rtl();
         self.bar.arrange(cx, content_rect(bounds, &style, self.rtl));
+        self.editor.menu_mut().arrange(cx);
         let layout = self.layout_for(&style.text, cx.text);
         self.bar.set_content(lines_height(&layout, &style.text));
     }
@@ -177,15 +176,19 @@ impl CustomControl for Textarea {
         let Some(layout) = self.current_layout() else {
             return EventReply::Continue;
         };
+        let (inner, rtl, scroll) = (self.inner.get(), self.rtl, self.bar.offset());
+        let to_layout =
+            |point: Point| layout_point(inner, rtl, Point::new(point.x, point.y + scroll));
+        if let Some(reply) = self.editor.menu_event(cx, event, &layout, to_layout) {
+            cx.request_layout();
+            return reply;
+        }
         let line = self.spec.map_or(0.0, |spec| spec.line_height);
         let pressed = self.editor.is_pressed();
         if let Some(reply) = scroll_event(cx, &mut self.bar, (event, pressed), line) {
             return reply;
         }
-        let (inner, rtl, scroll) = (self.inner.get(), self.rtl, self.bar.offset());
-        let reply = self.editor.hosted_event(cx, event, &layout, |point| {
-            layout_point(inner, rtl, Point::new(point.x, point.y + scroll))
-        });
+        let reply = self.editor.hosted_event(cx, event, &layout, to_layout);
         if reply == EventReply::Stop {
             cx.request_layout();
             self.reveal(cx);
@@ -242,6 +245,9 @@ impl CustomControl for Textarea {
                 ));
                 cx.label(rect, slice, &root, TextAlign::Start);
             }
+            let place = |rect: Rect| mirror(rect.translate(inner.origin.x, inner.origin.y));
+            self.editor
+                .paint_spelling(cx, &layout, place, self.inner.get());
             if focused && let Some(caret) = self.editor.caret_rect(&layout) {
                 let rect = mirror(Rect::from_xywh(
                     inner.origin.x + caret.origin.x,
@@ -261,6 +267,22 @@ impl CustomControl for Textarea {
         let mut node = self.editor.semantics();
         node.state.invalid = self.invalid;
         node
+    }
+
+    fn overlay(&self) -> Option<Rect> {
+        self.editor.menu().overlay()
+    }
+
+    fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
+        self.editor.menu().paint(cx);
+    }
+
+    fn animating(&self, time: f64) -> bool {
+        self.editor.menu().animating(time)
+    }
+
+    fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
+        self.editor.menu().semantic_parts(parts);
     }
 
     fn text_input(&self) -> Option<TextInputInfo> {
@@ -289,7 +311,7 @@ impl CustomControl for Textarea {
                 cx.request_focus();
                 true
             }
-            _ => false,
+            _ => self.editor.perform_menu(cx, action),
         }
     }
 

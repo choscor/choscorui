@@ -431,6 +431,10 @@ impl Configured<controls::Textarea> {
     pub fn max_height(self, height: f64) -> Self {
         self.with(move |control| control.with_max_height(height))
     }
+
+    pub fn spell_check(self, enabled: bool) -> Self {
+        self.with(move |control| control.with_spell_check(enabled))
+    }
 }
 
 pub type InputOtp = Configured<controls::InputOtp>;

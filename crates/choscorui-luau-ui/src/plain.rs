@@ -37,6 +37,7 @@ pub(crate) fn parts(control: &str) -> &'static [(&'static str, Slot)] {
         "Progress" => &[("fill", Slot::Indicator)],
         "Dialog" => &[("backdrop", Slot::Overlay)],
         "Tooltip" => &[("arrow", Slot::Indicator)],
+        "Menu" => &[("item", Slot::Item), ("separator", Slot::Separator)],
         _ => &[],
     }
 }
@@ -158,7 +159,7 @@ fn shape(query: &StyleQuery, tokens: &DesignTokens, style: &mut ResolvedStyle) {
         (ControlKind::Spinner, _) => {
             style.motion_ms = if tokens.motion.reduced { 0 } else { 1000 };
         }
-        (ControlKind::Separator, _) => {
+        (ControlKind::Separator, _) | (ControlKind::Menu, Slot::Separator) => {
             (style.min_width, style.min_height) = (LINE, LINE);
             style.background = foreground.with_alpha(FAINT).into();
         }
@@ -172,13 +173,23 @@ fn shape(query: &StyleQuery, tokens: &DesignTokens, style: &mut ResolvedStyle) {
                 style.background = foreground.with_alpha(0.15).into();
             }
         }
+        (ControlKind::Menu, Slot::Content) => style.min_width = 128.0,
+        (ControlKind::Menu, Slot::Item) => {
+            style.padding = Edges::axes(8.0, 2.0);
+            if query.state.highlighted() {
+                style.background = foreground.with_alpha(0.15).into();
+            }
+            if query.state.disabled() {
+                style.opacity = 0.5;
+            }
+        }
         (ControlKind::Select, Slot::ItemIndicator) => style.min_width = MARK,
         (ControlKind::Select, Slot::Previous | Slot::Next) => {
             style.min_height = MARK;
             style.background = background.into();
         }
         (ControlKind::Select, Slot::Content)
-        | (ControlKind::Dialog | ControlKind::Tooltip, Slot::Root) => {
+        | (ControlKind::Dialog | ControlKind::Tooltip | ControlKind::Menu, Slot::Root) => {
             style.background = background.into();
             (style.border, style.border_width) = (foreground.with_alpha(FAINT), LINE);
             if query.kind == ControlKind::Dialog {
