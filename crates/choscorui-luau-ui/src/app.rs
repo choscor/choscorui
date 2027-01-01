@@ -7,10 +7,11 @@ use crate::problem::{Problem, Site};
 use crate::script::{Host, Phase, Script, site_of};
 use crate::theme::Sheet;
 use crate::watch::Watched;
+use crate::window;
 use choscorui::compose::Subscription;
 use choscorui::compose::view::{AnyView, Cx, Env, Live, View, ViewError, ViewHost};
 use choscorui::controls::{EstimatedText, TextMeasure};
-use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance};
+use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance, WindowStyle};
 use choscorui::{App, AppContext, AppError, CloseReply, Scene, Waker, WindowOptions};
 use choscorui_luau::mlua::{Function, Table, Value};
 use choscorui_luau::{Module, Permissions, Runtime, RuntimeBuilder, RuntimeError};
@@ -129,7 +130,7 @@ impl LuauAppBuilder {
             return Err(LuauAppError::NoFile(file.to_owned()));
         };
         let reactive = choscorui::Runtime::new();
-        let script = Script::new(reactive);
+        let script = Script::new(reactive, root.to_owned());
         let native = script.clone();
         let waker: Arc<OnceLock<Waker>> = Arc::default();
         let wake = waker.clone();
@@ -210,8 +211,8 @@ fn follow_theme(script: &Rc<Script>, options: &Options) -> Option<Subscription> 
 struct Options {
     title: Live<String>,
     size: Size,
-    minimum: Size,
     id: Option<String>,
+    style: WindowStyle,
     theme: Option<Live<Option<Sheet>>>,
     on_close: Option<Function>,
     on_notification: Option<Function>,
@@ -242,6 +243,7 @@ impl Options {
             "theme",
             "onClose",
             "onNotification",
+            "window",
             "body",
         ];
         for problem in check_fields("option", &content, &known) {
@@ -273,10 +275,18 @@ impl Options {
                 }))
             }
         };
+        let limits = WindowStyle {
+            minimum: Size::new(size("minWidth", 0.0)?, size("minHeight", 0.0)?),
+            ..WindowStyle::default()
+        };
+        let style = field(&content, "window", |value| {
+            window::restyle(limits.clone(), value)
+        })
+        .map_err(fail)?;
         Ok(Self {
+            style: style.unwrap_or(limits),
             title: place.part("title").live(&title, String::new(), parse::text),
             size: Size::new(size("width", WIDTH)?, size("height", HEIGHT)?),
-            minimum: Size::new(size("minWidth", 0.0)?, size("minHeight", 0.0)?),
             id: field(&content, "id", parse::text).map_err(fail)?,
             theme,
             on_close: field(&content, "onClose", parse::function).map_err(fail)?,
@@ -295,6 +305,7 @@ struct Root {
 
 impl View for Root {
     fn body(&self, cx: &mut Cx) -> impl View {
+        *self.script.window.borrow_mut() = Some(cx.env().window().clone());
         self.desktop
             .attach(cx.env(), &self.script, self.on_notification.as_ref());
         build(&self.script, Phase::Build, &self.body, ())
@@ -447,7 +458,7 @@ impl LuauApp {
         let options = &app.options;
         let window =
             WindowOptions::new(options.title.get(), options.size.width, options.size.height)
-                .minimum_size(options.minimum);
+                .styled(|style| *style = options.style.clone());
         let (rooted, asked) = (app.clone(), app.clone());
         let scene = Scene::new(window, move || rooted.root())
             .title(options.title.clone())

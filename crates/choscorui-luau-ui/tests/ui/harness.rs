@@ -1,6 +1,9 @@
 use choscorui::compose::view::{Env, ViewHost};
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::{DisplayCommand, Key, KeyEvent, NodeId, SemanticAction, SemanticRole};
+use choscorui::core::{
+    DisplayCommand, Key, KeyEvent, NodeId, Point, PointerButton, PointerEvent, SemanticAction,
+    SemanticRole,
+};
 use choscorui_luau_ui::{Headless, LuauApp, LuauAppBuilder, LuauAppError, Problem, Severity};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -120,9 +123,16 @@ impl Running {
     }
 
     pub fn press(&mut self, name: &str) {
-        let node = self.node(name);
+        self.node(name);
+        let (snapshot, _) = self.host().semantics();
+        let entry = snapshot.iter().find(|entry| entry.node.name == name);
+        let entry = entry.expect("a node with this name");
+        let activate = SemanticAction::Activate;
         assert!(
-            self.host().perform(node, SemanticAction::Activate, None),
+            match entry.part {
+                Some(part) => self.host().perform_part(entry.id, part, activate),
+                None => self.host().perform(entry.id, activate, None),
+            },
             "{name} can be activated"
         );
         self.ui.update();
@@ -138,6 +148,36 @@ impl Running {
     pub fn key(&mut self, key: Key, modifiers: ShortcutModifiers) {
         self.host()
             .key(KeyEvent::Down { key, repeat: false }, modifiers);
+        self.ui.update();
+    }
+
+    pub fn center(&mut self, name: &str) -> Point {
+        let (snapshot, _) = self.host().semantics();
+        let entry = snapshot.iter().find(|entry| entry.node.name == name);
+        let bounds = entry.expect("a node with this name").bounds;
+        Point::new(
+            bounds.min_x() + bounds.size.width / 2.0,
+            bounds.min_y() + bounds.size.height / 2.0,
+        )
+    }
+
+    pub fn drag_by(&mut self, from: Point, dx: f64, dy: f64) {
+        let to = Point::new(from.x + dx, from.y + dy);
+        let button = PointerButton::Primary;
+        for event in [
+            PointerEvent::Move { position: from },
+            PointerEvent::Down {
+                position: from,
+                button,
+            },
+            PointerEvent::Move { position: to },
+            PointerEvent::Up {
+                position: to,
+                button,
+            },
+        ] {
+            self.host().pointer(event, ShortcutModifiers::default());
+        }
         self.ui.update();
     }
 

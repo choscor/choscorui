@@ -1,28 +1,33 @@
+use crate::content;
+use crate::gestures;
 use crate::live::Place;
+use crate::menus;
+use crate::motion;
 use crate::node::{Dressed, build};
 use crate::parse::{self, Parsed, check_fields, field};
 use crate::problem::Site;
+use crate::rows::RowKey;
 use crate::script::Phase;
 use crate::theme::{CONTROLS, PLAIN, PlainStyle};
 use choscorui::compose::view::{
-    AnyView, Corner, Edges, Fill, Frame, Live, Styled, TextContent, View,
+    AnyView, Corner, Edges, Elevation, Fill, Frame, Live, Styled, TextContent, View,
 };
-use choscorui::core::{Axis, Color, FontWeight, TextPreset};
+use choscorui::core::{Axis, Color, FontWeight, Point, ShadowScale, TextPreset};
 use choscorui_luau::mlua::{Table, Value};
 use std::rc::Rc;
 
-struct Call {
-    place: Place,
+pub(crate) struct Call {
+    pub place: Place,
     args: Table,
     given: usize,
 }
 
 impl Call {
-    fn arg(&self, index: usize) -> Value {
+    pub fn arg(&self, index: usize) -> Value {
         self.args.raw_get(index).unwrap_or(Value::Nil)
     }
 
-    fn live<T: Clone + 'static>(
+    pub fn live<T: Clone + 'static>(
         &self,
         fallback: T,
         parse: impl Fn(&Value) -> Parsed<T> + 'static,
@@ -37,6 +42,17 @@ impl Call {
             Fill::Color(Color::TRANSPARENT),
             move |value| look.fill(&parse::text(value)?),
         )
+    }
+
+    fn flag(&self) -> Live<bool> {
+        if self.given == 0 {
+            return Live::Value(true);
+        }
+        self.live(true, parse::boolean)
+    }
+
+    fn value<T>(&self, index: usize, parse: impl Fn(&Value) -> Parsed<T>) -> Option<T> {
+        self.place.or_report(parse(&self.arg(index)))
     }
 
     fn text(&self) -> Live<TextContent> {
@@ -173,6 +189,14 @@ fn growth(axis: &Value) -> Parsed<Frame> {
 }
 
 fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
+    let view = match gestures::modify(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
+    let view = match draw(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
     let place = &call.place;
     match name {
         "padding" => match place.or_report(edges(&call.arg(1))) {
@@ -235,8 +259,114 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
                 build(&script, Phase::Build, &content, ())
             })
         }
+        "contextMenu" => {
+            menus::check(place, &call.arg(1));
+            view.context_menu(menus::items(place, call.arg(1)))
+        }
+        "menu" => {
+            menus::check(place, &call.arg(2));
+            match place.binding(&call.arg(1), parse::boolean, |value| value) {
+                Some(open) => view.dropdown_menu(open, menus::items(place, call.arg(2))),
+                None => view,
+            }
+        }
         _ => view,
     }
+}
+
+fn draw(view: Dressed, name: &str, call: &Call) -> Result<Dressed, Dressed> {
+    Ok(match name {
+        "italic" => view.italic(call.flag()),
+        "underline" => view.underline(call.flag()),
+        "strikethrough" => view.strikethrough(call.flag()),
+        "lineLimit" => match call.value(1, lines) {
+            Some(lines) => view.line_limit(lines),
+            None => view,
+        },
+        "lineSpacing" => match call.value(1, parse::length) {
+            Some(points) => view.line_spacing(points),
+            None => view,
+        },
+        "selectable" => {
+            view.text_selection(call.given == 0 || call.value(1, parse::boolean) == Some(true))
+        }
+        "shadow" => view.shadow(
+            call.live(ShadowScale::None, parse::shadow)
+                .map(Elevation::Scale),
+        ),
+        "offset" => view.offset(call.live(Point::new(0.0, 0.0), point)),
+        "scale" => view.scale(call.live(1.0, parse::length)),
+        "rotation" => view.rotation(call.live(0.0, parse::number).map(f64::to_radians)),
+        "aspectRatio" => match call.value(1, ratio) {
+            Some(ratio) => view.aspect_ratio(ratio),
+            None => view,
+        },
+        "priority" => match call.value(1, parse::length) {
+            Some(priority) => view.layout_priority(priority),
+            None => view,
+        },
+        "clip" => view.clip_shape(),
+        "findable" => Styled::new(content::Findable(view.into_any()).into_any()),
+        "scrollId" => match call.value(1, RowKey::parse) {
+            Some(id) => view.scroll_id(id),
+            None => view,
+        },
+        "onVisible" => {
+            let action = call.place.handler::<bool>(&call.arg(1));
+            view.on_visible(move |visible| action(visible))
+        }
+        "animation" => match call.value(1, motion::animation) {
+            Some(animation) => view.animation(animation),
+            None => view,
+        },
+        "layoutAnimation" => match call.value(1, motion::animation) {
+            Some(animation) => view.layout_animation(animation),
+            None => view,
+        },
+        "transition" => match call.value(1, motion::transition) {
+            Some(transition) => view.transition(transition),
+            None => view,
+        },
+        _ => return Err(view),
+    })
+}
+
+fn lines(value: &Value) -> Parsed<usize> {
+    let lines = parse::length(value)?;
+    if lines < 1.0 || lines.fract() != 0.0 {
+        return Err(format!("expected a whole number of 1 or more, got {lines}"));
+    }
+    Ok(lines as usize)
+}
+
+fn ratio(value: &Value) -> Parsed<f64> {
+    let ratio = parse::length(value)?;
+    if ratio == 0.0 {
+        return Err("expected width divided by height, such as 16 / 9, got 0".to_owned());
+    }
+    Ok(ratio)
+}
+
+fn point(value: &Value) -> Parsed<Point> {
+    let Value::Table(table) = value else {
+        return Err("expected a table, such as { x = 10 }".to_owned());
+    };
+    if let Some(problem) = check_fields("option", table, &["x", "y"])
+        .into_iter()
+        .next()
+    {
+        return Err(problem);
+    }
+    let side = |name| Ok::<f64, String>(field(table, name, finite)?.unwrap_or(0.0));
+    Ok(Point::new(side("x")?, side("y")?))
+}
+
+fn finite(value: &Value) -> Parsed<f64> {
+    let number = parse::number(value)?;
+    if number.is_infinite() {
+        return Err("expected a number that is not infinite".to_owned());
+    }
+    Ok(number)
 }
 
 fn edges(value: &Value) -> Parsed<Edges> {

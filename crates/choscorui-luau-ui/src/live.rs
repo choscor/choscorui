@@ -3,7 +3,7 @@ use crate::problem::{Problem, Site};
 use crate::script::{Phase, Script, is_ref};
 use choscorui::compose::view::{Binding, Live};
 use choscorui_luau::Failure;
-use choscorui_luau::mlua::{Function, IntoLua, Table, Value};
+use choscorui_luau::mlua::{Function, IntoLua, IntoLuaMulti, Table, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -148,6 +148,11 @@ impl Place {
     }
 
     pub fn action(&self, value: &Value) -> Rc<dyn Fn()> {
+        let handler = self.handler::<()>(value);
+        Rc::new(move || handler(()))
+    }
+
+    pub fn handler<A: IntoLuaMulti + 'static>(&self, value: &Value) -> Rc<dyn Fn(A)> {
         let Value::Function(action) = value else {
             self.report(format!(
                 "expected a function to run, got a {}{}",
@@ -158,11 +163,11 @@ impl Place {
                     ""
                 }
             ));
-            return Rc::new(|| ());
+            return Rc::new(|_| ());
         };
         let action = action.clone();
         let script = self.script.clone();
-        Rc::new(move || script.act(&action))
+        Rc::new(move |args| script.act(&action, args))
     }
 }
 

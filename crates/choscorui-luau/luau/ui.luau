@@ -13,6 +13,10 @@ type Native = {
 	cleanup: (run: () -> ()) -> boolean,
 	theme: (theme: any) -> (),
 	stale: (file: string, line: number) -> (),
+	window: {
+		run: (command: string, value: any) -> string?,
+		state: () -> (any, boolean),
+	},
 }
 
 local native: Native = ...
@@ -75,6 +79,82 @@ export type Frame = {
 	alignment: Alignment?,
 }
 
+export type Curve = "smooth" | "snappy" | "bouncy" | "linear" | "easeIn" | "easeOut" | "easeInOut"
+
+export type Animation = Curve | {
+	curve: Curve?,
+	duration: number?,
+	delay: number?,
+	bounce: number?,
+	speed: number?,
+	repeats: (boolean | number)?,
+}
+
+export type Edge = "top" | "bottom" | "leading" | "trailing"
+
+export type Transition = "fade" | "scale" | "slide" | "none" | {
+	fade: boolean?,
+	scale: number?,
+	edge: Edge?,
+	push: Edge?,
+	x: number?,
+	y: number?,
+	arrive: Transition?,
+	leave: Transition?,
+	animation: Animation?,
+}
+
+export type Keys = { cmd: boolean, ctrl: boolean, alt: boolean, shift: boolean }
+
+export type Tap = Keys & { x: number, y: number }
+
+export type Drag = Tap & {
+	phase: "began" | "changed" | "ended" | "cancelled",
+	startX: number,
+	startY: number,
+	dx: number,
+	dy: number,
+	velocityX: number,
+	velocityY: number,
+}
+
+export type Wheel = Tap & { dx: number, dy: number, precise: boolean }
+
+export type Dropped = {
+	x: number,
+	y: number,
+	text: string?,
+	url: string?,
+	files: { string }?,
+	image: string?,
+}
+
+export type Cursor =
+	"arrow"
+	| "text"
+	| "pointer"
+	| "grab"
+	| "grabbing"
+	| "crosshair"
+	| "notAllowed"
+	| "resizeHorizontal"
+	| "resizeVertical"
+	| "resizeDown"
+	| "resizeUp"
+
+export type MenuEntry = "divider" | {
+	label: string,
+	action: (() -> ())?,
+	icon: string?,
+	shortcut: string?,
+	checked: State<boolean>?,
+	disabled: Live<boolean>?,
+	destructive: boolean?,
+	items: { any }?,
+}
+
+export type Menu = { MenuEntry } | (() -> { MenuEntry })
+
 export type View = {
 	padding: (self: View, insets: Insets) -> View,
 	frame: (self: View, frame: Frame) -> View,
@@ -95,6 +175,43 @@ export type View = {
 	shortcut: (self: View, keys: string, action: () -> ()) -> View,
 	dialog: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child) -> View,
 	accessibilityLabel: (self: View, label: Live<string>) -> View,
+	italic: (self: View, on: Live<boolean>?) -> View,
+	underline: (self: View, on: Live<boolean>?) -> View,
+	strikethrough: (self: View, on: Live<boolean>?) -> View,
+	lineLimit: (self: View, lines: number) -> View,
+	lineSpacing: (self: View, points: number) -> View,
+	selectable: (self: View, on: boolean?) -> View,
+	shadow: (self: View, size: Live<"none" | "small" | "medium" | "large">) -> View,
+	offset: (self: View, by: Live<{ x: number?, y: number? }>) -> View,
+	scale: (self: View, scale: Live<number>) -> View,
+	rotation: (self: View, degrees: Live<number>) -> View,
+	aspectRatio: (self: View, ratio: number) -> View,
+	priority: (self: View, priority: number) -> View,
+	clip: (self: View) -> View,
+	animation: (self: View, animation: Animation) -> View,
+	layoutAnimation: (self: View, animation: Animation) -> View,
+	transition: (self: View, transition: Transition) -> View,
+	onTap: (self: View, action: (tap: Tap) -> ()) -> View,
+	onDoubleTap: (self: View, action: (tap: Tap) -> ()) -> View,
+	onLongPress: (self: View, action: (at: { x: number, y: number }) -> (), seconds: number?) -> View,
+	onHover: (self: View, action: (inside: boolean) -> ()) -> View,
+	onDrag: (self: View, action: (drag: Drag) -> ()) -> View,
+	onWheel: (self: View, action: (wheel: Wheel) -> ()) -> View,
+	onMagnify: (self: View, action: (scale: number, at: { x: number, y: number }) -> ()) -> View,
+	onRotate: (self: View, action: (degrees: number, at: { x: number, y: number }) -> ()) -> View,
+	onVisible: (self: View, action: (visible: boolean) -> ()) -> View,
+	cursor: (self: View, cursor: Live<Cursor>) -> View,
+	draggable: (self: View, carried: Live<string | { text: string?, url: string?, files: { string }? }>) -> View,
+	onDrop: (
+		self: View,
+		formats: { "text" | "files" | "image" | "url" },
+		action: (dropped: Dropped) -> (),
+		over: State<boolean>?
+	) -> View,
+	contextMenu: (self: View, items: Menu) -> View,
+	menu: (self: View, open: State<boolean>, items: Menu) -> View,
+	scrollId: (self: View, id: string | number) -> View,
+	findable: (self: View) -> View,
 }
 
 export type Child = View | false | nil | (() -> Child) | { Child }
@@ -146,6 +263,37 @@ export type NotificationEvent = {
 	reply: string?,
 }
 
+export type WindowStyle = {
+	titleBar: ("standard" | "overlay" | "hidden")?,
+	buttonsAt: { x: number, y: number }?,
+	resizable: boolean?,
+	closable: boolean?,
+	minimizable: boolean?,
+	movable: boolean?,
+	maxWidth: number?,
+	maxHeight: number?,
+	aspectRatio: number?,
+	level: ("behind" | "normal" | "floating" | "topmost")?,
+	backdrop: ("opaque" | "clear" | "window" | "sidebar" | "header" | "menu" | "popover" | "hud")?,
+	opacity: number?,
+	shadow: boolean?,
+	everyDesktop: boolean?,
+	clickThrough: boolean?,
+	private: boolean?,
+}
+
+export type WindowState = {
+	width: number,
+	height: number,
+	focused: boolean,
+	visible: boolean,
+	minimized: boolean,
+	zoomed: boolean,
+	fullScreen: boolean,
+	titleBarHeight: number,
+	buttonsWidth: number,
+}
+
 export type AppOptions = {
 	title: Live<string>,
 	width: number?,
@@ -156,6 +304,7 @@ export type AppOptions = {
 	theme: Live<Theme>?,
 	onClose: (() -> boolean?)?,
 	onNotification: ((event: NotificationEvent) -> ())?,
+	window: WindowStyle?,
 	body: () -> Child,
 }
 
@@ -412,6 +561,38 @@ for _, name in
 		"shortcut",
 		"dialog",
 		"accessibilityLabel",
+		"italic",
+		"underline",
+		"strikethrough",
+		"lineLimit",
+		"lineSpacing",
+		"selectable",
+		"shadow",
+		"offset",
+		"scale",
+		"rotation",
+		"aspectRatio",
+		"priority",
+		"clip",
+		"animation",
+		"layoutAnimation",
+		"transition",
+		"onTap",
+		"onDoubleTap",
+		"onLongPress",
+		"onHover",
+		"onDrag",
+		"onWheel",
+		"onMagnify",
+		"onRotate",
+		"onVisible",
+		"cursor",
+		"draggable",
+		"onDrop",
+		"contextMenu",
+		"menu",
+		"scrollId",
+		"findable",
 	}
 do
 	modifier(name)
@@ -435,7 +616,22 @@ local function ZStack(content: StackOptions<Alignment>): View
 	return node("ZStack", content)
 end
 
-local function ScrollView(content: { axis: Axis?, [number]: Child }): View
+export type ScrollOptions = {
+	axis: Axis?,
+	position: State<number>?,
+	target: (State<string?> | State<number?>)?,
+	align: ("nearest" | "start" | "center" | "end")?,
+	onScroll: ((offset: number, remaining: number) -> ())?,
+	onNearEnd: (() -> ())?,
+	nearEnd: number?,
+	snap: ("page" | number)?,
+	followEnd: boolean?,
+	indicators: boolean?,
+	bounces: boolean?,
+	[number]: Child,
+}
+
+local function ScrollView(content: ScrollOptions): View
 	return node("ScrollView", content)
 end
 
@@ -461,8 +657,23 @@ local function options(base: any, extra: any): any
 	return merged
 end
 
-local function Text(text: Live<string | number>): View
+local function Text(text: Live<string | number> | State<any>): View
 	return node("Text", { text = text })
+end
+
+export type ImageOptions = {
+	fit: ("natural" | "contain" | "cover" | "stretch")?,
+	pixelated: boolean?,
+	pixelsPerPoint: number?,
+	onLoad: ((problem: string?) -> ())?,
+}
+
+local function Image(source: Live<string | { bytes: string | buffer }>, label: Live<string>, extra: ImageOptions?): View
+	return node("Image", options({ source = source, label = label }, extra))
+end
+
+local function Markdown(text: Live<string>, extra: { onLink: ((url: string) -> ())? }?): View
+	return node("Markdown", options({ text = text }, extra))
 end
 
 export type ButtonOptions = {
@@ -482,7 +693,7 @@ local function TextField(
 	return node("TextField", options({ label = label, value = value }, extra))
 end
 
-local function TextEditor(label: Live<string>, value: State<string>, extra: { maxHeight: number?, placeholder: string? }?): View
+local function TextEditor(label: Live<string>, value: State<string>, extra: { maxHeight: number?, placeholder: string?, spellCheck: boolean? }?): View
 	return node("TextEditor", options({ label = label, value = value }, extra))
 end
 
@@ -528,7 +739,16 @@ export type RowOptions<T> = {
 	id: ((item: T) -> string | number)?,
 	where: ((item: T) -> boolean)?,
 }
-export type ListOptions<T> = RowOptions<T> & { rowHeight: number?, spacing: number? }
+export type ListOptions<T> = RowOptions<T> & {
+	rowHeight: number?,
+	spacing: number?,
+	selected: (State<string?> | State<number?>)?,
+	selection: (State<{ string }> | State<{ number }>)?,
+	onActivate: ((id: any) -> ())?,
+	onDelete: ((ids: { any }) -> ())?,
+	onMove: ((ids: { any }, before: any) -> ())?,
+	reorder: boolean?,
+}
 
 local function defaultId(item: any): any
 	if type(item) == "table" then
@@ -646,7 +866,33 @@ local function rowSource(source: any, name: string, extra: any): any
 		return created
 	end
 
-	return { keys = keys, row = row }
+	local function reorder(ids: { any }, before: any)
+		local moving, moved, list = {}, {}, {}
+		for _, key in ids do
+			moving[key] = true
+		end
+		local current = listOf(peek(live))
+		for _, item in ipairs(current) do
+			if moving[id(item)] then
+				table.insert(moved, item)
+			end
+		end
+		for _, item in ipairs(current) do
+			local key = id(item)
+			if key == before then
+				table.move(moved, 1, #moved, #list + 1, list)
+			end
+			if not moving[key] then
+				table.insert(list, item)
+			end
+		end
+		if before == nil then
+			table.move(moved, 1, #moved, #list + 1, list)
+		end
+		live.value = list
+	end
+
+	return { keys = keys, row = row, reorder = if live then reorder else nil }
 end
 
 local function ForEach<T>(source: Live<{ T }>, content: (row: Row<T>) -> Child, extra: RowOptions<T>?): View
@@ -669,8 +915,71 @@ local function App(content: AppOptions): App
 	return { __app = content, __file = site.file, __line = site.line } :: any
 end
 
+local function act(command: string, value: any)
+	local problem = native.window.run(command, value)
+	if problem then
+		error(`ui.window.{command}: {problem}`, 3)
+	end
+end
+
+local window = {
+	center = function()
+		act("center")
+	end,
+	show = function()
+		act("show")
+	end,
+	hide = function()
+		act("hide")
+	end,
+	focus = function()
+		act("focus")
+	end,
+	minimize = function()
+		act("minimize")
+	end,
+	restore = function()
+		act("restore")
+	end,
+	zoom = function()
+		act("zoom")
+	end,
+	close = function()
+		act("close")
+	end,
+	startDrag = function()
+		act("startDrag")
+	end,
+	setFullScreen = function(on: boolean)
+		act("setFullScreen", on)
+	end,
+	setEdited = function(edited: boolean)
+		act("setEdited", edited)
+	end,
+	setDocument = function(path: string?)
+		act("setDocument", path)
+	end,
+	resize = function(size: { width: number, height: number })
+		act("resize", size)
+	end,
+	restyle = function(style: WindowStyle)
+		act("restyle", style)
+	end,
+	state = function(): WindowState
+		local now, stale = native.window.state()
+		if stale then
+			local site = siteAt(2)
+			native.stale(site.file, site.line)
+		end
+		return now
+	end,
+}
+
 return {
 	App = App,
+	window = window,
+	Image = Image,
+	Markdown = Markdown,
 	Theme = Theme,
 	state = state,
 	derived = derived,

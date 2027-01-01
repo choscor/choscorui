@@ -34,6 +34,19 @@ return App(function()
 				ui.Slider("s", ui.state(1)),
 				ui.Picker("p", ui.state("a"), { "a", "b" }),
 				function() return ui.Checkbox("d", ui.state(true)) end,
+				ui.List(own, function(item) return Text("row") end, {
+					selected = ui.state(nil :: any),
+					onDelete = function() own.value = {} end,
+					reorder = true,
+				}):findable(),
+				ui.ScrollView({
+					position = ui.state(0),
+					onScroll = function() own.value = {} end,
+					Text("far"):onTap(function() own.value = {} end):onDrag(function() own.value = {} end),
+					Text("drop"):onDrop({ "text" }, function() own.value = {} end):draggable(function() return tostring(#own.value) end),
+					Text("menu"):contextMenu({ { label = "Clear", action = function() own.value = {} end } }),
+				}),
+				ui.Markdown("*m*", { onLink = function() own.value = {} end }),
 				ui.List(own, function(item) return ui.Checkbox("l", ui.binding(function() return item.value == 1 end, function() end)) end),
 			})
 		end),

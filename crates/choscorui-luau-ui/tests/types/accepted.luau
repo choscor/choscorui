@@ -70,4 +70,54 @@ local _closing = ui.App({
 	end,
 })
 
-return ui.App({ title = "Todos", body = Todos, theme = theme })
+local function Canvas(): ui.View
+	local x, y = ui.state(0), ui.state(0)
+	local over, open = ui.state(false), ui.state(false)
+	local names = ui.state({ "a", "b" })
+	local chosen: ui.State<string?> = ui.state(nil :: string?)
+	local place = ui.state(0)
+	return ui.ScrollView({
+		position = place,
+		snap = "page",
+		onScroll = function(offset, remaining)
+			print(offset + remaining)
+		end,
+		ui.Image("dot.png", "A dot", { fit = "cover" })
+			:offset(function()
+				return { x = x.value, y = y.value }
+			end)
+			:onDrag(function(drag)
+				if drag.phase == "changed" then
+					x.value, y.value = drag.dx, drag.dy
+				end
+			end)
+			:animation("snappy")
+			:transition({ arrive = { edge = "leading", fade = true }, leave = "fade" })
+			:cursor("grab")
+			:shadow("small"),
+		ui.Markdown("*hi*", { onLink = print }):selectable():lineLimit(2):findable(),
+		ui.Text("drop"):onDrop({ "text", "files" }, function(drop)
+			print(drop.text, drop.files)
+		end, over):contextMenu({
+			{ label = "Open", shortcut = "cmd+o", action = function() end },
+			"divider",
+			{ label = "On", checked = open },
+		}),
+		ui.List(names, function(name)
+			return ui.Text(name):italic():underline(over)
+		end, { selected = chosen, reorder = true, onDelete = print }),
+		ui.Button("Full", function()
+			ui.window.setFullScreen(not ui.window.state().fullScreen)
+			ui.window.restyle({ level = "floating" })
+		end),
+	})
+end
+
+return ui.App({
+	title = "Todos",
+	theme = theme,
+	window = { titleBar = "overlay", backdrop = "sidebar" },
+	body = function()
+		return ui.VStack({ Todos(), Canvas() })
+	end,
+})
