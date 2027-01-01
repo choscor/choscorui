@@ -54,6 +54,9 @@ page.switch = Công tắc
 page.toggle = Nút bật tắt
 page.toggle-group = Nhóm nút bật tắt
 page.kbd = Phím bàn phím
+page.media = Hình ảnh và văn bản chọn được
+page.gestures = Cử chỉ
+page.motion = Chuyển động
 page.select = Hộp chọn
 page.native-select = Hộp chọn gốc
 page.date-picker = Bộ chọn ngày
@@ -1170,3 +1173,23 @@ people.chi = Chi Võ
 people.chi_initials = CV
 people.pedro = Pedro Duarte
 people.colm = Colm Tuite
+
+motion.springs = Lò xo êm, nhanh và nảy
+motion.transition = Xuất hiện và biến mất
+motion.rows = Chuyển sang thứ tự mới
+motion.phases = Lặp lại các pha
+motion.move = Di chuyển
+motion.swap = Đổi
+motion.reorder = Sắp xếp lại
+
+gestures.drag = Kéo ô rồi thả ra
+gestures.tap = Nhấp để đếm, nhấp đúp để đặt lại
+gestures.exchange = Kéo văn bản vào vùng nhận
+gestures.count = Số lần nhấp: {count}
+gestures.source = Kéo tôi
+gestures.target = Đã nhận: {text}
+
+media.fit = Vừa khung, phủ kín và kéo giãn
+media.select = Kéo qua văn bản rồi sao chép
+media.landscape = Hồ nước giữa những ngọn đồi
+media.paragraph = Bạn có thể chọn văn bản này theo ký tự, theo từ bằng nhấp đúp, hoặc theo đoạn bằng nhấp ba lần. Phím Shift và các phím mũi tên mở rộng vùng chọn.

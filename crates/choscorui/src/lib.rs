@@ -39,11 +39,12 @@ pub mod prelude {
         Toasts,
     };
     pub use choscorui_core::{
-        BaseColor, Catalog, Color, ColorRole, ColorScheme, CursorShape, DesignTokens, DesktopEvent,
-        DesktopListener, DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest,
-        FontWeight, Icon, LayoutDirection, Locale, Log, LogLevel, LogRecord, MenuRole,
-        NotificationDelivery, NotificationPermission, Point, Rect, ServiceError, Services, Size,
-        Space, StatusItemSpec, SystemAppearance, SystemNotification, TextPreset, WindowOptions,
+        Animatable, Animation, BaseColor, Catalog, Color, ColorRole, ColorScheme, CursorShape,
+        DesignTokens, DesktopEvent, DesktopListener, DragFormat, DragItem, DragOperation,
+        FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection, Locale, Log,
+        LogLevel, LogRecord, MenuRole, NotificationDelivery, NotificationPermission, Point, Rect,
+        ServiceError, Services, Size, Space, Spring, StatusItemSpec, SystemAppearance,
+        SystemNotification, TextPreset, WindowOptions,
     };
 }
 

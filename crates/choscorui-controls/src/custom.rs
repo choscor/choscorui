@@ -690,7 +690,10 @@ impl ControlHost {
             .overlay_at(tree, point)
             .or_else(|| tree.hit_test(point));
         while let Some(node) = target
-            && self.controls.get(&node).is_some_and(|c| !c.hit(point))
+            && self
+                .controls
+                .get(&node)
+                .is_some_and(|c| !c.hit(tree.local_point(node, point)))
         {
             target = tree.parent(node);
         }
@@ -831,12 +834,17 @@ impl ControlHost {
                 tree,
                 target,
                 EventPhase::Target,
-                &ControlEvent::Pointer(event),
+                &ControlEvent::Pointer(if overlay {
+                    event
+                } else {
+                    event.at(tree.local_point(target, event.position()))
+                }),
             );
             return reply == EventReply::Stop;
         }
         let mut used = false;
         tree.dispatch_pointer_to(target, event, |tree, node, phase, event| {
+            let event = event.at(tree.local_point(node, event.position()));
             let reply = self.deliver(tree, node, phase, &ControlEvent::Pointer(event));
             used |= reply == EventReply::Stop;
             reply
@@ -969,7 +977,9 @@ impl ControlHost {
         if self.disabled.contains(&focus) {
             return None;
         }
-        self.controls.get(&focus)?.text_input()
+        let mut info = self.controls.get(&focus)?.text_input()?;
+        info.caret = tree.window_transform(focus).apply_rect(info.caret);
+        Some(info)
     }
 
     pub fn captures_keys(&self, tree: &Tree) -> bool {
@@ -1175,7 +1185,9 @@ impl ControlHost {
 
     fn hover_pointer(&self, tree: &Tree, node: NodeId) -> Option<Point> {
         let hovered = self.hovered.first() == Some(&node) || tree.pointer_capture() == Some(node);
-        self.pointer_at.filter(|_| hovered)
+        self.pointer_at
+            .filter(|_| hovered)
+            .map(|point| tree.local_point(node, point))
     }
 
     pub fn cursor(&self) -> Cursor {

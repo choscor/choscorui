@@ -261,7 +261,7 @@ impl Button {
             ButtonInput::Pointer(PointerEvent::Down {
                 position,
                 button: PointerButton::Primary,
-            }) if tree.hit_test(position) == Some(id) => {
+            }) if tree.is_hit(id, position) => {
                 tree.focus_by_pointer(id)?;
                 tree.set_pointer_capture(Some(id))?;
                 self.pointer_armed = true;
@@ -270,7 +270,7 @@ impl Button {
             }
             ButtonInput::Pointer(PointerEvent::Move { position }) => {
                 self.hovered = bounds.contains(position)
-                    && (tree.pointer_capture() == Some(id) || tree.hit_test(position) == Some(id));
+                    && (tree.pointer_capture() == Some(id) || tree.is_hit(id, position));
                 if self.pointer_armed {
                     self.pointer_inside = bounds.contains(position);
                 }

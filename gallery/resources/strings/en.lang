@@ -55,6 +55,9 @@ page.switch = Switch
 page.toggle = Toggle
 page.toggle-group = Toggle group
 page.kbd = Keyboard key
+page.media = Images and selectable text
+page.gestures = Gestures
+page.motion = Motion
 page.select = Select
 page.native-select = Native select
 page.date-picker = Date picker
@@ -1176,3 +1179,23 @@ people.chi = Chi Vo
 people.chi_initials = CV
 people.pedro = Pedro Duarte
 people.colm = Colm Tuite
+
+motion.springs = Smooth, snappy, and bouncy springs
+motion.transition = Arrive and leave
+motion.rows = Move to a new order
+motion.phases = Repeat phases
+motion.move = Move
+motion.swap = Swap
+motion.reorder = Reorder
+
+gestures.drag = Drag the tile and let it go
+gestures.tap = Click to count, double-click to reset
+gestures.exchange = Drag text onto the target
+gestures.count = Clicks: {count}
+gestures.source = Drag me
+gestures.target = Received: {text}
+
+media.fit = Contain, cover, and stretch
+media.select = Drag over the text, then copy it
+media.landscape = A lake between hills
+media.paragraph = People can select this text by character, by word with a double click, or by paragraph with a triple click. Shift and the arrow keys extend the selection.

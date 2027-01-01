@@ -364,25 +364,27 @@ impl View for Text {
             }
         });
         let style = env.text_env().clone();
+        if let Some(fill) = style.foreground.clone() {
+            let shared = data.clone();
+            cx.animate_fill(&env, node, fill, move |inner, fill| {
+                shared.borrow_mut().foreground = Some(fill);
+                inner.touch(node, Dirty::PAINT);
+            });
+        }
         cx.react(move |inner| {
             let preset = style.preset.as_ref().map(Live::get);
             let weight = style.weight.as_ref().map(Live::get);
             let tracking = style.tracking.as_ref().map(Live::get);
-            let foreground = style.foreground.as_ref().map(Live::get);
             let mut current = data.borrow_mut();
             let layout = current.preset != preset
                 || current.weight != weight
                 || current.tracking != tracking;
-            let paint = current.foreground != foreground;
             current.preset = preset;
             current.weight = weight;
             current.tracking = tracking;
-            current.foreground = foreground;
             drop(current);
             if layout {
                 inner.touch(node, Dirty::LAYOUT);
-            } else if paint {
-                inner.touch(node, Dirty::PAINT);
             }
         });
     }

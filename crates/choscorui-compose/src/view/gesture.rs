@@ -149,16 +149,19 @@ impl Press {
             };
             let inside = tree
                 .bounds(entry.node)
-                .is_some_and(|bounds| bounds.contains(position));
+                .is_some_and(|bounds| bounds.contains(tree.local_point(entry.node, position)));
             let better = best.is_none_or(|(node, most)| node == entry.node && *count > most);
             if inside && better && self.clicks.is_multiple_of(*count) {
                 best = Some((entry.node, *count));
-                chosen = Some((action, *origin));
+                chosen = Some((
+                    action,
+                    offset(tree.local_point(entry.node, position), *origin),
+                ));
             }
         }
-        if let Some((action, origin)) = chosen {
+        if let Some((action, position)) = chosen {
             action(Tap {
-                position: offset(position, origin),
+                position,
                 modifiers: self.modifiers,
             });
         }
@@ -299,7 +302,8 @@ impl ViewHost {
                 Gesture::Hover(action) if changed => action(over),
                 Gesture::PointerMove(action) if over => {
                     let bounds = inner.tree.bounds(entry.node).unwrap_or_default();
-                    action(Some(offset(position, bounds.origin)));
+                    let local = inner.tree.local_point(entry.node, position);
+                    action(Some(offset(local, bounds.origin)));
                 }
                 Gesture::PointerMove(action) if changed => action(None),
                 _ => {}

@@ -1,5 +1,7 @@
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
+mod pose;
+pub use pose::Pose;
 mod input;
 pub use input::{
     CompositionEvent, DragEvent, DragFormat, DragItem, DragOperation, DragOperations, DropRouter,
@@ -132,6 +134,8 @@ pub use notify::{
 };
 mod feedback;
 pub use feedback::{Feedback, NoFeedback};
+mod animate;
+pub use animate::{Animatable, Animation, Components, Flight, FlightSample, Spring};
 mod animation;
 pub use animation::{
     AnimationClock, AnimationError, AnimationFrame, AnimationId, AnimationKey, AnimationSpec,
@@ -344,6 +348,7 @@ struct Node {
     tab_stop: bool,
     visible: bool,
     hit_testable: bool,
+    clips: bool,
     revision: u64,
 }
 
@@ -355,6 +360,7 @@ pub struct Tree {
     focus: Option<NodeId>,
     modality: InputModality,
     pointer_capture: Option<NodeId>,
+    poses: HashMap<NodeId, Pose>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -378,6 +384,7 @@ impl Tree {
                 tab_stop: true,
                 visible: true,
                 hit_testable: true,
+                clips: false,
                 revision: 0,
             },
         )]);
@@ -389,6 +396,7 @@ impl Tree {
             focus: None,
             modality: InputModality::Keyboard,
             pointer_capture: None,
+            poses: HashMap::new(),
         }
     }
 
@@ -491,6 +499,7 @@ impl Tree {
                 tab_stop: true,
                 visible: true,
                 hit_testable: true,
+                clips: false,
                 revision: 0,
             },
         );
@@ -520,6 +529,7 @@ impl Tree {
         let mut pending = vec![id];
         while let Some(current) = pending.pop() {
             if let Some(node) = self.nodes.remove(&current) {
+                self.poses.remove(&current);
                 if self.focus == Some(current) {
                     self.focus = None;
                 }
@@ -708,6 +718,11 @@ impl Tree {
         Ok(())
     }
 
+    pub fn set_clips(&mut self, id: NodeId, clips: bool) -> Result<(), TreeError> {
+        self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?.clips = clips;
+        Ok(())
+    }
+
     pub fn set_tab_stop(&mut self, id: NodeId, tab_stop: bool) -> Result<(), TreeError> {
         self.nodes
             .get_mut(&id)
@@ -814,7 +829,7 @@ impl Tree {
     }
 
     pub fn hit_test(&self, point: Point) -> Option<NodeId> {
-        self.hit_node(self.root, point)
+        self.hit_node(self.root, point, true)
     }
 
     pub fn dispatch_pointer(
@@ -896,17 +911,21 @@ impl Tree {
         }
     }
 
-    fn hit_node(&self, id: NodeId, point: Point) -> Option<NodeId> {
+    fn hit_node(&self, id: NodeId, point: Point, reached: bool) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
-        if !node.visible || !node.hit_testable || !node.bounds.contains(point) {
+        if !node.visible || !node.hit_testable {
             return None;
         }
-        for child in node.children.iter().rev() {
-            if let Some(hit) = self.hit_node(*child, point) {
-                return Some(hit);
-            }
+        let point = self.unposed(id, point)?;
+        let inside = node.bounds.contains(point) && (reached || self.poses.contains_key(&id));
+        if !inside && (node.clips || self.poses.is_empty()) {
+            return None;
         }
-        Some(id)
+        node.children
+            .iter()
+            .rev()
+            .find_map(|child| self.hit_node(*child, point, inside))
+            .or(inside.then_some(id))
     }
 
     fn is_descendant_or_self(&self, node: NodeId, ancestor: NodeId) -> bool {

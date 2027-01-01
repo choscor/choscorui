@@ -1,4 +1,5 @@
 use super::View;
+use super::animate::{Tickers, Transaction, Transactions};
 use super::env::{Corner, Elevation, Env, Fill};
 use super::fragment::{FragmentId, Fragments};
 use super::layout::ScrollShared;
@@ -7,6 +8,7 @@ use super::present::Anchor;
 use super::scope::{self, Owned};
 use super::state::{Binding, Live, Memo, State};
 use super::storage::StorageError;
+use super::transition::{Effect, MotionState, Presence};
 use crate::reactive::{ReactiveError, Runtime, Subscription};
 use choscorui_controls::{
     ControlHost, ControlKind, ControlMessage, CustomControl, EditCommand, HostEnv,
@@ -20,7 +22,7 @@ use choscorui_core::{
     SemanticEntry, SemanticError, SemanticNode, SemanticRole, SemanticTree, Size, TextInputInfo,
     ThemeError, ThemeOverride, ThemeResolver, Track, Tree, TreeError,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -95,7 +97,6 @@ pub(crate) struct Decor {
     pub radius: Option<Corner>,
     pub corners: Option<choscorui_controls::Corners>,
     pub opacity: f64,
-    pub offset: Point,
     pub clip: bool,
 }
 
@@ -106,7 +107,6 @@ impl Default for Decor {
             radius: None,
             corners: None,
             opacity: 1.0,
-            offset: Point::new(0.0, 0.0),
             clip: false,
         }
     }
@@ -172,6 +172,8 @@ pub(crate) struct NodeData {
     pub show_menu: Option<MenuOpener>,
     pub card: Option<Rc<super::hover_card::Card>>,
     pub motion: Option<Rc<super::motion::Motion>>,
+    pub effects: Vec<Rc<Cell<Effect>>>,
+    pub presence: Option<Rc<Presence>>,
     pub content: Option<NodeId>,
 }
 
@@ -223,7 +225,11 @@ pub(crate) struct Inner {
     scopes: HashMap<ScopeId, ScopeData>,
     reactions: HashMap<ReactionId, Reaction>,
     queue: Rc<RefCell<Vec<ReactionId>>>,
-    waker: Option<Rc<dyn Fn()>>,
+    pub(super) waker: Option<Rc<dyn Fn()>>,
+    pub transaction: Option<Transaction>,
+    transactions: Transactions,
+    pub tickers: Tickers,
+    pub motion: MotionState,
     next_scope: u64,
     next_reaction: u64,
     next_recipe: u32,
@@ -669,6 +675,7 @@ impl Inner {
         });
         let queue = self.queue.clone();
         let waker = self.waker.clone();
+        let transactions = self.transactions.clone();
         if let Some(reaction) = self.reactions.get_mut(&id) {
             if let Some(old) = reaction.subscription.take() {
                 runtime.unsubscribe(old);
@@ -676,6 +683,7 @@ impl Inner {
             if !reads.is_empty() {
                 reaction.subscription = Some(runtime.observe(&reads, move || {
                     queue.borrow_mut().push(id);
+                    transactions.note(id);
                     if let Some(waker) = &waker {
                         waker();
                     }
@@ -693,6 +701,7 @@ impl Inner {
             let mut stack = vec![*node];
             while let Some(current) = stack.pop() {
                 removed.push(current);
+                self.forget_motion(current);
                 if let Some(children) = self.tree.children(current) {
                     stack.extend_from_slice(children);
                 }
@@ -910,6 +919,10 @@ impl ViewHost {
             reactions: HashMap::new(),
             queue: Rc::default(),
             waker: None,
+            transaction: None,
+            transactions: Transactions::default(),
+            tickers: Tickers::default(),
+            motion: MotionState::default(),
             next_scope: 0,
             next_reaction: 0,
             next_recipe: 0,
@@ -972,6 +985,7 @@ impl ViewHost {
     }
 
     pub fn mount(&mut self, view: impl View) {
+        self.inner.motion.live = false;
         if let Some(scope) = self.root_scope.take() {
             self.inner.dispose_scope(scope);
             let root = self.inner.tree.root();
@@ -1018,6 +1032,7 @@ impl ViewHost {
         cx.mount(view);
         drop(_owner);
         self.flush();
+        self.inner.motion.live = true;
     }
 
     pub fn env(&self) -> &Env {
@@ -1035,7 +1050,9 @@ impl ViewHost {
             due.sort();
             due.dedup();
             for id in due {
+                self.inner.transaction = self.inner.transactions.take(id);
                 self.inner.run_reaction(id);
+                self.inner.transaction = None;
             }
             ran = true;
         }
@@ -1155,6 +1172,7 @@ impl ViewHost {
                 break;
             }
         }
+        self.inner.glide();
         self.inner.needs_layout = false;
         self.inner.needs_paint = true;
     }
@@ -1205,6 +1223,7 @@ impl ViewHost {
         self.inner.needs_layout
             || self.inner.needs_paint
             || !self.inner.queue.borrow().is_empty()
+            || self.inner.tickers.needs_frame()
             || self
                 .inner
                 .controls
@@ -1214,7 +1233,12 @@ impl ViewHost {
     pub fn next_deadline(&self) -> Option<f64> {
         let control = self.inner.controls.next_deadline(&self.inner.tree);
         let gesture = self.inner.gestures.deadline();
-        control.into_iter().chain(gesture).reduce(f64::min)
+        let ticker = self.inner.tickers.deadline();
+        control
+            .into_iter()
+            .chain(gesture)
+            .chain(ticker)
+            .reduce(f64::min)
     }
 
     pub fn set_window_visible(&mut self, visible: bool) {
@@ -1230,10 +1254,13 @@ impl ViewHost {
         self.inner.controls.set_time(time);
         let fired =
             self.inner.controls.advance(&mut self.inner.tree, time) | self.advance_gestures(time);
+        self.inner.motion.ticking = true;
+        self.inner.run_tickers();
         if fired || self.inner.controls.animating(&self.inner.tree, time) {
             self.inner.needs_paint = true;
         }
         self.after_input();
+        self.inner.motion.ticking = false;
         fired
     }
 

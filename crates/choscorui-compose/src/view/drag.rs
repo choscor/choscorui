@@ -36,7 +36,7 @@ impl ViewHost {
     pub fn drop_regions(&self) -> Vec<Rect> {
         self.drop_entries()
             .filter(|(entry, _)| self.inner.tree.visible(entry.node) == Some(true))
-            .filter_map(|(entry, _)| self.inner.tree.bounds(entry.node))
+            .filter_map(|(entry, _)| self.inner.tree.window_bounds(entry.node))
             .collect()
     }
 
@@ -57,7 +57,7 @@ impl ViewHost {
         drag.request = Some(DragRequest {
             items,
             position,
-            frame: self.inner.tree.bounds(node).unwrap_or_default(),
+            frame: self.inner.tree.window_bounds(node).unwrap_or_default(),
         });
     }
 

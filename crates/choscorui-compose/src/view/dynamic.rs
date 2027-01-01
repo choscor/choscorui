@@ -28,7 +28,9 @@ pub(super) fn mount_in(
         scope,
         env,
     };
+    cx.inner.motion.mounting += 1;
     cx.mount(view);
+    cx.inner.motion.mounting -= 1;
     scope
 }
 
@@ -130,6 +132,7 @@ where
                 *current.borrow_mut() = Some(child);
                 return;
             }
+            inner.depart(fragment);
             if let Some(child) = old {
                 inner.dispose_scope(child.scope);
             }
@@ -139,6 +142,7 @@ where
                 return;
             };
             let scope = mount_in(inner, owner, parent, fragment, env.clone(), make());
+            inner.arrive(fragment);
             *current.borrow_mut() = Some(Child { key, scope });
         });
     });
@@ -206,6 +210,7 @@ where
                 let mut old: Vec<Option<Entry<K, T>>> = old.into_iter().map(Some).collect();
                 for index in &plan.removed {
                     if let Some(entry) = old[*index].take() {
+                        inner.depart(entry.fragment);
                         inner.dispose_scope(entry.scope);
                         let nodes = inner.fragments.remove(entry.fragment);
                         inner.remove_nodes(&nodes);
@@ -230,6 +235,7 @@ where
                         env.clone(),
                         view(&item),
                     );
+                    inner.arrive(item_fragment);
                     next.push(Entry {
                         key: child.key,
                         item,
