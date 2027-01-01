@@ -1,81 +1,95 @@
-use crate::harness::run;
+use crate::harness::{Running, run};
 
-const SLACK: usize = 64 * 1024;
-
-fn memory(app: &crate::harness::Running) -> usize {
-    let lua = app.ui.app().runtime().lua();
-    lua.gc_collect().expect("a collection");
-    lua.gc_collect().expect("a collection");
-    lua.used_memory()
+fn live(app: &mut Running) -> usize {
+    for _ in 0..3 {
+        let lua = app.ui.app().runtime().lua();
+        lua.gc_collect().expect("a collection");
+        app.ui.update();
+    }
+    app.press("Count");
+    app.texts()[0].parse().expect("a count")
 }
 
 #[test]
-fn building_and_removing_views_keeps_memory_flat() {
+fn a_removed_view_releases_its_states_and_functions() {
     let mut app = run(r#"
+local kept = setmetatable({}, { __mode = "k" }) :: any
+local function keep<T>(object: T): T
+	kept[object] = true
+	return object
+end
 return App(function()
 	local shown = ui.state(true)
+	local count = ui.state("")
 	return VStack({
+		Text(count),
+		Button("Count", function()
+			local total = 0
+			for _ in kept do
+				total += 1
+			end
+			count.value = tostring(total)
+		end),
 		Button("Switch", function() shown.value = not shown.value end),
 		ui.Show(shown, function()
-			local own = ui.state({ 1, 2, 3 })
-			local holder = ui.state(nil :: any)
-			holder.value = function() return holder end
-			local double = ui.derived(function() return #own.value * 2 end)
-			ui.effect(function() local _ = own.value end)
-			ui.task(function() end)
-			ui.onCleanup(function() end)
-			return VStack({
-				Text(function() return tostring(double.value) end):foreground("focus"),
-				ui.ForEach(own, function(item) return Button(`b{item:peek()}`, function() own.value = {} end) end),
-				ui.TextField("t", ui.state("")):onSubmit(function() own.value = {} end),
-				ui.TextEditor("n", ui.state("")),
-				ui.Checkbox("c", ui.state(true)),
-				ui.Toggle("g", ui.state(true)),
-				ui.Slider("s", ui.state(1)),
-				ui.Picker("p", ui.state("a"), { "a", "b" }),
-				function() return ui.Checkbox("d", ui.state(true)) end,
-				ui.List(own, function(item) return Text("row") end, {
-					selected = ui.state(nil :: any),
-					onDelete = function() own.value = {} end,
+			local own = keep(ui.state({ 1, 2, 3 }))
+			local holder = keep(ui.state(nil :: any))
+			holder.value = keep(function() return holder end)
+			local double = keep(ui.derived(keep(function() return #own.value * 2 end)))
+			ui.effect(keep(function() local _ = own.value end))
+			ui.task(keep(function() local _ = own end))
+			ui.onCleanup(keep(function() local _ = own end))
+			return keep(VStack({
+				Text(keep(function() return tostring(double.value) end)):foreground("focus"),
+				ui.ForEach(own, keep(function(item) return Button(`b{item:peek()}`, keep(function() own.value = {} end)) end)),
+				ui.TextField("t", keep(ui.state(""))):onSubmit(keep(function() own.value = {} end)),
+				ui.TextEditor("n", keep(ui.state(""))),
+				ui.Checkbox("c", keep(ui.state(true))),
+				ui.Toggle("g", keep(ui.state(true))),
+				ui.Slider("s", keep(ui.state(1))),
+				ui.Picker("p", keep(ui.state("a")), { "a", "b" }),
+				keep(function() return ui.Checkbox("d", keep(ui.state(#own.value > 0))) end),
+				ui.List(own, keep(function(item) return Text(`row {item:peek()} of {#own:peek()}`) end), {
+					selected = keep(ui.state(nil :: any)),
+					onDelete = keep(function() own.value = {} end),
 					reorder = true,
 				}):findable(),
 				ui.ScrollView({
-					position = ui.state(0),
-					onScroll = function() own.value = {} end,
-					Text("far"):onTap(function() own.value = {} end):onDrag(function() own.value = {} end),
-					Text("drop"):onDrop({ "text" }, function() own.value = {} end):draggable(function() return tostring(#own.value) end),
-					Text("menu"):contextMenu({ { label = "Clear", action = function() own.value = {} end } }),
+					position = keep(ui.state(0)),
+					onScroll = keep(function() own.value = {} end),
+					Text("far"):onTap(keep(function() own.value = {} end)):onDrag(keep(function() own.value = {} end)),
+					Text("drop"):onDrop({ "text" }, keep(function() own.value = {} end)):draggable(keep(function() return tostring(#own.value) end)),
+					Text("menu"):contextMenu({ { label = "Clear", action = keep(function() own.value = {} end) } }),
 				}),
-				ui.Markdown("*m*", { onLink = function() own.value = {} end }),
+				ui.Markdown("*m*", { onLink = keep(function() own.value = {} end) }),
 				ui.Grid({
 					columns = 2,
-					ui.Shape("circle", { gradient = function() return { colors = { "focus", "foreground" } } end }),
-					ui.Svg({ text = "<svg viewBox='0 0 1 1'/>" }, "v", { tint = function() return "focus" end }):span(2),
-					ui.SizeReader(function(size) return Text(function() return size.value.width end) end):frame({ height = 9 }),
-					ui.FirstThatFits({ Text("fits"):onSize(function() holder.value = own end):onDisappear(function() holder.value = own end) }),
-					ui.ShareButton("s", function() return tostring(#own.value) end):onCopy(function() return tostring(#own.value) end),
+					ui.Shape("circle", { gradient = keep(function() return { colors = { if #own.value > 0 then "focus" else "selection", "foreground" } } end) }),
+					ui.Svg({ text = "<svg viewBox='0 0 1 1'/>" }, "v", { tint = keep(function() return if #own.value > 0 then "focus" else "selection" end) }):span(2),
+					ui.SizeReader(keep(function(size) return Text(keep(function() return `{size.value.width} {#own.value}` end)) end)):frame({ height = 9 }),
+					ui.FirstThatFits({ Text("fits"):onSize(keep(function() holder.value = own end)):onDisappear(keep(function() holder.value = own end)) }),
+					ui.ShareButton("s", keep(function() return tostring(#own.value) end)):onCopy(keep(function() return tostring(#own.value) end)),
 				}),
-				ui.Audio("main.luau", { playing = ui.state(false), onEnd = function() own.value = {} end }),
-				ui.NavigationStack(ui.state({ "a" }), { title = "r", content = function() return Text(`r{double:peek()}`) end }, function(route)
-					return { title = function() return `{route}{double.value}` end, content = function() return Button("z", function() own.value = {} end) end }
-				end),
-				ui.List(own, function(item) return ui.Checkbox("l", ui.binding(function() return item.value == 1 end, function() end)) end),
-			})
+				ui.Audio("main.luau", { playing = keep(ui.state(false)), onEnd = keep(function() own.value = {} end) }),
+				ui.NavigationStack(keep(ui.state({ "a" })), { title = "r", content = keep(function() return Text(`r{double:peek()}`) end) }, keep(function(route)
+					return keep({
+						title = keep(function() return `{route}{double.value}` end),
+						content = keep(function() return Button("z", keep(function() own.value = {} end)) end),
+					})
+				end)),
+				ui.List(own, keep(function(item) return ui.Checkbox("l", keep(ui.binding(keep(function() return item.value == 1 end), keep(function(_) own.value = {} end)))) end)),
+			}))
 		end),
 	})
 end)"#);
-    for _ in 0..20 {
+    let shown = live(&mut app);
+    for _ in 0..40 {
         app.press("Switch");
     }
-    let before = memory(&app);
-    for _ in 0..400 {
-        app.press("Switch");
-    }
-    let after = memory(&app);
-    assert!(
-        after <= before + SLACK,
-        "400 switches grew Luau memory from {before} to {after} bytes"
-    );
+    assert_eq!(live(&mut app), shown);
+    app.press("Switch");
+    assert_eq!(live(&mut app), 0);
+    assert!(shown > 0, "the view has objects to release");
     app.assert_clean();
 }
 
