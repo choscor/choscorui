@@ -1,6 +1,6 @@
 use crate::harness::{Folder, PRELUDE, open, run};
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::Key;
+use choscorui::core::{DisplayCommand, Key, Paint, SemanticAction};
 use std::time::{Duration, Instant};
 
 const COMMAND: ShortcutModifiers = ShortcutModifiers {
@@ -133,4 +133,54 @@ end)"#
     let errors = app.errors();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("no file is at gone.png"));
+}
+
+#[test]
+fn a_scroll_view_fades_the_edge_that_hides_rows() {
+    let mut app = run(r#"
+return App(function()
+	local rows = {}
+	for index = 1, 50 do table.insert(rows, Text(`row {index}`)) end
+	return ui.ScrollView({ fade = 24, VStack(rows) }):frame({ height = 200 })
+end)"#);
+    let list = app.host().paint();
+    let fades = list.commands().iter().filter(|command| {
+        matches!(
+            command,
+            DisplayCommand::FillPath { path, paint: Paint::LinearGradient { .. }, .. }
+                if path.bounds().size.height == 24.0
+        )
+    });
+    assert_eq!(fades.count(), 1);
+    app.assert_clean();
+}
+
+#[test]
+fn assistive_technology_reads_and_runs_what_a_script_describes() {
+    let mut app = run(r#"
+return App(function()
+	local starred = ui.state(false)
+	return VStack({
+		Button("Letter", function() end)
+			:accessibilityHint("Opens it")
+			:accessibilityValue(function() return if starred.value then "starred" else "plain" end)
+			:accessibilityAction(
+				function() return if starred.value then "Unstar" else "Star" end,
+				function() starred.value = not starred.value end
+			),
+		Text("decoration"):accessibilityHidden(),
+	})
+end)"#);
+    assert_eq!(app.texts(), Vec::<String>::new());
+    let letter = app.node("Letter");
+    for (action, value) in [("Star", "plain"), ("Unstar", "starred")] {
+        let (snapshot, _) = app.host().semantics();
+        let entry = snapshot.iter().find(|entry| entry.id == letter).unwrap();
+        assert_eq!(entry.node.description, "Opens it");
+        assert_eq!(entry.node.value.as_deref(), Some(value));
+        assert_eq!(entry.custom_actions, [action]);
+        assert!(app.host().perform(letter, SemanticAction::Custom(0), None));
+        app.ui.update();
+    }
+    app.assert_clean();
 }

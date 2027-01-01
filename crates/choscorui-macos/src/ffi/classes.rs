@@ -1,8 +1,8 @@
 use super::appkit::{
     ChoscorMenuTarget, ChoscoruiV2AccessibilityElement, ChoscoruiV2AppDelegate,
     ChoscoruiV2ContentView, ChoscoruiV2SimulatedDraggingInfo, ChoscoruiV2WindowDelegate,
-    NSAccessibilityElement, NSApplication, NSAttributedString, NSDraggingInfo, NSDraggingSession,
-    NSEvent, NSMenu, NSPasteboard, NSView, NSWindow,
+    NSAccessibilityCustomAction, NSAccessibilityElement, NSApplication, NSAttributedString,
+    NSDraggingInfo, NSDraggingSession, NSEvent, NSMenu, NSPasteboard, NSView, NSWindow,
 };
 #[cfg(test)]
 use super::appkit::{
@@ -166,6 +166,9 @@ define_classes! {
             => accessibility_bridge::set_expanded;
         Protocol(NSAccessibility) c"setAccessibilityFocused:" (focused: Bool)
             => accessibility_bridge::set_focused;
+        Own c"choscoruiPerformAction:"
+            (action: Option<&Obj<NSAccessibilityCustomAction>>) -> bool = false
+            => accessibility_bridge::perform_custom;
         Own c"isAccessibilityEditable" () -> bool = false
             => accessibility_bridge::is_editable;
         Protocol(NSAccessibility) c"accessibilityNumberOfCharacters" () -> isize = 0

@@ -78,6 +78,7 @@ local function Canvas(): ui.View
 	local place = ui.state(0)
 	return ui.ScrollView({
 		position = place,
+		fade = 24,
 		snap = "page",
 		onScroll = function(offset, remaining)
 			print(offset + remaining)
@@ -98,7 +99,9 @@ local function Canvas(): ui.View
 		ui.Markdown("*hi*", { onLink = print }):selectable():lineLimit(2):findable(),
 		ui.Text("drop"):onDrop({ "text", "files" }, function(drop)
 			print(drop.text, drop.files)
-		end, over):contextMenu({
+		end, over):accessibilityHint("Drop a file"):accessibilityAction("Clear", function()
+			place.value = 0
+		end):contextMenu({
 			{ label = "Open", shortcut = "cmd+o", action = function() end },
 			"divider",
 			{ label = "On", checked = open },

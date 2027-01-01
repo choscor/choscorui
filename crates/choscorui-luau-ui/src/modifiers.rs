@@ -239,6 +239,13 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         "disabled" => view.disabled(call.live(false, parse::boolean)),
         "preventsDismissal" => view.prevents_dismissal(call.flag()),
         "tooltip" => view.tooltip(call.text()),
+        "accessibilityHint" => view.accessibility_hint(call.live(String::new(), parse::text)),
+        "accessibilityValue" => view.accessibility_value(call.live(String::new(), parse::text)),
+        "accessibilityHidden" => view.accessibility_hidden(call.flag()),
+        "accessibilityAction" => {
+            let action = place.action(&call.arg(2));
+            view.accessibility_action(call.live(String::new(), parse::text), move || action())
+        }
         "accessibilityLabel" => view.accessibility_label(call.live(String::new(), parse::text)),
         "focused" => match place.binding(&call.arg(1), parse::boolean, |value| value) {
             Some(focused) => view.focused(focused),

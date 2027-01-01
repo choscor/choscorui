@@ -272,7 +272,7 @@ pub fn action_name(action: SemanticAction) -> Option<&'static str> {
         SemanticAction::Collapse => Some("collapse"),
         SemanticAction::ShowMenu => Some("show-menu"),
         SemanticAction::Dismiss => Some("dismiss"),
-        SemanticAction::SetValue | SemanticAction::Focus => None,
+        SemanticAction::SetValue | SemanticAction::Focus | SemanticAction::Custom(_) => None,
     }
 }
 

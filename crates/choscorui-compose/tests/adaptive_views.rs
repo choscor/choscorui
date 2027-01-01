@@ -6,8 +6,9 @@ use choscorui_compose::view::{
 use choscorui_controls::{EditCommand, EstimatedText, ShortcutModifiers};
 use choscorui_core::{
     BackendCapabilities, ChildMeasure, Color, ColorRole, Constraints, CustomLayout, DesignTokens,
-    DisplayCommand, LayoutDirection, Paint, Point, PointerButton, PointerEvent, Rect,
-    ServiceBackend, ServiceError, Services, Size, StrokeStyle, Support, SvgDocument,
+    DisplayCommand, LayoutDirection, NodeId, Paint, Point, PointerButton, PointerEvent, Rect,
+    SemanticAction, ServiceBackend, ServiceError, Services, Size, StrokeStyle, Support,
+    SvgDocument,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -54,6 +55,54 @@ fn click(host: &mut ViewHost, position: Point) {
 
 fn text(name: &str) -> Text {
     Text::new(name.to_owned())
+}
+
+#[test]
+fn named_actions_reach_assistive_technology_and_run() {
+    struct Mail;
+    impl View for Mail {
+        fn body(&self, cx: &mut Cx) -> impl View {
+            let (starred, log) = (cx.state(false), cx.state(String::new()));
+            let add = move |word: &str| log.update(|log| log.push_str(word));
+            VStack::new((
+                Text::new(move || log.get()),
+                Button::new("Letter", move || add("open "))
+                    .accessibility_action(
+                        move || if starred.get() { "Unstar" } else { "Star" }.to_owned(),
+                        move || {
+                            starred.update(|on| *on = !*on);
+                            add("star ");
+                        },
+                    )
+                    .accessibility_action("Archive", move || add("archive ")),
+                HStack::new((text("plain"),)).accessibility_action("Copy", move || add("copy ")),
+                Button::new("Off", || {})
+                    .accessibility_action("Never", move || add("never "))
+                    .disabled(true),
+            ))
+        }
+    }
+    let mut host = host(Mail);
+    let named = |host: &mut ViewHost| -> Vec<(NodeId, Vec<String>)> {
+        let entries = host.semantics().0.into_iter();
+        entries
+            .filter(|entry| !entry.custom_actions.is_empty())
+            .map(|entry| (entry.id, entry.custom_actions))
+            .collect()
+    };
+    let found = named(&mut host);
+    let names: Vec<_> = found.iter().map(|(_, names)| names.clone()).collect();
+    assert_eq!(names, [vec!["Star", "Archive"], vec!["Copy"]]);
+    let (letter, plain) = (found[0].0, found[1].0);
+    assert!(host.perform(letter, SemanticAction::Custom(1), None));
+    assert!(host.perform(letter, SemanticAction::Custom(0), None));
+    assert!(host.perform(plain, SemanticAction::Custom(0), None));
+    assert!(!host.perform(letter, SemanticAction::Custom(2), None));
+    let off = host.find("Off").unwrap();
+    assert!(!host.perform(off, SemanticAction::Custom(0), None));
+    host.layout();
+    assert!(host.find("archive star copy ").is_some());
+    assert_eq!(named(&mut host)[0].1, ["Unstar", "Archive"]);
 }
 
 #[test]

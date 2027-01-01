@@ -865,6 +865,9 @@ fn check_accessibility_collections_and_announcements(
         )
         .unwrap();
     semantics.set_item_index(item, Some(39)).unwrap();
+    semantics
+        .set_custom_actions(item, vec!["Star".into(), "Lưu trữ".into()])
+        .unwrap();
     window
         .set_accessibility(&semantics.snapshot(tree), &[SemanticChange::Tree])
         .unwrap();
@@ -881,6 +884,18 @@ fn check_accessibility_collections_and_announcements(
     let rows: Id = native::send(native_list, c"accessibilityChildren", ());
     let row: Id = native::send(rows, c"objectAtIndex:", (0usize,));
     assert_eq!(native::send::<_, isize>(row, c"accessibilityIndex", ()), 39);
+    let custom: Id = native::send(row, c"accessibilityCustomActions", ());
+    assert_eq!(native::send::<_, isize>(custom, c"count", ()), 2);
+    let archive: Id = native::send(custom, c"objectAtIndex:", (1usize,));
+    let name: Id = native::send(archive, c"name", ());
+    assert_eq!(native::rust_string(name), "Lưu trữ");
+    let target: Id = native::send(archive, c"target", ());
+    let chosen: Id = native::send(archive, c"selector", ());
+    let _: Id = native::send(target, c"performSelector:withObject:", (chosen, archive));
+    let queued = window.take_accessibility_actions();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].node, item);
+    assert_eq!(queued[0].action, SemanticAction::Custom(1));
     assert_eq!(role(native_notes), "AXTextArea");
     window
         .announce("Đã lưu", AnnouncementPriority::High)

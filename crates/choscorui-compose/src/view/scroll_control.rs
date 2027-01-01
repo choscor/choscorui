@@ -1,10 +1,12 @@
+use super::env::Fill;
 use choscorui_controls::{
     ControlContext, ControlEvent, ControlKind, ControlMessage, ControlValue, CustomControl,
     MeasureContext, OverlayScrollBar, PaintContext, ScrollOrientation, Slot, StyleQuery,
 };
 use choscorui_core::{
-    Axis, EventPhase, EventReply, Key, KeyEvent, Measured, Point, PointerEvent, Rect,
-    SemanticAction, SemanticNode, SemanticRole, SemanticState, Size, WheelUnit,
+    Axis, EventPhase, EventReply, FillRule, GradientStop, Key, KeyEvent, Measured, Paint, Path,
+    Point, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticRole, SemanticState, Size,
+    WheelUnit,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -48,11 +50,57 @@ impl ScrollShared {
 
 const WHEEL_LINE: f64 = 40.0;
 
+#[derive(Clone, Copy)]
+pub(super) struct EdgeFade {
+    pub length: f64,
+    pub fill: Fill,
+}
+
+impl EdgeFade {
+    fn paint(self, cx: &mut PaintContext<'_>, axis: Axis, (first, last): (f64, f64)) {
+        let color = self.fill.resolve(cx.tokens);
+        let area = cx.bounds;
+        let extent = match axis {
+            Axis::Vertical => area.size.height,
+            Axis::Horizontal => area.size.width,
+        };
+        let length = self.length.min(extent / 2.0);
+        for (hidden, edge, inner) in [(first, 0.0, length), (last, extent, extent - length)] {
+            let strength = (hidden / length).min(1.0);
+            if strength <= 0.0 || !strength.is_finite() {
+                continue;
+            }
+            let at = |distance: f64| match axis {
+                Axis::Vertical => Point::new(area.min_x(), area.min_y() + distance),
+                Axis::Horizontal => Point::new(area.min_x() + distance, area.min_y()),
+            };
+            let size = match axis {
+                Axis::Vertical => Size::new(area.size.width, length),
+                Axis::Horizontal => Size::new(length, area.size.height),
+            };
+            let stop = |offset, alpha| GradientStop {
+                offset,
+                color: color.with_alpha(alpha),
+            };
+            let paint = Paint::LinearGradient {
+                start: at(edge),
+                end: at(inner),
+                stops: vec![stop(0.0, strength), stop(1.0, 0.0)],
+            };
+            let strip = Rect::new(at(edge.min(inner)), size);
+            let _ = cx
+                .list
+                .fill_path(Path::rect(strip), paint, FillRule::NonZero);
+        }
+    }
+}
+
 pub(super) struct ScrollControl {
     shared: Rc<ScrollShared>,
     axis: Axis,
     bar: OverlayScrollBar,
     indicators: bool,
+    fade: Option<EdgeFade>,
 }
 
 impl ScrollControl {
@@ -66,7 +114,13 @@ impl ScrollControl {
             axis,
             bar: OverlayScrollBar::new(orientation),
             indicators,
+            fade: None,
         }
+    }
+
+    pub(super) fn with_fade(mut self, fade: Option<EdgeFade>) -> Self {
+        self.fade = fade;
+        self
     }
 
     fn sync(&mut self) {
@@ -217,6 +271,14 @@ impl CustomControl for ScrollControl {
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let (content, offset) = self.along();
+        if let Some(fade) = self.fade {
+            let (before, after) = (offset, content - self.bar.length() - offset);
+            let hidden = match self.axis {
+                Axis::Horizontal if self.shared.rtl.get() => (after, before),
+                _ => (before, after),
+            };
+            fade.paint(cx, self.axis, hidden);
+        }
         if self.indicators {
             let mut bar = self.bar.clone();
             bar.set_scroll(content, offset);

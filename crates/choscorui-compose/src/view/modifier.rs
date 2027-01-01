@@ -225,6 +225,7 @@ pub(crate) enum Modifier {
     Direction(Live<LayoutDirection>),
     Environment(Rc<dyn Fn(&mut Env)>),
     Access(AccessField, Live<String>),
+    AccessAction(Live<String>, Rc<dyn Fn()>),
     AccessHidden(Live<bool>),
     AccessRole(SemanticRole),
     AccessBusy(Live<bool>),
@@ -394,6 +395,7 @@ modifiers! {
     fn accessibility_label<M>(label: impl IntoLive<String, M>) => Modifier::Access(AccessField::Label, label.into_live());
     fn accessibility_hint<M>(hint: impl IntoLive<String, M>) => Modifier::Access(AccessField::Hint, hint.into_live());
     fn accessibility_value<M>(value: impl IntoLive<String, M>) => Modifier::Access(AccessField::Value, value.into_live());
+    fn accessibility_action<M>(name: impl IntoLive<String, M>, action: impl Fn() + 'static) => Modifier::AccessAction(name.into_live(), Rc::new(action));
     fn accessibility_hidden<M>(hidden: impl IntoLive<bool, M>) => Modifier::AccessHidden(hidden.into_live());
     fn accessibility_role(role: SemanticRole) => Modifier::AccessRole(role);
     fn accessibility_busy<M>(busy: impl IntoLive<bool, M>) => Modifier::AccessBusy(busy.into_live());
@@ -1179,6 +1181,17 @@ fn apply(
                     AccessField::Value => access.value = Some(value),
                 }
                 inner.touch(node, Dirty::SEMANTICS);
+            });
+        }
+        Modifier::AccessAction(name, action) => {
+            let actions = &mut cx.inner.data(inner_node).actions;
+            let index = actions.len();
+            actions.push((String::new(), action));
+            cx.bind(name, move |inner, name| {
+                if let Some(entry) = inner.data(inner_node).actions.get_mut(index) {
+                    entry.0 = name;
+                }
+                inner.touch(inner_node, Dirty::SEMANTICS);
             });
         }
         Modifier::AccessRole(role) => {

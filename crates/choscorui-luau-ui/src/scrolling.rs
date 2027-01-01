@@ -5,7 +5,7 @@ use choscorui::Runtime;
 use choscorui::compose::view::{
     AnyView, Binding, Cx, ScrollAlign, ScrollPosition, ScrollSnap, ScrollTarget, ScrollView, View,
 };
-use choscorui::core::Axis;
+use choscorui::core::{Axis, ColorRole};
 use choscorui_luau::mlua::Value;
 use std::rc::Rc;
 
@@ -34,6 +34,7 @@ pub(crate) struct Scroller {
     follow_end: bool,
     indicators: bool,
     bounces: bool,
+    fade: f64,
 }
 
 fn snap(value: &Value) -> Parsed<ScrollSnap> {
@@ -72,6 +73,7 @@ impl Scroller {
             follow_end: flag("followEnd").unwrap_or(false),
             indicators: flag("indicators").unwrap_or(true),
             bounces: flag("bounces").unwrap_or(false),
+            fade: node.optional("fade", parse::length).unwrap_or(0.0),
         }
     }
 }
@@ -101,7 +103,8 @@ impl View for Scroller {
             .axis(self.axis)
             .position(position)
             .indicators(self.indicators)
-            .bounces(self.bounces);
+            .bounces(self.bounces)
+            .edge_fade(self.fade, ColorRole::Background);
         if let Some(snap) = self.snap {
             view = view.snap(snap);
         }

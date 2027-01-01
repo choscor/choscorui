@@ -58,6 +58,7 @@ pub enum SemanticAction {
     Collapse,
     ShowMenu,
     Dismiss,
+    Custom(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -162,6 +163,7 @@ pub struct SemanticEntry {
     pub node: SemanticNode,
     pub collection: Option<SemanticCollection>,
     pub item_index: Option<usize>,
+    pub custom_actions: Vec<String>,
     pub part: Option<u64>,
     pub parent_part: Option<u64>,
 }
@@ -209,8 +211,17 @@ pub struct SemanticTree {
     nodes: HashMap<NodeId, SemanticNode>,
     collections: HashMap<NodeId, SemanticCollection>,
     item_indices: HashMap<NodeId, usize>,
+    custom_actions: HashMap<NodeId, Vec<String>>,
     parts: HashMap<NodeId, SemanticParts>,
     focus: Option<(NodeId, Option<u64>)>,
+}
+
+impl SemanticNode {
+    fn list_custom_actions(&mut self, count: usize) {
+        self.actions
+            .retain(|action| !matches!(action, SemanticAction::Custom(_)));
+        self.actions.extend((0..count).map(SemanticAction::Custom));
+    }
 }
 
 impl SemanticTree {
@@ -221,7 +232,7 @@ impl SemanticTree {
     pub fn set(
         &mut self,
         id: NodeId,
-        node: SemanticNode,
+        mut node: SemanticNode,
         tree: &Tree,
     ) -> Result<SemanticChange, SemanticError> {
         if !tree.contains(id) {
@@ -232,6 +243,7 @@ impl SemanticTree {
                 return Err(SemanticError::MissingRelationTarget(relation.target()));
             }
         }
+        node.list_custom_actions(self.custom_actions.get(&id).map_or(0, Vec::len));
         let change = match self.nodes.get(&id) {
             None => SemanticChange::Tree,
             Some(old) if old == &node => SemanticChange::None,
@@ -280,6 +292,27 @@ impl SemanticTree {
             None => self.collections.remove(&id),
         };
         Ok(if old == collection {
+            SemanticChange::None
+        } else {
+            SemanticChange::Tree
+        })
+    }
+
+    pub fn set_custom_actions(
+        &mut self,
+        id: NodeId,
+        names: Vec<String>,
+    ) -> Result<SemanticChange, SemanticError> {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return Err(SemanticError::MissingNode);
+        };
+        node.list_custom_actions(names.len());
+        let old = if names.is_empty() {
+            self.custom_actions.remove(&id)
+        } else {
+            self.custom_actions.insert(id, names)
+        };
+        Ok(if old.as_ref() == self.custom_actions.get(&id) {
             SemanticChange::None
         } else {
             SemanticChange::Tree
@@ -349,6 +382,7 @@ impl SemanticTree {
     pub fn remove(&mut self, id: NodeId) -> bool {
         self.collections.remove(&id);
         self.item_indices.remove(&id);
+        self.custom_actions.remove(&id);
         self.parts.remove(&id);
         if self.focus.is_some_and(|(node, _)| node == id) {
             self.focus = None;
@@ -404,6 +438,7 @@ impl SemanticTree {
             self.nodes.remove(id);
             self.collections.remove(id);
             self.item_indices.remove(id);
+            self.custom_actions.remove(id);
             self.parts.remove(id);
         }
         if self.focus.is_some_and(|(id, _)| !tree.contains(id)) {
@@ -431,6 +466,7 @@ impl SemanticTree {
                     node: node.clone(),
                     collection: self.collections.get(&id).copied(),
                     item_index: self.item_indices.get(&id).copied(),
+                    custom_actions: self.custom_actions.get(&id).cloned().unwrap_or_default(),
                     part: None,
                     parent_part: None,
                 });
@@ -444,6 +480,7 @@ impl SemanticTree {
                         node: part.node.clone(),
                         collection: part.collection,
                         item_index: part.item_index,
+                        custom_actions: Vec::new(),
                         part: Some(part.key),
                         parent_part: part
                             .parent
