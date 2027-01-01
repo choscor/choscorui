@@ -2,11 +2,8 @@ use crate::harness::{App, Folder};
 use crate::server::{Server, respond};
 use choscorui_luau::{Feature, Kind, Permissions, Runtime};
 use minisign::{KeyAlgorithm, KeyPair};
-use std::cell::Cell;
-use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::rc::Rc;
 
 const LIBRARIES: &str = r#"
 local instance = require("@choscorui/instance")
@@ -187,6 +184,7 @@ fn an_update_replaces_the_app_only_if_its_hash_matches() {
     at_home(
         "an_update_replaces_the_app_only_if_its_hash_matches",
         |home| {
+            use std::fs;
             use std::os::unix::fs::PermissionsExt;
             let image = home.join("App.AppImage");
             let keys = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
@@ -210,6 +208,9 @@ fn an_update_replaces_the_app_only_if_its_hash_matches() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_global_shortcut_reports_presses_on_x11_and_is_refused_elsewhere() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     let ready = Rc::new(Cell::new(false));
     let seen = ready.clone();
     let app = App::build(

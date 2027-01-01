@@ -3,7 +3,6 @@ use crate::sandbox::{LIBRARIES, Sandbox};
 use choscorui_luau::{Kind, Runtime, RuntimeError};
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 #[test]
 fn files_are_written_read_listed_moved_and_removed() {
@@ -262,6 +261,8 @@ fn a_running_program_exchanges_lines_and_large_input() {
 #[cfg(unix)]
 #[test]
 fn stopping_or_cancelling_ends_the_program() {
+    use std::time::{Duration, Instant};
+
     let sandbox = Sandbox::new(&[], |permissions, _| permissions.allow_program("sleep"));
     let started = Instant::now();
     let (ok, kind): (bool, String) = sandbox

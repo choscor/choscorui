@@ -16,6 +16,7 @@ use zip::{ZipArchive, ZipWriter};
 
 const MAX_TEXT: u64 = 256 << 20;
 const MAX_FILES: u64 = 4 << 30;
+#[cfg(unix)]
 const PERMISSION_BITS: u32 = 0o777;
 
 pub(super) fn module() -> Module {
