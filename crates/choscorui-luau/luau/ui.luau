@@ -8,6 +8,7 @@ type Native = {
 	writable: () -> boolean,
 	derive: (compute: () -> any) -> Signal,
 	derived: (signal: Signal) -> any,
+	focus: () -> Signal,
 	effect: (run: () -> ()) -> boolean,
 	task: (run: () -> ()) -> boolean,
 	cleanup: (run: () -> ()) -> boolean,
@@ -206,6 +207,8 @@ export type View = {
 	disabled: (self: View, disabled: Live<boolean>) -> View,
 	tooltip: (self: View, text: Live<string>) -> View,
 	focused: (self: View, focused: State<boolean>) -> View,
+	focusedValue: (self: View, target: State<any>, value: Live<any>) -> View,
+	windowValue: (self: View, target: State<any>, value: Live<any>) -> View,
 	onSubmit: (self: View, action: () -> ()) -> View,
 	shortcut: (self: View, keys: string, action: () -> ()) -> View,
 	dialog: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child) -> View,
@@ -532,6 +535,17 @@ local function derived<T>(compute: () -> T): State<T>
 	})
 end
 
+local function focusedValue<T>(): State<T?>
+	local signal = native.focus()
+	return makeRef({
+		__signal = signal,
+		__peek = function()
+			return native.derived(signal)
+		end,
+		__write = false,
+	})
+end
+
 local function binding<T>(get: () -> T, set: (value: T) -> ()): State<T>
 	return makeRef({
 		__peek = get,
@@ -614,6 +628,8 @@ for _, name in
 		"disabled",
 		"tooltip",
 		"focused",
+		"focusedValue",
+		"windowValue",
 		"onSubmit",
 		"shortcut",
 		"dialog",
@@ -1135,6 +1151,7 @@ return {
 	Theme = Theme,
 	state = state,
 	derived = derived,
+	focusedValue = focusedValue,
 	binding = binding,
 	effect = effect,
 	task = task,

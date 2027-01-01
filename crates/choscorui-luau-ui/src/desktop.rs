@@ -78,7 +78,7 @@ impl Desktop {
         let _ = self.listener.set(listener);
     }
 
-    fn env(&self) -> Result<&Env, Fault> {
+    pub fn env(&self) -> Result<&Env, Fault> {
         self.env.get().ok_or_else(|| {
             invalid("the app has no window yet; call this in an action or in ui.task")
         })

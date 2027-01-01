@@ -9,7 +9,7 @@ use crate::node::{Dressed, build};
 use crate::parse::{self, Parsed, check_fields, field};
 use crate::problem::Site;
 use crate::rows::RowKey;
-use crate::script::Phase;
+use crate::script::{Phase, focused_value};
 use crate::theme::{CONTROLS, PLAIN, PlainStyle};
 use choscorui::compose::view::{
     AnyView, Corner, Edges, Elevation, Fill, Frame, Live, Styled, TextContent, View,
@@ -251,6 +251,17 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
             Some(focused) => view.focused(focused),
             None => view,
         },
+        "focusedValue" | "windowValue" => {
+            let Some(target) = call.value(1, focused_value) else {
+                return view;
+            };
+            let value = place.live(&call.arg(2), Value::Nil, |value| Ok(value.clone()));
+            if name == "focusedValue" {
+                view.focused_value(&target, value)
+            } else {
+                view.window_value(&target, value)
+            }
+        }
         "onSubmit" => {
             let action = place.action(&call.arg(1));
             view.on_submit(move || action())

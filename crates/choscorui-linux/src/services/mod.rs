@@ -25,10 +25,10 @@ use crate::dbus::{self, Connection};
 use appearance::AppearanceWatch;
 use application::ApplicationService;
 use choscorui_core::{
-    AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, ColorScheme,
-    Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, FontFamily, KeepAwake,
-    NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend, ServiceError,
-    StatusItemSpec, Support, SystemNotification,
+    AccessibilityPreferences, AlertRequest, AppInfo, AppUsage, Awake, BackendCapabilities,
+    ColorScheme, Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, FontFamily,
+    KeepAwake, NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend,
+    ServiceError, StatusItemSpec, Support, SystemNotification,
 };
 use notifications::Notifier;
 use power::SleepWatch;
@@ -594,6 +594,19 @@ impl ServiceBackend for NativeServices {
             Some(present) => present(request),
             None => Err(ServiceError::Unsupported(Service::Alerts)),
         }
+    }
+
+    fn app_usage(&self) -> Option<AppUsage> {
+        let usage = crate::process_usage().ok()?;
+        Some(AppUsage {
+            cpu: usage.cpu,
+            memory: usage.footprint,
+            peak_memory: usage.peak_rss,
+        })
+    }
+
+    fn is_running(&self, process: u32) -> bool {
+        Path::new("/proc").join(process.to_string()).exists()
     }
 
     fn app_info(&self) -> AppInfo {

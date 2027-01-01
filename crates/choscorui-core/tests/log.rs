@@ -50,6 +50,59 @@ fn each_sink_keeps_only_its_own_levels() {
     assert_ne!(Log::none().run(), Log::none().run());
 }
 
+fn run(path: &std::path::Path, records: &[LogRecord]) -> String {
+    let file = LogFile::open(path, LogFileOptions::default()).unwrap();
+    let log = Log::new([(LogLevel::Info, Box::new(file) as Box<dyn LogSink>)]);
+    for record in records {
+        log.write(record);
+    }
+    log.run().to_owned()
+}
+
+#[test]
+fn a_crash_report_names_the_last_run_that_did_not_stop() {
+    let folder = folder("crash");
+    let path = folder.join("app.log");
+    let record = |target: &str, message: &str| LogRecord::new(LogLevel::Info, target, message);
+    let started = record("choscorui.app", "app started");
+    let stopped =
+        |panicking: bool| record("choscorui.app", "app stopped").field("panicking", panicking);
+    let panic = record("choscorui.panic", "lost \"a\"\nat \\b\u{1}");
+    let report = |process: Option<u32>| {
+        let file = LogFile::open(&path, LogFileOptions::default()).unwrap();
+        let log = Log::new([(LogLevel::Info, Box::new(file) as Box<dyn LogSink>)]);
+        log.write(&started);
+        let found = log.last_crash(|other| Some(other) == process);
+        log.write(&stopped(false));
+        found
+    };
+    assert_eq!(report(None), None, "a first run has no crash");
+
+    let crashed = run(&path, &[started.clone(), panic.clone(), stopped(true)]);
+    let found = report(None).unwrap();
+    assert_eq!(found.run, crashed);
+    assert_eq!(found.panic.as_deref(), Some("lost \"a\"\nat \\b\u{1}"));
+    assert_eq!(found.records.len(), 3);
+    assert!(found.records[1].contains("choscorui.panic"));
+    assert_eq!(report(None), None, "a clean run ends the report");
+
+    run(&path, &[started.clone(), panic, stopped(false)]);
+    assert_eq!(report(None), None, "the app continued after this panic");
+
+    let vanish = || run(&path, &[started.clone(), record("app", ",\"run\":\"x\"")]);
+    let vanished = vanish();
+    let found = report(None).unwrap();
+    assert_eq!((found.run, found.panic), (vanished, None));
+    assert_eq!(found.records.len(), 2);
+    vanish();
+    assert_eq!(
+        report(Some(std::process::id())),
+        None,
+        "the other copy still runs"
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_buffer_keeps_the_newest_records() {
     let buffer = LogBuffer::new(2);

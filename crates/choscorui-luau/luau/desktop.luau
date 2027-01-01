@@ -56,6 +56,18 @@ export type About = {
 	build: string?,
 }
 
+export type Usage = {
+	cpu: number,
+	memory: number,
+	peakMemory: number,
+}
+
+export type Crash = {
+	run: string,
+	message: string?,
+	records: { string },
+}
+
 export type Alert = {
 	message: string,
 	detail: string?,
@@ -109,6 +121,10 @@ desktop.pasteContent = native.pasteContent :: () -> Pasted
 desktop.clipboardChanges = native.clipboardChanges :: () -> number
 
 desktop.about = native.about :: () -> About
+
+desktop.usage = native.usage :: () -> Usage?
+
+desktop.lastCrash = native.lastCrash :: () -> Crash?
 
 desktop.addFont = native.addFont :: (path: string) -> { string }
 desktop.trash = native.trash :: (path: string) -> ()

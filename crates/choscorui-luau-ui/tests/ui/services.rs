@@ -1,9 +1,10 @@
 use crate::harness::{Folder, PRELUDE, Running, open_in};
 use choscorui::compose::view::Env;
 use choscorui::core::{
-    AlertKind, AlertRequest, AppInfo, Awake, BackendCapabilities, DesktopEvent, DisplayCommand,
-    DragFormat, DragItem, FontFamily, KeepAwake, MediaPlayer, MediaSource, MediaStatus,
-    NativeContent, PowerState, PrintJob, Rect, ServiceBackend, ServiceError, Services, Support,
+    AlertKind, AlertRequest, AppInfo, AppUsage, Awake, BackendCapabilities, DesktopEvent,
+    DisplayCommand, DragFormat, DragItem, FontFamily, KeepAwake, Log, LogFile, LogFileOptions,
+    LogLevel, LogSink, MediaPlayer, MediaSource, MediaStatus, NativeContent, PowerState, PrintJob,
+    Rect, ServiceBackend, ServiceError, Services, Support,
 };
 use choscorui_luau::Permissions;
 use std::cell::{Cell, RefCell};
@@ -171,6 +172,14 @@ impl ServiceBackend for Machine {
         self.pdf(job).map(|_| true)
     }
 
+    fn app_usage(&self) -> Option<AppUsage> {
+        Some(AppUsage {
+            cpu: Duration::from_millis(1500),
+            memory: 2048,
+            peak_memory: 4096,
+        })
+    }
+
     fn app_info(&self) -> AppInfo {
         AppInfo {
             version: Some("1.2".to_owned()),
@@ -190,9 +199,12 @@ struct Desk {
 }
 
 fn desk(body: &str, permissions: Permissions) -> Desk {
+    desk_in(body, permissions, Env::default())
+}
+
+fn desk_in(body: &str, permissions: Permissions, mut env: Env) -> Desk {
     let machine: Rc<Machine> = Rc::default();
     let services = Services::new(machine.clone());
-    let mut env = Env::default();
     env.set_services(services.clone());
     let source = format!(
         "{PRELUDE}local desktop = require(\"@choscorui/desktop\")\nlocal result = ui.state(\"\")\n{body}"
@@ -245,6 +257,26 @@ fn rich_content_goes_to_the_clipboard_and_back() {
         Permissions::none(),
     );
     assert_eq!(desk.said(), "hi <b>hi</b> nil 7 1.2");
+    desk.app.assert_clean();
+}
+
+#[test]
+fn a_script_reads_its_usage_and_the_last_crash() {
+    let folder = Folder::with(&[]);
+    let path = folder.0.join("app.log");
+    let log = || {
+        let file = LogFile::open(&path, LogFileOptions::default()).unwrap();
+        Log::new([(LogLevel::Info, Box::new(file) as Box<dyn LogSink>)])
+    };
+    log().error("choscorui.panic", "lost the file");
+    let source = r#"return App(function() return Text(function()
+	local usage, crash = desktop.usage(), desktop.lastCrash()
+	return `{usage.cpu} {usage.memory} {usage.peakMemory} {crash.message} {#crash.records}`
+end) end)"#;
+    let mut env = Env::default();
+    env.set_log(log());
+    let mut desk = desk_in(source, Permissions::none(), env);
+    assert_eq!(desk.said(), "1.5 2048 4096 lost the file 1");
     desk.app.assert_clean();
 }
 

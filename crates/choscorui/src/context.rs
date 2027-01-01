@@ -8,8 +8,8 @@ use choscorui_compose::view::{AnyView, Env, Live, Storage, ViewError, ViewHost, 
 use choscorui_compose::{Property, Runtime, Subscription};
 use choscorui_controls::{ControlKind, Recipe, TextMeasure};
 use choscorui_core::{
-    ColorScheme, DesignTokens, DesktopEvent, DesktopListener, Log, LogLevel, LogRecord, Services,
-    SystemAppearance, WindowState,
+    ColorScheme, CrashReport, DesignTokens, DesktopEvent, DesktopListener, Log, LogLevel,
+    LogRecord, Services, SystemAppearance, WindowState,
 };
 use std::cell::{Cell, RefCell};
 use std::process::Command;
@@ -212,6 +212,10 @@ impl AppContext {
 
     pub fn log(&self) -> &Log {
         self.session.log()
+    }
+
+    pub fn last_crash(&self) -> Option<CrashReport> {
+        self.services().last_crash(self.log())
     }
 
     pub fn storage(&self) -> &Storage {

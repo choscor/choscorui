@@ -3,7 +3,7 @@ use crate::{
     FileDialogSpec, StatusItem,
 };
 use choscorui_core::{
-    AlertRequest, AppInfo, Attention, Awake, BackendCapabilities, ColorScheme, Condition,
+    AlertRequest, AppInfo, AppUsage, Attention, Awake, BackendCapabilities, ColorScheme, Condition,
     DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, FontFamily, KeepAwake,
     MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect,
     Screen, Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance,
@@ -141,6 +141,19 @@ impl ServiceBackend for NativeServices {
             Ok(AlertResponse::Button(index)) => Ok(index),
             _ => Err(ServiceError::Failed(Service::Alerts)),
         }
+    }
+
+    fn app_usage(&self) -> Option<AppUsage> {
+        let usage = crate::process_usage().ok()?;
+        Some(AppUsage {
+            cpu: usage.cpu,
+            memory: usage.footprint,
+            peak_memory: usage.peak_rss,
+        })
+    }
+
+    fn is_running(&self, process: u32) -> bool {
+        crate::process::is_running(process)
     }
 
     fn app_info(&self) -> AppInfo {

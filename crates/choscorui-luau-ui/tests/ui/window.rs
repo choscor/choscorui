@@ -1,6 +1,6 @@
-use crate::harness::run;
-use choscorui::compose::view::WindowAction;
-use choscorui::core::{Size, TitleBar, WindowCommand, WindowLevel};
+use crate::harness::{Folder, PRELUDE, open_in, run};
+use choscorui::compose::view::{Env, WindowAction, WindowActions};
+use choscorui::core::{Size, TitleBar, WindowCommand, WindowLevel, WindowState, WindowStyle};
 
 #[test]
 fn actions_control_the_window() {
@@ -59,4 +59,44 @@ end)"#;
             && errors[0].contains("did you mean \"floating\"?"),
         "{errors:?}"
     );
+}
+
+#[test]
+fn a_command_reads_what_the_focused_view_offers() {
+    let mut env = Env::default();
+    let state = WindowState {
+        focused: true,
+        ..WindowState::default()
+    };
+    env.set_window(WindowActions::tracking(WindowStyle::default(), state));
+    let source = format!(
+        "{PRELUDE}{}",
+        r#"
+local note = ui.focusedValue()
+return App(function()
+	return VStack({
+		Text(function() return `on {note.value}` end),
+		Button("First", function() end):focusedValue(note, "one"),
+		Button("Second", function() end):focusedValue(note, function() return "two" end),
+		Button("Plain", function() end),
+		Button("Wrong", function() end):focusedValue("note", 1),
+	}):windowValue(note, "window")
+end)"#
+    );
+    let folder = Folder::with(&[("main.luau", &source)]);
+    let mut app = open_in(folder, |app| app, env).expect("the app opens");
+    assert_eq!(app.texts()[0], "on window");
+    for (name, said) in [
+        ("First", "on one"),
+        ("Second", "on two"),
+        ("Plain", "on window"),
+    ] {
+        let node = app.node(name);
+        app.host().focus(Some(node));
+        app.ui.update();
+        assert_eq!(app.texts()[0], said, "{name}");
+    }
+    let problems = app.problems.borrow();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].message.contains("ui.focusedValue()"));
 }

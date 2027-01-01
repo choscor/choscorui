@@ -4,6 +4,7 @@ use super::effects::{self, Gradient, Shape};
 use super::env::{Corner, Elevation, Env, Fill, Metric, TextEnv};
 use super::file_dialog::{self, DialogResult};
 use super::find::TextFind;
+use super::focused_value::{self, FocusContent, FocusedValue, Reach};
 use super::fragment::FragmentId;
 use super::gesture::{Drag, DragPhase, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
@@ -442,6 +443,8 @@ modifiers! {
     }));
     fn on_message(handler: impl Fn(&ControlMessage) + 'static) => Modifier::OnMessage(Rc::new(handler));
     fn focused(focused: Binding<bool>) => Modifier::Focused(focused);
+    fn focused_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Focus));
+    fn window_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Window));
     fn prevents_dismissal<M>(prevents: impl IntoLive<bool, M>) => Modifier::Attach(super::present::guard(prevents.into_live()));
     fn focusable(focusable: bool) => Modifier::Focusable(focusable);
     fn tooltip<M>(text: impl IntoLive<TextContent, M>) =>

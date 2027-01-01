@@ -76,7 +76,7 @@ pub use menu_role::MenuRole;
 mod folders;
 pub use folders::{AppFolder, UserFolder, app_folder, user_folder};
 mod system;
-pub use system::{AlertKind, AlertRequest, AppInfo, Awake, KeepAwake, PowerState};
+pub use system::{AlertKind, AlertRequest, AppInfo, AppUsage, Awake, KeepAwake, PowerState};
 mod services;
 pub use services::{
     Attention, DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest,
@@ -144,8 +144,8 @@ mod scene;
 pub use scene::{ItemShape, ItemStyle, Scene, SceneChange, SceneError, SceneItem, SceneItemId};
 mod log;
 pub use log::{
-    Log, LogBuffer, LogFile, LogFileOptions, LogLevel, LogRecord, LogSink, LogValue, StderrLog,
-    user_log_path,
+    CrashReport, Log, LogBuffer, LogFile, LogFileOptions, LogLevel, LogRecord, LogSink, LogValue,
+    StderrLog, user_log_path,
 };
 mod settings;
 pub use settings::{

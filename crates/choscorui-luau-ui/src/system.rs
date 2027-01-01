@@ -4,7 +4,10 @@ use crate::parse::{self, Parsed, field};
 use crate::printing::Paper;
 use crate::reply::reply;
 use choscorui::compose::view::PrintError;
-use choscorui::core::{AlertKind, AlertRequest, AppInfo, Awake, DragFormat, DragItem, PowerState};
+use choscorui::core::{
+    AlertKind, AlertRequest, AppInfo, AppUsage, Awake, CrashReport, DragFormat, DragItem,
+    PowerState,
+};
 use choscorui_luau::mlua::{self, Buffer, IntoLua, Lua, Table, Value};
 use choscorui_luau::{Fault, Kind, Runtime};
 use std::rc::Rc;
@@ -47,6 +50,30 @@ impl IntoLua for About {
         table.raw_set("identifier", self.0.identifier)?;
         table.raw_set("version", self.0.version)?;
         table.raw_set("build", self.0.build)?;
+        Ok(Value::Table(table))
+    }
+}
+
+struct Usage(AppUsage);
+
+impl IntoLua for Usage {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        let table = lua.create_table()?;
+        table.raw_set("cpu", self.0.cpu.as_secs_f64())?;
+        table.raw_set("memory", self.0.memory as f64)?;
+        table.raw_set("peakMemory", self.0.peak_memory as f64)?;
+        Ok(Value::Table(table))
+    }
+}
+
+struct Crash(CrashReport);
+
+impl IntoLua for Crash {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        let table = lua.create_table()?;
+        table.raw_set("run", self.0.run)?;
+        table.raw_set("message", self.0.panic)?;
+        table.raw_set("records", self.0.records)?;
         Ok(Value::Table(table))
     }
 }
@@ -111,6 +138,21 @@ fn content(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -> mlua::Res
         runtime.function("desktop.clipboardChanges", move |_, ()| {
             let changes = at.services()?.clipboard_changes().map_err(refused)?;
             Ok(changes as f64)
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "usage",
+        runtime.function("desktop.usage", move |_, ()| {
+            Ok(at.services()?.app_usage().map(Usage))
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "lastCrash",
+        runtime.function("desktop.lastCrash", move |_, ()| {
+            let env = at.env()?;
+            Ok(env.services().last_crash(env.log()).map(Crash))
         })?,
     )?;
     let at = desktop.clone();

@@ -43,6 +43,7 @@ An application that sets `App::id` writes its own log file. Each line is one JSO
 - Set `CHOSCORUI_LOG` to `trace`, `debug`, `info`, `warn`, or `error` to change the level. The `trace` level records the time of each frame.
 - Call `cx.env().log()` in a view to write your own records.
 - Call `App::log` to use different destinations.
+- Call `AppContext::last_crash` at the start to get the records of the last run, if that run did not stop correctly. Show them or send them only when the user agrees.
 
 ## Source
 

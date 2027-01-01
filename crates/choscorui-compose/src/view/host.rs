@@ -177,6 +177,7 @@ pub(crate) struct NodeData {
     pub internal: Option<InternalHandler>,
     pub aspect: Option<f64>,
     pub focus_binding: Option<Binding<bool>>,
+    pub focus_within: Vec<State<bool>>,
     pub placed: bool,
     pub flex: Flex,
     pub focus_frame: bool,
@@ -271,6 +272,7 @@ pub(crate) struct Inner {
     pub watched: BTreeMap<NodeId, Watched>,
     pub aspects: BTreeSet<NodeId>,
     focus: Option<NodeId>,
+    pub focus_path: Vec<NodeId>,
     pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
@@ -449,6 +451,7 @@ impl Inner {
                 binding.set(value);
             }
         }
+        self.follow_focus_within(focus);
         super::tooltip::follow_focus(self, old, focus);
         super::hover_card::follow_focus(self, old, focus);
         if focus.is_some() {
@@ -768,6 +771,7 @@ impl Inner {
             .retain(|layer, anchor| tree.contains(*layer) && anchor.exists(tree));
         if self.focus.is_some_and(|focus| !self.tree.contains(focus)) {
             self.focus = None;
+            self.follow_focus_within(None);
         }
         self.shortcuts
             .retain(|entry| self.tree.contains(entry.node));
@@ -989,6 +993,7 @@ impl ViewHost {
             watched: BTreeMap::new(),
             aspects: BTreeSet::new(),
             focus: None,
+            focus_path: Vec::new(),
             reveal: None,
             anchors: HashMap::new(),
             lazies: BTreeMap::new(),

@@ -1,8 +1,8 @@
 use crate::{
-    AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, Color,
-    ColorScheme, Condition, DragFormat, DragItem, FontFamily, Image, ImageDecoder, KeepAwake,
-    MediaPlayer, MediaSource, MenuCommandId, MenuSpec, Point, PowerState, PrintJob, Rect, Screen,
-    Support, SystemNotification,
+    AccessibilityPreferences, AlertRequest, AppInfo, AppUsage, Awake, BackendCapabilities, Color,
+    ColorScheme, Condition, CrashReport, DragFormat, DragItem, FontFamily, Image, ImageDecoder,
+    KeepAwake, Log, MediaPlayer, MediaSource, MenuCommandId, MenuSpec, Point, PowerState, PrintJob,
+    Rect, Screen, Support, SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -484,6 +484,15 @@ pub trait ServiceBackend {
         AppInfo::default()
     }
 
+    fn app_usage(&self) -> Option<AppUsage> {
+        None
+    }
+
+    fn is_running(&self, process: u32) -> bool {
+        let _ = process;
+        false
+    }
+
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
@@ -859,6 +868,14 @@ impl Services {
 
     pub fn app_info(&self) -> AppInfo {
         self.backend.app_info()
+    }
+
+    pub fn app_usage(&self) -> Option<AppUsage> {
+        self.backend.app_usage()
+    }
+
+    pub fn last_crash(&self, log: &Log) -> Option<CrashReport> {
+        log.last_crash(|process| self.backend.is_running(process))
     }
 
     pub fn screens(&self) -> Vec<Screen> {

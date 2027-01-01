@@ -31,6 +31,14 @@ pub struct LogFile {
     open: Mutex<Open>,
 }
 
+pub(super) fn old_path(path: &Path, age: u32) -> PathBuf {
+    let extension = path.extension().map_or_else(String::new, |extension| {
+        format!(".{}", extension.to_string_lossy())
+    });
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{stem}.{age}{extension}"))
+}
+
 fn append_to(path: &Path) -> io::Result<Open> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;
     let bytes = file.metadata()?.len();
@@ -55,11 +63,7 @@ impl LogFile {
     }
 
     pub fn old_path(&self, age: u32) -> PathBuf {
-        let extension = self.path.extension().map_or_else(String::new, |extension| {
-            format!(".{}", extension.to_string_lossy())
-        });
-        let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
-        self.path.with_file_name(format!("{stem}.{age}{extension}"))
+        old_path(&self.path, age)
     }
 
     fn rotate(&self) -> io::Result<Open> {
@@ -94,6 +98,10 @@ impl LogSink for LogFile {
         let mut line = record.to_json(run);
         line.push('\n');
         let _ = self.append(&line);
+    }
+
+    fn path(&self) -> Option<&Path> {
+        Some(&self.path)
     }
 }
 
