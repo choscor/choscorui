@@ -21,7 +21,7 @@ const SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
 type Show = Box<dyn FnOnce(&Desktop, &Runtime)>;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct Reactions {
     pub on_notification: Option<Function>,
     pub on_sleep: Option<Function>,
@@ -37,20 +37,23 @@ pub(crate) struct Desktop {
     awake: RefCell<BTreeMap<u64, KeepAwake>>,
     numbered: Cell<u64>,
     closing: RefCell<Option<TaskHandle>>,
+    pub reactions: Rc<RefCell<Reactions>>,
 }
 
 impl Desktop {
-    pub fn attach(&self, cx: &Cx, script: &Rc<Script>, reactions: &Reactions) {
+    pub fn attach(&self, cx: &Cx, script: &Rc<Script>) {
         let env = cx.env();
         if self.env.set(env.clone()).is_err() {
             return;
         }
         let _ = self.printer.set((cx.printer(), Rc::downgrade(script)));
         let (script, log) = (Rc::downgrade(script), env.log().clone());
-        let reactions = reactions.clone();
-        let react = move |action: &Option<Function>, run: &dyn Fn(&Script, &Function)| {
+        let reactions = self.reactions.clone();
+        let react = move |pick: fn(&Reactions) -> &Option<Function>,
+                          run: &dyn Fn(&Script, &Function)| {
+            let action = pick(&reactions.borrow()).clone();
             if let (Some(script), Some(action)) = (script.upgrade(), action) {
-                run(&script, action);
+                run(&script, &action);
             }
         };
         let listener: DesktopListener = Rc::new(move |event| match event {
@@ -58,13 +61,13 @@ impl Desktop {
                 identifier,
                 action,
                 reply,
-            } => react(&reactions.on_notification, &|script, act| {
+            } => react(|on| &on.on_notification, &|script, act| {
                 activated(script, act, identifier, action, reply.as_deref());
             }),
-            DesktopEvent::Sleeping => react(&reactions.on_sleep, &|script, act| {
+            DesktopEvent::Sleeping => react(|on| &on.on_sleep, &|script, act| {
                 script.act(act, ());
             }),
-            DesktopEvent::Woke => react(&reactions.on_wake, &|script, act| script.act(act, ())),
+            DesktopEvent::Woke => react(|on| &on.on_wake, &|script, act| script.act(act, ())),
             DesktopEvent::NotificationPosted {
                 identifier,
                 result: Err(error),

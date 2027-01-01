@@ -65,7 +65,7 @@ fn start(arguments: Arguments) -> Result<bool, LuauAppError> {
     let failed = Rc::new(Cell::new(false));
     let seen = failed.clone();
     let mut app = LuauApp::builder()
-        .watch_themes(!arguments.check && arguments.limit.is_none())
+        .watch(!arguments.check && arguments.limit.is_none())
         .permissions(arguments.permissions)
         .on_problem(move |problem: &Problem| {
             seen.set(seen.get() || problem.severity == Severity::Error);

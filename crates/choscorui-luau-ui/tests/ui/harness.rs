@@ -40,7 +40,19 @@ impl Folder {
     }
 
     pub fn write(&self, path: &str, text: &str) {
+        let folder = self.0.join(path);
+        std::fs::create_dir_all(folder.parent().expect("a folder")).expect("the folder is created");
         std::fs::write(self.0.join(path), text).expect("the file is written");
+    }
+
+    pub fn save(&self, path: &str, text: &str, seconds: u64) {
+        self.write(path, text);
+        let file = std::fs::File::options()
+            .append(true)
+            .open(self.0.join(path))
+            .expect("the file opens");
+        let time = std::time::SystemTime::now() + std::time::Duration::from_secs(seconds);
+        file.set_modified(time).expect("the time is set");
     }
 }
 
@@ -75,7 +87,7 @@ pub fn open_in(
     let problems: Rc<RefCell<Vec<Problem>>> = Rc::default();
     let seen = problems.clone();
     let app = change(LuauApp::builder())
-        .watch_themes(true)
+        .watch(true)
         .on_problem(move |problem| seen.borrow_mut().push(problem.clone()))
         .open(folder.0.join("main.luau"))?;
     let mut ui = app.headless_in(env);

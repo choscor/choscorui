@@ -11,6 +11,7 @@ use mlua::{
     Error, FromLuaMulti, Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Value,
 };
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -74,6 +75,8 @@ pub(crate) struct Inner {
     watchdog: Watchdog,
     background: Option<tokio::runtime::Runtime>,
     root: Option<PathBuf>,
+    pub(crate) files: RefCell<BTreeSet<PathBuf>>,
+    pub(crate) starts: Cell<u64>,
     pub(crate) lua: Lua,
 }
 
@@ -160,8 +163,33 @@ impl Runtime {
 
     pub fn load(&self, file: impl AsRef<Path>) -> Result<Function, RuntimeError> {
         let root = self.inner.root.clone().unwrap_or_default();
-        load_file(self.lua(), &root, &root.join(file))
+        let file = root.join(file);
+        self.inner.files.borrow_mut().insert(file.clone());
+        load_file(self.lua(), &root, &file)
             .map_err(|error| RuntimeError::Load(Failure::from_error(&error)))
+    }
+
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.inner.files.borrow().iter().cloned().collect()
+    }
+
+    pub fn restart<T, E>(&self, start: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+        let inner = &self.inner;
+        let (earlier, files) = (inner.scheduler.tasks(), inner.files.take());
+        inner.starts.set(inner.starts.get() + 1);
+        let started = start();
+        let stopped = if started.is_ok() {
+            earlier
+        } else {
+            inner.files.borrow_mut().extend(files);
+            let mut tasks = inner.scheduler.tasks();
+            tasks.retain(|task| !earlier.iter().any(|other| Rc::ptr_eq(other, task)));
+            tasks
+        };
+        for task in &stopped {
+            inner.cancel_task(task);
+        }
+        started
     }
 
     pub fn spawn(&self, work: &Function, args: impl IntoLuaMulti) -> Result<TaskHandle, Fault> {
@@ -495,6 +523,8 @@ impl RuntimeBuilder {
             watchdog,
             background: Some(background),
             root: root.clone(),
+            files: RefCell::default(),
+            starts: Cell::default(),
             lua,
         });
         let require = Modules::new(Rc::downgrade(&inner), root);

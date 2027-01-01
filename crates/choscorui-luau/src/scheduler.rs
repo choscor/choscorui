@@ -84,6 +84,16 @@ pub(crate) struct Scheduler {
 }
 
 impl Scheduler {
+    pub(crate) fn tasks(&self) -> Vec<Rc<Task>> {
+        let (steps, waits) = (self.steps.borrow(), self.waits.borrow());
+        let stepping = steps.iter().filter_map(|step| match step {
+            Step::Start(task, _) => Some(task),
+            Step::Resume(owner, ..) => owner.as_ref(),
+        });
+        let waiting = waits.values().filter_map(|wait| wait.owner.as_ref());
+        stepping.chain(waiting).cloned().collect()
+    }
+
     pub(crate) fn clear(&self) {
         self.steps.take();
         self.waits.take();

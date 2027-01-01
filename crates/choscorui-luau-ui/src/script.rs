@@ -1,3 +1,4 @@
+use crate::kept::Kept;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
@@ -44,6 +45,7 @@ pub(crate) struct Script {
     warned: RefCell<HashSet<Site>>,
     settling: Cell<bool>,
     pub themes: Themes,
+    pub kept: Option<Kept>,
     pub root: PathBuf,
     pub window: RefCell<Option<WindowActions>>,
     reloads: Property<u64>,
@@ -88,10 +90,11 @@ impl Drop for Entered<'_> {
 }
 
 impl Script {
-    pub fn new(reactive: Runtime, root: PathBuf) -> Rc<Self> {
+    pub fn new(reactive: Runtime, root: PathBuf, watch: bool) -> Rc<Self> {
         Rc::new(Self {
             look: Look::new(&reactive),
             themes: Themes::default(),
+            kept: watch.then(|| Kept::new(root.clone())),
             root,
             window: RefCell::default(),
             reloads: reactive.property(0),
@@ -279,6 +282,14 @@ impl Script {
                 Ok(script.signal(Source::Version(property)))
             })?,
         )?;
+        if self.kept.is_some() {
+            let script = self.clone();
+            let remember = move |_: &Lua, (file, line, state): (String, usize, Table)| {
+                let kept = script.kept.as_ref();
+                Ok(kept.and_then(|kept| kept.remember(file, line, state)))
+            };
+            table.raw_set("remember", lua.create_function(remember)?)?;
+        }
         let script = self.clone();
         table.raw_set(
             "track",

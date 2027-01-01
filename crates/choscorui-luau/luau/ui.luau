@@ -9,6 +9,7 @@ type Native = {
 	derive: (compute: () -> any) -> Signal,
 	derived: (signal: Signal) -> any,
 	focus: () -> Signal,
+	remember: ((file: string, line: number, state: any) -> any)?,
 	effect: (run: () -> ()) -> boolean,
 	task: (run: () -> ()) -> boolean,
 	cleanup: (run: () -> ()) -> boolean,
@@ -530,7 +531,15 @@ end
 
 local function state<T>(initial: T): State<T>
 	freeze(initial)
-	return makeRef({ __signal = native.signal(), __value = initial })
+	local ref = makeRef({ __signal = native.signal(), __value = initial })
+	if native.remember then
+		local file, line = debug.info(2, "sl")
+		local kept = native.remember(file or "?", line or 0, ref)
+		if kept ~= nil then
+			rawset(ref, "__value", kept)
+		end
+	end
+	return ref
 end
 
 local function derived<T>(compute: () -> T): State<T>

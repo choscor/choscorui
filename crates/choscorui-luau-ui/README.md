@@ -201,7 +201,13 @@ The `parts` table of a style changes one part of a control:
 | `Tooltip` | `arrow` |
 | `Menu` | `item`, `separator` |
 
-The command `choscorui-run` reads a theme file again when you save it. The app keeps its state. Put the theme in a different file from the main file.
+The command `choscorui-run` reads a theme file again when you save it, and the views do not start again. Put the theme in a different file from the main file.
+
+## Saved changes
+
+The command `choscorui-run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error. In Rust, `LuauAppBuilder::watch` starts this.
+
+A state keeps its value when its line did not change and the line ran one time. A state in a row of a list starts again. The size and the style of the window do not change until you start the app again.
 
 ## Errors
 
