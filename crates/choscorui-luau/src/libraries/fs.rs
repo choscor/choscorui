@@ -9,7 +9,7 @@ use crate::permissions::{
 use mlua::{Buffer, IntoLua, Lua, Value};
 use std::fs::{self, File, FileType, Metadata, OpenOptions};
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
@@ -210,20 +210,42 @@ fn remove(target: &Path, recursive: bool) -> io::Result<()> {
     }
 }
 
-pub(super) fn replace(target: &Path, data: &[u8]) -> io::Result<()> {
-    let draft = target.with_file_name(random_name()?);
-    let written = (|| {
-        let mut file = File::create_new(&draft)?;
-        if let Ok(metadata) = fs::metadata(target) {
+fn replace(target: &Path, data: &[u8]) -> io::Result<()> {
+    let (draft, mut file) = Draft::create(target.to_owned())?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    drop(file);
+    draft.rename()
+}
+
+pub(super) struct Draft {
+    path: PathBuf,
+    target: PathBuf,
+}
+
+impl Draft {
+    pub(super) fn create(target: PathBuf) -> io::Result<(Self, File)> {
+        let path = target.with_file_name(random_name()?);
+        let file = File::create_new(&path)?;
+        let draft = Self { path, target };
+        if let Ok(metadata) = fs::metadata(&draft.target) {
             file.set_permissions(metadata.permissions())?;
         }
-        file.write_all(data)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&draft, target)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&draft);
+        Ok((draft, file))
     }
-    written
+
+    pub(super) fn keep(self) -> Result<(), Fault> {
+        self.rename()
+            .map_err(|error| Fault::io(&error, &self.target.to_string_lossy()))
+    }
+
+    fn rename(&self) -> io::Result<()> {
+        fs::rename(&self.path, &self.target)
+    }
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }

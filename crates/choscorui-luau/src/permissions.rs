@@ -3,11 +3,13 @@ use crate::libraries::normalize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use url::Url;
 
 #[derive(Clone, Debug, Default)]
 pub struct Permissions {
     read: Vec<PathBuf>,
     write: Vec<PathBuf>,
+    hosts: Vec<String>,
     programs: Vec<String>,
     variables: Vec<String>,
 }
@@ -36,6 +38,11 @@ impl Permissions {
 
     pub fn allow_write(mut self, folder: impl Into<PathBuf>) -> Self {
         self.write.push(folder.into());
+        self
+    }
+
+    pub fn allow_host(mut self, host: impl Into<String>) -> Self {
+        self.hosts.push(host.into().to_ascii_lowercase());
         self
     }
 
@@ -83,6 +90,22 @@ impl Permissions {
         )))
     }
 
+    pub(crate) fn url(&self, url: &Url) -> Result<(), Fault> {
+        let host = url.host_str().unwrap_or_default();
+        self.host(host, url.port_or_known_default())
+    }
+
+    pub(crate) fn host(&self, host: &str, port: Option<u16>) -> Result<(), Fault> {
+        let name = host.trim_end_matches('.').to_ascii_lowercase();
+        if self.hosts.iter().any(|rule| admits(rule, &name, port)) {
+            return Ok(());
+        }
+        let port = port.map_or_else(String::new, |port| format!(":{port}"));
+        Err(denied(format!(
+            "the app is not allowed to connect to {name}{port}"
+        )))
+    }
+
     pub(crate) fn program(&self, program: &str) -> Result<(), Fault> {
         if self.programs.iter().any(|allowed| allowed == program) {
             return Ok(());
@@ -98,6 +121,22 @@ impl Permissions {
             "the app is not allowed to read the variable {name:?}"
         )))
     }
+}
+
+fn admits(rule: &str, name: &str, port: Option<u16>) -> bool {
+    let (wanted, only) = match rule.rsplit_once(':') {
+        Some((wanted, only)) if !wanted.contains(':') || wanted.ends_with(']') => {
+            (wanted, Some(only))
+        }
+        _ => (rule, None),
+    };
+    let port_matches = only.is_none_or(|only| only.parse().ok() == port && port.is_some());
+    let name_matches = match wanted.strip_prefix('*') {
+        Some("") => true,
+        Some(suffix) => suffix.starts_with('.') && name.ends_with(suffix),
+        None => wanted == name,
+    };
+    name_matches && port_matches
 }
 
 fn denied(message: String) -> Fault {

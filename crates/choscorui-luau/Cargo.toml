@@ -9,13 +9,22 @@ publish = false
 [dependencies]
 base64 = "0.23"
 dirs = "7.0"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4"
 hmac = "0.13"
 jiff = "1.2"
 mlua = { version = "0.12.3", features = ["luau"] }
 percent-encoding = "2.3"
 regex = "1.13"
+reqwest = { version = "0.13", default-features = false, features = ["brotli", "gzip", "http2", "multipart", "rustls-no-provider", "stream", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 serde_json = "1.0"
 sha2 = "0.11"
-tokio = { version = "1.55", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 url = "2.5"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

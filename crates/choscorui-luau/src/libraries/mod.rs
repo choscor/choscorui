@@ -3,13 +3,17 @@ mod datetime;
 mod encoding;
 mod errors;
 mod fs;
+mod http;
 mod json;
+mod network;
 mod os;
 mod path;
 mod process;
 mod regex;
+mod socket;
 mod task;
 mod url;
+mod websocket;
 
 use crate::fault::{Fault, Kind};
 use crate::modules::Module;
@@ -23,13 +27,16 @@ pub(crate) fn all() -> Vec<Module> {
         encoding::module(),
         errors::module(),
         fs::module(),
+        http::module(),
         json::module(),
         os::module(),
         path::module(),
         process::module(),
         regex::module(),
+        socket::module(),
         task::module(),
         url::module(),
+        websocket::module(),
     ]
 }
 

@@ -3,5 +3,7 @@ mod errors;
 mod harness;
 mod limits;
 mod modules;
+mod network;
+mod server;
 mod system;
 mod tasks;
