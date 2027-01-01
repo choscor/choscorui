@@ -273,6 +273,7 @@ jobs:
       - name: Lint and tests
         run: scripts/windows/jobs.sh check
       - name: Smoke tests, gallery, and autopilot
+        if: ${{ !cancelled() }}
         run: scripts/windows/jobs.sh native
 
   linux-check:

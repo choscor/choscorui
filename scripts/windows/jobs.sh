@@ -6,7 +6,7 @@ packages=(-p choscorui-windows -p choscorui -p choscorui-gallery)
 
 check() {
     cargo clippy "${packages[@]}" --all-targets --locked -- -D warnings
-    cargo test "${packages[@]}" --locked
+    cargo test "${packages[@]}" --locked --no-fail-fast
 }
 
 native() {
