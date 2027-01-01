@@ -6,6 +6,7 @@ mod encoding;
 mod errors;
 mod fs;
 mod http;
+mod instance;
 mod json;
 mod log;
 mod network;
@@ -14,10 +15,13 @@ mod path;
 mod process;
 mod regex;
 mod secrets;
+mod shortcuts;
 mod socket;
 mod sqlite;
+mod startup;
 mod task;
 mod toml;
+mod updater;
 mod url;
 mod watch;
 mod websocket;
@@ -40,6 +44,7 @@ pub(crate) fn all() -> Vec<Module> {
         errors::module(),
         fs::module(),
         http::module(),
+        instance::module(),
         json::module(),
         log::module(),
         os::module(),
@@ -47,10 +52,13 @@ pub(crate) fn all() -> Vec<Module> {
         process::module(),
         regex::module(),
         secrets::module(),
+        shortcuts::module(),
         socket::module(),
         sqlite::module(),
+        startup::module(),
         task::module(),
         toml::module(),
+        updater::module(),
         url::module(),
         watch::module(),
         websocket::module(),
@@ -162,6 +170,19 @@ fn random_name() -> std::io::Result<String> {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_err(std::io::Error::other)?;
     Ok(format!(".{}.tmp", encoding::hex(&bytes)))
+}
+
+fn program_path() -> std::io::Result<std::path::PathBuf> {
+    match app_image() {
+        Some(image) => Ok(image),
+        None => std::env::current_exe(),
+    }
+}
+
+fn app_image() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|_| cfg!(target_os = "linux"))
 }
 
 fn invalid(problem: impl std::fmt::Display) -> Fault {

@@ -35,7 +35,7 @@ function csv.decodeRows(text: string, options: Options?): { Row }
 	return rows
 end
 
-function csv.encodeRows(names: { string }, rows: { { [string]: unknown } }, options: Options?): string
+function csv.encodeRows(names: { string }, rows: { { [string]: any } }, options: Options?): string
 	local lines: { { string } } = { names }
 	for _, row in rows do
 		local line = table.create(#names, "")

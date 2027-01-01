@@ -106,6 +106,8 @@ jobs:
       - name: Unused dependencies
         run: cargo machete --with-metadata
       - name: File and function size
+        env:
+          CARGO_TARGET_DIR: /tmp/target
         run: |
           rustquty qa --profile full --verbose \
             --disable-collector tests \
@@ -153,7 +155,11 @@ jobs:
       - name: Lint
         run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
       - name: Tests
+        if: runner.os != 'Linux'
         run: cargo test -p choscorui-luau --locked
+      - name: Tests with an X11 display
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum cargo test -p choscorui-luau --locked
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
         run: cargo +1.88 check -p choscorui-luau --locked

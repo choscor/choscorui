@@ -12,6 +12,14 @@ pub struct Permissions {
     hosts: Vec<String>,
     programs: Vec<String>,
     variables: Vec<String>,
+    features: Vec<Feature>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Feature {
+    Shortcuts,
+    Startup,
+    Updates,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,6 +62,23 @@ impl Permissions {
     pub fn allow_variable(mut self, name: impl Into<String>) -> Self {
         self.variables.push(name.into());
         self
+    }
+
+    pub fn allow(mut self, feature: Feature) -> Self {
+        self.features.push(feature);
+        self
+    }
+
+    pub(crate) fn feature(&self, feature: Feature) -> Result<(), Fault> {
+        if self.features.contains(&feature) {
+            return Ok(());
+        }
+        let action = match feature {
+            Feature::Shortcuts => "register global shortcuts",
+            Feature::Startup => "change what starts at login",
+            Feature::Updates => "install updates",
+        };
+        Err(denied(format!("the app is not allowed to {action}")))
     }
 
     pub(crate) fn path(&self, path: &str, access: Access, links: Links) -> Result<PathBuf, Fault> {

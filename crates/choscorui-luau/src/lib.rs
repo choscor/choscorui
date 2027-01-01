@@ -15,5 +15,5 @@ pub use fault::{Fault, Kind};
 pub use libraries::{Level, Record};
 pub use mlua;
 pub use modules::Module;
-pub use permissions::Permissions;
+pub use permissions::{Feature, Permissions};
 pub use runtime::{Runtime, RuntimeBuilder, RuntimeError, TaskHandle};

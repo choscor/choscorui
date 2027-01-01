@@ -2,7 +2,7 @@ local native = ...
 local errors = require("@choscorui/errors")
 
 export type Value = string | number | boolean | buffer
-export type Values = { unknown } | { [string]: unknown }
+export type Values = { any } | { [string]: any }
 export type Row = { [string]: any }
 export type Result = { changes: number, lastId: number }
 

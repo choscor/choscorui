@@ -1,6 +1,6 @@
 local native = ...
 
-export type Fields = { [string]: unknown }
+export type Fields = { [string]: any }
 
 local write = native.write :: (level: string, message: string, fields: Fields?) -> ()
 

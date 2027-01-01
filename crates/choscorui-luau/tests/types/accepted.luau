@@ -40,3 +40,48 @@ local shortened = regex.compile("[0-9]+"):replace(digest, function(found)
 end)
 local host: string? = url.parse(url.withQuery("https://example.com", { q = shortened, page = 1 })).host
 print(host)
+
+local csv = require("@choscorui/csv")
+local fs = require("@choscorui/fs")
+local http = require("@choscorui/http")
+local instance = require("@choscorui/instance")
+local os = require("@choscorui/os")
+local path = require("@choscorui/path")
+local process = require("@choscorui/process")
+local sqlite = require("@choscorui/sqlite")
+local updater = require("@choscorui/updater")
+local watch = require("@choscorui/watch")
+local worker = require("@choscorui/worker")
+
+local folder = os.folder("data")
+local db = sqlite.open(path.join(folder, "notes.db"))
+local saved: number = db:transaction(function(tx)
+	return tx:execute("INSERT INTO notes (text) VALUES (?)", { "first" }).lastId
+end)
+local note = db:first("SELECT text FROM notes WHERE id = :id", { id = saved })
+fs.write(path.join(folder, "notes.csv"), csv.encodeRows({ "text" }, db:query("SELECT text FROM notes")))
+
+local answer = http.post("https://example.com/notes", { json = note, timeout = 5 })
+local status: number = if answer.ok then answer:json().status else answer.status
+
+local claim = instance.claim()
+if claim then
+	local arguments: { string } = claim:next()
+	print(#arguments, status)
+end
+
+local update = updater.check({ url = "https://example.com/latest.json", publicKey = "", currentVersion = "1.0.0" })
+if update then
+	update:install(function(received, total)
+		print(received / (total or received))
+	end)
+end
+
+local watcher = watch.open(folder, { recursive = false })
+local changed: { string } = watcher:next() or {}
+local resize = worker.start("workers/resize", { files = changed })
+resize:send("next")
+resize:close()
+local logged = { code = 7 }
+require("@choscorui/log").info("resized", logged)
+print(resize:await(), process.run("git", { arguments = { "status" } }).output)

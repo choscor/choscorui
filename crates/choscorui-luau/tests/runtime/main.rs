@@ -1,4 +1,5 @@
 mod data;
+mod desktop;
 mod errors;
 mod formats;
 mod harness;

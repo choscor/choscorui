@@ -86,6 +86,8 @@ The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of
 - A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
 - A cancelled call throws an error of the kind `cancelled`, and its background work stops.
 
+On Linux, the test of global shortcuts needs an X11 display. Without one, it checks only that the call is refused. `xvfb-run cargo test -p choscorui-luau` supplies the display.
+
 An accepted use goes in `tests/types/accepted.luau`. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
 
 ### Metal shaders
