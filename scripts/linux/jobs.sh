@@ -64,6 +64,11 @@ native() {
             CHOSCORUI_GALLERY_SETTINGS="$(mktemp -d)/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 \
             cargo run -p choscorui-gallery --locked
     done
+    for backend in wayland x11; do
+        echo "== Luau app: CHOSCORUI_BACKEND=$backend"
+        CHOSCORUI_BACKEND=$backend $session cargo run -p choscorui-luau-ui --locked -- \
+            --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+    done
     cargo build --release -p choscorui-gallery -p choscorui-bench --locked
     for backend in wayland x11; do
         echo "== bench: CHOSCORUI_BACKEND=$backend"

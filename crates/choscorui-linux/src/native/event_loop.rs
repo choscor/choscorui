@@ -52,6 +52,16 @@ impl Poster {
         Ok(())
     }
 
+    pub fn wake(&self) -> Result<(), PostError> {
+        let state = self.inner.state.lock().map_err(|_| PostError::Stopped)?;
+        if !state.open {
+            return Err(PostError::Stopped);
+        }
+        drop(state);
+        let _ = self.inner.wake.signal();
+        Ok(())
+    }
+
     pub fn request_stop(&self) -> Result<(), PostError> {
         let mut state = self.inner.state.lock().map_err(|_| PostError::Stopped)?;
         if !state.open {

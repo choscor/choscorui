@@ -1,5 +1,7 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, CloseHandler, DesktopHook, ErrorHandler, Hook, Hooks, Look};
+use crate::context::{
+    AppContext, CloseHandler, DesktopHook, ErrorHandler, Hook, Hooks, Look, Recipes,
+};
 use crate::diagnostics::{Session, default_log};
 use crate::menus::Commands;
 use crate::{CloseReply, Scene, WindowId};
@@ -7,6 +9,7 @@ use choscorui_compose::view::{
     AppActions, CommandMenu, Env, IntoLive, Live, Storage, View, ViewError,
 };
 use choscorui_compose::{Property, Runtime};
+use choscorui_controls::{ControlKind, Recipe};
 use choscorui_core::{
     BaseColor, DesignTokens, DesktopEvent, Locale, Log, MenuError, SettingsSchema, Support,
     SystemAppearance, WindowOptions,
@@ -66,6 +69,7 @@ pub struct App {
     settings_path: Option<PathBuf>,
     schema: SettingsSchema,
     log: Option<Log>,
+    recipes: Recipes,
 }
 
 impl Default for App {
@@ -76,7 +80,11 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
-        let runtime = Runtime::new();
+        Self::with_runtime(Runtime::new())
+    }
+
+    #[must_use]
+    pub fn with_runtime(runtime: Runtime) -> Self {
         let appearance = runtime.property(SystemAppearance::default());
         let system = appearance.clone();
         Self {
@@ -98,6 +106,7 @@ impl App {
             settings_path: None,
             schema: SettingsSchema::new(1),
             log: None,
+            recipes: Vec::new(),
         }
     }
 
@@ -118,6 +127,12 @@ impl App {
     #[must_use]
     pub fn tokens<M>(mut self, tokens: impl IntoLive<DesignTokens, M>) -> Self {
         self.tokens = tokens.into_live();
+        self
+    }
+
+    #[must_use]
+    pub fn recipe(mut self, kind: ControlKind, recipe: Rc<dyn Recipe>) -> Self {
+        self.recipes.push((kind, recipe));
         self
     }
 
@@ -260,6 +275,7 @@ impl App {
             },
         );
         context.stay_open = self.stay_open;
+        context.recipes = self.recipes;
         let commands = self
             .commands
             .unwrap_or_else(|| CommandMenu::standard().into());
@@ -276,7 +292,7 @@ impl App {
     pub fn run(self) -> Result<(), AppError> {
         let mut context = self.start()?;
         while context.pump() {}
-        match context.failure.take() {
+        match context.take_error() {
             Some(error) => Err(error),
             None => Ok(()),
         }

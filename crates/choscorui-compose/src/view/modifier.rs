@@ -594,11 +594,11 @@ fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Mo
             &mut patched,
         );
     }
-    if patched {
-        install_patch(cx, inner_node, patch);
-    }
     if !theme_modifiers.is_empty() {
         apply_theme(cx, target.node, theme_modifiers);
+    }
+    if patched {
+        install_patch(cx, inner_node, patch);
     }
     if control && target.node != inner_node {
         cx.inner.data(target.node).content = Some(inner_node);
@@ -1199,7 +1199,12 @@ fn apply(
 
 fn install_patch(cx: &mut Cx, node: NodeId, patch: Rc<RefCell<Patch>>) {
     let own = cx.inner.nodes.get(&node).and_then(|data| data.instance);
-    let inherited = own.unwrap_or_else(|| parent_tokens(cx).recipes);
+    let inherited = own.unwrap_or_else(|| {
+        cx.inner
+            .themes
+            .resolve(&cx.inner.tree, node)
+            .map_or_else(|_| parent_tokens(cx).recipes, |tokens| tokens.recipes)
+    });
     let set = cx.inner.new_recipe_set();
     let kind = cx.inner.nodes.get(&node).and_then(|data| data.kind);
     for each in ControlKind::ALL {

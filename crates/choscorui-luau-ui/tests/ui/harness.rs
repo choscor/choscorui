@@ -1,0 +1,155 @@
+use choscorui::compose::view::ViewHost;
+use choscorui::controls::ShortcutModifiers;
+use choscorui::core::{DisplayCommand, Key, KeyEvent, NodeId, SemanticAction, SemanticRole};
+use choscorui_luau_ui::{Headless, LuauApp, LuauAppError, Problem, Severity};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+pub const PRELUDE: &str = r#"
+local ui = require("@choscorui/ui")
+local VStack, HStack, Text, Button = ui.VStack, ui.HStack, ui.Text, ui.Button
+local function App(body, options)
+	local content = table.clone(options or {})
+	content.title = content.title or "Test"
+	content.body = body
+	return ui.App(content)
+end
+"#;
+
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn with(files: &[(&str, &str)]) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "choscorui-luau-ui-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let folder = Self(std::env::temp_dir().join(name));
+        std::fs::create_dir_all(&folder.0).expect("the folder is created");
+        for (path, text) in files {
+            folder.write(path, text);
+        }
+        folder
+    }
+
+    pub fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.0.join(path), text).expect("the file is written");
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub struct Running {
+    pub ui: Headless,
+    pub problems: Rc<RefCell<Vec<Problem>>>,
+    pub folder: Folder,
+}
+
+pub fn open(folder: Folder) -> Result<Running, LuauAppError> {
+    let problems: Rc<RefCell<Vec<Problem>>> = Rc::default();
+    let seen = problems.clone();
+    let app = LuauApp::builder()
+        .watch_themes(true)
+        .on_problem(move |problem| seen.borrow_mut().push(problem.clone()))
+        .open(folder.0.join("main.luau"))?;
+    let mut ui = app.headless();
+    ui.update();
+    Ok(Running {
+        ui,
+        problems,
+        folder,
+    })
+}
+
+pub fn run(body: &str) -> Running {
+    let source = format!("{PRELUDE}{body}");
+    open(Folder::with(&[("main.luau", &source)])).expect("the app opens")
+}
+
+pub fn line_of(body: &str, marker: &str) -> u32 {
+    let source = format!("{PRELUDE}{body}");
+    let line = source
+        .lines()
+        .position(|line| line.contains(marker))
+        .expect("the marker is in the source");
+    u32::try_from(line + 1).expect("a small file")
+}
+
+impl Running {
+    pub fn host(&mut self) -> &mut ViewHost {
+        self.ui.host()
+    }
+
+    pub fn texts(&mut self) -> Vec<String> {
+        let (snapshot, _) = self.host().semantics();
+        snapshot
+            .into_iter()
+            .filter(|entry| entry.node.role == SemanticRole::StaticText)
+            .map(|entry| entry.node.name)
+            .collect()
+    }
+
+    pub fn node(&mut self, name: &str) -> NodeId {
+        match self.host().find(name) {
+            Some(node) => node,
+            None => panic!("no node is named {name:?}: {:?}", self.texts()),
+        }
+    }
+
+    pub fn press(&mut self, name: &str) {
+        let node = self.node(name);
+        assert!(
+            self.host().perform(node, SemanticAction::Activate, None),
+            "{name} can be activated"
+        );
+        self.ui.update();
+    }
+
+    pub fn type_into(&mut self, name: &str, text: &str) {
+        let node = self.node(name);
+        self.host().focus(Some(node));
+        self.host().text(text);
+        self.ui.update();
+    }
+
+    pub fn key(&mut self, key: Key, modifiers: ShortcutModifiers) {
+        self.host()
+            .key(KeyEvent::Down { key, repeat: false }, modifiers);
+        self.ui.update();
+    }
+
+    pub fn messages(&self, severity: Severity) -> Vec<String> {
+        self.problems
+            .borrow()
+            .iter()
+            .filter(|problem| problem.severity == severity)
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    pub fn errors(&self) -> Vec<String> {
+        self.messages(Severity::Error)
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.messages(Severity::Warning)
+    }
+
+    #[track_caller]
+    pub fn assert_clean(&self) {
+        let problems = self.problems.borrow();
+        assert!(problems.is_empty(), "unexpected problems: {problems:#?}");
+    }
+
+    pub fn paint(&mut self) -> Vec<DisplayCommand> {
+        self.host().paint().commands().to_vec()
+    }
+}

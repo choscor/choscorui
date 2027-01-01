@@ -1155,6 +1155,13 @@ impl ViewHost {
         &mut self.inner.styles
     }
 
+    pub fn restyle(&mut self) {
+        self.inner.styles.clear_cache();
+        self.inner.engine.invalidate_all();
+        self.inner.needs_layout = true;
+        self.inner.needs_paint = true;
+    }
+
     pub fn tokens(&self, node: NodeId) -> DesignTokens {
         self.inner
             .themes

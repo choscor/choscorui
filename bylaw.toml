@@ -2,7 +2,7 @@ version = 1
 
 [analysis]
 manifest_path = "Cargo.toml"
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-gallery", "choscorui-tidy"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-gallery", "choscorui-tidy"]
 incomplete = "deny"
 
 [selectors.core]
@@ -23,6 +23,10 @@ packages = ["choscorui-linux"]
 packages = ["choscorui"]
 [selectors.luau]
 packages = ["choscorui-luau"]
+[selectors.luau-ui]
+packages = ["choscorui-luau-ui"]
+[selectors.luau-and-libraries]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau"]
 [selectors.gallery]
 packages = ["choscorui-gallery"]
 [selectors.libraries]
@@ -30,7 +34,7 @@ packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "chosco
 [selectors.tidy]
 packages = ["choscorui-tidy"]
 [selectors.workspace]
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-gallery", "choscorui-tidy"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-gallery", "choscorui-tidy"]
 
 [[rule]]
 id = "library-layers"
@@ -101,6 +105,13 @@ id = "libraries-do-not-depend-on-the-luau-runtime"
 kind = "forbid-dependencies"
 from = "libraries"
 to = "luau"
+scope = "both"
+
+[[rule]]
+id = "only-apps-depend-on-the-luau-views"
+kind = "forbid-dependencies"
+from = "luau-and-libraries"
+to = "luau-ui"
 scope = "both"
 
 [[rule]]

@@ -328,10 +328,12 @@ impl VisibleTooltip {
         let center = self.anchor.center();
         let x = center
             .x
-            .clamp(rect.origin.x + corner + half, rect.max_x() - corner - half);
+            .min(rect.max_x() - corner - half)
+            .max(rect.origin.x + corner + half);
         let y = center
             .y
-            .clamp(rect.origin.y + corner + half, rect.max_y() - corner - half);
+            .min(rect.max_y() - corner - half)
+            .max(rect.origin.y + corner + half);
         let reach = arrow.min_height / 2.0;
         let point = |along: f64, across: f64| match placement {
             Placement::Above | Placement::Below => Point::new(x + along, across),

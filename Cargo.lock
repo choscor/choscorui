@@ -110,6 +110,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "choscorui-luau-ui"
+version = "0.1.0"
+dependencies = [
+ "choscorui",
+ "choscorui-luau",
+]
+
+[[package]]
 name = "choscorui-macos"
 version = "0.2.0"
 dependencies = [

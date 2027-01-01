@@ -162,6 +162,31 @@ fn posted_work_and_timers_run_on_the_ui_thread() {
     let poster = application.poster();
     drop(application);
     assert!(poster.post(|| {}).is_err());
+    assert!(poster.wake().is_err());
+}
+
+#[test]
+fn a_wake_from_another_thread_ends_the_wait() {
+    if !enabled() {
+        return;
+    }
+    let application = Application::new().unwrap();
+    while application
+        .dispatch_next_event(Duration::from_millis(50))
+        .unwrap()
+    {}
+    let poster = application.poster();
+    let waker = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        poster.wake().unwrap();
+    });
+    let started = std::time::Instant::now();
+    while !application
+        .dispatch_next_event(Duration::from_secs(20))
+        .unwrap()
+    {}
+    assert!(started.elapsed() < Duration::from_secs(10));
+    waker.join().unwrap();
 }
 
 #[test]

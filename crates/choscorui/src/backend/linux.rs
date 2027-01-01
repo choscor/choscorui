@@ -2,7 +2,7 @@ mod chrome;
 mod context_menu;
 
 use super::Delivery;
-use crate::{AppContext, AppError, WindowId};
+use crate::{AppContext, AppError, Waker, WindowId};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, DragRequest, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, ShortcutModifiers, TextMeasure};
@@ -264,6 +264,13 @@ impl Platform {
             self.services.set_parent_window(handle);
         }
         Ok(())
+    }
+
+    pub(crate) fn waker(&self) -> Waker {
+        let poster = self.application.poster();
+        Waker::new(move || {
+            let _ = poster.wake();
+        })
     }
 
     pub(crate) fn activate(&self) {}

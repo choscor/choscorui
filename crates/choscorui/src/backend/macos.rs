@@ -1,5 +1,5 @@
 use super::Delivery;
-use crate::{AppContext, AppError, WindowId};
+use crate::{AppContext, AppError, Waker, WindowId};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, DragRequest, ViewHost};
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
@@ -123,6 +123,13 @@ impl Platform {
     pub(crate) fn wait(&self, timeout: Duration) -> Result<(), AppError> {
         self.application.dispatch_next_event(timeout);
         Ok(())
+    }
+
+    pub(crate) fn waker(&self) -> Waker {
+        let poster = self.application.poster();
+        Waker::new(move || {
+            let _ = poster.wake();
+        })
     }
 
     pub(crate) fn activate(&self) {

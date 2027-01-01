@@ -1,0 +1,690 @@
+type Signal = { read __signal: true }
+type Site = { file: string, line: number }
+
+type Native = {
+	signal: () -> Signal,
+	track: (signal: Signal) -> boolean,
+	changed: (signal: Signal) -> (),
+	writable: () -> boolean,
+	derive: (compute: () -> any) -> Signal,
+	derived: (signal: Signal) -> any,
+	effect: (run: () -> ()) -> boolean,
+	task: (run: () -> ()) -> boolean,
+	cleanup: (run: () -> ()) -> boolean,
+	theme: (theme: any) -> (),
+	stale: (file: string, line: number) -> (),
+}
+
+local native: Native = ...
+
+export type State<T> = {
+	value: T,
+	peek: (self: any) -> T,
+	update: (self: any, change: (draft: T) -> ...any) -> (),
+	field: (self: any, name: string) -> any,
+}
+
+export type Live<T> = T | (() -> T) | State<T>
+
+export type Color = string
+
+export type Font =
+	"largeTitle"
+	| "title"
+	| "title2"
+	| "title3"
+	| "headline"
+	| "body"
+	| "lead"
+	| "footnote"
+	| "caption"
+	| "quote"
+	| "code"
+
+export type Weight = "light" | "regular" | "medium" | "semibold" | "bold" | "extrabold"
+
+export type Alignment =
+	"center"
+	| "leading"
+	| "trailing"
+	| "top"
+	| "bottom"
+	| "topLeading"
+	| "topTrailing"
+	| "bottomLeading"
+	| "bottomTrailing"
+
+export type Insets = number | {
+	top: number?,
+	bottom: number?,
+	leading: number?,
+	trailing: number?,
+	horizontal: number?,
+	vertical: number?,
+}
+
+export type Frame = {
+	width: number?,
+	height: number?,
+	minWidth: number?,
+	minHeight: number?,
+	maxWidth: number?,
+	maxHeight: number?,
+	alignment: Alignment?,
+}
+
+export type View = {
+	padding: (self: View, insets: Insets) -> View,
+	frame: (self: View, frame: Frame) -> View,
+	grow: (self: View) -> View,
+	font: (self: View, font: Live<Font>) -> View,
+	weight: (self: View, weight: Live<Weight>) -> View,
+	foreground: (self: View, color: Live<Color>) -> View,
+	background: (self: View, color: Live<Color>) -> View,
+	border: (self: View, color: Live<Color>, width: number?) -> View,
+	radius: (self: View, radius: Live<number>) -> View,
+	opacity: (self: View, opacity: Live<number>) -> View,
+	style: (self: View, name: string) -> View,
+	hidden: (self: View, hidden: Live<boolean>) -> View,
+	disabled: (self: View, disabled: Live<boolean>) -> View,
+	tooltip: (self: View, text: Live<string>) -> View,
+	focused: (self: View, focused: State<boolean>) -> View,
+	onSubmit: (self: View, action: () -> ()) -> View,
+	shortcut: (self: View, keys: string, action: () -> ()) -> View,
+	dialog: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child) -> View,
+	accessibilityLabel: (self: View, label: Live<string>) -> View,
+}
+
+export type Child = View | false | nil | (() -> Child) | { Child }
+
+export type Look = {
+	background: Color?,
+	foreground: Color?,
+	borderColor: Color?,
+	borderWidth: number?,
+	outlineColor: Color?,
+	outlineWidth: number?,
+	radius: number?,
+	shadow: ("none" | "small" | "medium" | "large")?,
+	padding: (number | { horizontal: number?, vertical: number? })?,
+	gap: number?,
+	minWidth: number?,
+	maxWidth: number?,
+	minHeight: number?,
+	font: Font?,
+	weight: Weight?,
+	iconSize: number?,
+	opacity: number?,
+	transition: number?,
+}
+
+export type Style = Look & {
+	hover: Look?,
+	pressed: Look?,
+	focused: Look?,
+	disabled: Look?,
+	checked: Look?,
+	selected: Look?,
+	open: Look?,
+	invalid: Look?,
+	parts: { [string]: Style }?,
+}
+
+export type ThemeOptions = {
+	scheme: ("light" | "dark")?,
+	colors: { [string]: Color | { light: Color, dark: Color } }?,
+	styles: { [string]: Style }?,
+}
+
+export type Theme = { read __theme: true }
+
+export type AppOptions = {
+	title: Live<string>,
+	width: number?,
+	height: number?,
+	minWidth: number?,
+	minHeight: number?,
+	id: string?,
+	theme: Live<Theme>?,
+	body: () -> Child,
+}
+
+export type App = { read __app: true }
+
+local function siteAt(level: number): Site
+	local file, line = debug.info(level + 1, "sl")
+	return { file = file or "?", line = line or 0 }
+end
+
+local function isRef(value: any): boolean
+	return type(value) == "table" and rawget(value, "__ref") == true
+end
+
+local function isNode(value: any): boolean
+	return type(value) == "table" and rawget(value, "__node") ~= nil
+end
+
+local function freeze(value: any)
+	if type(value) ~= "table" or table.isfrozen(value) or getmetatable(value) ~= nil then
+		return
+	end
+	table.freeze(value)
+	for _, item in value do
+		freeze(item)
+	end
+end
+
+local Ref = {}
+
+local function peek(ref: any): any
+	local compute: any = rawget(ref, "__peek")
+	if compute then
+		return (compute :: any)(ref)
+	end
+	return rawget(ref, "__value")
+end
+
+local function store(ref: any, value: any)
+	if rawequal(rawget(ref, "__value"), value) then
+		return
+	end
+	freeze(value)
+	rawset(ref, "__value", value)
+	native.changed(rawget(ref, "__signal"))
+end
+
+local function write(ref: any, value: any, level: number)
+	local set: any = rawget(ref, "__write")
+	if set ~= false and not native.writable() then
+		error("a state was changed while a view value was computed; change states in actions, effects or tasks", level + 1)
+	end
+	if set == nil then
+		store(ref, value)
+	elseif set == false then
+		error("this value is computed, so it cannot be set; change the state that it reads", level + 1)
+	else
+		(set :: any)(ref, value, level + 1)
+	end
+end
+
+local function read(ref: any, level: number): any
+	local track: any = rawget(ref, "__track")
+	if track then
+		return (track :: any)(ref, level + 1)
+	end
+	if native.track(rawget(ref, "__signal")) then
+		local file, line = debug.info(level + 1, "sl")
+		native.stale(file or "?", line or 0)
+	end
+	return peek(ref)
+end
+
+local function makeRef(fields: any): any
+	fields.__ref = true
+	return setmetatable(fields, Ref)
+end
+
+local methods = {}
+
+function methods.peek(self: any): any
+	return peek(self)
+end
+
+function methods.update(self: any, change: (any) -> ...any)
+	if not isRef(self) then
+		error("call update with a colon, as in state:update(function(draft) ... end)", 2)
+	end
+	local current = peek(self)
+	if type(current) ~= "table" then
+		error(`update changes a table, and this state holds a {type(current)}; assign to .value instead`, 2)
+	end
+	local draft = table.clone(current)
+	change(draft)
+	write(self, draft, 2)
+end
+
+function methods.field(self: any, name: any): any
+	if not isRef(self) then
+		error('call field with a colon, as in state:field("name")', 2)
+	end
+	local parent = self
+	return makeRef({
+		__peek = function()
+			local whole = peek(parent)
+			return if type(whole) == "table" then whole[name] else nil
+		end,
+		__track = function(_, level: number)
+			local whole = read(parent, level + 1)
+			if type(whole) ~= "table" then
+				error(`cannot read the field "{name}" of a {type(whole)}`, level + 1)
+			end
+			return whole[name]
+		end,
+		__write = function(_, value: any, level: number)
+			local whole = peek(parent)
+			if type(whole) ~= "table" then
+				error(`cannot set the field "{name}" of a {type(whole)}`, level + 1)
+			end
+			if rawequal(whole[name], value) then
+				return
+			end
+			local copy = table.clone(whole)
+			copy[name] = value
+			write(parent, copy, level + 1)
+		end,
+	})
+end
+
+function Ref.__index(self: any, key: any): any
+	if key == "value" then
+		return read(self, 2)
+	end
+	local method = (methods :: any)[key]
+	if method == nil and type(key) == "string" and string.sub(key, 1, 2) ~= "__" then
+		error(`a state has no field "{key}"; read its content with .value.{key}`, 2)
+	end
+	return method
+end
+
+function Ref.__newindex(self: any, key: any, value: any)
+	if key ~= "value" then
+		error(`a state has no field "{tostring(key)}"; assign to .value, or use :field("{tostring(key)}")`, 2)
+	end
+	write(self, value, 2)
+end
+
+function Ref.__tostring(self: any): string
+	return `state({tostring(peek(self))})`
+end
+
+function Ref.__concat(): string
+	return error("a state is not text; use state.value inside function() ... end", 2)
+end
+
+local function state<T>(initial: T): State<T>
+	freeze(initial)
+	return makeRef({ __signal = native.signal(), __value = initial })
+end
+
+local function derived<T>(compute: () -> T): State<T>
+	local signal = native.derive(compute)
+	return makeRef({
+		__signal = signal,
+		__peek = function()
+			return native.derived(signal)
+		end,
+		__write = false,
+	})
+end
+
+local function binding<T>(get: () -> T, set: (value: T) -> ()): State<T>
+	return makeRef({
+		__peek = get,
+		__track = get,
+		__write = function(_, value: any)
+			set(value)
+		end,
+	})
+end
+
+local function inside(registered: boolean, name: string)
+	if not registered then
+		error(`call ui.{name} inside a view function, while the view is built`, 3)
+	end
+end
+
+local function effect(run: () -> ())
+	inside(native.effect(run), "effect")
+end
+
+local function task(run: () -> ())
+	inside(native.task(run), "task")
+end
+
+local function onCleanup(run: () -> ())
+	inside(native.cleanup(run), "onCleanup")
+end
+
+local ViewMethods = {}
+local ViewMeta = {
+	__index = function(self: any, key: any): any
+		local method = (ViewMethods :: any)[key]
+		if method == nil and type(key) == "string" and string.sub(key, 1, 2) ~= "__" then
+			error(`a view has no modifier "{key}"`, 2)
+		end
+		return method
+	end,
+	__newindex = function(_, key: any)
+		error(`a view cannot be changed after it is built; "{tostring(key)}" belongs in a state`, 2)
+	end,
+}
+
+local function node(kind: string, props: any): any
+	local file, line = debug.info(3, "sl")
+	return setmetatable({
+		__node = kind,
+		__props = props,
+		__modifiers = {},
+		__file = file or "?",
+		__line = line or 0,
+	}, ViewMeta)
+end
+
+local function modifier(name: string)
+	ViewMethods[name] = function(self: any, ...: any): any
+		if not isNode(self) then
+			error(`call {name} with a colon, as in view:{name}(...)`, 2)
+		end
+		local file, line = debug.info(2, "sl")
+		table.insert(rawget(self, "__modifiers"), { name = name, file = file, line = line, count = select("#", ...), ... })
+		return self
+	end
+end
+
+for _, name in
+	{
+		"padding",
+		"frame",
+		"grow",
+		"font",
+		"weight",
+		"foreground",
+		"background",
+		"border",
+		"radius",
+		"opacity",
+		"style",
+		"hidden",
+		"disabled",
+		"tooltip",
+		"focused",
+		"onSubmit",
+		"shortcut",
+		"dialog",
+		"accessibilityLabel",
+	}
+do
+	modifier(name)
+end
+
+export type StackOptions<A> = {
+	spacing: number?,
+	alignment: A?,
+	[number]: Child,
+}
+
+local function VStack(content: StackOptions<"leading" | "center" | "trailing" | "fill">): View
+	return node("VStack", content)
+end
+
+local function HStack(content: StackOptions<"top" | "center" | "bottom" | "baseline" | "fill">): View
+	return node("HStack", content)
+end
+
+local function ZStack(content: StackOptions<Alignment>): View
+	return node("ZStack", content)
+end
+
+local function ScrollView(content: { axis: ("vertical" | "horizontal")?, [number]: Child }): View
+	return node("ScrollView", content)
+end
+
+local function Spacer(minLength: number?): View
+	return node("Spacer", { minLength = minLength })
+end
+
+local function Divider(): View
+	return node("Divider", {})
+end
+
+local function options(base: any, extra: any): any
+	if extra == nil then
+		return base
+	end
+	if type(extra) ~= "table" or isRef(extra) or isNode(extra) then
+		error(`the options must be a table, not a {type(extra)}`, 3)
+	end
+	local merged = table.clone(extra)
+	for key, value in base do
+		merged[key] = value
+	end
+	return merged
+end
+
+local function Text(text: Live<string | number>): View
+	return node("Text", { text = text })
+end
+
+export type ButtonOptions = {
+	icon: string?,
+	loading: Live<boolean>?,
+}
+
+local function Button(label: Live<string>, action: () -> (), extra: ButtonOptions?): View
+	return node("Button", options({ label = label, action = action }, extra))
+end
+
+local function TextField(
+	label: Live<string>,
+	value: State<string>,
+	extra: { kind: ("text" | "password" | "email" | "url" | "search" | "number")?, placeholder: string? }?
+): View
+	return node("TextField", options({ label = label, value = value }, extra))
+end
+
+local function TextEditor(label: Live<string>, value: State<string>, extra: { maxHeight: number?, placeholder: string? }?): View
+	return node("TextEditor", options({ label = label, value = value }, extra))
+end
+
+local function Checkbox(label: Live<string>, checked: State<boolean>): View
+	return node("Checkbox", { label = label, value = checked })
+end
+
+local function Toggle(label: Live<string>, on: State<boolean>): View
+	return node("Toggle", { label = label, value = on })
+end
+
+local function Slider(
+	label: Live<string>,
+	value: State<number>,
+	extra: { min: number?, max: number?, step: number? }?
+): View
+	return node("Slider", options({ label = label, value = value }, extra))
+end
+
+local function Picker(
+	label: Live<string>,
+	selection: State<string>,
+	choices: { string },
+	extra: { placeholder: string? }?
+): View
+	return node("Picker", options({ label = label, value = selection, choices = choices }, extra))
+end
+
+local function Progress(label: Live<string>, value: Live<number>?): View
+	return node("Progress", { label = label, value = value })
+end
+
+local function Spinner(label: Live<string>): View
+	return node("Spinner", { label = label })
+end
+
+local function Show(condition: Live<any>, content: () -> Child, otherwise: (() -> Child)?): View
+	return node("Show", { condition = condition, content = content, otherwise = otherwise })
+end
+
+export type Row<T> = State<T>
+export type RowOptions<T> = {
+	id: ((item: T) -> string | number)?,
+	where: ((item: T) -> boolean)?,
+}
+export type ListOptions<T> = RowOptions<T> & { rowHeight: number?, spacing: number? }
+
+local function defaultId(item: any): any
+	if type(item) == "table" then
+		return item.id
+	end
+	return item
+end
+
+local function rowSource(source: any, name: string, extra: any): any
+	local id: any = (extra and extra.id) or defaultId
+	local where: any = extra and extra.where
+	local compute: any = source
+	local live: any = source
+	if type(source) == "function" then
+		live = nil
+	elseif not isRef(source) then
+		if type(source) ~= "table" then
+			error(`{name} needs a state that holds a list, a list, or a function that returns a list, not a {type(source)}`, 3)
+		end
+		live = nil
+	end
+	local rows: any = {}
+	local positions: any = {}
+	local last: any = nil
+
+	local function listOf(value: any): { any }
+		if type(value) ~= "table" then
+			error(`{name} needs a list, and its source holds a {type(value)}`, 0)
+		end
+		return value
+	end
+
+	local function index(list: { any }): { any }
+		local keys = table.create(#list)
+		local found = {}
+		for position, item in ipairs(list) do
+			local key = id(item)
+			if type(key) ~= "string" and type(key) ~= "number" then
+				error(
+					`{name}: item {position} has no id; give each item an id field, or pass \{ id = function(item) ... end \}`,
+					0
+				)
+			end
+			if found[key] then
+				error(`{name}: items {found[key]} and {position} have the same id {tostring(key)}`, 0)
+			end
+			found[key] = position
+			if where == nil or where(item) then
+				table.insert(keys, key)
+			end
+		end
+		positions = found
+		last = list
+		return keys
+	end
+
+	local function sync(list: { any })
+		for key, row in rows do
+			local position = positions[key]
+			if position == nil then
+				rows[key] = nil
+			else
+				store(row, list[position])
+			end
+		end
+	end
+
+	local function refresh()
+		if live and not rawequal(peek(live), last) then
+			local list = listOf(peek(live))
+			index(list)
+			sync(list)
+		end
+	end
+
+	local function keys(): { any }
+		local value = if live then live.value elseif type(compute) == "function" then (compute :: any)() else source
+		local list = listOf(value)
+		local result = index(list)
+		sync(list)
+		return result
+	end
+
+	local function row(key: any): any
+		local existing = rows[key]
+		if existing then
+			return existing
+		end
+		local created = makeRef({
+			__signal = native.signal(),
+			__value = last[positions[key]],
+			__peek = function(self: any)
+				refresh()
+				return rawget(self, "__value")
+			end,
+			__write = if live
+				then function(self: any, value: any, level: number)
+					refresh()
+					local position = positions[key]
+					if position == nil then
+						error("this row was removed from its list, so it cannot be changed", level + 1)
+					end
+					local copy = table.clone(peek(live))
+					copy[position] = value
+					freeze(copy)
+					last = copy
+					store(self, value)
+					write(live, copy, level + 1)
+				end
+				else function(_, _, level: number)
+					error(`this row comes from a computed list, so it cannot be changed; pass the state itself to {name}, and filter with \{ where = ... \}`, level + 1)
+				end,
+		})
+		rows[key] = created
+		return created
+	end
+
+	return { keys = keys, row = row }
+end
+
+local function ForEach<T>(source: Live<{ T }>, content: (row: Row<T>) -> Child, extra: RowOptions<T>?): View
+	return node("ForEach", options({ rows = rowSource(source, "ForEach", extra), content = content }, extra))
+end
+
+local function List<T>(source: Live<{ T }>, content: (row: Row<T>) -> Child, extra: ListOptions<T>?): View
+	return node("List", options({ rows = rowSource(source, "List", extra), content = content }, extra))
+end
+
+local function Theme(content: ThemeOptions): Theme
+	local site = siteAt(2)
+	local theme: any = { __theme = content, __file = site.file, __line = site.line }
+	native.theme(theme)
+	return theme
+end
+
+local function App(content: AppOptions): App
+	local site = siteAt(2)
+	return { __app = content, __file = site.file, __line = site.line } :: any
+end
+
+return {
+	App = App,
+	Theme = Theme,
+	state = state,
+	derived = derived,
+	binding = binding,
+	effect = effect,
+	task = task,
+	onCleanup = onCleanup,
+	VStack = VStack,
+	HStack = HStack,
+	ZStack = ZStack,
+	ScrollView = ScrollView,
+	Spacer = Spacer,
+	Divider = Divider,
+	Text = Text,
+	Button = Button,
+	TextField = TextField,
+	TextEditor = TextEditor,
+	Checkbox = Checkbox,
+	Toggle = Toggle,
+	Slider = Slider,
+	Picker = Picker,
+	Progress = Progress,
+	Spinner = Spinner,
+	Show = Show,
+	ForEach = ForEach,
+	List = List,
+}

@@ -11,6 +11,7 @@ pub enum Syntax {
     HashLines,
     Lean,
     Tla,
+    Luau,
 }
 
 impl Syntax {
@@ -25,6 +26,7 @@ impl Syntax {
                 Some(Self::CLike)
             }
             "bash" | "py" | "sh" | "toml" | "yaml" | "yml" => Some(Self::Hash),
+            "lua" | "luau" => Some(Self::Luau),
             "gitattributes" | "gitignore" | "lang" => Some(Self::HashLines),
             "lean" => Some(Self::Lean),
             "cfg" | "tla" => Some(Self::Tla),
@@ -41,6 +43,7 @@ pub fn find(syntax: Syntax, source: &str) -> Vec<Finding> {
         Syntax::HashLines => hash_comments(source, false),
         Syntax::Lean => marked_comments(source, "--", ["/-", "-/"]),
         Syntax::Tla => marked_comments(source, "\\*", ["(*", "*)"]),
+        Syntax::Luau => luau_comments(source),
     }
 }
 
@@ -223,6 +226,48 @@ fn marked_comments(source: &str, line_mark: &str, block: [&str; 2]) -> Vec<Findi
         });
     }
     findings
+}
+
+fn luau_comments(source: &str) -> Vec<Finding> {
+    let bytes = source.as_bytes();
+    let mut findings = Vec::new();
+    let mut line = 1;
+    let mut at = 0;
+    while at < bytes.len() {
+        let start = at;
+        if bytes[at..].starts_with(b"--") {
+            findings.push(Finding {
+                line,
+                message: COMMENT,
+            });
+            at = long_bracket_end(source, at + 2).unwrap_or_else(|| {
+                source[at..]
+                    .find('\n')
+                    .map_or(bytes.len(), |length| at + length)
+            });
+        } else if matches!(bytes[at], b'"' | b'\'' | b'`') {
+            at = quoted_end(bytes, at);
+        } else {
+            at = long_bracket_end(source, at).unwrap_or(at + 1);
+        }
+        line += bytes[start..at]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count();
+    }
+    findings
+}
+
+fn long_bracket_end(source: &str, start: usize) -> Option<usize> {
+    let inner = source.get(start..)?.strip_prefix('[')?;
+    let level = inner.bytes().take_while(|byte| *byte == b'=').count();
+    inner.get(level..)?.strip_prefix('[')?;
+    let close = format!("]{}]", "=".repeat(level));
+    Some(
+        source[start..]
+            .find(&close)
+            .map_or(source.len(), |length| start + length + close.len()),
+    )
 }
 
 fn hash_comments(source: &str, trailing: bool) -> Vec<Finding> {
