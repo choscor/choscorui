@@ -98,6 +98,39 @@ fn char_or_lifetime_end(source: &str, start: usize) -> usize {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SafetyNote {
+    marker: &'static str,
+    last_line: usize,
+}
+
+impl SafetyNote {
+    fn follow(previous: Option<Self>, line: usize, indent: &str, text: &str) -> Option<Self> {
+        if !indent.trim().is_empty() {
+            return None;
+        }
+        let marker = match text.as_bytes() {
+            [b'/', b'/', b'/', rest @ ..] if rest.first() != Some(&b'/') => "///",
+            [b'/', b'/', rest @ ..] if !matches!(rest.first(), Some(b'/' | b'!')) => "//",
+            _ => return None,
+        };
+        let body = text[marker.len()..].trim();
+        let starts = match marker {
+            "///" => body == "# Safety",
+            _ => body
+                .strip_prefix("SAFETY:")
+                .is_some_and(|reason| !reason.trim().is_empty()),
+        };
+        let continues = previous
+            .is_some_and(|note| note.marker == marker && note.last_line + 1 == line)
+            && !(marker == "///" && body.starts_with("# "));
+        (starts || continues).then_some(Self {
+            marker,
+            last_line: line,
+        })
+    }
+}
+
 fn is_doc_attribute(rest: &str) -> bool {
     let attribute = rest[1..].trim_start();
     let attribute = attribute.strip_prefix('!').unwrap_or(attribute);
@@ -111,6 +144,7 @@ fn is_doc_attribute(rest: &str) -> bool {
 fn slash_comments(source: &str, rust: bool) -> Vec<Finding> {
     let bytes = source.as_bytes();
     let mut findings = Vec::new();
+    let mut safety = None;
     let mut line = 1;
     let mut at = 0;
     while at < bytes.len() {
@@ -143,7 +177,12 @@ fn slash_comments(source: &str, rust: bool) -> Vec<Finding> {
             }
             at += 1;
         }
-        if let Some(message) = message {
+        if message == Some(COMMENT) && rust {
+            let indent = source[..start].rsplit('\n').next().unwrap_or_default();
+            safety = SafetyNote::follow(safety, line, indent, &source[start..at]);
+        }
+        let is_safety = message == Some(COMMENT) && safety.is_some();
+        if let Some(message) = message.filter(|_| !is_safety) {
             findings.push(Finding { line, message });
         }
         line += bytes[start..at]

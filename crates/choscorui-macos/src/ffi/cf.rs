@@ -67,6 +67,8 @@ macro_rules! cf_type {
         impl ::std::ops::Deref for $name {
             type Target = $parent;
             fn deref(&self) -> &$parent {
+                // SAFETY: both are opaque Core Foundation objects, and the
+                // object is an instance of its parent type.
                 unsafe { &*::std::ptr::from_ref(self).cast::<$parent>() }
             }
         }
@@ -103,6 +105,7 @@ impl<T> CfType for CFArray<T> {}
 impl<T> Deref for CFArray<T> {
     type Target = CFType;
     fn deref(&self) -> &CFType {
+        // SAFETY: an array is a Core Foundation object.
         unsafe { &*std::ptr::from_ref(self).cast::<CFType>() }
     }
 }
@@ -113,6 +116,8 @@ pub(crate) struct CfRetained<T: CfType>(NonNull<T>);
 impl<T: CfType> CfRetained<T> {
     pub(crate) fn retain(object: &T) -> Self {
         let raw = NonNull::from(object).cast::<c_void>();
+        // SAFETY: `object` is a live Core Foundation object. CFRetain
+        // returns its argument with one more reference.
         let retained = unsafe { CFRetain(raw) };
         Self(retained.cast())
     }
@@ -123,6 +128,9 @@ impl<T: CfType> CfRetained<T> {
         raw
     }
 
+    /// # Safety
+    ///
+    /// `raw` is a +1 reference to a live object of type `T`.
     pub(in crate::ffi) unsafe fn from_raw(raw: NonNull<T>) -> Self {
         Self(raw)
     }
@@ -131,6 +139,7 @@ impl<T: CfType> CfRetained<T> {
 impl<T: CfType> Deref for CfRetained<T> {
     type Target = T;
     fn deref(&self) -> &T {
+        // SAFETY: the reference keeps the object alive while `self` lives.
         unsafe { self.0.as_ref() }
     }
 }
@@ -143,6 +152,7 @@ impl<T: CfType> Clone for CfRetained<T> {
 
 impl<T: CfType> Drop for CfRetained<T> {
     fn drop(&mut self) {
+        // SAFETY: `self` owns one reference, released exactly once.
         unsafe { CFRelease(self.0.as_ptr().cast()) }
     }
 }
@@ -252,6 +262,8 @@ c_functions! {
 
 pub(crate) fn cf_string(text: &str) -> Option<CfRetained<CFString>> {
     let length = isize::try_from(text.len()).ok()?;
+    // SAFETY: the bytes and the length describe `text`, which Core
+    // Foundation copies.
     unsafe { CFStringCreateWithBytes(std::ptr::null(), text.as_ptr(), length, UTF8, 0) }
 }
 
@@ -261,6 +273,8 @@ impl CFString {
             .checked_add(1)
             .filter(|size| *size > 0)?;
         let mut buffer = vec![0u8; usize::try_from(size).ok()?];
+        // SAFETY: Core Foundation writes at most `size` bytes, including
+        // the terminating NUL, into the buffer.
         if unsafe { CFStringGetCString(self, buffer.as_mut_ptr(), size, UTF8) } == 0 {
             return None;
         }
@@ -272,10 +286,13 @@ impl CFString {
 
 pub(crate) fn cf_data(bytes: &[u8]) -> Option<CfRetained<CFData>> {
     let length = isize::try_from(bytes.len()).ok()?;
+    // SAFETY: the pointer and the length describe `bytes`, which Core
+    // Foundation copies.
     unsafe { CFDataCreate(std::ptr::null(), bytes.as_ptr(), length) }
 }
 
 pub(crate) fn cf_mutable_data() -> Option<CfRetained<CFMutableData>> {
+    // SAFETY: a null allocator selects the default allocator.
     unsafe { CFDataCreateMutable(std::ptr::null(), 0) }
 }
 
@@ -286,6 +303,8 @@ impl CFData {
         if bytes.is_null() || length == 0 {
             return Vec::new();
         }
+        // SAFETY: the data holds `length` bytes at `bytes`, and nothing
+        // changes them while the slice is copied.
         unsafe { std::slice::from_raw_parts(bytes, length) }.to_vec()
     }
 }
@@ -298,6 +317,8 @@ pub(crate) fn cf_dictionary(
         return None;
     }
     let count = isize::try_from(keys.len()).ok()?;
+    // SAFETY: both arrays hold `count` live objects. The type callbacks
+    // make the dictionary retain them.
     unsafe {
         CFDictionaryCreate(
             std::ptr::null(),
@@ -312,6 +333,8 @@ pub(crate) fn cf_dictionary(
 
 impl CFDictionary {
     pub(crate) fn get(&self, key: &CFString) -> Option<&CFType> {
+        // SAFETY: the key is a live object, and the dictionary keeps the
+        // value alive while it lives.
         unsafe { CFDictionaryGetValue(self, NonNull::from(key).cast()) }
     }
 }
@@ -320,8 +343,11 @@ pub(crate) fn cf_array<T: CfType>(values: &[&T]) -> Option<CfRetained<CFArray<T>
     let count = isize::try_from(values.len()).ok()?;
     let values: Vec<&CFType> = values
         .iter()
+        // SAFETY: every Core Foundation object is a `CFType`.
         .map(|value| unsafe { &*std::ptr::from_ref(*value).cast::<CFType>() })
         .collect();
+    // SAFETY: the array holds `count` live objects. The type callbacks
+    // make the new array retain them.
     let array = unsafe {
         CFArrayCreate(
             std::ptr::null(),
@@ -330,11 +356,13 @@ pub(crate) fn cf_array<T: CfType>(values: &[&T]) -> Option<CfRetained<CFArray<T>
             &raw const kCFTypeArrayCallBacks,
         )
     }?;
+    // SAFETY: the elements of the new array are the `T` values.
     Some(unsafe { CfRetained::from_raw(array.into_raw().cast()) })
 }
 
 impl<T: CfType> CFArray<T> {
     pub(crate) fn len(&self) -> usize {
+        // SAFETY: `self` is a live array.
         let count = unsafe { CFArrayGetCount(NonNull::from(self).cast()) };
         usize::try_from(count).unwrap_or(0)
     }
@@ -344,7 +372,9 @@ impl<T: CfType> CFArray<T> {
             return None;
         }
         let index = isize::try_from(index).ok()?;
+        // SAFETY: the index is inside the array.
         let value = unsafe { CFArrayGetValueAtIndex(NonNull::from(self).cast(), index) }?;
+        // SAFETY: the elements are `T`, and the array keeps them alive.
         Some(unsafe { value.cast::<T>().as_ref() })
     }
 
@@ -361,6 +391,7 @@ pub(crate) fn cf_attributed_string(
 }
 
 pub(crate) fn cf_number(value: f64) -> Option<CfRetained<CFNumber>> {
+    // SAFETY: the pointer reads one f64, which Core Foundation copies.
     unsafe { CFNumberCreate(std::ptr::null(), NUMBER_FLOAT64, (&raw const value).cast()) }
 }
 

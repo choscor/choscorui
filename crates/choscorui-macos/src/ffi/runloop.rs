@@ -71,7 +71,10 @@ c_functions! {
 #[derive(Clone, Copy)]
 pub(crate) struct MainRunLoop(&'static CFRunLoop);
 
+// SAFETY: the main run loop lives for the whole process. Other threads only
+// wake it, and `CFRunLoopWakeUp` is thread-safe.
 unsafe impl Send for MainRunLoop {}
+// SAFETY: as above.
 unsafe impl Sync for MainRunLoop {}
 
 impl MainRunLoop {
@@ -92,9 +95,15 @@ pub(crate) trait Perform: Send + Sync + 'static {
     fn perform(&self);
 }
 
+/// # Safety
+///
+/// `info` is the `Arc<T>` count that the source holds until it is
+/// invalidated.
 unsafe extern "C" fn perform<T: Perform>(info: *const c_void) {
     let info = info.cast::<T>();
+    // SAFETY: the source holds a strong count of this `Arc`.
     unsafe { Arc::increment_strong_count(info) };
+    // SAFETY: the count taken above, released when `info` drops.
     let info = unsafe { Arc::from_raw(info) };
     let _ = catch_unwind(AssertUnwindSafe(|| info.perform()));
 }
@@ -120,8 +129,12 @@ impl<T: Perform> RunLoopSource<T> {
             cancel: None,
             perform: Some(perform::<T>),
         };
+        // SAFETY: Core Foundation copies the context. The source keeps the
+        // `T` alive through `info` until `Drop` invalidates the source.
         let Some(source) = (unsafe { CFRunLoopSourceCreate(std::ptr::null(), 0, &mut context) })
         else {
+            // SAFETY: `info` came from `Arc::into_raw` above and no source
+            // uses it.
             drop(unsafe { Arc::from_raw(info.as_ptr()) });
             return None;
         };
@@ -142,13 +155,18 @@ impl<T: Perform> Drop for RunLoopSource<T> {
     fn drop(&mut self) {
         CFRunLoopRemoveSource(self.runloop.0, &self.source, kCFRunLoopCommonModes);
         CFRunLoopSourceInvalidate(&self.source);
+        // SAFETY: `info` came from `Arc::into_raw` in `new`, and the
+        // invalidated source no longer uses it.
         drop(unsafe { Arc::from_raw(self.info.as_ptr()) });
     }
 }
 
 pub(crate) struct SourceSignal(CfRetained<CFRunLoopSource>);
 
+// SAFETY: `CFRunLoopSourceSignal`, `CFRetain`, and `CFRelease` are
+// thread-safe, and signaling an invalidated source does nothing.
 unsafe impl Send for SourceSignal {}
+// SAFETY: as above.
 unsafe impl Sync for SourceSignal {}
 
 impl SourceSignal {
@@ -161,8 +179,14 @@ pub(crate) trait Fire: 'static {
     fn fire(&self);
 }
 
+/// # Safety
+///
+/// `info` is the `Weak<T>` that the timer keeps alive until it is
+/// released.
 unsafe extern "C" fn fire<T: Fire>(_: *mut c_void, info: *const c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the caller guarantees that `info` is a live `Weak<T>`;
+        // the borrow ends with this statement.
         let owner = unsafe { &*info.cast::<Weak<T>>() }.upgrade();
         if let Some(owner) = owner {
             owner.fire();
@@ -191,6 +215,8 @@ impl<T: Fire> RunLoopTimer<T> {
             release: None,
             copy_description: None,
         };
+        // SAFETY: Core Foundation copies the context. The timer keeps the
+        // owner alive through `info` until `Drop` releases the timer.
         let created = unsafe {
             CFRunLoopTimerCreate(
                 std::ptr::null(),
@@ -203,6 +229,8 @@ impl<T: Fire> RunLoopTimer<T> {
             )
         };
         let Some(timer) = created else {
+            // SAFETY: `owner` came from `Box::leak` above and no timer uses
+            // it.
             drop(unsafe { Box::from_raw(owner.as_ptr()) });
             return None;
         };
@@ -223,6 +251,9 @@ impl<T: Fire> Drop for RunLoopTimer<T> {
     fn drop(&mut self) {
         CFRunLoopTimerInvalidate(&self.timer);
         CFRunLoopRemoveTimer(self.runloop.0, &self.timer, kCFRunLoopCommonModes);
+        // SAFETY: `owner` came from `Box::leak` in `new`. The invalidated
+        // timer never calls back again, and a running callback no longer
+        // borrows the box.
         drop(unsafe { Box::from_raw(self.owner.as_ptr()) });
     }
 }

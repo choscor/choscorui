@@ -149,20 +149,26 @@ c_functions! {
 
 impl CTFont {
     pub(crate) fn from_ns_font(font: Retained<NSFont>) -> CfRetained<CTFont> {
+        // SAFETY: NSFont is toll-free bridged to CTFont, so the +1 object
+        // reference is a +1 Core Foundation reference.
         unsafe { CfRetained::from_raw(font.into_raw().cast()) }
     }
 
     pub(crate) fn downcast(object: &CFType) -> Option<&CTFont> {
+        // SAFETY: the type identifier says that the object is a font.
         (object.type_id() == CTFontGetTypeID())
             .then(|| unsafe { &*std::ptr::from_ref(object).cast::<CTFont>() })
     }
 
     pub(crate) fn draw_glyphs(&self, glyphs: &[u16], positions: &[NSPoint], context: &CGContext) {
         let count = glyphs.len().min(positions.len());
+        // SAFETY: both arrays hold at least `count` values.
         unsafe { CTFontDrawGlyphs(self, glyphs.as_ptr(), positions.as_ptr(), count, context) }
     }
 
     pub(crate) fn glyph_bounds(&self, glyph: u16) -> NSRect {
+        // SAFETY: one glyph, and a null rectangle array, which makes Core
+        // Text return only the overall box.
         unsafe {
             CTFontGetBoundingRectsForGlyphs(
                 self,
@@ -186,6 +192,8 @@ pub(crate) fn paragraph_style(right_to_left: bool) -> Option<CfRetained<CTParagr
         value_size: size_of::<i8>(),
         value: (&raw const direction).cast(),
     };
+    // SAFETY: the one setting points to a live `CTWritingDirection` byte,
+    // which Core Text copies.
     unsafe { CTParagraphStyleCreate(&setting, 1) }
 }
 
@@ -212,9 +220,14 @@ impl CTRun {
             location: 0,
             length: 0,
         };
+        // SAFETY: each buffer holds the run's `count` values, and the empty
+        // range copies all of them.
         unsafe { CTRunGetGlyphs(self, all, glyphs.glyphs.as_mut_ptr()) };
+        // SAFETY: as above.
         unsafe { CTRunGetPositions(self, all, glyphs.positions.as_mut_ptr()) };
+        // SAFETY: as above.
         unsafe { CTRunGetAdvances(self, all, glyphs.advances.as_mut_ptr()) };
+        // SAFETY: as above.
         unsafe { CTRunGetStringIndices(self, all, glyphs.string_indices.as_mut_ptr()) };
         glyphs
     }
