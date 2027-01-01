@@ -1,3 +1,4 @@
+use super::drag::{Outgoing, START_DRAG};
 use super::paint::Picture;
 use super::pointer::Seat;
 use super::pump::Pump;
@@ -12,18 +13,19 @@ use crate::ffi::window::{
     CW_USEDEFAULT, Creation, HTCAPTION, HTCLIENT, Handler, Hwnd, MA_NOACTIVATE, Message, Order,
     POINT, RECT, SC_KEYMENU, SIZE_MINIMIZED, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
     SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WINDOWPLACEMENT, WM_CLOSE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
-    WM_NCRBUTTONUP, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
-    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WINDOWPLACEMENT, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN,
+    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
+    WS_CAPTION, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
     WS_MAXIMIZEBOX, WS_MINIMIZE, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     create, outer_rect, system_dpi,
 };
+use crate::imaging::bgra;
 use choscorui_core::{
-    ColorScheme, CursorShape, DisplayList, DragItem, DragOperations, Image, PaintTiming, Point,
-    Rect, Size, TextInputState, WindowCommand, WindowEvent, WindowGeometry, WindowLevel,
-    WindowOptions, WindowPaint, WindowState, WindowStyle, place_popup_window,
+    ColorScheme, CursorShape, DisplayList, DropTarget, Image, PaintTiming, Point, Rect, Size,
+    TextInputState, WindowCommand, WindowEvent, WindowGeometry, WindowLevel, WindowOptions,
+    WindowPaint, WindowState, WindowStyle, place_popup_window,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -35,7 +37,7 @@ const STAY: u32 = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 
 pub(super) struct WindowShared {
     pub(super) hwnd: Cell<Hwnd>,
-    pump: Rc<Pump>,
+    pub(super) pump: Rc<Pump>,
     title: RefCell<String>,
     size: Cell<Size>,
     style: RefCell<WindowStyle>,
@@ -55,6 +57,10 @@ pub(super) struct WindowShared {
     pub(super) picture: Cell<Option<Picture>>,
     pub(super) seat: RefCell<Seat>,
     pub(super) units: RefCell<super::keyboard::Units>,
+    pub(super) drop_target: RefCell<DropTarget>,
+    pub(super) takes_drops: Cell<bool>,
+    pub(super) drop_offered: Cell<bool>,
+    pub(super) outgoing: RefCell<Option<Outgoing>>,
     blocked: Cell<bool>,
     pub(super) has_parent: Cell<bool>,
     before_full_screen: RefCell<Option<WINDOWPLACEMENT>>,
@@ -142,12 +148,8 @@ fn cursor(shape: &CursorShape) -> Option<Cursor> {
         .all(|side| (1..=LARGEST_CURSOR).contains(side))
         && inside(hotspot.x, size.0)
         && inside(hotspot.y, size.1);
-    let mut bytes = image.pixels().to_vec();
-    for pixel in bytes.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
     valid
-        .then(|| Cursor::from_bgra(size, &bytes, (hotspot.x as u32, hotspot.y as u32)))
+        .then(|| Cursor::from_bgra(size, &bgra(image), (hotspot.x as u32, hotspot.y as u32)))
         .flatten()
 }
 
@@ -202,6 +204,14 @@ impl Handler for WindowShared {
                 self.push(WindowEvent::CloseRequested);
                 Some(0)
             }
+            WM_DESTROY => {
+                self.stop_drops();
+                Some(0)
+            }
+            START_DRAG => {
+                self.run_drag();
+                Some(0)
+            }
             WM_NCDESTROY => {
                 self.focused.set(false);
                 self.visible.set(false);
@@ -235,7 +245,7 @@ impl WindowShared {
             let at = window.to_client(message.point());
             window.post(WM_MOUSEMOVE, 0, packed(at));
         }
-        Some(self.pump.modal(window, message))
+        Some(self.pump.modal(window, || window.default(message)))
     }
 
     fn resized(&self, window: Hwnd, minimized: bool) {
@@ -569,6 +579,10 @@ impl WindowShared {
             picture: Cell::new(None),
             seat: RefCell::default(),
             units: RefCell::default(),
+            drop_target: RefCell::default(),
+            takes_drops: Cell::new(false),
+            drop_offered: Cell::new(false),
+            outgoing: RefCell::default(),
             blocked: Cell::new(false),
             has_parent: Cell::new(popup.is_some()),
             before_full_screen: RefCell::new(None),
@@ -645,7 +659,7 @@ impl Window {
         WindowShared::new(pump, options, None).map(|shared| Self { shared })
     }
 
-    fn open(&self) -> Result<&WindowShared, Error> {
+    pub(super) fn open(&self) -> Result<&WindowShared, Error> {
         if self.shared.closed.get() {
             return Err(Error::Closed);
         }
@@ -844,19 +858,11 @@ impl Window {
 
     pub fn capture_region(&self, region: Rect) -> Result<Image, Error> {
         let list = Rc::clone(&self.open()?.paint.borrow().list);
-        crate::render_offscreen(&list, self.content_size(), 1.0)
+        let scale = self.backing_scale_factor();
+        crate::render_offscreen(&list, self.content_size(), scale)
             .map_err(Error::Capture)?
-            .crop(region, 1.0)
+            .crop(region, scale)
             .map_err(|_| Error::InvalidSize)
-    }
-
-    pub fn begin_drag(
-        &self,
-        _items: &[DragItem],
-        _allowed: DragOperations,
-        _preview: Option<&Image>,
-    ) -> Result<(), Error> {
-        Err(Error::Unsupported("drag and drop yet"))
     }
 
     pub fn set_cursor(&self, shape: CursorShape) -> Result<(), Error> {

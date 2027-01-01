@@ -21,6 +21,7 @@ pub(super) struct Pump {
     timeout: Cell<Duration>,
     handled: Cell<bool>,
     modal: Cell<u32>,
+    dragging: Cell<bool>,
     closing: Cell<bool>,
 }
 
@@ -56,6 +57,7 @@ impl Pump {
             timeout: Cell::new(Duration::ZERO),
             handled: Cell::new(false),
             modal: Cell::new(0),
+            dragging: Cell::new(false),
             closing: Cell::new(false),
         });
         let window = create_message_window(Rc::new(Wakes(Rc::downgrade(&pump))))
@@ -78,6 +80,10 @@ impl Pump {
         WakeHandle(self.wake.get())
     }
 
+    pub(super) fn window(&self) -> Hwnd {
+        self.wake.get()
+    }
+
     fn turn(&self) {
         self.timer.wait_for_message(self.timeout.get());
         let end = Instant::now() + SLICE;
@@ -98,15 +104,26 @@ impl Pump {
         self.handled.get()
     }
 
-    pub(super) fn modal(&self, window: Hwnd, message: &Message) -> isize {
+    pub(super) fn modal<T>(&self, window: Hwnd, run: impl FnOnce() -> T) -> T {
         self.modal.set(self.modal.get() + 1);
         window.start_timer(MODAL_TIMER, MODAL_FRAME);
-        let result = window.default(message);
+        let result = run();
         self.modal.set(self.modal.get() - 1);
         if self.modal.get() == 0 {
             window.stop_timer(MODAL_TIMER);
         }
         result
+    }
+
+    pub(super) fn drag(&self, window: Hwnd, run: impl FnOnce() -> u32) -> u32 {
+        self.dragging.set(true);
+        let effect = self.modal(window, run);
+        self.dragging.set(false);
+        effect
+    }
+
+    pub(super) fn is_dragging(&self) -> bool {
+        self.dragging.get()
     }
 
     pub(super) fn is_modal(&self) -> bool {

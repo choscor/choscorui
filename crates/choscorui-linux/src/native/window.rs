@@ -1,9 +1,9 @@
 use super::transfer::{self, Payload};
 use super::types::{Error, Painter, ResizeEdge};
 use choscorui_core::{
-    CursorShape, DisplayList, DragFormat, DragItem, DragOperations, Image, Insets, PaintTiming,
-    Point, Rect, Size, TextInputState, WindowCommand, WindowEvent, WindowGeometry, WindowPaint,
-    WindowState, WindowStyle,
+    CursorShape, DisplayList, DragFormat, DragItem, DragOperations, DropTarget, Image, Insets,
+    PaintTiming, Point, Rect, Size, TextInputState, WindowCommand, WindowEvent, WindowGeometry,
+    WindowPaint, WindowState, WindowStyle,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -51,21 +51,6 @@ pub(crate) trait Surface {
     ) -> Result<(), Error>;
     fn simulate_pointer(&self, position: Point, button: Option<bool>) -> Result<(), Error>;
     fn simulate_key(&self, code: u32, pressed: bool) -> Result<(), Error>;
-}
-
-#[derive(Default)]
-pub(crate) struct DropTarget {
-    pub(crate) formats: Vec<DragFormat>,
-    pub(crate) operations: DragOperations,
-    pub(crate) regions: Option<Vec<Rect>>,
-}
-
-impl DropTarget {
-    pub(crate) fn covers(&self, position: Point) -> bool {
-        self.regions
-            .as_ref()
-            .is_none_or(|regions| regions.iter().any(|region| region.contains(position)))
-    }
 }
 
 pub(crate) struct WindowShared {
@@ -467,7 +452,7 @@ impl Window {
         if !formats.iter().all(transfer::supported) {
             return Err(Error::UnsupportedFormat);
         }
-        *self.shared.drop_target.borrow_mut() = super::window::DropTarget {
+        *self.shared.drop_target.borrow_mut() = DropTarget {
             formats: formats.to_vec(),
             operations,
             regions: None,

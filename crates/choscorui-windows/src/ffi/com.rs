@@ -1,3 +1,4 @@
+use super::macros::functions;
 use std::ffi::c_void;
 use std::fmt;
 use std::ptr::NonNull;
@@ -135,6 +136,23 @@ impl Drop for Unknown {
         // SAFETY: `self` owns one reference to the live object.
         unsafe { release(self.as_raw()) };
     }
+}
+
+functions! {
+    link "ole32" {
+        fn OleInitialize(pvReserved: *mut c_void) -> HResult;
+    }
+}
+
+pub(crate) fn enter() {
+    thread_local! {
+        static ENTERED: HResult = {
+            // SAFETY: the argument is always null. Each thread enters once and
+            // stays entered, because its objects can live until it ends.
+            unsafe { OleInitialize(std::ptr::null_mut()) }
+        };
+    }
+    ENTERED.with(|_| ());
 }
 
 pub(crate) trait Interface: Sized {

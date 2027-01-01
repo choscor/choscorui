@@ -1,5 +1,6 @@
 use crate::{
-    DragEvent, DragOperation, GestureEvent, KeyEvent, PointerDetails, PointerEvent, Rect, Size,
+    DragEvent, DragFormat, DragOperation, DragOperations, GestureEvent, KeyEvent, Point,
+    PointerDetails, PointerEvent, Rect, Size,
 };
 use std::ops::Range;
 
@@ -69,4 +70,19 @@ pub enum WindowEvent {
     Occluded(bool),
     Drag(DragEvent),
     DragEnded(DragOperation),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DropTarget {
+    pub formats: Vec<DragFormat>,
+    pub operations: DragOperations,
+    pub regions: Option<Vec<Rect>>,
+}
+
+impl DropTarget {
+    pub fn covers(&self, position: Point) -> bool {
+        self.regions
+            .as_ref()
+            .is_none_or(|regions| regions.iter().any(|region| region.contains(position)))
+    }
 }

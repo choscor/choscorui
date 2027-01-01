@@ -1,9 +1,11 @@
+use super::clipboard::path_units;
 use super::com::{Guid, HResult, Interface, Unknown, borrowed, created};
 use super::macros::{constants, functions, interfaces, structs};
 use super::system::wide;
 use super::text_source::{ScriptSink, TextSource};
 use std::ffi::c_void;
 use std::ops::Range;
+use std::path::Path;
 
 functions! {
     link "dwrite" {
@@ -78,6 +80,11 @@ interfaces! {
         3 => fn GetSystemFontCollection(
             fontCollection: *mut *mut c_void,
             checkForUpdates: i32,
+        ) -> HResult;
+        7 => fn CreateFontFileReference(
+            filePath: *const u16,
+            lastWriteTime: *const c_void,
+            fontFile: *mut *mut c_void,
         ) -> HResult;
         21 => fn CreateTextAnalyzer(textAnalyzer: *mut *mut c_void) -> HResult;
     }
@@ -202,6 +209,19 @@ interfaces! {
             glyphOffsets: *mut DWRITE_GLYPH_OFFSET,
         ) -> HResult;
     }
+    interface IDWriteFactory3: IDWriteFactory2 = "9a1b41c3-d3bb-466a-87fc-fe67556a3b65" {
+        36 => fn CreateFontSetBuilder(fontSetBuilder: *mut *mut c_void) -> HResult;
+        37 => fn CreateFontCollectionFromFontSet(
+            fontSet: *mut c_void,
+            fontCollection: *mut *mut c_void,
+        ) -> HResult;
+    }
+    interface IDWriteFontSetBuilder: Unknown = "2f642afe-9c68-4f40-b8be-457401afcb3d" {
+        6 => fn CreateFontSet(fontSet: *mut *mut c_void) -> HResult;
+    }
+    interface IDWriteFontSetBuilder1: IDWriteFontSetBuilder = "3ff7715f-3cdc-4dc6-9b72-ec5621dccafd" {
+        7 => fn AddFontFile(fontFile: *mut c_void) -> HResult;
+    }
     interface IDWriteColorGlyphRunEnumerator: Unknown = "d31fbe17-f157-41a2-8d24-cb779e0560e8" {
         3 => fn MoveNext(hasRun: *mut i32) -> HResult;
         4 => fn GetCurrentRun(colorGlyphRun: *mut *const DWRITE_COLOR_GLYPH_RUN) -> HResult;
@@ -276,6 +296,48 @@ impl Writer {
         };
         // SAFETY: a successful call stores a new font collection.
         unsafe { created(call) }.ok().map(Collection)
+    }
+
+    fn font_set_builder(
+        &self,
+        factory: &IDWriteFactory3,
+    ) -> Result<IDWriteFontSetBuilder1, HResult> {
+        // SAFETY: the result is valid storage.
+        let call = |builder: *mut *mut c_void| unsafe { factory.CreateFontSetBuilder(builder) };
+        // SAFETY: a successful call stores a new builder.
+        let builder: IDWriteFontSetBuilder = unsafe { created(call) }?;
+        builder.cast()
+    }
+
+    pub(crate) fn reads_font_files(&self) -> bool {
+        self.factory
+            .cast()
+            .and_then(|factory| self.font_set_builder(&factory))
+            .is_ok()
+    }
+
+    pub(crate) fn fonts_of_file(&self, path: &Path) -> Result<Collection, HResult> {
+        let factory: IDWriteFactory3 = self.factory.cast()?;
+        let builder = self.font_set_builder(&factory)?;
+        let path = path_units(path);
+        // SAFETY: the path ends with a zero, and no time means the current one.
+        let call = |file: *mut *mut c_void| unsafe {
+            factory.CreateFontFileReference(path.as_ptr(), std::ptr::null(), file)
+        };
+        // SAFETY: a successful call stores a new font file.
+        let file: Unknown = unsafe { created(call) }?;
+        // SAFETY: the file is live, and the builder keeps a reference.
+        unsafe { builder.AddFontFile(file.as_raw()) }.ok()?;
+        // SAFETY: the result is valid storage.
+        let call = |set: *mut *mut c_void| unsafe { builder.CreateFontSet(set) };
+        // SAFETY: a successful call stores a new font set.
+        let set: Unknown = unsafe { created(call) }?;
+        // SAFETY: the set is live, and the result is valid storage.
+        let call = |fonts: *mut *mut c_void| unsafe {
+            factory.CreateFontCollectionFromFontSet(set.as_raw(), fonts)
+        };
+        // SAFETY: a successful call stores a new font collection.
+        unsafe { created(call) }.map(Collection)
     }
 
     pub(crate) fn fallback_font(

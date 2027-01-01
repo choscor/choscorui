@@ -1,8 +1,11 @@
+mod clipboard;
+mod drag;
 mod ime;
 mod keyboard;
 mod paint;
 mod pointer;
 mod pump;
+mod transfer;
 mod types;
 mod window;
 
@@ -10,11 +13,13 @@ pub use choscorui_core::{
     ContextMenu, ImeEvent, MainMenu, Modifiers, PaintTiming, PostError, Poster, TextInputState,
     Timer, WindowEvent,
 };
+pub use clipboard::SystemClipboard;
 pub use types::{Error, Painter};
 pub use window::Window;
 
 use crate::ffi::window::callback_panics;
-use crate::ffi::{display, input};
+use crate::ffi::{com, display, input};
+use crate::imaging::image_codecs_support;
 use crate::paint::Renderer;
 use choscorui_core::{
     BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Point, Rect, Screen,
@@ -53,6 +58,7 @@ impl Application {
     pub fn new() -> Result<Self, Error> {
         static SCALES: OnceLock<()> = OnceLock::new();
         SCALES.get_or_init(display::use_monitor_scales);
+        com::enter();
         let pump = Pump::new()?;
         let waker = pump.waker();
         Ok(Self {
@@ -130,6 +136,10 @@ impl Application {
 
     pub fn beep(&self) {
         input::beep();
+    }
+
+    pub fn clipboard(&self) -> SystemClipboard {
+        SystemClipboard::new(self.pump.window())
     }
 
     pub fn is_active(&self) -> bool {
@@ -287,10 +297,13 @@ pub fn capabilities() -> BackendCapabilities {
             &mut capabilities.native_menus,
             &mut capabilities.context_menus,
             &mut capabilities.input_methods,
+            &mut capabilities.clipboard,
+            &mut capabilities.drag_and_drop,
         ] {
             *supported = Support::Supported;
         }
         capabilities.text_shaping = crate::text_shaping_support();
+        capabilities.image_codecs = image_codecs_support();
         capabilities.keyboard = KeyConvention::Pc;
         if painter == Painter::Hardware {
             capabilities.gpu_painting = Support::Supported;

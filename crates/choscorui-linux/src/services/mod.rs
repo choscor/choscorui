@@ -16,7 +16,6 @@ mod trash;
 mod urls;
 
 pub use appearance::SystemAppearance;
-pub use application::launch_events;
 pub use file_chooser::{FileChooserError, FileChooserRequest, FileDialogResponse, choose_files};
 pub use mimeapps::XdgDirs;
 pub use notifications::NotificationRoute;
@@ -29,7 +28,7 @@ use choscorui_core::{
     AccessibilityPreferences, AlertRequest, AppInfo, AppUsage, Awake, BackendCapabilities,
     ColorScheme, Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, FontFamily,
     KeepAwake, NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend,
-    ServiceError, StatusItemSpec, Support, SystemNotification,
+    ServiceError, StatusItemSpec, Support, SystemNotification, launch_events,
 };
 use notifications::Notifier;
 use power::SleepWatch;

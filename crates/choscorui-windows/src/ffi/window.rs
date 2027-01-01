@@ -38,6 +38,7 @@ functions! {
         fn DispatchMessageW(lpMsg: *const MSG) -> isize;
         fn EnableMenuItem(hMenu: *mut c_void, uIDEnableItem: u32, uEnable: u32) -> i32;
         fn EnableWindow(hWnd: *mut c_void, bEnable: i32) -> i32;
+        fn GetActiveWindow() -> *mut c_void;
         fn GetClientRect(hWnd: *mut c_void, lpRect: *mut RECT) -> i32;
         fn GetDpiForSystem() -> u32;
         fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
@@ -208,6 +209,7 @@ constants! {
     WM_CHAR: u32 = 0x0102;
     WM_CLOSE: u32 = 0x0010;
     WM_DPICHANGED: u32 = 0x02E0;
+    WM_DESTROY: u32 = 2;
     WM_ERASEBKGND: u32 = 0x0014;
     WM_GETMINMAXINFO: u32 = 0x0024;
     WM_IME_CHAR: u32 = 0x0286;
@@ -477,6 +479,12 @@ pub(crate) fn outer_rect(client: RECT, style: u32, extended: u32, dpi: u32) -> R
     // SAFETY: the rectangle is valid storage.
     unsafe { AdjustWindowRectExForDpi(&raw mut rect, style, 0, extended, dpi) };
     rect
+}
+
+pub(crate) fn active_window() -> Option<Hwnd> {
+    // SAFETY: the call has no conditions.
+    let window = unsafe { GetActiveWindow() };
+    (!window.is_null()).then(|| Hwnd::from_raw(window))
 }
 
 pub(crate) fn system_dpi() -> u32 {

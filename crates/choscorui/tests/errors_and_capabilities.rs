@@ -122,10 +122,16 @@ fn windows_session(capabilities: &choscorui::BackendCapabilities) {
         ("input_methods", capabilities.input_methods),
         ("text_shaping", capabilities.text_shaping),
         ("system_appearance", capabilities.system_appearance),
+        ("native_dialogs", capabilities.native_dialogs),
+        ("clipboard", capabilities.clipboard),
+        ("drag_and_drop", capabilities.drag_and_drop),
+        ("open_urls", capabilities.open_urls),
+        ("image_codecs", capabilities.image_codecs),
+        ("trash", capabilities.trash),
     ] {
         assert_eq!(support, Support::Supported, "{name}");
     }
-    assert_eq!(capabilities.clipboard, Support::Unsupported);
+    assert_eq!(capabilities.printing, Support::Unsupported);
 }
 
 fn linux_session(capabilities: &choscorui::BackendCapabilities) {

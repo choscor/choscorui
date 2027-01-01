@@ -3,8 +3,10 @@ use crate::ffi::system::{UntilExit, message_font, user_locale, wide};
 use choscorui_core::{FontSlant, LineMetrics, TextStyle};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 const FACE_CACHE_LIMIT: usize = 128;
 const CHAIN_CACHE_LIMIT: usize = 64;
@@ -16,11 +18,14 @@ struct FaceKey {
     variant: Variant,
 }
 
+static ADDED_COUNT: AtomicUsize = AtomicUsize::new(0);
+static ADDED_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static REGISTRY: Mutex<Option<HashMap<String, FaceKey>>> = Mutex::new(None);
 
 struct Library {
     writer: Writer,
     fonts: Collection,
+    added: RefCell<Vec<Option<Collection>>>,
     faces: RefCell<HashMap<FaceKey, Option<Rc<Face>>>>,
     names: RefCell<HashMap<String, Option<Rc<Face>>>>,
     chains: RefCell<HashMap<ChainKey, Rc<FontChain>>>,
@@ -31,7 +36,7 @@ thread_local! {
 }
 
 fn library() -> Option<Rc<Library>> {
-    LIBRARY.with(|library| {
+    let library = LIBRARY.with(|library| {
         library
             .get_or_init(|| {
                 let writer = Writer::new().ok()?;
@@ -39,6 +44,7 @@ fn library() -> Option<Rc<Library>> {
                 Some(UntilExit::new(Rc::new(Library {
                     writer,
                     fonts,
+                    added: RefCell::default(),
                     faces: RefCell::default(),
                     names: RefCell::default(),
                     chains: RefCell::default(),
@@ -47,7 +53,50 @@ fn library() -> Option<Rc<Library>> {
             .as_ref()
             .and_then(UntilExit::get)
             .cloned()
-    })
+    })?;
+    library.take_added_files();
+    Some(library)
+}
+
+fn added_files() -> MutexGuard<'static, Vec<PathBuf>> {
+    ADDED_FILES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+pub(crate) fn can_add_files() -> bool {
+    library().is_some_and(|library| library.writer.reads_font_files())
+}
+
+pub fn add_font_file(path: &Path) -> Vec<String> {
+    let (Some(library), Ok(path)) = (library(), std::path::absolute(path)) else {
+        return Vec::new();
+    };
+    let families = library
+        .writer
+        .fonts_of_file(&path)
+        .map(|fonts| fonts.families())
+        .unwrap_or_default();
+    if families.is_empty() {
+        return families;
+    }
+    let mut files = added_files();
+    if !files.contains(&path) {
+        files.push(path);
+        ADDED_COUNT.store(files.len(), Ordering::Release);
+    }
+    families
+}
+
+pub(crate) fn families() -> Vec<String> {
+    let Some(library) = library() else {
+        return Vec::new();
+    };
+    let mut families = library.fonts.families();
+    for fonts in library.added.borrow().iter().flatten() {
+        families.extend(fonts.families());
+    }
+    families
 }
 
 pub(crate) fn writer() -> Option<Writer> {
@@ -150,6 +199,29 @@ pub(crate) fn face_named(name: &str) -> Option<Rc<Face>> {
 }
 
 impl Library {
+    fn take_added_files(&self) {
+        let known = self.added.borrow().len();
+        if ADDED_COUNT.load(Ordering::Acquire) == known {
+            return;
+        }
+        let files = added_files()[known..].to_vec();
+        let fonts = files
+            .iter()
+            .map(|file| self.writer.fonts_of_file(file).ok());
+        self.added.borrow_mut().extend(fonts);
+        self.faces.borrow_mut().clear();
+        self.names.borrow_mut().clear();
+        self.chains.borrow_mut().clear();
+    }
+
+    fn font(&self, key: &FaceKey) -> Option<Font> {
+        let added = self.added.borrow();
+        let added = added.iter().rev().flatten();
+        added
+            .chain([&self.fonts])
+            .find_map(|fonts| fonts.font(&key.family, key.variant))
+    }
+
     fn face(&self, key: &FaceKey) -> Option<Rc<Face>> {
         if let Some(face) = self.faces.borrow().get(key) {
             return face.clone();
@@ -164,7 +236,7 @@ impl Library {
     }
 
     fn load(&self, key: &FaceKey) -> Option<Rc<Face>> {
-        let font = self.fonts.font(&key.family, key.variant)?;
+        let font = self.font(key)?;
         let face = font.face()?;
         let metrics = face.metrics();
         let unit = |value: f64| value / f64::from(metrics.designUnitsPerEm.max(1));

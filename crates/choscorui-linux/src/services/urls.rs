@@ -3,44 +3,12 @@ use super::mimeapps::{self, XdgDirs};
 use super::portal;
 use crate::dbus::{Connection, Value};
 use crate::native::file_uri;
+use choscorui_core::{file_uri_path, url_scheme};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub fn scheme(url: &str) -> Result<String, DesktopError> {
-    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(DesktopError::InvalidUrl);
-    }
-    let (scheme, rest) = url.split_once(':').ok_or(DesktopError::InvalidUrl)?;
-    let mut chars = scheme.chars();
-    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    if !valid || rest.is_empty() {
-        return Err(DesktopError::InvalidUrl);
-    }
-    Ok(scheme.to_ascii_lowercase())
-}
-
-pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !path.starts_with('/') {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut input = path.bytes();
-    while let Some(byte) = input.next() {
-        if byte == b'%' {
-            let high = input.next()?;
-            let low = input.next()?;
-            let text = [high, low];
-            let hex = std::str::from_utf8(&text).ok()?;
-            bytes.push(u8::from_str_radix(hex, 16).ok()?);
-        } else {
-            bytes.push(byte);
-        }
-    }
-    use std::os::unix::ffi::OsStringExt;
-    Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+pub(crate) fn scheme(url: &str) -> Result<String, DesktopError> {
+    url_scheme(url).ok_or(DesktopError::InvalidUrl)
 }
 
 fn handler_type(dirs: &XdgDirs, url: &str, scheme: &str) -> Option<String> {
@@ -149,39 +117,6 @@ fn spawn_xdg_open(url: &str) -> Result<(), DesktopError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn a_url_needs_a_scheme() {
-        assert_eq!(scheme("HTTPS://example.com").unwrap(), "https");
-        assert_eq!(scheme("mailto:a@example.com").unwrap(), "mailto");
-        assert_eq!(scheme("x-my.app+1:open").unwrap(), "x-my.app+1");
-        for bad in [
-            "",
-            "example.com",
-            "1http://x",
-            "http:",
-            "a b:c",
-            "ht tp://x",
-        ] {
-            assert_eq!(scheme(bad), Err(DesktopError::InvalidUrl), "{bad}");
-        }
-    }
-
-    #[test]
-    fn file_uris_decode_their_escapes() {
-        assert_eq!(
-            file_uri_path("file:///tmp/a%20b/%C3%BC%25.txt").as_deref(),
-            Some(Path::new("/tmp/a b/ü%.txt"))
-        );
-        assert_eq!(
-            file_uri_path("file://localhost/etc/hosts").as_deref(),
-            Some(Path::new("/etc/hosts"))
-        );
-        assert_eq!(file_uri_path("file://host/x"), None);
-        assert_eq!(file_uri_path("https://x/y"), None);
-        assert_eq!(file_uri_path("file:///bad%2"), None);
-    }
 
     #[test]
     fn the_handler_of_a_url_comes_from_the_scheme_type() {

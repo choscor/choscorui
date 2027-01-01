@@ -83,6 +83,7 @@ constants! {
     POINTER_FLAG_SECONDBUTTON: u32 = 0x20;
     POINTER_FLAG_CANCELED: u32 = 0x8000;
     TME_LEAVE: u32 = 2;
+    VK_LBUTTON: u32 = 0x01;
     VK_BACK: u32 = 0x08;
     VK_TAB: u32 = 0x09;
     VK_RETURN: u32 = 0x0D;
@@ -187,13 +188,27 @@ impl Cursor {
     }
 }
 
-struct Picture(*mut c_void);
+pub(super) struct Picture(*mut c_void);
+
+impl Picture {
+    pub(super) fn as_raw(&self) -> *mut c_void {
+        self.0
+    }
+
+    pub(super) fn into_raw(self) -> *mut c_void {
+        std::mem::ManuallyDrop::new(self).0
+    }
+}
 
 impl Drop for Picture {
     fn drop(&mut self) {
         // SAFETY: this value owns the bitmap.
         unsafe { DeleteObject(self.0) };
     }
+}
+
+pub(super) fn drag_bitmap(size: (u32, u32), bgra: &[u8]) -> Option<Picture> {
+    bitmap(size, 32, bgra)
 }
 
 fn bitmap((width, height): (u32, u32), depth: u32, bits: &[u8]) -> Option<Picture> {

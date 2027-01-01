@@ -1,6 +1,6 @@
 use super::mimeapps::{self, XdgDirs};
-use super::urls::file_uri_path;
 use crate::native::file_uri;
+use choscorui_core::file_uri_path;
 use std::fs;
 use std::io::{Error, ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
