@@ -112,6 +112,7 @@ fn dropped(dropped: Dropped) -> Event {
         event = match item {
             DragItem::Text(text) => event.with("text", Field::Text(text)),
             DragItem::Url(url) => event.with("url", Field::Text(url)),
+            DragItem::Html(html) => event.with("html", Field::Text(html)),
             DragItem::Image(bytes) => event.with("image", Field::Bytes(bytes)),
             DragItem::Files(files) => {
                 let files = files.iter().map(|file| file.display().to_string());
@@ -130,7 +131,13 @@ fn formats(value: &Value) -> Parsed<Vec<DragFormat>> {
             kind_of(value)
         ));
     };
-    let names = [("text", 0), ("files", 1), ("image", 2), ("url", 3)];
+    let names = [
+        ("text", 0),
+        ("files", 1),
+        ("image", 2),
+        ("url", 3),
+        ("html", 4),
+    ];
     let formats: Vec<DragFormat> = table
         .sequence_values::<Value>()
         .flatten()
@@ -139,7 +146,8 @@ fn formats(value: &Value) -> Parsed<Vec<DragFormat>> {
                 0 => DragFormat::Text,
                 1 => DragFormat::Files,
                 2 => DragFormat::Image,
-                _ => DragFormat::Url,
+                3 => DragFormat::Url,
+                _ => DragFormat::Html,
             })
         })
         .collect::<Parsed<_>>()?;

@@ -9,7 +9,9 @@ pub mod dialogs;
 #[cfg(test)]
 mod disabled;
 pub mod display;
+pub mod drawing;
 pub mod feedback;
+pub mod flows;
 pub mod form;
 pub mod inputs;
 pub mod motion;
@@ -24,6 +26,7 @@ pub mod reading;
 pub mod recipes;
 pub mod sections;
 pub mod selection;
+pub mod services;
 pub mod shell;
 pub mod statics;
 pub mod system;
@@ -33,7 +36,7 @@ mod variants;
 pub mod window;
 
 pub fn find(id: &str) -> Option<Build> {
-    let groups: [fn(&str) -> Option<Build>; 25] = [
+    let groups: [fn(&str) -> Option<Build>; 28] = [
         chat::page,
         chrome::page,
         containers::page,
@@ -41,7 +44,9 @@ pub fn find(id: &str) -> Option<Build> {
         datetime::page,
         dialogs::page,
         display::page,
+        drawing::page,
         feedback::page,
+        flows::page,
         form::page,
         inputs::page,
         motion::page,
@@ -55,6 +60,7 @@ pub fn find(id: &str) -> Option<Build> {
         recipes::page,
         sections::page,
         selection::page,
+        services::page,
         shell::page,
         statics::page,
         system::page,
