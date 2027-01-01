@@ -149,3 +149,17 @@ fn only_the_named_documents_are_allowed() {
         assert!(!is_allowed(path), "{path}");
     }
 }
+
+#[test]
+fn luau_comments_are_found_outside_strings() {
+    let source = concat!(
+        "local a = \"-- text\" .. '--' .. `-- {a}`\n",
+        "local b = [[\n-- long text ]]\n",
+        "local c = [==[ ]] -- ]==]\n",
+        "local d = list[1] - -2 -- trailing\n",
+        "--[[ block\nblock ]] local e = 1\n",
+        "--!strict\n",
+        "return a --[=[ inline ]=]\n",
+    );
+    assert_eq!(lines("ui.luau", source), [5, 6, 8, 9]);
+}
