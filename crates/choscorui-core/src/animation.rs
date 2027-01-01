@@ -11,19 +11,14 @@ pub struct AnimationId(u64);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Easing {
     Linear,
-    /// Smoothstep ease in and out.
     EaseInOut,
-    /// Accelerates from rest: [`CubicBezier::IN`].
     In,
-    /// Decelerates to rest: [`CubicBezier::OUT`].
     Out,
-    /// The standard transition curve: [`CubicBezier::STANDARD`].
     Standard,
     CubicBezier(CubicBezier),
 }
 
 impl Easing {
-    /// Eased progress for linear `progress` in `0..=1`.
     pub fn apply(self, progress: f64) -> f64 {
         let progress = progress.clamp(0.0, 1.0);
         match self {
@@ -37,7 +32,6 @@ impl Easing {
     }
 }
 
-/// A CSS `cubic-bezier(x1, y1, x2, y2)` timing curve from (0, 0) to (1, 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CubicBezier {
     pub x1: f64,
@@ -47,7 +41,6 @@ pub struct CubicBezier {
 }
 
 impl CubicBezier {
-    /// The default transition curve, `(0.4, 0, 0.2, 1)`.
     pub const STANDARD: Self = Self::new(0.4, 0.0, 0.2, 1.0);
     pub const IN: Self = Self::new(0.4, 0.0, 1.0, 1.0);
     pub const OUT: Self = Self::new(0.0, 0.0, 0.2, 1.0);
@@ -56,7 +49,6 @@ impl CubicBezier {
         Self { x1, y1, x2, y2 }
     }
 
-    /// Finite control points with both x values in `0..=1`.
     pub fn is_valid(self) -> bool {
         (0.0..=1.0).contains(&self.x1)
             && (0.0..=1.0).contains(&self.x2)
@@ -64,7 +56,6 @@ impl CubicBezier {
             && self.y2.is_finite()
     }
 
-    /// The curve's y at horizontal position `x` in `0..=1`.
     pub fn solve(self, x: f64) -> f64 {
         if !self.is_valid() {
             return x;
@@ -77,7 +68,6 @@ impl CubicBezier {
             let u = 1.0 - t;
             3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
         };
-        // Bisection on the monotonic x(t); 40 halvings reach f64 noise.
         let (mut low, mut high) = (0.0, 1.0);
         for _ in 0..40 {
             let mid = (low + high) / 2.0;
@@ -156,8 +146,6 @@ struct ActiveAnimation {
     easing: Easing,
 }
 
-/// Deterministic animation state. The caller supplies absolute monotonic time
-/// and schedules another OS frame only while `needs_frame()` is true.
 pub struct AnimationClock {
     now: Duration,
     next_id: u64,
@@ -183,7 +171,6 @@ impl AnimationClock {
         !self.active.is_empty()
     }
 
-    /// Stops the animation for one node/property channel, if present.
     pub fn cancel(&mut self, node: NodeId, key: AnimationKey) -> bool {
         self.active.remove(&(node, key)).is_some()
     }

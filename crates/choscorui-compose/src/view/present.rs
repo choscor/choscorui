@@ -1,11 +1,3 @@
-//! Presentation: dialogs, sheets, popovers, menus, and hover cards. A
-//! presented view mounts above the window content in a layer. In a modal
-//! layer, focus moves into it and stays there; Escape or a press on the
-//! scrim closes it; closing returns focus to where it was. A layer that
-//! is not modal takes no input and no focus, as a hover card. The layer
-//! animates in and out as [`Motion`] describes, and unmounts when its
-//! close motion ends.
-
 use super::host::{Cx, Inner, ScopeId};
 use super::layout::{Alignment, HorizontalAlignment, VerticalAlignment, parent_tokens};
 use super::modifier::Styled;
@@ -27,33 +19,23 @@ use choscorui_core::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// Where a presented view sits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Placement {
-    /// Centered over the window.
     Center,
-    /// Along an edge of the window.
     Edge(SheetSide),
-    /// Next to the view that presents it.
     Anchored,
 }
 
-/// How a presented view looks and sits.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Presentation {
     pub kind: ControlKind,
     pub variant: Variant,
     pub placement: Placement,
-    /// Whether the panel paints the surface of its kind's root slot. A
-    /// menu paints its own panel.
     pub surface: bool,
-    /// Whether the layer keeps focus and input inside. A layer that is
-    /// not modal lets the pointer through and takes no focus.
     pub modal: bool,
 }
 
 impl Presentation {
-    /// The motion of the panel.
     fn movement(self) -> Movement {
         match self.placement {
             Placement::Center => Movement::Zoom,
@@ -67,18 +49,13 @@ impl Presentation {
     }
 }
 
-/// What an anchored panel sits next to.
 #[derive(Clone, Debug)]
 pub(crate) enum Anchor {
-    /// A node: the panel sits below it, or above it when it does not fit.
     Node(NodeId),
-    /// A point in the window, such as the pointer of a secondary click:
-    /// the panel's top-start corner sits at the point.
     Point(Rc<Cell<Point>>),
 }
 
 impl Anchor {
-    /// Whether the anchor is still in `tree`.
     pub(crate) fn exists(&self, tree: &choscorui_core::Tree) -> bool {
         match self {
             Self::Node(node) => tree.contains(*node),
@@ -87,8 +64,6 @@ impl Anchor {
     }
 }
 
-/// An open layer: its scope, the node that had focus before, the layer
-/// node, and its motion.
 struct Open {
     scope: ScopeId,
     returns: Option<NodeId>,
@@ -96,16 +71,10 @@ struct Open {
     motion: Rc<Motion>,
 }
 
-/// The distance between a popover and the view that presents it.
 const ANCHOR_GAP: f64 = 4.0;
 
-/// The share of a drawer's size that a drag must pass to dismiss it.
 const DRAG_DISMISS: f64 = 0.25;
 
-/// The modal layer: it paints the scrim, keeps focus and input inside,
-/// and reports Escape and presses outside the panel as `Dismissed`.
-/// While it closes, presses go through it to the window content, and it
-/// reports `OpenChanged(false)` when the close motion ends.
 struct ModalLayer {
     query: StyleQuery,
     scrim: bool,
@@ -171,8 +140,6 @@ impl CustomControl for ModalLayer {
         self.motion.closes_at()
     }
 
-    /// `Dismiss` closes the open layer. The view host sends it for Escape
-    /// and Command-period that no control or shortcut used.
     fn semantics(&self) -> SemanticNode {
         let mut node = node(SemanticRole::Group, String::new());
         if self.motion.is_open() {
@@ -199,7 +166,6 @@ impl CustomControl for ModalLayer {
     }
 }
 
-/// A semantic node of `role` named `name`, with nothing else.
 fn node(role: SemanticRole, name: String) -> SemanticNode {
     SemanticNode {
         role,
@@ -213,31 +179,23 @@ fn node(role: SemanticRole, name: String) -> SemanticNode {
     }
 }
 
-/// The panel of a presented view: it paints the surface of its control
-/// kind's root slot around the content. A drawer panel follows a pointer
-/// drag toward its edge, and a drag past a quarter of its size dismisses
-/// it.
 struct Panel {
     query: StyleQuery,
     bounds: Rc<Cell<Rect>>,
     role: SemanticRole,
     surface: bool,
-    /// The accessible name, from the presentation's title.
     name: Rc<RefCell<String>>,
     motion: Rc<Motion>,
     draggable: bool,
-    /// Where the current drag started.
     drag: Option<Point>,
 }
 
 impl Panel {
-    /// How far a drag from `start` to `position` moves toward the edge.
     fn offset(&self, start: Point, position: Point) -> f64 {
         let (ux, uy) = self.motion.outward().unwrap_or((0.0, 1.0));
         ((position.x - start.x) * ux + (position.y - start.y) * uy).max(0.0)
     }
 
-    /// The panel's size along its dismiss direction.
     fn extent(&self) -> f64 {
         let bounds = self.bounds.get();
         match self.motion.outward() {
@@ -283,7 +241,6 @@ impl CustomControl for Panel {
                 self.drag = None;
                 cx.capture_pointer(false);
                 if self.offset(start, position) > self.extent() * DRAG_DISMISS {
-                    // The close motion goes on from where the drag ended.
                     cx.emit(ControlMessage::Dismissed);
                 } else {
                     self.motion.set_drag(0.0);
@@ -311,7 +268,6 @@ impl CustomControl for Panel {
     }
 }
 
-/// The alignment of the panel in the modal layer.
 fn alignment(placement: Placement) -> Alignment {
     match placement {
         Placement::Center => Alignment::CENTER,
@@ -331,9 +287,6 @@ fn alignment(placement: Placement) -> Alignment {
     }
 }
 
-/// Mounts the layer with `content` in the root's fragment. The panel
-/// records its bounds in `panel_bounds`. Returns the layer node, the
-/// panel node, and the motion of both.
 fn mount_layer(
     cx: &mut Cx,
     (presentation, title): (Presentation, Option<Live<TextContent>>),
@@ -372,7 +325,6 @@ fn mount_layer(
     } else {
         (style.padding.inline_start, style.padding.inline_end)
     };
-    // A panel without a surface adds no space around its content.
     let padding = if presentation.surface {
         Insets {
             left,
@@ -446,7 +398,6 @@ fn mount_layer(
     let env = inside.env.clone();
     inside.within(panel, env).mount(content);
     if !presentation.modal {
-        // The pointer goes through the layer, and Tab skips its content.
         if let Err(error) = cx.inner.tree.set_hit_testable(layer, false) {
             cx.inner.report(super::host::ViewError::Tree(error));
         }
@@ -455,8 +406,6 @@ fn mount_layer(
     (layer, panel, motion)
 }
 
-/// Keeps an anchored panel next to its anchor after layout, inside the
-/// window: below the anchor when it fits, otherwise above it.
 pub(crate) fn place_anchored(inner: &mut Inner, layer: NodeId, anchor: &Anchor) -> bool {
     let (target, gap) = match anchor {
         Anchor::Node(node) => (inner.tree.bounds(*node), ANCHOR_GAP),
@@ -509,8 +458,6 @@ pub(crate) fn place_anchored(inner: &mut Inner, layer: NodeId, anchor: &Anchor) 
     true
 }
 
-/// Adds a presentation of `content` to a view, shown while `presented`
-/// is true. `title` names the panel for assistive technology.
 pub(crate) fn present<V: View, C: View>(
     view: Styled<V>,
     presented: Binding<bool>,
@@ -529,17 +476,13 @@ pub(crate) fn present<V: View, C: View>(
     })
 }
 
-/// Makes the content of a presentation each time it opens.
 pub(crate) type Content = Rc<dyn Fn() -> AnyView>;
 
-/// Removes the nodes of `fragment`: an open or a closing layer.
 fn clear(inner: &mut Inner, fragment: super::fragment::FragmentId) {
     let nodes = inner.fragments.clear(fragment);
     inner.remove_nodes(&nodes);
 }
 
-/// Takes `layer` out of hit testing, focus traversal, and the semantic
-/// tree while its close motion runs.
 fn retire(inner: &mut Inner, layer: NodeId) {
     inner.data(layer).access.hidden = true;
     if let Err(error) = inner.tree.set_hit_testable(layer, false) {
@@ -548,7 +491,6 @@ fn retire(inner: &mut Inner, layer: NodeId) {
     unfocus(inner, layer);
 }
 
-/// Takes `layer` and its subtree out of focus traversal.
 fn unfocus(inner: &mut Inner, layer: NodeId) {
     let mut stack = vec![layer];
     while let Some(node) = stack.pop() {
@@ -562,11 +504,6 @@ fn unfocus(inner: &mut Inner, layer: NodeId) {
     }
 }
 
-/// Shows `content` in a layer above the window while `presented` is
-/// true. An anchored layer sits next to `anchor`. Focus moves into a
-/// modal layer when it opens and returns when it closes. The panel
-/// records its bounds in `panel_bounds`. The closed layer stays, without
-/// input or semantics, until its close motion ends.
 pub(crate) fn mount_presentation(
     cx: &mut Cx,
     anchor: Anchor,
@@ -580,7 +517,6 @@ pub(crate) fn mount_presentation(
     let owner = cx.scope;
     let env = cx.env.clone();
     let open: Rc<RefCell<Option<Open>>> = Rc::default();
-    // A layer goes with the view that presents it.
     cx.inner
         .on_dispose(owner, Box::new(move |inner| clear(inner, fragment)));
     cx.react(move |inner| {
@@ -589,7 +525,6 @@ pub(crate) fn mount_presentation(
             let current = open.borrow_mut().take();
             match (wanted, current) {
                 (true, None) => {
-                    // A layer that still closes goes at once.
                     clear(inner, fragment);
                     let returns = inner.tree.focus().filter(|_| presentation.modal);
                     let scope = inner.child_scope(owner);

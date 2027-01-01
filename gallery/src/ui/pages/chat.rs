@@ -1,6 +1,3 @@
-//! Chat components: messages, attachments, markers, the message
-//! scroller, and questionnaires.
-
 use crate::ui::page::{Build, PageCx, column, person, portrait, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -13,17 +10,14 @@ use choscorui::controls::{
 };
 use choscorui::core::{Icon, Space};
 
-/// The translation of `key`, for strings that controls keep.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
 
-/// The width of a message.
 fn wide() -> Frame {
     Frame::new().width(480.0)
 }
 
-/// The avatar of the reader's own messages.
 fn own_avatar(env: &Env) -> Avatar {
     Avatar::new(text(env, "message.you"), text(env, "message.you_initials"))
 }
@@ -87,7 +81,6 @@ pub fn message(_: &PageCx) -> AnyView {
     ))
 }
 
-/// A file attachment whose control `change` adjusts in `env`.
 fn attachment_view(
     name: &'static str,
     change: impl Fn(&Env, controls::Attachment) -> controls::Attachment + 'static,
@@ -95,7 +88,6 @@ fn attachment_view(
     view::Attachment::new(name).with_env(move |attachment, env| change(env, attachment))
 }
 
-/// The label of the button that removes the attachment `name`.
 fn remove(env: &Env, name: &str) -> String {
     env.text("attachment.remove", &[("name", name)])
 }
@@ -171,8 +163,6 @@ pub fn attachment(_: &PageCx) -> AnyView {
     ))
 }
 
-/// An attachment in each size, with an image or an icon as its media,
-/// in a row or in a column for `vertical`.
 fn attachment_sizes(image: bool, vertical: bool) -> impl View {
     HStack::new(
         [ControlSize::Default, ControlSize::Sm, ControlSize::Xs]
@@ -220,7 +210,6 @@ pub fn marker(_: &PageCx) -> AnyView {
     ))
 }
 
-/// 500 messages, every third one a reply.
 fn conversation(env: &Env) -> Vec<Message> {
     let you = text(env, "message.you");
     let ana = person(env, "ana");
@@ -258,7 +247,6 @@ pub fn message_scroller(_: &PageCx) -> AnyView {
     ))
 }
 
-/// The labels of the questionnaire buttons in `env`.
 fn questionnaire_labels(env: &Env) -> QuestionnaireLabels {
     QuestionnaireLabels {
         previous: text(env, "questionnaire.previous"),
@@ -269,7 +257,6 @@ fn questionnaire_labels(env: &Env) -> QuestionnaireLabels {
     }
 }
 
-/// The questions of the questionnaire in `env`.
 fn questions(env: &Env) -> Vec<Question> {
     let text = |key: &str| text(env, key);
     let options = |keys: &[&str]| -> Vec<String> { keys.iter().copied().map(text).collect() };
@@ -295,7 +282,6 @@ fn questions(env: &Env) -> Vec<Question> {
     ]
 }
 
-/// A questionnaire of three questions.
 struct QuestionnairePage;
 
 impl View for QuestionnairePage {
@@ -333,7 +319,6 @@ pub fn questionnaire(_: &PageCx) -> AnyView {
     QuestionnairePage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "message" => message,

@@ -1,6 +1,3 @@
-//! A data table over an item model: a filter, column visibility, sorting,
-//! row selection, and pagination.
-
 mod layout;
 
 use crate::CommandId;
@@ -22,14 +19,12 @@ use choscorui_core::{
 use layout::Geometry;
 use std::collections::HashMap;
 
-/// A column of the grid: the selection checkboxes or a model column.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Column {
     Check,
     Data(usize),
 }
 
-/// A tab stop inside the table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Stop {
     Filter,
@@ -39,15 +34,12 @@ enum Stop {
     Next,
 }
 
-/// The focused grid cell: a row on the page, or `None` for the header,
-/// and an index into the visible columns.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Cell {
     row: Option<usize>,
     column: usize,
 }
 
-/// The part under the pointer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Part {
     Columns,
@@ -58,29 +50,13 @@ enum Part {
     Next,
 }
 
-/// Formats the selection status from the selected and the filtered row
-/// counts.
 pub type StatusText = Box<dyn Fn(usize, usize) -> String>;
 
-/// A data table. It reads rows from an item model through a sort and
-/// filter proxy, and keeps a keyed selection.
-///
-/// - A header click, or Enter or Space on a header cell, sorts by that
-///   column: ascending, descending, then source order.
-/// - The first column holds checkboxes. A row checkbox toggles the row,
-///   and the header checkbox toggles every row on the page. Each change
-///   emits `Changed(Indices(source rows))`.
-/// - The grid is one tab stop. Arrow keys move between cells, and Home
-///   and End go to the first and the last column.
-/// - The optional filter input, the column menu, and the Previous and
-///   Next buttons are tab stops of their own.
 pub struct DataTable {
     name: String,
     model: Box<dyn ItemModel>,
     proxy: SortFilterProxy,
-    /// The filtered rows in display order.
     order: Vec<ItemKey>,
-    /// The index in `order` of each filtered row.
     index_of: HashMap<ItemKey, usize>,
     selection: Selection,
     hidden: Vec<bool>,
@@ -96,7 +72,6 @@ pub struct DataTable {
     cell: Cell,
     pressed: Option<Part>,
     hovered: Option<Part>,
-    /// The selected rows that the filter shows.
     shown_selected: usize,
     geometry: Geometry,
     enabled: bool,
@@ -104,7 +79,6 @@ pub struct DataTable {
 }
 
 impl DataTable {
-    /// A table of `model`. `previous` and `next` label the page buttons.
     pub fn new(
         name: impl Into<String>,
         model: Box<dyn ItemModel>,
@@ -141,8 +115,6 @@ impl DataTable {
         table
     }
 
-    /// Adds a filter input with `placeholder` that matches `column`, or
-    /// every column when `None`.
     #[must_use]
     pub fn with_filter(mut self, placeholder: impl Into<String>, column: Option<usize>) -> Self {
         let field = TextField::new(self.name.clone(), "").with_placeholder(placeholder);
@@ -150,7 +122,6 @@ impl DataTable {
         self
     }
 
-    /// Adds a menu button with `label` that shows and hides columns.
     #[must_use]
     pub fn with_column_menu(mut self, label: impl Into<String>) -> Self {
         self.columns_label = Some(label.into());
@@ -167,30 +138,24 @@ impl DataTable {
         self
     }
 
-    /// Sets the text that shows when no row matches the filter.
     #[must_use]
     pub fn with_empty(mut self, text: impl Into<String>) -> Self {
         self.empty = text.into();
         self
     }
 
-    /// Shows a status line under the table, such as "2 of 5 rows
-    /// selected.", formatted from the count of selected rows that the
-    /// filter shows and the count of filtered rows.
     #[must_use]
     pub fn with_status(mut self, status: impl Fn(usize, usize) -> String + 'static) -> Self {
         self.status = Some(Box::new(status));
         self
     }
 
-    /// Shows `rows` rows per page, at least one.
     #[must_use]
     pub fn with_page_size(mut self, rows: usize) -> Self {
         self.page_size = rows.max(1);
         self
     }
 
-    /// Hides `column` until the column menu shows it again.
     #[must_use]
     pub fn with_hidden(mut self, column: usize) -> Self {
         if let Some(hidden) = self.hidden.get_mut(column) {
@@ -200,7 +165,6 @@ impl DataTable {
         self
     }
 
-    /// The source rows of the selected items, in source order.
     pub fn selected_rows(&self) -> Vec<usize> {
         let mut rows: Vec<usize> = self
             .selection
@@ -211,7 +175,6 @@ impl DataTable {
         rows
     }
 
-    /// The sort column and order.
     pub fn sort(&self) -> Option<(usize, SortOrder)> {
         self.proxy.sort()
     }
@@ -227,7 +190,6 @@ impl DataTable {
     }
 
     fn sync_menu(&mut self, column: usize) {
-        // The last visible data column cannot hide.
         let last =
             !self.hidden[column] && self.hidden.iter().filter(|hidden| !**hidden).count() == 1;
         let state = CommandState {
@@ -237,8 +199,6 @@ impl DataTable {
         let _ = self.menu.set_command(CommandId(column as u64), state);
     }
 
-    /// Hides or shows `column`. The last visible data column stays, and
-    /// hiding the sort column clears the sort.
     fn toggle_column(&mut self, column: usize) -> bool {
         let Some(hidden) = self.hidden.get(column).copied() else {
             return false;
@@ -264,8 +224,6 @@ impl DataTable {
         true
     }
 
-    /// Counts the selected rows that the filter shows. The work is the
-    /// selection size, not the filtered rows.
     fn count_selected(&mut self) {
         self.shown_selected = self
             .selection
@@ -274,7 +232,6 @@ impl DataTable {
             .count();
     }
 
-    /// Rebuilds the display order from the proxy.
     fn sync(&mut self) {
         self.proxy.sync(self.model.as_ref());
         let view = self.proxy.view(self.model.as_ref());
@@ -295,7 +252,6 @@ impl DataTable {
         self.order.len().saturating_sub(1) / self.page_size
     }
 
-    /// The rows on the current page.
     fn page_keys(&self) -> &[ItemKey] {
         let start = (self.page * self.page_size).min(self.order.len());
         let end = (start + self.page_size).min(self.order.len());
@@ -330,7 +286,6 @@ impl DataTable {
         stops
     }
 
-    /// Whether every row on the page is selected, some are, or none.
     fn page_check(&self) -> Option<bool> {
         let keys = self.page_keys();
         let selected = keys
@@ -352,8 +307,6 @@ impl DataTable {
         cx.request_semantics();
     }
 
-    /// Toggles `key`, a row that the filter shows, and moves the anchor
-    /// to it.
     fn toggle_key(&mut self, key: ItemKey) {
         let index_of = &self.index_of;
         self.selection.apply_indexed(
@@ -370,8 +323,6 @@ impl DataTable {
         }
     }
 
-    /// Adds the filtered rows `range` to the selection. The work is the
-    /// rows of the range, not every filtered row.
     fn select_range(&mut self, range: std::ops::RangeInclusive<usize>) {
         let keys = &self.order[range];
         let added = keys
@@ -382,8 +333,6 @@ impl DataTable {
         self.shown_selected += added;
     }
 
-    /// Toggles `row` of the page. With `extend`, it adds every row from
-    /// the last toggled row to `row` and keeps the other selected rows.
     fn toggle_row(&mut self, cx: &mut ControlContext<'_>, row: usize, extend: bool) {
         let Some(key) = self.page_keys().get(row).copied() else {
             return;
@@ -402,7 +351,6 @@ impl DataTable {
         self.emit_selection(cx);
     }
 
-    /// Selects every row that the filter shows, on every page.
     fn select_all_rows(&mut self, cx: &mut ControlContext<'_>) {
         if self.selection.select_all(&self.order) {
             self.shown_selected = self.order.len();
@@ -426,8 +374,6 @@ impl DataTable {
         self.emit_selection(cx);
     }
 
-    /// Sorts by `column`: ascending, descending, then source order. A
-    /// sort change shows the first page.
     fn cycle_sort(&mut self, cx: &mut ControlContext<'_>, column: usize) {
         let next = match self.proxy.sort() {
             Some((current, SortOrder::Ascending)) if current == column => {
@@ -444,7 +390,6 @@ impl DataTable {
         cx.request_semantics();
     }
 
-    /// Shows `page` and keeps the focused cell and stop on it.
     fn show_page(&mut self, page: usize) {
         self.page = page;
         let rows = self.page_keys().len();
@@ -453,7 +398,6 @@ impl DataTable {
         {
             self.cell.row = rows.checked_sub(1);
         }
-        // A button that no longer applies hands focus to the grid.
         if !self.stops().contains(&self.focus) {
             self.focus = Stop::Grid;
         }
@@ -491,11 +435,9 @@ impl DataTable {
         }
     }
 
-    /// Opens the column menu below its button at `time`.
     fn show_menu(&mut self, time: f64, keyboard: bool) {
         let button = self.geometry.columns;
         let width = self.menu_width();
-        // The menu's end edge lines up with the button's end edge.
         let x = if self.rtl {
             button.origin.x
         } else {
@@ -546,16 +488,12 @@ impl DataTable {
         cx.request_paint();
     }
 
-    /// Closes the open menu without a choice, and reports `Dismissed`. The
-    /// reply is `Stop` when the menu closed.
     fn dismiss_menu(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let open = self.menu.is_open();
         self.close_menu(cx);
         hosted::dismissed(cx, open)
     }
 
-    /// Routes `event` to the open column menu. `None` when the menu does
-    /// not take it.
     fn menu_event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -572,7 +510,6 @@ impl DataTable {
             ControlEvent::Pointer(pointer) => {
                 let released = matches!(pointer, PointerEvent::Up { .. });
                 let Some(response) = self.menu.pointer(pointer.position(), released) else {
-                    // A press on the table outside the menu only closes it.
                     return matches!(pointer, PointerEvent::Down { .. })
                         .then(|| self.dismiss_menu(cx));
                 };
@@ -598,7 +535,6 @@ impl DataTable {
         }
     }
 
-    /// Routes `event` to the filter input while it has focus.
     fn filter_event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -628,8 +564,6 @@ impl DataTable {
         (reply == EventReply::Stop).then_some(EventReply::Stop)
     }
 
-    /// Applies the filter text when it changed. Returns true when it
-    /// changed.
     fn apply_filter(&mut self) -> bool {
         let Some((editor, column)) = &self.filter else {
             return false;
@@ -791,7 +725,6 @@ impl DataTable {
                 self.open_menu(cx, true);
                 EventReply::Stop
             }
-            // Page Up and Page Down turn the pages and keep the cell.
             Key::PageUp | Key::PageDown if self.focus == Stop::Grid => {
                 let page = if key == Key::PageUp {
                     self.page.saturating_sub(1)
@@ -810,13 +743,6 @@ impl DataTable {
         }
     }
 
-    /// What the focused part says, for semantics.
-    /// The filter field, the columns button with its open menu, a `Row`
-    /// part for the header and for each row on the page, and the page
-    /// buttons. A header row has a `ColumnHeader` part for each data
-    /// column, with the sort order as the description. A row is selected
-    /// with the selection, and has a `Checkbox` part and a `Cell` part for
-    /// each data column. The focused stop or cell is the focused part.
     fn table_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let g = &self.geometry;
         let focus = |parts: &mut SemanticParts, focused: bool| {
@@ -864,7 +790,6 @@ impl DataTable {
         for (index, column) in columns.iter().enumerate() {
             let rect = self.cell_rect(index, g.header);
             let Column::Data(column) = *column else {
-                // The header check box selects every row.
                 let role = SemanticRole::Checkbox;
                 let part = hosted::pressable(parts, header, role, &self.name, rect, true);
                 let all = !self.order.is_empty() && self.shown_selected == self.order.len();
@@ -905,7 +830,6 @@ impl DataTable {
                 let rect = self.cell_rect(index, *rect);
                 let part = match column {
                     Column::Check => {
-                        // The check box takes the name of the row.
                         let name = cells.first().map_or("", String::as_str);
                         let role = SemanticRole::Checkbox;
                         let part = hosted::pressable(parts, parent, role, name, rect, true);
@@ -977,8 +901,6 @@ impl CustomControl for DataTable {
                 EventReply::Continue
             }
             ControlEvent::FocusChanged(true) => {
-                // A press keeps the inner focus; the press itself moves it
-                // to the part under the pointer.
                 if cx.input_modality() == InputModality::Keyboard {
                     let stops = self.stops();
                     self.focus = if cx.modifiers().shift {
@@ -1095,8 +1017,6 @@ impl CustomControl for DataTable {
         }
     }
 
-    /// Takes `Indices`, the selected source rows, or `Text` for the
-    /// filter input. Rejects a row past the model.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         match value {
             ControlValue::Indices(rows) => {
@@ -1122,7 +1042,6 @@ impl CustomControl for DataTable {
         }
     }
 
-    /// Opens or closes the column menu.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if self.columns_label.is_none() || (open && !self.enabled) {
             return false;

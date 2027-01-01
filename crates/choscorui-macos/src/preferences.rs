@@ -1,5 +1,3 @@
-//! System appearance and accessibility display preferences.
-
 use super::{Error, Pool};
 use crate::ffi::appkit::{
     APPEARANCE_NAME, EFFECTIVE_APPEARANCE, SHARED_APPLICATION, SHARED_WORKSPACE,
@@ -8,11 +6,6 @@ use crate::ffi::appkit::{
 use crate::ffi::foundation::string;
 use choscorui_core::AccessibilityPreferences;
 
-/// Reads Reduce Motion and Increase Contrast from System Settings
-/// (`NSWorkspace` accessibility display options). AppKit has no global text
-/// size, so `text_scale` stays 1.0; applications offer their own setting.
-/// Re-read after `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`
-/// or when the window regains focus.
 pub fn system_accessibility_preferences() -> Result<AccessibilityPreferences, Error> {
     let _pool = Pool::new()?;
     let workspace = SHARED_WORKSPACE
@@ -25,8 +18,6 @@ pub fn system_accessibility_preferences() -> Result<AccessibilityPreferences, Er
     })
 }
 
-/// True when the application's effective appearance is a dark variant
-/// (Dark Aqua or its high-contrast form).
 pub fn system_prefers_dark() -> Result<bool, Error> {
     let _pool = Pool::new()?;
     let app = SHARED_APPLICATION

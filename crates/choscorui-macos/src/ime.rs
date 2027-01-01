@@ -28,8 +28,6 @@ pub struct TextInputState {
     pub selected_utf16: Range<usize>,
     pub marked_utf16: Option<Range<usize>>,
     pub caret: Rect,
-    /// The focused control takes every key, before the key equivalents
-    /// of the menus, for example while it records a shortcut.
     pub captures_keys: bool,
 }
 
@@ -40,7 +38,6 @@ pub(super) fn ime_states() -> &'static Mutex<HashMap<usize, ImeHandle>> {
     IME_STATES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The window, event queue, and text input state of `view`.
 fn view_window_state(view: &Obj<NSView>) -> Option<(&Obj<NSWindow>, WindowQueue, ImeHandle)> {
     let window = VIEW_WINDOW.send(view, ())?;
     let queue = window_queues()
@@ -52,7 +49,6 @@ fn view_window_state(view: &Obj<NSView>) -> Option<(&Obj<NSWindow>, WindowQueue,
     Some((window, queue, ime))
 }
 
-/// The text of an `NSString` or `NSAttributedString` argument.
 fn input_string(value: &Obj<NSObject>) -> Option<String> {
     if let Some(text) = value.downcast::<NSString>() {
         return string(text);
@@ -66,7 +62,6 @@ fn optional_range(range: NSRange) -> Option<Range<usize>> {
         .then_some(range.location..range.location.saturating_add(range.length))
 }
 
-/// The range of `range`, or [`NSRange::NONE`] without one.
 fn native_range(range: Option<Range<usize>>) -> NSRange {
     range.map_or(NSRange::NONE, |range| NSRange {
         location: range.start,
@@ -74,8 +69,6 @@ fn native_range(range: Option<Range<usize>>) -> NSRange {
     })
 }
 
-/// Sends a key equivalent to the focused control as a key event while
-/// the control captures keys, so no menu item takes it.
 pub(super) fn view_perform_key_equivalent(
     view: &Obj<ChoscoruiV2ContentView>,
     event: Option<&Obj<NSEvent>>,

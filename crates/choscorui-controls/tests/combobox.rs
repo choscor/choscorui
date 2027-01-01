@@ -1,7 +1,3 @@
-//! The combobox and the font chooser through the control host: the
-//! editing model of the text, commits and reverts, the popup rows, and
-//! the missing-family state.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -189,7 +185,6 @@ fn the_host_invalid_state_shows_on_an_installed_family() {
     assert_ne!(format!("{:?}", h.paint().commands()), valid);
 }
 
-/// Text measure that counts its calls.
 struct Counting(Cell<usize>);
 
 impl TextMeasure for Counting {

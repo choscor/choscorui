@@ -1,40 +1,19 @@
-//! Resource usage of this process, for benchmarks and resource checks.
-
 use crate::ffi::process::{RUSAGE_SELF, Rusage, RusageInfoV2, Timeval, getrusage, process_rusage};
 use std::time::Duration;
 
-/// Resource usage of this process at one time.
-///
-/// # Examples
-///
-/// ```
-/// let usage = choscorui_macos::process_usage().unwrap();
-/// assert!(usage.footprint > 0);
-/// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProcessUsage {
-    /// User plus system CPU time.
     pub cpu: Duration,
-    /// The peak resident size in bytes.
     pub peak_rss: u64,
-    /// The resident size in bytes.
     pub resident: u64,
-    /// The physical footprint in bytes, the figure that Activity Monitor
-    /// shows as memory.
     pub footprint: u64,
-    /// The wakeups of the process from idle.
     pub idle_wakeups: u64,
-    /// The wakeups of the process from interrupts.
     pub interrupt_wakeups: u64,
 }
 
-/// Why [`process_usage`] failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProcessUsageError {
-    /// `getrusage` failed, so the CPU time and the peak size are unknown.
     ResourceUsage,
-    /// `proc_pid_rusage` failed, so the footprint and the wakeups are
-    /// unknown.
     ProcessInfo,
 }
 
@@ -55,7 +34,6 @@ fn duration(time: Timeval) -> Duration {
     Duration::from_secs(seconds) + Duration::from_micros(micros)
 }
 
-/// Reads the resource usage of this process from the kernel.
 pub fn process_usage() -> Result<ProcessUsage, ProcessUsageError> {
     let mut usage = Rusage::default();
     if getrusage(RUSAGE_SELF, &mut usage) != 0 {

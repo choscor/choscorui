@@ -1,6 +1,3 @@
-//! The portable desktop services of `choscorui_core` on AppKit: each
-//! method maps a core description to the safe API of this crate.
-
 use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
 use choscorui_core::{
     BackendCapabilities, Condition, DesktopEvent, FileDialogKind, FileDialogRequest,
@@ -10,8 +7,6 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-/// The AppKit services. Use them on the main thread after
-/// `Application::new`.
 #[derive(Default)]
 pub struct NativeServices {
     status_item: RefCell<Option<StatusItem>>,
@@ -110,8 +105,6 @@ impl ServiceBackend for NativeServices {
         Ok(())
     }
 
-    /// The application events of the delegate, then the commands of the
-    /// status item menu.
     fn take_events(&self) -> Vec<DesktopEvent> {
         let mut events: Vec<DesktopEvent> = crate::desktop::take_app_events()
             .into_iter()

@@ -1,6 +1,3 @@
-//! Dialogs: a modal alert with ordered buttons beside a modeless note,
-//! input dialogs with validation, the color picker, and the font dialog.
-
 use crate::ui::page::{Build, PageCx, column, row, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -14,22 +11,16 @@ use choscorui::controls::{
 };
 use choscorui::core::{Color, ColorRole, Key, Space, TextPreset, TextStyle};
 
-/// A small caption in `muted-foreground`, for headings and readouts.
 fn readout<M>(text: impl IntoLive<TextContent, M>) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-// ---------------------------------------------------------------------------
-// Alert dialog
-
-/// The catalog string `key` in `env`.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
 
-/// The buttons of the "save changes" alert, in order.
 fn save_buttons(env: &Env) -> Vec<DialogButton> {
     let text = |key: &str| text(env, key);
     vec![
@@ -40,15 +31,11 @@ fn save_buttons(env: &Env) -> Vec<DialogButton> {
     ]
 }
 
-/// The readout for choosing button `index` of `buttons`.
 fn chose(env: &Env, buttons: &[DialogButton], index: usize) -> String {
     let button = &buttons[index].title;
     env.text("alert-dialog.chose", &[("button", button)])
 }
 
-/// Opens a modal "save changes" alert or a modeless note. While the modal
-/// alert is open, input outside it is blocked; Return chooses Save and
-/// Escape chooses Cancel.
 struct AlertDialogPage;
 
 impl View for AlertDialogPage {
@@ -66,7 +53,6 @@ impl View for AlertDialogPage {
         )
         .detail(t!("alert-dialog.detail"))
         .on_item(move |index| last.set(chose(&item_env, &save_buttons(&item_env), index)))
-        // Dismissing chooses the button that Escape chooses.
         .on_dismiss(move || {
             let buttons = save_buttons(&dismiss_env);
             if let Some(index) = dialog_key_button(&buttons, Key::Escape) {
@@ -105,16 +91,8 @@ pub fn alert_dialog(_: &PageCx) -> AnyView {
     AlertDialogPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Input dialog
-
-/// The title and prompt keys, kind, and starting text of one input
-/// dialog.
 type Spec = (&'static str, &'static str, InputKind, String);
 
-/// Four modal input dialogs: text, integer, decimal, and choice. A
-/// button opens each one. Each OK button is enabled only while its value
-/// is valid.
 struct InputDialogPage;
 
 impl InputDialogPage {
@@ -177,7 +155,6 @@ impl View for InputDialogPage {
                 Button::new(t!("input-dialog.open", title = name), move || {
                     open.set(true)
                 }),
-                // The accepted value is in `typed`, in the locale format.
                 InputDialog::new(
                     (t!(title), t!(prompt), t!("input-dialog.ok")),
                     kind,
@@ -204,9 +181,6 @@ pub fn input_dialog(_: &PageCx) -> AnyView {
     InputDialogPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Color picker
-
 const CHANNELS: [&str; 4] = [
     "color-picker.hue",
     "color-picker.saturation",
@@ -214,10 +188,8 @@ const CHANNELS: [&str; 4] = [
     "color-picker.opacity",
 ];
 
-/// The picker's starting color: teal.
 const TEAL: Color = Color::rgba8(0, 128, 128, 255);
 
-/// The readout of channel `index` named `name`, such as "Hue 180°".
 fn channel_text(picker: &ColorPicker, index: usize, name: &str) -> String {
     let fraction = picker.channel(ColorChannel::ALL[index]);
     if index == 0 {
@@ -227,8 +199,6 @@ fn channel_text(picker: &ColorPicker, index: usize, name: &str) -> String {
     }
 }
 
-/// A recent color: a button in the color, named by its hex value, that
-/// makes it the current color through `chosen`.
 fn swatch(color: Color, chosen: Binding<String>) -> impl View {
     let hex = ColorPicker::new(color).hex();
     let light =
@@ -244,9 +214,6 @@ fn swatch(color: Color, chosen: Binding<String>) -> impl View {
         .border(ColorRole::Input, 1.0)
 }
 
-/// The hosted picker with its channel readouts, a hex field, and the
-/// recent colors chosen with Use Color or Return in the picker. The
-/// readouts show the channels that the picker reports.
 struct ColorPickerPage;
 
 impl View for ColorPickerPage {
@@ -254,7 +221,6 @@ impl View for ColorPickerPage {
         let model = cx.state(ColorPicker::new(TEAL));
         let hex_text = cx.state(ColorPicker::new(TEAL).hex());
         let hex_state = cx.state(ValidationState::Valid);
-        // The state reads as valid after the page unmounts.
         let checked = move || hex_state.try_get().unwrap_or(ValidationState::Valid);
         let message_env = cx.env().clone();
         let recent = cx.memo(move || {
@@ -273,8 +239,6 @@ impl View for ColorPickerPage {
             },
         );
         let picker = view::ColorPicker::new(t!("color-picker.current"), chosen)
-            // The readouts come from the channels, which show a change
-            // that the hex text does not, such as a new hue of a gray.
             .on_channels(move |[hue, saturation, value, alpha]| {
                 model.update(|picker| {
                     picker.set_hsv(hue * 360.0, saturation, value);
@@ -354,9 +318,6 @@ pub fn color_picker(_: &PageCx) -> AnyView {
     ColorPickerPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Font dialog
-
 const FAMILIES: [&str; 8] = [
     "Helvetica",
     "Times New Roman",
@@ -368,8 +329,6 @@ const FAMILIES: [&str; 8] = [
     "Futura",
 ];
 
-/// The font dialog over the sample families, with a readout of the
-/// chosen family and size.
 struct FontDialogPage;
 
 impl View for FontDialogPage {
@@ -409,7 +368,6 @@ pub fn font_dialog(_: &PageCx) -> AnyView {
     FontDialogPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "alert-dialog" => alert_dialog,
@@ -460,7 +418,6 @@ mod tests {
     fn the_localized_help_button_keeps_the_alert_open() {
         let mut page = Harness::new("alert-dialog");
         page.act("Close document…", SemanticAction::Activate);
-        // Tab wraps from the default Save button to Help.
         assert!(press(&mut page, Key::Tab));
         assert!(press(&mut page, Key::Space));
         assert!(page.host.find("Chose “Help”").is_some());
@@ -480,7 +437,6 @@ mod tests {
         let mut page = Harness::new("alert-dialog");
         assert!(page.act("Show tip", SemanticAction::Activate));
         assert!(page.host.find("Tip").is_some());
-        // The rest of the page keeps working while the tip shows.
         assert!(page.act("Close document…", SemanticAction::Activate));
         assert!(page.host.find("Tip").is_none());
     }
@@ -551,7 +507,6 @@ mod tests {
         page.host.layout();
         assert!(page.host.find("Hue 180°").is_some());
         assert!(page.host.find("Saturation 0%").is_some());
-        // The hue strip has focus; a step changes the hue, not the hex.
         assert!(page.act("Current color", SemanticAction::Increment));
         assert_eq!(page.value("Current color").as_deref(), Some("#808080"));
         assert!(page.host.find("Hue 180°").is_none(), "the hue moved");

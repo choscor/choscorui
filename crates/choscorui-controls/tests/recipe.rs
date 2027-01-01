@@ -1,7 +1,3 @@
-//! A recipe changes only how a control paints. Swapping recipes or themes
-//! in the middle of an interaction leaves activation, focus, keyboard
-//! handling, and semantics unchanged.
-
 use choscorui_controls::{
     Button, ButtonInput, ButtonVariant, CommandId, ControlKind, Corners, EstimatedText,
     PaintContext, Recipe, ResolvedStyle, SemanticAction, Slot, StyleQuery, Styles,
@@ -24,7 +20,6 @@ fn setup() -> (Tree, NodeId, Button) {
     (tree, id, Button::new("Run", CommandId(7)))
 }
 
-/// A flat look: square corners, no shadow, a thick leading rail as border.
 struct Flat;
 
 impl Recipe for Flat {
@@ -106,7 +101,6 @@ fn swapping_recipes_mid_interaction_keeps_activation_focus_keyboard_and_semantic
     );
     assert!(kinds(&default_list).contains(&"stroke"), "focus ring");
 
-    // Switch theme and recipe while the key is still held.
     assert_eq!(
         themes
             .set_application(&mut tree, DesignTokens::light())
@@ -124,7 +118,6 @@ fn swapping_recipes_mid_interaction_keeps_activation_focus_keyboard_and_semantic
     assert_ne!(kinds(&default_list), kinds(&flat_list));
     assert!(!kinds(&flat_list).contains(&"shadow"));
 
-    // The held Space still activates exactly once after the swap.
     let up = KeyEvent::Up { key: Key::Space };
     assert_eq!(
         button.handle(&mut tree, id, ButtonInput::Key(up)).unwrap(),
@@ -177,7 +170,6 @@ fn a_scope_selects_its_recipe_set() {
     );
     assert!(kinds(&outside).contains(&"rounded"));
     assert_eq!(kinds(&inside).first(), Some(&"rect"), "square fill");
-    // The query the recipe saw holds only visual keys.
     let query = button.query(button.visual_state(&tree, id));
     assert_eq!(query.slot, Slot::Root);
     assert_eq!(query.kind, ControlKind::Button);

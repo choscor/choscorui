@@ -1,6 +1,3 @@
-//! A trigger that opens a modal panel: a centered dialog, a sheet at an
-//! edge of the window, or a drawer that the pointer can drag away.
-
 use super::panel::{Buttons, PanelButton, PanelText};
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts, Press, PressOutcome, Reveal};
@@ -14,11 +11,8 @@ use choscorui_core::{
     Size, Transform, WheelUnit,
 };
 
-/// The share of a drawer's size that a drag must pass to dismiss it.
 const DRAG_DISMISS: f64 = 0.25;
 
-/// The speed toward the edge, in points per second, at which a release
-/// flicks a drawer closed after a shorter drag.
 const FLICK_SPEED: f64 = 600.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,36 +22,25 @@ enum Form {
     Drawer(SheetSide),
 }
 
-/// A pointer drag on a drawer panel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drag {
     start: Point,
-    /// How far the panel has moved toward its edge, in points.
     offset: f64,
-    /// The host time of the last move.
     time: f64,
-    /// The speed toward the edge at the last move, in points per second.
     speed: f64,
 }
 
-/// A drawer that springs back after a short drag: from `offset` points
-/// at host `time`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Spring {
     offset: f64,
     time: f64,
 }
 
-/// An outline button that opens a modal panel with a title, a
-/// description, and action buttons. `Dialog::new` centers the panel;
-/// `Dialog::sheet` and `Dialog::drawer` slide it in from an edge. While
-/// open, focus and pointer input stay in the panel.
 pub struct Dialog {
     form: Form,
     trigger: String,
     text: PanelText,
     buttons: Buttons,
-    /// The accessible name of the close button; `None` hides it.
     close_label: Option<String>,
     reveal: Reveal,
     viewport: Rect,
@@ -65,30 +48,21 @@ pub struct Dialog {
     header: Rect,
     close: Rect,
     handle: Option<Rect>,
-    /// The visible part of the title and the description. A taller text
-    /// scrolls in it.
     body: Rect,
     text_height: f64,
     scroll: f64,
-    /// The description line height: one wheel line.
     line: f64,
     motion_ms: u32,
-    /// The focused part while open: a button index, or the button count
-    /// for the close button.
     focus: usize,
-    /// The part under a pointer press.
-    /// Hover and press of the buttons and the close button.
     parts: Parts,
     trigger_press: Press,
     drag: Option<Drag>,
-    /// The drag offset where the close motion starts.
     closing_from: f64,
     spring: Option<Spring>,
     enabled: bool,
 }
 
 impl Dialog {
-    /// A dialog centered in the window.
     pub fn new(
         trigger: impl Into<String>,
         title: impl Into<String>,
@@ -121,7 +95,6 @@ impl Dialog {
         }
     }
 
-    /// A sheet that slides in from `side` and fills the window along it.
     pub fn sheet(
         side: SheetSide,
         trigger: impl Into<String>,
@@ -134,8 +107,6 @@ impl Dialog {
         }
     }
 
-    /// A drawer that slides in from `side`. A drag toward `side` past a
-    /// quarter of its size dismisses it.
     pub fn drawer(
         side: SheetSide,
         trigger: impl Into<String>,
@@ -148,8 +119,6 @@ impl Dialog {
         }
     }
 
-    /// Adds a footer button. Activating it emits `ItemActivated` with its
-    /// index and closes the panel.
     #[must_use]
     pub fn with_action(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         self.buttons.buttons.push(PanelButton {
@@ -159,8 +128,6 @@ impl Dialog {
         self
     }
 
-    /// Shows a close button at the top-end corner with `label` as its
-    /// accessible name. A drawer has no close button.
     #[must_use]
     pub fn with_close(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
@@ -198,7 +165,6 @@ impl Dialog {
         self.close_label.is_some() && !matches!(self.form, Form::Drawer(_))
     }
 
-    /// The number of focusable parts while open.
     fn parts(&self) -> usize {
         self.buttons.buttons.len() + usize::from(self.has_close())
     }
@@ -210,7 +176,6 @@ impl Dialog {
         (self.has_close() && self.close.contains(point)).then_some(self.buttons.buttons.len())
     }
 
-    /// The default button: the last button with the `Default` look.
     fn default_part(&self) -> Option<usize> {
         self.buttons
             .buttons
@@ -218,9 +183,6 @@ impl Dialog {
             .rposition(|button| button.variant == ButtonVariant::Default)
     }
 
-    /// Opens or closes the dialog at `time` and ends a press or drag.
-    /// Focus starts on the default button. Returns true when it changed.
-    /// A close during a drag starts its motion at the dragged offset.
     fn apply_open(&mut self, open: bool, time: f64) -> bool {
         let dragged = self.drag.take().map_or(0.0, |drag| drag.offset);
         self.spring = None;
@@ -264,7 +226,6 @@ impl Dialog {
         }
     }
 
-    /// The direction a drawer moves to close: a unit vector.
     fn dismiss_direction(&self) -> (f64, f64) {
         match self.side() {
             Some(SheetSide::Top) => (0.0, -1.0),
@@ -274,8 +235,6 @@ impl Dialog {
         }
     }
 
-    /// How far a drawer that springs back still is from its place at
-    /// `time`.
     fn spring_offset(&self, tokens: &DesignTokens, time: f64) -> f64 {
         let Some(spring) = self.spring else {
             return 0.0;
@@ -287,9 +246,6 @@ impl Dialog {
         spring.offset * (1.0 - back.progress(tokens, self.motion_ms, time))
     }
 
-    /// How far an edge panel is from its open place at `time`: the open
-    /// and close motion, a drag, and a spring back. A close after a drag
-    /// starts at the dragged offset.
     fn edge_distance(&self, tokens: &DesignTokens, time: f64) -> f64 {
         let progress = self.reveal.progress(tokens, self.motion_ms, time);
         let extent = self.extent();
@@ -298,7 +254,6 @@ impl Dialog {
         from + (1.0 - progress) * (extent - from) + drag + self.spring_offset(tokens, time)
     }
 
-    /// The panel's size along its dismiss direction.
     fn extent(&self) -> f64 {
         match self.side() {
             Some(SheetSide::Left | SheetSide::Right) => self.panel.size.width,
@@ -312,7 +267,6 @@ impl Dialog {
             Key::Escape => self.dismiss(cx),
             Key::Character('.') if cx.modifiers().command => self.dismiss(cx),
             Key::Tab if parts > 0 => {
-                // Focus cycles inside the panel.
                 self.focus = if cx.modifiers().shift {
                     (self.focus + parts - 1) % parts
                 } else {
@@ -321,7 +275,6 @@ impl Dialog {
                 cx.request_paint();
                 cx.request_semantics();
             }
-            // Return runs the default button, never a destructive one.
             Key::Enter => {
                 if let Some(part) = self.default_part() {
                     self.activate(cx, part);
@@ -350,8 +303,6 @@ impl Dialog {
                 } else if !self.panel.contains(position) {
                     self.dismiss(cx);
                 } else if matches!(self.form, Form::Drawer(_)) {
-                    // A press during the spring back grabs the panel where
-                    // it is.
                     let offset = self.spring.map_or(0.0, |spring| {
                         let linear = if self.motion_ms == 0 {
                             1.0
@@ -409,7 +360,6 @@ impl Dialog {
                     if drag.offset > self.extent() * DRAG_DISMISS || flick {
                         self.dismiss(cx);
                     } else {
-                        // A short drag springs back.
                         self.drag = None;
                         self.spring = (drag.offset > 0.0).then_some(Spring {
                             offset: drag.offset,
@@ -429,9 +379,6 @@ impl Dialog {
         EventReply::Stop
     }
 
-    /// The room that the title keeps free for the close button, past
-    /// `padding` at the end of the panel: the button and its inset on
-    /// both sides.
     fn close_room(&self, cx: &MeasureContext<'_>, padding: f64) -> f64 {
         if !self.has_close() {
             return 0.0;
@@ -452,7 +399,6 @@ impl Dialog {
         let text = self.text.height(cx, self.query(Slot::Root), inner);
         let buttons = self.buttons.height(cx, false, footer.gap);
         let gap = if buttons > 0.0 { panel.gap } else { 0.0 };
-        // The panel stays inside the window, and a taller text scrolls.
         let room = viewport.size.height - 2.0 * cx.tokens.spacing * 4.0;
         let chrome = panel.padding.vertical() + gap + buttons;
         let body = text.min((room - chrome).max(0.0));
@@ -525,7 +471,6 @@ impl Dialog {
             inner,
             text,
         );
-        // The footer sits at the bottom of the panel.
         let footer_top = self.panel.max_y() - footer_height + footer.padding.block_start;
         let footer_rect = Rect::from_xywh(
             x + footer.padding.inline_start,
@@ -534,8 +479,6 @@ impl Dialog {
             buttons,
         );
         self.buttons.place_column(cx, footer_rect, footer.gap);
-        // Under the 80% cap, or in a short window, a taller text scrolls
-        // above the footer.
         let bottom = self.panel.max_y() - footer_height - header.padding.block_end;
         let body = text.min((bottom - self.header.origin.y).max(0.0));
         self.set_body(
@@ -544,7 +487,6 @@ impl Dialog {
         );
     }
 
-    /// Records the visible text area and keeps the scroll inside it.
     fn set_body(&mut self, body: Rect, text_height: f64) {
         self.body = body;
         self.text_height = text_height;
@@ -554,8 +496,6 @@ impl Dialog {
     }
 
     fn paint_panel(&self, cx: &mut PaintContext<'_>, panel: &ResolvedStyle, focus_visible: bool) {
-        // The recipe puts the border of a sheet on the side that faces
-        // the window, by the physical edge.
         cx.edge_panel(self.panel, panel, false);
         if let Some(handle) = self.handle {
             let style = cx.style(self.query(Slot::Handle));
@@ -571,7 +511,6 @@ impl Dialog {
             }
             _ => TextAlign::Start,
         };
-        // The text clips to the body and moves by the scroll.
         cx.list.push_clip(self.body);
         let header = self.header.translate(0.0, -self.scroll);
         self.text.paint(cx, self.query(Slot::Root), header, align);
@@ -615,7 +554,6 @@ impl CustomControl for Dialog {
             None => self.arrange_dialog(cx, &panel),
             Some(side) => self.arrange_edge(cx, &panel, side),
         }
-        // The close button sits at the top-end corner, inset by its padding.
         let close = cx.style(self.query(Slot::Close));
         let size = close.min_width.max(close.min_height);
         let x = if cx.rtl() {
@@ -689,8 +627,6 @@ impl CustomControl for Dialog {
             });
             return;
         }
-        // An edge panel slides in from its edge and follows a drag. The
-        // scrim fades with the share of the panel that shows.
         let (ux, uy) = self.dismiss_direction();
         let distance = self.edge_distance(cx.tokens, cx.time);
         let shown = 1.0 - distance / self.extent().max(1.0);
@@ -731,8 +667,6 @@ impl CustomControl for Dialog {
         node
     }
 
-    /// While open, the buttons and the close button are parts, and the
-    /// focused one has the focus.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         if !self.reveal.open {
             return;
@@ -793,7 +727,6 @@ impl CustomControl for Dialog {
     }
 }
 
-/// Paints the scrim over `viewport` at `opacity`.
 fn paint_scrim(cx: &mut PaintContext<'_>, viewport: Rect, scrim: &ResolvedStyle, opacity: f64) {
     let _ = cx.list.push_opacity(opacity.clamp(0.0, 1.0));
     cx.slot(viewport, scrim, |_, _| {});

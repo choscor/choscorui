@@ -1,34 +1,20 @@
-//! Translations packaged as resources under `resources/strings/<tag>.lang`.
-//!
-//! Missing or malformed files never stop the gallery: English is compiled
-//! in as a fallback, and every problem is returned as a note to report.
-
 use choscorui::core::{Catalog, Locale, ResourceBundle};
 use std::path::{Path, PathBuf};
 
-/// Languages offered by the state bar and the View menu, in order.
 pub const LANGUAGES: [&str; 2] = ["en", "vi"];
 
-/// Each language's own name, shown on its selector button.
 pub const LANGUAGE_NAMES: [&str; 2] = ["English", "Tiếng Việt"];
 
-/// The reference translation every other locale is validated against.
 pub const REFERENCE: &str = "en";
 
 const BUILT_IN_ENGLISH: &str = include_str!("../resources/strings/en.lang");
 
-/// Where translations came from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Source {
-    /// Every language was read from the resources directory.
     Resources,
-    /// The resources directory was unavailable; only English is loaded.
     BuiltInEnglish,
 }
 
-/// Where packaged resources live: `Contents/Resources` when running from
-/// an app bundle (`Contents/MacOS/<binary>`), else this crate's
-/// `resources/` directory during development.
 pub fn resources_dir() -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -37,8 +23,6 @@ pub fn resources_dir() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("resources"))
 }
 
-/// Loads every language from `root` (the resources directory). Returns the
-/// catalog, where it came from, and notes about anything skipped.
 pub fn load(root: &Path) -> (Catalog, Source, Vec<String>) {
     let mut notes = Vec::new();
     let bundle = match ResourceBundle::load_dir(root) {
@@ -82,7 +66,6 @@ pub fn load(root: &Path) -> (Catalog, Source, Vec<String>) {
     (catalog, source, notes)
 }
 
-/// A supported language tag, or `None`.
 pub fn language(tag: &str) -> Option<Locale> {
     LANGUAGES
         .iter()
@@ -108,8 +91,6 @@ mod tests {
         assert!(notes.is_empty(), "{notes:#?}");
     }
 
-    /// A later line with the same id replaces an earlier one, so a
-    /// duplicate hides a translation.
     #[test]
     fn each_catalog_names_each_id_once() {
         for tag in LANGUAGES {

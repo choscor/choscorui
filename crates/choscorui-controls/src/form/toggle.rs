@@ -1,5 +1,3 @@
-//! Two-state toggle buttons, alone or in a group.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -13,12 +11,10 @@ use choscorui_core::{
     SemanticAction, SemanticNode, SemanticRole, Size,
 };
 
-/// A button that stays on or off. A click, Space, or Enter flips it.
 #[derive(Clone, Debug)]
 pub struct Toggle {
     label: String,
     icon: Option<Icon>,
-    /// False when only the icon shows; the label stays the name.
     show_label: bool,
     on: bool,
     variant: ToggleVariant,
@@ -41,15 +37,12 @@ impl Toggle {
         }
     }
 
-    /// Shows `icon` before the label.
     #[must_use]
     pub fn with_icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// Shows only the icon of [`with_icon`](Self::with_icon). The label
-    /// stays the accessible name.
     #[must_use]
     pub fn icon_only(mut self) -> Self {
         self.show_label = false;
@@ -62,7 +55,6 @@ impl Toggle {
         self
     }
 
-    /// `Sm`, `Default`, or `Lg`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -77,8 +69,6 @@ impl Toggle {
         self.on = on;
     }
 
-    /// The flags the recipe reads: `host` with on (checked) and
-    /// pressed. A toggle has no invalid state.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(VisualState::CHECKED, self.on)
             .set(VisualState::PRESSED, self.press.pressed)
@@ -178,7 +168,6 @@ impl CustomControl for Toggle {
         self.enabled = enabled;
     }
 
-    /// Takes `Bool`.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Bool(on) = value else {
             return false;
@@ -188,7 +177,6 @@ impl CustomControl for Toggle {
     }
 }
 
-/// One item of a [`ToggleGroup`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToggleItem {
     pub label: String,
@@ -218,10 +206,6 @@ impl ToggleItem {
     }
 }
 
-/// A row or column of toggles. With `multiple`, each item flips on its
-/// own; otherwise at most one item is on. The group is one Tab stop:
-/// arrow keys move focus between enabled items, and Space or Enter flips
-/// the focused item.
 #[derive(Clone, Debug)]
 pub struct ToggleGroup {
     name: String,
@@ -273,7 +257,6 @@ impl ToggleGroup {
         self
     }
 
-    /// The gap between items. Zero joins them into one bar.
     #[must_use]
     pub fn with_spacing(mut self, spacing: f64) -> Self {
         self.spacing = spacing.max(0.0);
@@ -286,13 +269,10 @@ impl ToggleGroup {
         self
     }
 
-    /// The indices of the items that are on, in order.
     pub fn selected(&self) -> Vec<usize> {
         (0..self.on.len()).filter(|index| self.on[*index]).collect()
     }
 
-    /// Turns on the items at `indices`. A single-choice group keeps only
-    /// the first valid index.
     pub fn set_selected(&mut self, indices: &[usize]) {
         self.on.fill(false);
         let count = self.on.len();
@@ -304,12 +284,10 @@ impl ToggleGroup {
         }
     }
 
-    /// The item that has the roving focus.
     pub fn focused(&self) -> usize {
         self.focused
     }
 
-    /// The item rectangles from the last arrange, in item order.
     pub fn item_rects(&self) -> &[Rect] {
         &self.rects
     }
@@ -329,7 +307,6 @@ impl ToggleGroup {
         }
     }
 
-    /// Flips `index` and reports the new selection.
     fn flip(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         if !self.items[index].enabled {
             return;
@@ -347,7 +324,6 @@ impl ToggleGroup {
         cx.request_semantics();
     }
 
-    /// The item a roving key moves focus to, skipping disabled items.
     fn rove(&self, key: choscorui_core::Key) -> Option<usize> {
         let enabled: Vec<usize> = (0..self.items.len())
             .filter(|index| self.items[*index].enabled)
@@ -481,7 +457,6 @@ impl CustomControl for ToggleGroup {
                     return EventReply::Continue;
                 };
                 if matches!(key, choscorui_core::Key::Space | choscorui_core::Key::Enter) {
-                    // A held key does not toggle again.
                     if !hosted::is_repeat(event) {
                         let focused = self.focused;
                         self.flip(cx, focused);
@@ -561,7 +536,6 @@ impl CustomControl for ToggleGroup {
         node
     }
 
-    /// `SetValue` with an item label flips that item.
     fn perform(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -592,8 +566,6 @@ impl CustomControl for ToggleGroup {
         self.enabled = enabled;
     }
 
-    /// Takes `Indices`. Rejects an index past the items, and more than
-    /// one index in a single-choice group.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(indices) = value else {
             return false;

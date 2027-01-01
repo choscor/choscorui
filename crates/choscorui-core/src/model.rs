@@ -1,27 +1,14 @@
-//! Item models, stable item identity, change notifications, and selection.
-//!
-//! Views never store row numbers as identity. Every item has an [`ItemKey`]
-//! that survives insertion, removal, sorting, and filtering, and selection is
-//! a set of keys. Rows are positions in the model's current order.
-
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
-/// Stable identity of a model item. Keys are unique within one model and
-/// never reused while the model lives.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ItemKey(pub u64);
 
-/// Which aspect of an item a view requests.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Role {
-    /// Text shown to the user.
     Display,
-    /// Value placed in an editor.
     Edit,
-    /// Value used by sort proxies; falls back to `Edit`, then `Display`.
     Sort,
     ToolTip,
-    /// Accessible description when it differs from the display text.
     Accessibility,
     Check,
     Icon,
@@ -35,7 +22,6 @@ pub enum CheckState {
     Checked,
 }
 
-/// Owned item data. `Float` uses a total order for sorting.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     None,
@@ -44,7 +30,6 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Check(CheckState),
-    /// A resource name resolved through the application's resource bundle.
     Icon(String),
 }
 
@@ -60,7 +45,6 @@ impl Value {
         matches!(self, Self::None)
     }
 
-    /// Display string for views without a custom delegate.
     pub fn to_display_string(&self) -> String {
         match self {
             Self::None => String::new(),
@@ -72,7 +56,6 @@ impl Value {
         }
     }
 
-    /// Total order used by sorting: None < Bool < numbers < Text.
     pub fn compare(&self, other: &Self) -> std::cmp::Ordering {
         fn rank(value: &Value) -> u8 {
             match value {
@@ -95,11 +78,8 @@ impl Value {
     }
 }
 
-/// One incremental change, expressed by key so consumers never act on a
-/// stale row index.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModelChange {
-    /// Everything may have changed; views rebuild and drop missing keys.
     Reset,
     Inserted {
         parent: Option<ItemKey>,
@@ -110,7 +90,6 @@ pub enum ModelChange {
         parent: Option<ItemKey>,
         keys: Vec<ItemKey>,
     },
-    /// Order of siblings under `parent` changed; keys are unchanged.
     Reordered {
         parent: Option<ItemKey>,
     },
@@ -146,7 +125,6 @@ impl std::fmt::Display for ModelError {
 
 impl std::error::Error for ModelError {}
 
-/// Bounded log of changes. Consumers remember the last revision they saw.
 #[derive(Clone, Debug)]
 pub struct ChangeLog {
     revision: u64,
@@ -181,8 +159,6 @@ impl ChangeLog {
         self.entries.push_back((self.revision, change));
     }
 
-    /// Changes after `revision`, oldest first. A consumer that fell behind
-    /// the bounded log receives a single [`ModelChange::Reset`].
     pub fn since(&self, revision: u64) -> Vec<ModelChange> {
         if revision >= self.revision {
             return Vec::new();
@@ -199,9 +175,6 @@ impl ChangeLog {
     }
 }
 
-/// Read access shared by list, table, and tree views and by proxies.
-///
-/// A flat list or table uses `parent == None` for every row.
 pub trait ItemModel {
     fn row_count(&self, parent: Option<ItemKey>) -> usize;
     fn column_count(&self) -> usize {
@@ -209,7 +182,6 @@ pub trait ItemModel {
     }
     fn key(&self, parent: Option<ItemKey>, row: usize) -> Option<ItemKey>;
     fn parent(&self, key: ItemKey) -> Option<ItemKey>;
-    /// Row of `key` among its siblings, or None if the key is gone.
     fn row(&self, key: ItemKey) -> Option<usize>;
     fn data(&self, key: ItemKey, column: usize, role: Role) -> Value;
     fn header(&self, _column: usize, _role: Role) -> Value {
@@ -221,16 +193,13 @@ pub trait ItemModel {
     fn editable(&self, _key: ItemKey, _column: usize) -> bool {
         false
     }
-    /// Revision of this model's change log.
     fn revision(&self) -> u64;
     fn changes_since(&self, revision: u64) -> Vec<ModelChange>;
-    /// Whether more children can be loaded lazily under `parent`.
     fn can_fetch_more(&self, _parent: Option<ItemKey>) -> bool {
         false
     }
 }
 
-/// Mutation shared by editable models and the data-widget mapper.
 pub trait EditableModel: ItemModel {
     fn set_data(
         &mut self,
@@ -242,7 +211,6 @@ pub trait EditableModel: ItemModel {
     fn fetch_more(&mut self, _parent: Option<ItemKey>) {}
 }
 
-/// How a row type presents itself to an owned store.
 pub trait ItemData {
     fn data(&self, column: usize, role: Role) -> Value;
     fn set_data(&mut self, _column: usize, _role: Role, _value: Value) -> Result<(), ModelError> {
@@ -283,7 +251,6 @@ struct TreeEntry<T> {
     children: Vec<ItemKey>,
 }
 
-/// Owned hierarchical store; a list store is a tree with only top-level rows.
 pub struct TreeStore<T> {
     entries: HashMap<ItemKey, TreeEntry<T>>,
     roots: Vec<ItemKey>,
@@ -374,7 +341,6 @@ impl<T: ItemData> TreeStore<T> {
         Ok(self.insert(parent, row, [value])?[0])
     }
 
-    /// Removes items and their descendants.
     pub fn remove(&mut self, keys: &[ItemKey]) -> Result<(), ModelError> {
         if keys.iter().any(|key| !self.entries.contains_key(key)) {
             return Err(ModelError::MissingItem);
@@ -382,7 +348,7 @@ impl<T: ItemData> TreeStore<T> {
         let mut by_parent: Vec<(Option<ItemKey>, Vec<ItemKey>)> = Vec::new();
         for key in keys {
             let Some(entry) = self.entries.get(key) else {
-                continue; // already removed as a descendant
+                continue;
             };
             let parent = entry.parent;
             if let Some(siblings) = self.siblings_mut(parent) {
@@ -415,7 +381,6 @@ impl<T: ItemData> TreeStore<T> {
         self.entries.get(&key).map(|entry| &entry.value)
     }
 
-    /// Mutates an item and reports the given roles as changed.
     pub fn update(
         &mut self,
         key: ItemKey,
@@ -428,7 +393,6 @@ impl<T: ItemData> TreeStore<T> {
         Ok(())
     }
 
-    /// Moves `key` to `row` under `parent`, keeping its identity.
     pub fn move_item(
         &mut self,
         key: ItemKey,
@@ -479,7 +443,6 @@ impl<T: ItemData> TreeStore<T> {
         Ok(())
     }
 
-    /// Reorders siblings by a key function, preserving identity.
     pub fn sort_children_by<K: Ord>(&mut self, parent: Option<ItemKey>, key: impl Fn(&T) -> K) {
         let Some(children) = self.siblings(parent).cloned() else {
             return;
@@ -574,9 +537,7 @@ impl<T: ItemData> EditableModel for TreeStore<T> {
     }
 }
 
-/// Flat list of owned rows.
 pub type ListStore<T> = TreeStore<T>;
-/// Convenience string list (`QStringListModel` equivalent).
 pub type StringListModel = TreeStore<String>;
 
 impl StringListModel {
@@ -588,30 +549,22 @@ impl StringListModel {
     }
 }
 
-/// How a click or key extends the selection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SelectionMode {
     None,
     Single,
-    /// Shift extends from the anchor and Command toggles one item.
     Extended,
-    /// Every activation toggles one item.
     Multi,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SelectionCommand {
-    /// Replace the selection with one item and move the anchor there.
     Replace,
     Toggle,
-    /// Extend from the anchor in the model's current order.
     ExtendTo,
-    /// Move the current item without changing the selection.
     CurrentOnly,
 }
 
-/// Keyed selection shared by views. Because it stores keys, it survives
-/// insertion, sorting, filtering, and reorder of the underlying model.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
     selected: BTreeSet<ItemKey>,
@@ -653,11 +606,6 @@ impl Selection {
         self.anchor = None;
     }
 
-    /// Applies one command using `order` (keys in the view's current visible
-    /// order) to resolve ranges. Returns true when selection changed.
-    ///
-    /// A range finds the anchor with a scan of `order`. A view that keeps
-    /// an index from key to row uses [`Selection::apply_indexed`].
     pub fn apply(
         &mut self,
         mode: SelectionMode,
@@ -670,9 +618,6 @@ impl Selection {
         })
     }
 
-    /// Applies one command as [`Selection::apply`] does, with `position`
-    /// giving the row of a key in `order`. A range then costs two lookups
-    /// and the rows between them, not a scan of `order`.
     pub fn apply_indexed(
         &mut self,
         mode: SelectionMode,
@@ -714,8 +659,6 @@ impl Selection {
         }
     }
 
-    /// Replaces the selected keys with `keys`. Returns true when the set
-    /// changed.
     fn replace(&mut self, keys: impl Iterator<Item = ItemKey>) -> bool {
         let next: BTreeSet<ItemKey> = keys.collect();
         let changed = next != self.selected;
@@ -729,7 +672,6 @@ impl Selection {
         before != self.selected.len()
     }
 
-    /// Drops keys that no longer exist. Returns removed keys.
     pub fn retain_existing(&mut self, exists: impl Fn(ItemKey) -> bool) -> Vec<ItemKey> {
         let removed: Vec<ItemKey> = self
             .selected
@@ -749,7 +691,6 @@ impl Selection {
         removed
     }
 
-    /// Contiguous row ranges of selected keys in `order`.
     pub fn ranges(&self, order: &[ItemKey]) -> Vec<std::ops::Range<usize>> {
         let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
         for (row, key) in order.iter().enumerate() {
@@ -765,8 +706,6 @@ impl Selection {
     }
 }
 
-/// Keys of a model's visible rows in depth-first order, descending only
-/// into parents for which `expanded` returns true.
 pub fn visible_keys(model: &dyn ItemModel, expanded: impl Fn(ItemKey) -> bool) -> Vec<ItemKey> {
     let mut order = Vec::new();
     let mut stack: Vec<(Option<ItemKey>, usize)> = vec![(None, 0)];

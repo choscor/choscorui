@@ -1,9 +1,3 @@
-//! What the gallery remembers between launches, stored with the core
-//! `Settings` file format in the settings file of the app id
-//! `com.choscor.gallery`, or at `CHOSCORUI_GALLERY_SETTINGS`. The
-//! application loads and saves the file; the main window's frame is
-//! stored under `window.main` by its scene.
-
 use crate::catalog::PAGES;
 use crate::page::PageState;
 use crate::strings::LANGUAGES;
@@ -16,9 +10,7 @@ use std::path::PathBuf;
 
 pub const APP_ID: &str = "com.choscor.gallery";
 pub const PATH_VARIABLE: &str = "CHOSCORUI_GALLERY_SETTINGS";
-/// Version 1 stored the page under `page`; version 2 namespaces it.
 pub const VERSION: u32 = 2;
-/// The restore key of the main window's frame.
 pub const MAIN_WINDOW: &str = "window.main";
 
 pub fn schema() -> SettingsSchema {
@@ -41,18 +33,12 @@ fn rename_page(values: &mut BTreeMap<String, SettingValue>) {
     }
 }
 
-/// The settings file that the override variable names, if it is set.
-/// Without it, the application uses the per-user file of [`APP_ID`].
 pub fn override_path() -> Option<PathBuf> {
     std::env::var_os(PATH_VARIABLE)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
 
-/// Loads `path` to check what a launch restores, never failing: a
-/// corrupt file is moved aside, and a file that cannot be read or comes
-/// from a newer gallery leaves the defaults in effect without a save path,
-/// so it is not overwritten. Problems come back as readable lines.
 pub fn load(path: PathBuf) -> (Settings, Vec<String>) {
     match Settings::load_or_recover(schema(), path.clone()) {
         Ok((settings, report)) => (settings, report_lines(&report)),
@@ -92,10 +78,8 @@ fn describe(error: &SettingsError) -> String {
     }
 }
 
-/// Everything restored on launch and saved on exit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Saved {
-    /// The page id last shown; it may no longer exist.
     pub page: Option<String>,
     pub theme: Theme,
     pub base: BaseColor,
@@ -140,8 +124,6 @@ impl Saved {
     }
 }
 
-/// The page to open: the command line wins, then the restored id, then the
-/// first page.
 pub fn start_page(command_line: Option<usize>, restored: Option<&str>) -> usize {
     command_line
         .or_else(|| restored.and_then(|id| PAGES.iter().position(|page| page.id == id)))

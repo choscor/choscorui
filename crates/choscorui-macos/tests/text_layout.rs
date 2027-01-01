@@ -1,5 +1,3 @@
-//! Core Text shaping against the language fixtures: geometry, fallback,
-//! wrapping, and agreement between measured layout and painted pixels.
 #![cfg(target_os = "macos")]
 
 use choscorui_core::{
@@ -58,7 +56,6 @@ fn every_fixture_has_consistent_caret_geometry() {
                 "{name}: caret {caret} hit {hit}"
             );
         }
-        // Each grapheme's selection box is non-empty except zero-width marks.
         let boxes = layout.selection_rects(0..layout.grapheme_count());
         let covered: f64 = boxes.iter().map(|r| r.size.width).sum();
         assert!(
@@ -128,7 +125,6 @@ fn wrapping_respects_width_and_covers_every_grapheme() {
         }
     }
     assert_eq!(next, layout.grapheme_count());
-    // The empty paragraph still occupies a line.
     assert!(layout.lines().iter().any(|line| line.graphemes.is_empty()));
 }
 
@@ -174,8 +170,6 @@ fn painted_glyphs_stay_inside_measured_lines_at_one_and_two_times() {
                 .unwrap();
             let bitmap = MacBitmap::render(&list, width, height, scale).unwrap();
             let ink = ink_bounds(&bitmap).unwrap_or_else(|| panic!("{name}: no ink"));
-            // Measured box in device pixels; glyph ink may overhang the
-            // typographic box slightly (accents, emoji).
             let measured = Rect::from_xywh(margin, margin, size.width, size.height);
             let allowed = Rect::from_xywh(
                 (measured.origin.x - 4.0) * scale,
@@ -187,7 +181,6 @@ fn painted_glyphs_stay_inside_measured_lines_at_one_and_two_times() {
                 allowed.contains_rect(ink),
                 "{name} @{scale}x: ink {ink:?} outside {allowed:?}"
             );
-            // Ink starts and ends where the lines say: layout matches pixels.
             let left = layout
                 .lines()
                 .iter()

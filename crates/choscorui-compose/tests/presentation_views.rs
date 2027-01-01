@@ -1,7 +1,3 @@
-//! Headless tests of the form view and the presentation modifiers: the
-//! form layout in both directions, tooltips, context and dropdown menus,
-//! toasts, dialog and drawer panels, and hover cards.
-
 use choscorui_compose::view::{
     Button, Cx, Env, Form, FormRow, MenuChoice, State, Text, VStack, View, ViewError, ViewExt,
     ViewHost,
@@ -19,7 +15,6 @@ fn host(view: impl View) -> ViewHost {
     host_in(view, "en")
 }
 
-/// A host whose locale has the language `tag`.
 fn host_in(view: impl View, tag: &str) -> ViewHost {
     let locale = Locale::parse(tag).unwrap();
     let mut host = ViewHost::new(
@@ -40,7 +35,6 @@ fn node(host: &mut ViewHost, name: &str) -> NodeId {
         .unwrap_or_else(|| panic!("no node named {name}"))
 }
 
-/// The name of the focused part of `node`: the highlighted menu item.
 fn highlighted(host: &mut ViewHost, node: NodeId) -> String {
     let (snapshot, _) = host.semantics();
     snapshot
@@ -69,13 +63,9 @@ fn pointer(host: &mut ViewHost, event: PointerEvent) {
     host.layout();
 }
 
-/// Whether a node named `text` shows.
 fn shown(host: &mut ViewHost, text: &str) -> bool {
     host.find(text).is_some()
 }
-
-// ---------------------------------------------------------------------------
-// Form
 
 fn signup() -> impl View {
     Form::new((
@@ -95,7 +85,6 @@ fn form_puts_labels_against_their_fields() {
         bounds(&mut host, "first field"),
         bounds(&mut host, "second field"),
     );
-    // Labels end at one edge, beside the fields, which share a column.
     assert!(
         (name.max_x() - email.max_x()).abs() < 0.5,
         "{name:?} {email:?}"
@@ -103,11 +92,9 @@ fn form_puts_labels_against_their_fields() {
     assert!(name.size.width < email.size.width);
     assert!((first.min_x() - second.min_x()).abs() < 0.5);
     assert!(first.min_x() > email.max_x());
-    // One row per pair, top to bottom.
     assert!(second.min_y() > first.max_y());
     assert!(email.min_y() > name.max_y());
     assert!(first.min_y() < name.max_y() && name.min_y() < first.max_y());
-    // Focus goes through the fields in row order.
     assert_eq!(host.focus_next(false), Some(node(&mut host, "first field")));
     assert_eq!(
         host.focus_next(false),
@@ -148,9 +135,6 @@ fn form_labels_follow_the_label_alignment() {
     assert!((name.min_x() - email.min_x()).abs() < 0.5);
 }
 
-// ---------------------------------------------------------------------------
-// Tooltip
-
 fn toolbar() -> impl View {
     VStack::new((
         Button::new("Save", || {}).tooltip("Save the file"),
@@ -158,7 +142,6 @@ fn toolbar() -> impl View {
     ))
 }
 
-/// The tooltip wrapper of the node named `name`.
 fn tip_of(host: &mut ViewHost, name: &str) -> NodeId {
     let node = node(host, name);
     host.tree().parent(node).unwrap()
@@ -221,7 +204,6 @@ fn tooltip_shows_after_the_hover_delay_and_hides_on_exit() {
         bubble.max_y() <= save_bounds.min_y() || bubble.min_y() >= save_bounds.max_y(),
         "the bubble does not cover its view: {bubble:?}"
     );
-    // The pointer leaves the view.
     pointer(
         &mut host,
         PointerEvent::Move {
@@ -242,8 +224,6 @@ fn tooltip_shows_on_keyboard_focus_and_hides_on_escape() {
     assert!(tip_shows(&host, wrapper), "keyboard focus shows it at once");
     assert!(press(&mut host, Key::Escape), "Escape closes the tooltip");
     assert!(!tip_shows(&host, wrapper));
-    // A pointer press also hides it, and it does not show again until
-    // focus or the pointer moves on.
     host.advance(30.0);
     host.focus_next(false);
     host.focus_next(true);
@@ -274,7 +254,6 @@ fn the_tooltip_bubble_lets_the_pointer_through() {
     host.advance(10.6);
     host.layout();
     let bubble = host.controls().get(wrapper).unwrap().overlay().unwrap();
-    // The pointer on the bubble is off the view: the tooltip hides.
     pointer(
         &mut host,
         PointerEvent::Move {
@@ -304,9 +283,6 @@ fn escape_hides_a_hovered_tooltip_while_focus_is_elsewhere() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Context menu
-
 struct Editor;
 
 impl View for Editor {
@@ -323,7 +299,6 @@ impl View for Editor {
     }
 }
 
-/// The focused node, which must be a menu.
 fn focused_menu(host: &mut ViewHost) -> NodeId {
     let focus = host.tree().focus().expect("focus is in the menu");
     assert_eq!(host.semantic(focus).unwrap().role, SemanticRole::Menu);
@@ -377,14 +352,12 @@ fn context_menu_closes_on_escape_and_opens_for_show_menu() {
     let center = bounds(&mut host, "Target").center();
     assert!((panel.min_x() - center.x).abs() < 0.5);
     assert_eq!(highlighted(&mut host, menu), "Copy");
-    // Tab stays in the menu.
     host.focus_next(false);
     assert_eq!(host.tree().focus(), Some(menu));
     assert!(press(&mut host, Key::Escape));
     assert!(host.semantic(menu).is_none(), "Escape closes the menu");
     assert_eq!(host.tree().focus(), Some(target), "focus returns");
     assert!(shown(&mut host, "chosen none"));
-    // A Control-click opens it too, and a press outside closes it.
     host.pointer(
         PointerEvent::Down {
             position: center,
@@ -447,12 +420,10 @@ fn context_menu_opens_from_the_keyboard_with_the_first_row_highlighted() {
     press(&mut host, Key::Enter);
     assert!(shown(&mut host, "chosen copied"));
     assert_eq!(host.tree().focus(), Some(target), "focus returns");
-    // The Menu key opens it too.
     assert!(press(&mut host, Key::ContextMenu));
     let menu = focused_menu(&mut host);
     assert_eq!(highlighted(&mut host, menu), "Copy");
     press(&mut host, Key::Escape);
-    // A secondary click after a keyboard open highlights no row.
     pointer(
         &mut host,
         PointerEvent::Down {
@@ -550,9 +521,6 @@ fn nested_context_menus_open_the_innermost_one() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Dropdown menu
-
 struct Options;
 
 impl View for Options {
@@ -589,8 +557,6 @@ fn dropdown_menu_follows_its_binding() {
         panel.min_y() >= button.max_y(),
         "the menu sits below the view"
     );
-    // A keyboard open highlights the first row, and the keys skip the
-    // disabled action.
     assert_eq!(highlighted(&mut host, menu), "Rename");
     press(&mut host, Key::ArrowDown);
     let highlighted = highlighted(&mut host, menu);
@@ -603,7 +569,6 @@ fn dropdown_menu_follows_its_binding() {
         "a choice clears the binding"
     );
     assert_eq!(host.tree().focus(), Some(options));
-    // Escape clears the binding as well.
     host.perform(options, SemanticAction::Activate, None);
     host.layout();
     focused_menu(&mut host);
@@ -613,10 +578,6 @@ fn dropdown_menu_follows_its_binding() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Toast
-
-/// Posts a toast through the environment's queue.
 struct Poster;
 
 impl View for Poster {
@@ -642,14 +603,11 @@ impl View for Saver {
     }
 }
 
-/// The text of the front toast.
 fn front_toast(host: &mut ViewHost) -> Option<String> {
     let stack = node(host, "Notifications");
     host.semantic(stack).unwrap().value
 }
 
-/// Advances the host time from `from` through each deadline up to
-/// `until`.
 fn run_until(host: &mut ViewHost, from: f64, until: f64) {
     let mut now = from;
     while let Some(due) = host.next_deadline().filter(|due| *due <= until) {
@@ -668,13 +626,10 @@ fn toast_shows_and_closes_by_itself() {
     assert!(host.perform(post, SemanticAction::Activate, None));
     run_until(&mut host, 1.0, 1.0);
     assert_eq!(front_toast(&mut host).as_deref(), Some("Saved"));
-    // The toast is still there just before its time ends, and goes after
-    // its closing motion.
     run_until(&mut host, 1.0, 4.9);
     assert_eq!(front_toast(&mut host).as_deref(), Some("Saved"));
     run_until(&mut host, 4.9, 6.0);
     assert_eq!(front_toast(&mut host), None);
-    // A descendant posts through the environment.
     let direct = node(&mut host, "Direct");
     assert!(host.perform(direct, SemanticAction::Activate, None));
     run_until(&mut host, 6.0, 6.0);
@@ -718,11 +673,6 @@ fn toast_without_a_toaster_reports_an_error() {
     assert_eq!(host.take_errors(), vec![ViewError::NoToaster]);
 }
 
-// ---------------------------------------------------------------------------
-// Dialog, sheet, and drawer panels
-
-/// The opacity at which the first text `text` paints in `list`, or `None`
-/// when it does not paint.
 fn text_opacity(list: &DisplayList, text: &str) -> Option<f64> {
     let mut stack = vec![1.0];
     for command in list.commands() {
@@ -743,7 +693,6 @@ fn text_opacity(list: &DisplayList, text: &str) -> Option<f64> {
     None
 }
 
-/// A button that opens a dialog with a close button.
 struct Confirm;
 
 impl View for Confirm {
@@ -770,7 +719,6 @@ fn catalog() -> Catalog {
     catalog
 }
 
-/// A host of `view` whose locale `locale` changes at run time.
 fn live_host(view: impl View, locale: &Property<Locale>, runtime: Runtime) -> ViewHost {
     let live = locale.clone();
     let mut host = ViewHost::new(
@@ -831,8 +779,6 @@ fn dialog_animates_in_and_out_with_the_host_time() {
     host.advance(1.2);
     assert_eq!(text_opacity(&host.paint(), "Body"), Some(1.0));
     assert!(!host.needs_frame());
-    // Closing hides the dialog from assistive technology and returns
-    // focus at once, and the panel fades out before it unmounts.
     host.advance(2.0);
     let body = node(&mut host, "Body");
     activate(&mut host, "Close");
@@ -915,7 +861,6 @@ fn dialog_shows_and_closes_at_once_with_reduced_motion() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// A drawer at the leading edge.
 struct Filters;
 
 impl View for Filters {
@@ -955,11 +900,9 @@ fn drawer_sits_at_its_side_and_a_drag_dismisses_it() {
     assert_eq!(panel.min_x(), 0.0, "the drawer sits at the leading edge");
     assert_eq!(panel.size.height, 400.0);
     let start = bounds(&mut host, "Only unread messages").center();
-    // A short drag springs back.
     let short = Point::new(start.x - panel.size.width * 0.1, start.y);
     drag(&mut host, start, short);
     assert!(shown(&mut host, "open true"));
-    // The panel follows the drag toward its edge.
     pointer(
         &mut host,
         PointerEvent::Down {
@@ -1000,11 +943,6 @@ fn drawer_sides_mirror_in_right_to_left_layouts() {
     assert!(shown(&mut host, "open false"));
 }
 
-// ---------------------------------------------------------------------------
-// Tooltip semantics and motion
-
-/// Hovers the view named `name` from host time `from` until its tooltip
-/// shows.
 fn hover_until_shown(host: &mut ViewHost, name: &str, from: f64) {
     let center = bounds(host, name).center();
     host.advance(from);
@@ -1022,7 +960,6 @@ fn leave(host: &mut ViewHost) {
     );
 }
 
-/// The published tooltip nodes.
 fn tooltip_entries(host: &mut ViewHost) -> Vec<choscorui_core::SemanticEntry> {
     let (snapshot, _) = host.semantics();
     snapshot
@@ -1082,9 +1019,6 @@ fn tooltip_shows_and_hides_at_once_with_reduced_motion() {
     assert_eq!(text_opacity(&host.paint(), "Save the file"), None);
 }
 
-// ---------------------------------------------------------------------------
-// Checkbox and radio menu rows
-
 struct ViewMenu;
 
 impl View for ViewMenu {
@@ -1109,7 +1043,6 @@ impl View for ViewMenu {
     }
 }
 
-/// Opens the menu of the view named `name` at host time `time`.
 fn open_menu(host: &mut ViewHost, name: &str, time: f64) -> NodeId {
     host.advance(time);
     activate(host, name);
@@ -1117,7 +1050,6 @@ fn open_menu(host: &mut ViewHost, name: &str, time: f64) -> NodeId {
     focused_menu(host)
 }
 
-/// The vertical centers of the radio dots: 8 pt round fills.
 fn dots(list: &DisplayList) -> Vec<f64> {
     list.commands()
         .iter()
@@ -1169,11 +1101,9 @@ fn checkbox_and_radio_rows_set_their_bindings() {
         "a check row closes the menu"
     );
     assert_eq!(host.tree().focus(), Some(view));
-    // The checkbox flips back.
     open_menu(&mut host, "View", 3.0);
     press(&mut host, Key::Enter);
     assert!(shown(&mut host, "bookmarks false"));
-    // A radio row sets the selection, and its dot shows.
     open_menu(&mut host, "View", 5.0);
     press(&mut host, Key::End);
     press(&mut host, Key::Enter);
@@ -1224,12 +1154,8 @@ fn a_menu_heading_is_static_text_that_the_keys_skip() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Hover card
-
 const CARD_TEXT: &str = "The React Framework";
 
-/// A link with a hover card that holds text and a button.
 fn profile() -> impl View {
     VStack::new((
         Button::new("@nextjs", || {})
@@ -1238,8 +1164,6 @@ fn profile() -> impl View {
     ))
 }
 
-/// Rests the pointer on the view named `name` from host time `from`
-/// until its hover card opens.
 fn rest_until_open(host: &mut ViewHost, name: &str, from: f64) {
     let center = bounds(host, name).center();
     host.advance(from);
@@ -1266,7 +1190,6 @@ fn hover_card_opens_after_the_hover_delay_and_closes_after_the_pointer_leaves() 
     let anchor = bounds(&mut host, "@nextjs");
     let card = bounds(&mut host, CARD_TEXT);
     assert!(card.min_y() >= anchor.max_y(), "below its view: {card:?}");
-    // The pointer moves onto the card, which keeps it open.
     pointer(
         &mut host,
         PointerEvent::Move {
@@ -1276,7 +1199,6 @@ fn hover_card_opens_after_the_hover_delay_and_closes_after_the_pointer_leaves() 
     host.advance(12.0);
     assert!(shown(&mut host, CARD_TEXT));
     assert_eq!(host.next_deadline(), None);
-    // The pointer leaves the view and the card.
     leave(&mut host);
     assert!(
         shown(&mut host, CARD_TEXT),
@@ -1316,12 +1238,9 @@ fn hover_card_opens_on_keyboard_focus_and_closes_on_escape_and_blur() {
     host.advance(20.7);
     host.layout();
     assert!(shown(&mut host, CARD_TEXT));
-    // Tab skips the card's content, and leaving the view closes the card
-    // at once.
     assert_eq!(host.focus_next(false), Some(other));
     host.layout();
     assert!(!shown(&mut host, CARD_TEXT));
-    // Back in the view, it opens again; Escape closes it and stops.
     host.advance(30.0);
     assert_eq!(host.focus_next(true), Some(link));
     host.advance(30.7);

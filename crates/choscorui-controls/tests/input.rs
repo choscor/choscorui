@@ -1,5 +1,3 @@
-//! Input and InputGroup through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -118,7 +116,6 @@ fn input_group_lays_out_addons_and_activates_buttons() {
     let bounds = h.bounds();
     let list = h.paint();
     assert_eq!(texts(&list), ["12 results", "Search…"]);
-    // The placeholder starts after the 16 pt icon and its padding.
     let placeholder = list
         .commands()
         .iter()
@@ -132,7 +129,6 @@ fn input_group_lays_out_addons_and_activates_buttons() {
         .unwrap();
     assert!(placeholder > bounds.origin.x + 16.0 + 8.0);
 
-    // The clear button is the last addon at the trailing edge.
     h.click(Point::new(bounds.max_x() - 12.0, bounds.center().y));
     assert_eq!(h.messages(), [ControlMessage::ItemActivated(2)]);
     h.click(bounds.center());
@@ -148,9 +144,7 @@ fn input_group_button_addons_take_focus_and_keep_the_validation_message() {
     let mut group = search();
     group.set_validation(ValidationState::Invalid("Too long".into()));
     let mut h = Harness::new(group);
-    // The addon text follows the validation message.
     assert_eq!(h.semantics().description, "Too long 12 results");
-    // The slot around the button is not a hit target: only the button is.
     let bounds = h.bounds();
     h.click(Point::new(bounds.max_x() - 12.0, bounds.origin.y + 2.0));
     assert!(
@@ -208,7 +202,6 @@ fn block_addons_stack_above_and_below_the_text() {
 #[test]
 fn otp_fills_slots_in_order_and_completes() {
     let mut h = Harness::new(InputOtp::new("Code", 6).with_groups(vec![3, 3]));
-    // Six 36 pt slots, and a 16 pt separator with 8 pt gaps.
     assert_eq!(h.measure().width, 6.0 * 36.0 + 16.0 + 16.0);
     h.click(h.bounds().center());
     h.text("12a3");
@@ -224,8 +217,6 @@ fn otp_fills_slots_in_order_and_completes() {
     assert_eq!(h.semantics().value.as_deref(), Some("123"), "digits only");
     h.key(Key::Backspace);
     h.text("4");
-    // A paste replaces the slots from the first slot, and full-width
-    // digits become ASCII digits.
     h.text("９87654321");
     assert_eq!(
         h.messages(),
@@ -285,7 +276,6 @@ fn invalid_otp_rings_its_group_until_it_has_focus() {
     assert_eq!(ring(&h), 1, "one ring around the group");
     assert!(paints(&h.paint(), edge), "the slot edges");
     h.focus();
-    // Past the ring transition.
     h.paint();
     h.set_time(10.0);
     assert_eq!(ring(&h), 0, "the active slot shows the focus ring");
@@ -307,17 +297,14 @@ fn focus_frame_draws_the_ring_of_the_focused_control() {
             .filter(|command| matches!(command, DisplayCommand::StrokeRoundedRect { color, .. } if *color == ring))
             .count()
     };
-    // The ring eases in from the first paint.
     h.paint();
     h.set_time(1.0);
-    // In a frame, the control leaves its ring to the frame.
     let mut own = DisplayList::new();
     h.host.paint(&h.tree, &mut own, &h.env().framed(true));
     assert_eq!(rings(&own), 0, "the control paints no ring");
     let mut list = DisplayList::new();
     let mut cx = PaintContext::new(&mut list, h.bounds(), &tokens, &styles, &EstimatedText);
     FocusFrame.paint(&mut cx, &h.tree, &h.host);
-    // The 4 pt box radius, not the md radius of the theme ring.
     assert!(
         list.commands().iter().any(|command| matches!(
             command,
@@ -350,7 +337,6 @@ fn textarea_wraps_lines_and_grows() {
     assert!(texts(&h.paint()).last().is_some_and(|line| line == "end"));
 }
 
-/// The baseline height of the first text run `text` in `list`.
 fn baseline_of(list: &DisplayList, text: &str) -> f64 {
     list.commands()
         .iter()
@@ -391,11 +377,9 @@ fn a_textarea_stops_at_its_maximum_height_and_scrolls_to_the_caret() {
     let height = h.measure().height;
     assert_eq!(height, 100.0);
     h.place(hosted::rect(10.0, 10.0, 240.0, height));
-    // The caret is on the last line, so the text scrolls to show it.
     let last = baseline_of(&h.paint(), "line 19");
     assert!((10.0..=110.0).contains(&last), "{last}");
     assert!(baseline_of(&h.paint(), "line 0") < 10.0);
-    // The wheel scrolls back to the top.
     wheel(&mut h, -1.0e4);
     let first = baseline_of(&h.paint(), "line 0");
     assert!((10.0..=40.0).contains(&first), "{first}");
@@ -408,7 +392,6 @@ fn a_hosted_text_editor_scrolls_with_the_wheel_and_follows_the_caret() {
     h.place(hosted::rect(10.0, 10.0, 240.0, 120.0));
     h.focus();
     let top = baseline_of(&h.paint(), "line 0");
-    // The overlay scroll bar paints its thumb at the trailing edge.
     let thumb = DesignTokens::light().color(ColorRole::Border);
     let thumbs = hosted::rounded_fills(&h.paint(), thumb);
     assert!(thumbs.iter().any(|rect| rect.min_x() > 200.0), "{thumbs:?}");
@@ -416,7 +399,6 @@ fn a_hosted_text_editor_scrolls_with_the_wheel_and_follows_the_caret() {
     assert_eq!(baseline_of(&h.paint(), "line 0"), top - 60.0);
     wheel(&mut h, -1.0e4);
     assert_eq!(baseline_of(&h.paint(), "line 0"), top);
-    // Moving the caret down past the bottom scrolls it into view.
     for _ in 0..29 {
         h.key(Key::ArrowDown);
     }

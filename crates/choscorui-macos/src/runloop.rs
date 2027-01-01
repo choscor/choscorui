@@ -7,8 +7,6 @@ use crate::ffi::runloop::{Fire, MainRunLoop, Perform, RunLoopTimer, SourceSignal
 pub(crate) type PostedTask = Box<dyn FnOnce() + Send + 'static>;
 
 pub(crate) struct PostState {
-    /// The signal of the posting source, or `None` once the application
-    /// stopped.
     pub(crate) source: Option<SourceSignal>,
     pub(crate) tasks: VecDeque<PostedTask>,
     pub(crate) panics: usize,
@@ -19,7 +17,6 @@ pub(crate) struct PostInner {
     pub(crate) state: Mutex<PostState>,
 }
 
-/// Worker-safe path to queue work on the AppKit main run loop.
 #[derive(Clone)]
 pub struct Poster {
     pub(crate) inner: Arc<PostInner>,
@@ -47,7 +44,6 @@ impl Poster {
             return Err(PostError::Stopped);
         }
         state.tasks.push_back(Box::new(task));
-        // The mutex excludes Application::drop, which clears the signal.
         if let Some(source) = &state.source {
             source.signal();
         }
@@ -55,9 +51,7 @@ impl Poster {
         Ok(())
     }
 
-    /// Requests exit from `Application::run` through the main run loop.
     pub fn request_stop(&self) -> Result<(), PostError> {
-        // Posted work runs on the main run loop of the application.
         self.post(stop_application)
     }
 }
@@ -81,10 +75,6 @@ impl Perform for PostInner {
     }
 }
 
-/// Stops `[NSApp run]` on the main thread. AppKit checks the stop flag only
-/// after `run` handles an event, so an application-defined event follows
-/// `stop:`. Without it, a stop from a run loop source waits for the next
-/// input.
 pub(crate) fn stop_application() {
     let _pool = Pool::new();
     let Some(application) = SHARED_APPLICATION.class_send(()).ok().flatten() else {
@@ -107,8 +97,6 @@ pub(crate) enum TimerAction {
 }
 
 pub(crate) struct TimerInner {
-    /// The native timer, or `None` when Core Foundation could not create
-    /// it.
     pub(crate) timer: Option<RunLoopTimer<TimerInner>>,
     pub(crate) action: RefCell<Option<TimerAction>>,
     pub(crate) panics: Rc<Cell<usize>>,
@@ -122,7 +110,6 @@ impl TimerInner {
         {
             timer.invalidate();
         }
-        // A callback in progress has taken its action out first.
         self.action.borrow_mut().take();
     }
 }
@@ -133,7 +120,6 @@ impl Fire for TimerInner {
         match action {
             Some(TimerAction::Once(action)) => {
                 self.active.set(false);
-                // A one-shot timer is no longer needed after firing.
                 if let Some(timer) = &self.timer {
                     timer.invalidate();
                 }
@@ -145,7 +131,6 @@ impl Fire for TimerInner {
                 if catch_unwind(AssertUnwindSafe(&mut action)).is_err() {
                     self.panics.set(self.panics.get() + 1);
                 }
-                // Restore unless the callback canceled its own timer.
                 if self.active.get() {
                     *self.action.borrow_mut() = Some(TimerAction::Repeat(action));
                 }
@@ -155,8 +140,6 @@ impl Fire for TimerInner {
     }
 }
 
-/// Main-thread one-shot or repeating timer. Dropping or canceling it
-/// prevents further delivery, including from inside its own callback.
 pub struct Timer {
     pub(crate) inner: Rc<TimerInner>,
 }

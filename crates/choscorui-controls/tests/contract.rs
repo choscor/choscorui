@@ -1,12 +1,3 @@
-//! Contracts that every hosted control keeps. A recipe changes only how a
-//! control paints: under another recipe, the same keys bring the same
-//! messages, focus, and semantics. Reduced motion finishes every
-//! animation at once.
-//!
-//! The controls are the main catalog and the built-in controls. A guard
-//! test checks that they paint every `ControlKind`, except the kinds in
-//! `EXEMPT`.
-
 mod catalog;
 mod hosted;
 
@@ -23,13 +14,10 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
 
-/// The default look with other geometry and colors: square corners, more
-/// padding and gap, taller boxes, and no shadows.
 struct Reshaped;
 
 impl Recipe for Reshaped {
@@ -58,7 +46,6 @@ fn reshaped() -> Styles {
     styles
 }
 
-/// The keys that each control receives, in order.
 const SCRIPT: [Key; 9] = [
     Key::ArrowDown,
     Key::ArrowRight,
@@ -71,7 +58,6 @@ const SCRIPT: [Key; 9] = [
     Key::Tab,
 ];
 
-/// What a control reports after each step of the script.
 #[derive(Debug, PartialEq)]
 struct Step {
     key: Key,
@@ -82,8 +68,6 @@ struct Step {
     animating: bool,
 }
 
-/// Mounts the control with `styles` and `tokens`, focuses it, and plays
-/// the script. The control paints after each step.
 fn play(factory: &AnyFactory, styles: Styles, tokens: DesignTokens) -> (Harness, Vec<Step>) {
     let themes = ThemeResolver::new(tokens);
     let mut h = Harness::mount_with(factory, themes, styles, LayoutDirection::Ltr);
@@ -143,7 +127,6 @@ fn reduced_motion_finishes_every_animation_at_once() {
     }
 }
 
-/// Kinds that no hosted control paints, with the reason.
 const EXEMPT: &[(ControlKind, &str)] = &[
     (
         ControlKind::Tooltip,
@@ -155,7 +138,6 @@ const EXEMPT: &[(ControlKind, &str)] = &[
     ),
 ];
 
-/// The default look that records each kind that a paint asks for.
 struct Recording(Rc<RefCell<BTreeSet<ControlKind>>>);
 
 impl Recipe for Recording {

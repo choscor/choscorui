@@ -1,5 +1,3 @@
-//! The scroll area page: a grid of tiles taller than its viewport.
-
 use super::panel;
 use crate::ui::page::{PageCx, column, stateful};
 use choscorui::compose::view::{
@@ -11,7 +9,6 @@ const TILE: f64 = 84.0;
 const COLUMNS: usize = 6;
 const ROWS: usize = 14;
 
-/// One tile, named by its row letter and column number.
 fn tile(index: usize) -> impl View {
     let (row, column) = (index / COLUMNS, index % COLUMNS);
     let name = format!("{}{}", char::from(b'A' + row as u8), column + 1);
@@ -21,9 +18,6 @@ fn tile(index: usize) -> impl View {
         .corner_radius(RadiusScale::Md)
 }
 
-/// A 6 × 14 grid of tiles in a scroll view on the card surface. The
-/// scroll bar takes the `ScrollArea` look. The scroll view takes focus,
-/// so the arrow, page, Home, and End keys scroll it.
 pub fn scroll_area(_: &PageCx) -> AnyView {
     let tiles: Vec<usize> = (0..COLUMNS * ROWS).collect();
     stateful(move |cx| {

@@ -1,13 +1,8 @@
-//! The size grip page: a pane that the real size grip resizes.
-
 use crate::ui::page::{PageCx, column, stateful};
 use choscorui::compose::view::{AnyView, Frame, HStack, SizeGrip, Spacer, Text, VStack, ViewExt};
 use choscorui::controls::ControlValue;
 use choscorui::core::{ColorRole, RadiusScale, Size, Space};
 
-/// A pane that the size grip in its bottom trailing corner resizes
-/// (bottom left in right-to-left layouts), inside a minimum and a maximum
-/// size. Escape during a drag puts the size back.
 pub fn size_grip(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let size = cx.state((360.0, 220.0));
@@ -26,7 +21,6 @@ pub fn size_grip(_: &PageCx) -> AnyView {
             let (width, height) = (width.to_string(), height.to_string());
             env.text("size-grip.size", &[("width", &width), ("height", &height)])
         };
-        // The size shows in the middle, and the grip sits in the corner.
         let pane = VStack::new((
             Spacer::new(),
             Text::new(label).foreground(ColorRole::MutedForeground),
@@ -72,7 +66,6 @@ mod tests {
             .pointer(PointerEvent::Move { position: near }, modifiers);
         page.host.layout();
         assert!(page.host.find("380 by 230").is_some());
-        // Escape puts the size back where the drag started.
         let escape = KeyEvent::Down {
             key: Key::Escape,
             repeat: false,
@@ -80,7 +73,6 @@ mod tests {
         page.host.key(escape, modifiers);
         page.host.layout();
         assert!(page.host.find("360 by 220").is_some());
-        // A new drag far out stops at the maximum.
         page.host.pointer(press, modifiers);
         let far = start.offset(1000.0, 1000.0);
         page.host
@@ -94,7 +86,6 @@ mod tests {
         assert!(page.host.find("620 by 400").is_some());
         let node = page.node("Mock window");
         let pane = page.host.tree().bounds(node).unwrap();
-        // The live frame resizes the pane from 360 by 220.
         let grown = (
             pane.size.width - bounds.size.width,
             pane.size.height - bounds.size.height,

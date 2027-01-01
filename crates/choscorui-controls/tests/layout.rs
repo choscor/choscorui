@@ -1,5 +1,3 @@
-//! AspectRatio, Collapsible, Accordion, and Item through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -56,7 +54,6 @@ fn aspect_ratio_follows_its_width_and_covers_with_the_image() {
     let list = h.paint();
     let drawn = images(&list);
     assert_eq!(drawn.len(), 1);
-    // A 2:1 image covers a 16:9 box: it fills the height and overflows the width.
     assert_eq!(drawn[0].size.height, 252.0);
     assert!(drawn[0].size.width > 448.0);
     assert!(paints(&list, DesignTokens::light().color(ColorRole::Muted)));
@@ -64,7 +61,6 @@ fn aspect_ratio_follows_its_width_and_covers_with_the_image() {
     assert!(!h.host.get(h.node).unwrap().focusable());
     let mut square = Harness::new(AspectRatio::new("Square", -1.0));
     assert_eq!(square.measure().height, 448.0);
-    // The box fits in both bounds, and the placeholder is not an image.
     let mut wide = Harness::new(AspectRatio::new("Wide", 16.0 / 9.0));
     let fit = wide.measure_in(Constraints::loose(Size::new(400.0, 90.0)));
     assert_eq!((fit.width, fit.height), (160.0, 90.0));
@@ -168,7 +164,6 @@ fn accordion_headers_are_tab_stops_and_multiple_items_open() {
             ControlMessage::Changed(ControlValue::Indices(vec![0, 1])),
         ]
     );
-    // The height grows over the open animation.
     assert!(h.host.advance(&mut h.tree, 1.0));
     assert!(h.measure().height > closed);
     assert!(tab(&mut h));
@@ -328,7 +323,6 @@ fn item_link_rows_click_and_mirror() {
     assert!(!plain.host.get(plain.node).unwrap().focusable());
 }
 
-/// The baseline of each text run of `list`, by text.
 fn baselines(list: &DisplayList) -> Vec<(String, Point)> {
     list.commands()
         .iter()
@@ -347,7 +341,6 @@ fn item_header_and_footer_lines_frame_the_row() {
         .with_header("Most popular")
         .with_footer("Billed yearly")
         .with_variant(ItemVariant::Outline));
-    // Each line adds its text height and one 14 pt row gap.
     let (short, tall) = (plain.bounds().size.height, framed.bounds().size.height);
     assert!(tall > short + 2.0 * 14.0, "{short} {tall}");
     let lines = baselines(&framed.paint());
@@ -355,7 +348,6 @@ fn item_header_and_footer_lines_frame_the_row() {
     assert_eq!(names, ["Most popular", "Billed yearly", "Pro plan"]);
     let (header, footer, title) = (lines[0].1.y, lines[1].1.y, lines[2].1.y);
     assert!(header < title && title < footer);
-    // Assistive technology reads the header and the footer with the title.
     assert_eq!(
         framed.semantics().value.as_deref(),
         Some("Most popular, Pro plan, Billed yearly")

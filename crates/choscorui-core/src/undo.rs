@@ -1,38 +1,20 @@
-//! Reusable undo history for application actions.
-//!
-//! Decision: text editing keeps its own snapshot history inside
-//! [`crate::TextBuffer`], so caret and selection are restored exactly and
-//! IME marked text never enters history (only committed text does). Other
-//! application actions use this stack. An editor that must interleave text
-//! edits with other actions records each committed text change as one
-//! entry here, holding the buffer snapshot it needs to restore.
-
-/// Entries applied together and undone together, with a menu label such
-/// as "Typing" or "Delete Rows".
 #[derive(Clone, Debug, PartialEq)]
 pub struct UndoGroup<T> {
     pub label: String,
     pub entries: Vec<T>,
 }
 
-/// Bounded undo/redo history. The stack stores what happened; the caller
-/// applies each returned group (reverting entries in reverse order for
-/// undo, re-applying in order for redo).
 #[derive(Clone, Debug)]
 pub struct UndoStack<T> {
     groups: Vec<UndoGroup<T>>,
-    /// Number of groups currently applied; groups past it are redoable.
     applied: usize,
     limit: usize,
-    /// `applied` value at the last save, if still reachable.
     clean: Option<usize>,
     open: Option<(UndoGroup<T>, usize)>,
-    /// Whether the newest group may absorb a merge.
     mergeable: bool,
 }
 
 impl<T> UndoStack<T> {
-    /// Keeps at most `limit` groups; older groups are dropped first.
     pub fn new(limit: usize) -> Self {
         Self {
             groups: Vec::new(),
@@ -44,8 +26,6 @@ impl<T> UndoStack<T> {
         }
     }
 
-    /// Records an action that has already been applied. Discards redo
-    /// history. Inside [`begin_group`](Self::begin_group) it joins the group.
     pub fn push(&mut self, label: impl Into<String>, entry: T) {
         if let Some((group, _)) = &mut self.open {
             group.entries.push(entry);
@@ -58,10 +38,6 @@ impl<T> UndoStack<T> {
         self.mergeable = true;
     }
 
-    /// Like [`push`](Self::push), but first offers `entry` to the newest
-    /// entry (for example consecutive typing). `merge` returns true when it
-    /// absorbed `entry`. Merging never crosses an undo, a save point, or a
-    /// [`break_merge`](Self::break_merge).
     pub fn push_merging(
         &mut self,
         label: impl Into<String>,
@@ -84,12 +60,10 @@ impl<T> UndoStack<T> {
         self.push(label, entry);
     }
 
-    /// Ends merging so the next push starts a new group.
     pub fn break_merge(&mut self) {
         self.mergeable = false;
     }
 
-    /// Starts a compound action; nested calls are counted.
     pub fn begin_group(&mut self, label: impl Into<String>) {
         match &mut self.open {
             Some((_, depth)) => *depth += 1,
@@ -105,7 +79,6 @@ impl<T> UndoStack<T> {
         }
     }
 
-    /// Closes the innermost group. An empty outermost group records nothing.
     pub fn end_group(&mut self) {
         let Some((_, depth)) = &mut self.open else {
             return;
@@ -138,7 +111,6 @@ impl<T> UndoStack<T> {
         }
     }
 
-    /// Moves back one group and returns it for the caller to revert.
     pub fn undo(&mut self) -> Option<&UndoGroup<T>> {
         if self.open.is_some() || self.applied == 0 {
             return None;
@@ -148,7 +120,6 @@ impl<T> UndoStack<T> {
         self.groups.get(self.applied)
     }
 
-    /// Moves forward one group and returns it for the caller to re-apply.
     pub fn redo(&mut self) -> Option<&UndoGroup<T>> {
         if self.open.is_some() || self.applied == self.groups.len() {
             return None;
@@ -164,39 +135,32 @@ impl<T> UndoStack<T> {
     pub fn can_redo(&self) -> bool {
         self.open.is_none() && self.applied < self.groups.len()
     }
-    /// Label for an "Undo …" menu item.
     pub fn undo_label(&self) -> Option<&str> {
         self.can_undo()
             .then(|| self.groups[self.applied - 1].label.as_str())
     }
-    /// Label for a "Redo …" menu item.
     pub fn redo_label(&self) -> Option<&str> {
         self.can_redo()
             .then(|| self.groups[self.applied].label.as_str())
     }
 
-    /// Marks the current state as saved.
     pub fn set_clean(&mut self) {
         self.clean = Some(self.applied);
         self.mergeable = false;
     }
-    /// True when the document matches the last save.
     pub fn is_clean(&self) -> bool {
         self.clean == Some(self.applied) && self.open.is_none()
     }
 
-    /// Number of recorded groups (applied and redoable).
     pub fn len(&self) -> usize {
         self.groups.len()
     }
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
     }
-    /// Number of groups currently applied; `0` is the initial state.
     pub fn applied(&self) -> usize {
         self.applied
     }
-    /// Label of group `index` (oldest first), for undo-history views.
     pub fn label(&self, index: usize) -> Option<&str> {
         self.groups.get(index).map(|group| group.label.as_str())
     }

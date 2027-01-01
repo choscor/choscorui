@@ -1,11 +1,3 @@
-//! Native stress and resource-lifetime checks: window churn, resize storms,
-//! rapid display-list (theme) swaps, worker-thread wakeups, timer churn,
-//! accessibility churn, and main-menu replacement. After a warm-up round,
-//! repeating each workload must not grow the native window count or the
-//! process footprint without bound.
-//!
-//! Opt in with `CHOSCORUI_RUN_MACOS_SMOKE=1`; it needs a window server.
-
 #[cfg(target_os = "macos")]
 use choscorui_core::{
     Color, ColorRole, DesignTokens, DisplayList, Point, Rect, SemanticAction, SemanticNode,
@@ -23,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
-/// Physical footprint in bytes.
 #[cfg(target_os = "macos")]
 fn footprint() -> u64 {
     choscorui_macos::process_usage()
@@ -114,8 +105,6 @@ fn window_churn(app: &Application, count: usize) {
         assert!(wait_for_paint(app, &window, before), "churn window paints");
         open.push(window);
     }
-    // Replacing the main menu (as a language switch does) while windows are
-    // open must not keep them alive.
     let menu = app
         .install_main_menu(
             MenuBarModel::new(vec![MenuSpec::new(
@@ -131,9 +120,6 @@ fn window_churn(app: &Application, count: usize) {
     drop(menu);
     for window in &mut open {
         window.close();
-        // A closed window keeps its surface until the drop, with no
-        // textures and with a blank frame of one pixel in place of its
-        // content.
         let usage = window.metal_usage();
         if window.painter() == Painter::Metal {
             assert_eq!(usage.surfaces, 1);
@@ -157,8 +143,6 @@ fn window_churn(app: &Application, count: usize) {
 #[cfg(target_os = "macos")]
 fn resize_and_theme_storm(app: &Application, window: &mut Window, steps: usize) {
     for step in 0..steps {
-        // Steps alternate away from the window's current size, so every
-        // step is a real resize.
         let size = if step % 2 == 0 {
             Size::new(900.0, 600.0)
         } else {
@@ -246,8 +230,6 @@ fn accessibility_churn(window: &Window, rounds: usize) {
     let mut tree = Tree::new(Rect::new(Point::new(0.0, 0.0), Size::new(320.0, 240.0)));
     let mut semantics = SemanticTree::new();
     for round in 0..rounds {
-        // Replace every child each round so native elements are created and
-        // retired continuously.
         for child in tree.children(tree.root()).unwrap().to_vec() {
             tree.detach(child).unwrap();
         }
@@ -305,9 +287,6 @@ fn main() {
         accessibility_churn(window, 30);
         pump(app, Duration::from_millis(200));
     };
-    // Footprint swings by tens of MiB as window backing stores come and
-    // go, so compare the low points: a leak raises the floor every round.
-    // The first round warms caches, fonts, and allocator pools.
     round(&app, &mut window);
     let mut samples = Vec::new();
     for _ in 0..6 {

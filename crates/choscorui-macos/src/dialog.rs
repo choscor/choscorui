@@ -279,13 +279,11 @@ impl FileDialogResponse {
 }
 
 impl Application {
-    /// Runs a native application-modal `NSAlert` and returns the selected button.
     pub fn show_alert(&self, spec: &AlertSpec) -> Result<AlertResponse, DialogError> {
         let _ = self;
         show_alert(spec)
     }
 
-    /// Runs a native open, directory, or save panel. Cancellation is not an error.
     pub fn show_file_dialog(
         &self,
         spec: &FileDialogSpec,

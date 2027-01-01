@@ -1,11 +1,3 @@
-//! The Metal painter: one device, one command queue, and the pipelines
-//! of the embedded shader library, shared by every window.
-//!
-//! `plan` turns a display list into instances and passes, `encode`
-//! records them into a command buffer, and `surface` connects a window's
-//! `CAMetalLayer` and display link to them. Core Graphics paints a
-//! window when this module has no GPU.
-
 mod coverage;
 mod encode;
 mod glyphs;
@@ -32,52 +24,34 @@ use std::sync::{Once, OnceLock};
 
 pub use surface::{MetalUsage, Painter};
 
-/// The compiled shaders. `scripts/macos/build-shaders.sh` writes them.
 const LIBRARY: &[u8] = include_bytes!("../shaders/ui.metallib");
 
-/// The pixel format of every color target.
 const COLOR_FORMAT: usize = PIXEL_FORMAT_BGRA8;
 
-/// The process-wide Metal objects.
 pub(crate) struct Gpu {
     device: ThreadSafe<MTLDevice>,
     queue: ThreadSafe<crate::ffi::metal::MTLCommandQueue>,
-    /// Draws instances into a color target with premultiplied blending.
     ui: ThreadSafe<MTLRenderPipelineState>,
-    /// Adds the winding numbers of path edges into a coverage atlas.
     edges: ThreadSafe<MTLRenderPipelineState>,
-    /// One box blur pass.
     blur: ThreadSafe<MTLRenderPipelineState>,
-    /// Copies a texture into a target of the same size.
     copy: ThreadSafe<MTLRenderPipelineState>,
     linear: ThreadSafe<MTLSamplerState>,
     nearest: ThreadSafe<MTLSamplerState>,
-    /// True when the CPU and the GPU share memory, so textures that the
-    /// CPU writes use shared storage.
     unified_memory: bool,
 }
 
-/// The environment variable that selects the painter.
 const PAINTER_VARIABLE: &str = "CHOSCORUI_PAINTER";
 
-/// True when `CHOSCORUI_PAINTER=core-graphics` selects Core Graphics.
 fn core_graphics_requested() -> bool {
     static REQUESTED: OnceLock<bool> = OnceLock::new();
     *REQUESTED
         .get_or_init(|| std::env::var(PAINTER_VARIABLE).is_ok_and(|value| value == "core-graphics"))
 }
 
-/// The shared GPU objects, created once.
 static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
 
-/// Set when a command buffer failed: the GPU may be gone, so new windows
-/// paint with Core Graphics for the rest of the process.
 static LOST: AtomicBool = AtomicBool::new(false);
 
-/// The shared GPU objects, or `None` when the process paints with Core
-/// Graphics: no Metal device, a library or pipeline failure, a lost GPU,
-/// or the `CHOSCORUI_PAINTER` override. The first call waits for
-/// [`prepare`] when it runs.
 pub(crate) fn gpu() -> Option<&'static Gpu> {
     if core_graphics_requested() || LOST.load(Ordering::Acquire) {
         return None;
@@ -85,24 +59,18 @@ pub(crate) fn gpu() -> Option<&'static Gpu> {
     GPU.get_or_init(Gpu::new).as_ref()
 }
 
-/// Starts to create the device, the library, and the pipelines on a
-/// libdispatch queue, so that the work overlaps the start of the
-/// application and not its first frame.
 pub(crate) fn prepare() {
     static STARTED: Once = Once::new();
     if core_graphics_requested() {
         return;
     }
     STARTED.call_once(|| {
-        // Without the queue, the first window creates the objects.
         run_in_background(|| {
             gpu();
         });
     });
 }
 
-/// Records that a command buffer failed, so `gpu_painting` reports
-/// unsupported and new windows paint with Core Graphics.
 pub(crate) fn lose() {
     LOST.store(true, Ordering::Release);
 }
@@ -167,7 +135,6 @@ impl Gpu {
 }
 
 impl Gpu {
-    /// A texture that the CPU writes and shaders read.
     fn upload_texture(
         &self,
         format: usize,
@@ -182,7 +149,6 @@ impl Gpu {
         self.texture(format, width, height, TEXTURE_USAGE_SHADER_READ, storage)
     }
 
-    /// A texture in GPU memory that passes draw into and shaders read.
     fn target_texture(
         &self,
         format: usize,
@@ -218,14 +184,10 @@ impl Gpu {
     }
 }
 
-/// How a pipeline combines its output with the target.
 #[derive(Clone, Copy)]
 enum Blend {
-    /// Replaces the target.
     None,
-    /// Premultiplied source over the target.
     Over,
-    /// Adds the source to the target.
     Add,
 }
 
@@ -257,21 +219,16 @@ fn pipeline(
     new_pipeline(device, &descriptor)
 }
 
-/// True when windows paint with Metal. It is the value of the
-/// `gpu_painting` capability.
 pub(crate) fn gpu_painting() -> bool {
     gpu().is_some()
 }
 
-/// Drops the cached image textures; called when the last window closes.
 pub(crate) fn clear_image_cache() {
     plan::clear_caches();
 }
 
 #[cfg(test)]
 mod tests {
-    /// The SHA-256 digest of `bytes` in lowercase hex. The test has no
-    /// dependency, so it carries its own digest.
     fn sha256(bytes: &[u8]) -> String {
         const K: [u32; 64] = [
             0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -348,9 +305,6 @@ mod tests {
         );
     }
 
-    /// Fails when `ui.metal` or `ui.metallib` changed without
-    /// `scripts/macos/build-shaders.sh`, which compiles the library and
-    /// writes the stamp.
     #[test]
     fn shader_library_matches_source() {
         let stamp = include_str!("../shaders/ui.metallib.stamp");

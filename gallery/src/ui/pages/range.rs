@@ -1,6 +1,3 @@
-//! Range controls: sliders, spin boxes, progress, scroll bars, dials, and
-//! numeric displays.
-
 use crate::ui::page::{Build, PageCx, caption, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -11,8 +8,6 @@ use choscorui::compose::view::{
 use choscorui::controls::{ButtonVariant, NumberBase, ScrollOrientation, TextAlign};
 use choscorui::core::{ColorRole, FontWeight, Point, RadiusScale, Space, TextPreset, TextSize};
 
-/// A demo integer range: the bounds, the start value, the step, and the
-/// page.
 #[derive(Clone, Copy)]
 struct Demo {
     bounds: (i32, i32),
@@ -30,33 +25,26 @@ fn range(minimum: i32, maximum: i32, value: i32, step: u32, page: u32) -> Demo {
     }
 }
 
-/// A control under its caption, in the page's caption style.
 fn captioned(caption: impl View, control: impl View) -> impl View {
     VStack::new((caption, control))
         .alignment(HorizontalAlignment::Leading)
         .spacing(Space::S2)
 }
 
-/// A small muted line whose catalog string follows state.
 fn readout(text: Localized) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-/// A caption that repeats the control's name; the control carries the
-/// name, so the caption stays out of the accessibility tree.
 fn label(key: &'static str) -> impl View {
     caption(t!(key)).accessibility_hidden(true)
 }
 
-/// `{name}: {value}`, the readout of a slider or dial named by the
-/// catalog string `key` in `env`.
 fn named_value(env: &Env, key: &str, value: State<i32>) -> Localized {
     t!("slider.readout", name = env.text(key, &[]), value = value)
 }
 
-/// Horizontal, stepped, vertical, and disabled sliders.
 struct SliderPage;
 
 impl View for SliderPage {
@@ -93,7 +81,6 @@ pub fn slider(_: &PageCx) -> AnyView {
     SliderPage.into_any()
 }
 
-/// Integer spin boxes with different ranges.
 struct SpinBoxPage;
 
 impl View for SpinBoxPage {
@@ -123,7 +110,6 @@ pub fn spin_box(_: &PageCx) -> AnyView {
     SpinBoxPage.into_any()
 }
 
-/// Determinate and indeterminate progress, with buttons to drive them.
 struct ProgressPage;
 
 impl View for ProgressPage {
@@ -161,13 +147,10 @@ pub fn progress(_: &PageCx) -> AnyView {
 const SCROLL_LINES: usize = 60;
 const SCROLL_LINE_HEIGHT: f64 = 22.0;
 const SCROLL_WIDTH: f64 = 900.0;
-/// The view over the lines, and the thickness of each bar.
 const VIEW_WIDTH: f64 = 420.0;
 const VIEW_HEIGHT: f64 = 300.0;
 const BAR: f64 = 14.0;
 
-/// A scroll bar named by the catalog string `key` over `content` points
-/// of which `viewport` show; `offset` follows the thumb.
 fn scroll_bar(
     key: &'static str,
     orientation: ScrollOrientation,
@@ -187,7 +170,6 @@ fn scroll_bar(
     .frame(frame)
 }
 
-/// Vertical and horizontal scroll bars over a list of numbered lines.
 struct ScrollBarPage;
 
 impl View for ScrollBarPage {
@@ -202,7 +184,6 @@ impl View for ScrollBarPage {
             SCROLL_LINES as u64,
             &[("count", &count)],
         );
-        // Only the lines in view are drawn, at the offsets of the bars.
         let lines = Canvas::new(move |canvas, size| {
             let (top, left) = (top.get(), left.get());
             let size_pt = canvas.tokens.text(TextSize::Sm, FontWeight::NORMAL).size;
@@ -265,7 +246,6 @@ pub fn scroll_bar_page(_: &PageCx) -> AnyView {
     ScrollBarPage.into_any()
 }
 
-/// A clamped dial and a wrapping (compass) dial.
 struct DialPage;
 
 impl View for DialPage {
@@ -302,8 +282,6 @@ pub fn dial(_: &PageCx) -> AnyView {
     DialPage.into_any()
 }
 
-/// Locale-aware decimal spin boxes; typing shows validation feedback in
-/// the field.
 struct DecimalSpinBoxPage;
 
 impl View for DecimalSpinBoxPage {
@@ -330,8 +308,6 @@ pub fn decimal_spin_box(_: &PageCx) -> AnyView {
     DecimalSpinBoxPage.into_any()
 }
 
-/// The bases that the display shows, with the catalog strings of their
-/// button labels.
 const BASES: [(&str, NumberBase); 4] = [
     ("numeric-display.dec", NumberBase::Decimal),
     ("numeric-display.hex", NumberBase::Hexadecimal),
@@ -339,15 +315,11 @@ const BASES: [(&str, NumberBase); 4] = [
     ("numeric-display.bin", NumberBase::Binary),
 ];
 
-/// A read-only seven-segment display in four bases, and a counter that
-/// edits its value.
 struct NumericDisplayPage;
 
 impl View for NumericDisplayPage {
     fn body(&self, cx: &mut Cx) -> impl View {
-        // The value fits 8 digits in every base, also in binary.
         let value = cx.state(42_i64);
-        // The index of the chosen base in `BASES`.
         let base = cx.state(0_usize);
         let size = Frame::new().width(360.0).height(70.0);
         let display = NumericDisplay::new(
@@ -364,7 +336,6 @@ impl View for NumericDisplayPage {
             value.binding(),
         )
         .frame(size);
-        // The chosen base shows as a secondary (filled) button.
         let choice = |index: usize| {
             Button::new(t!(BASES[index].0), move || base.set(index))
                 .variant(move || {
@@ -389,7 +360,6 @@ pub fn numeric_display(_: &PageCx) -> AnyView {
     NumericDisplayPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "slider" => slider,
@@ -440,7 +410,6 @@ mod tests {
         assert!(page.host.text("87"));
         press(&mut page, Key::Enter);
         assert_eq!(page.value(copies).as_deref(), Some("87"));
-        // A number past the maximum clamps when it commits.
         assert!(page.act(copies, SemanticAction::Focus));
         page.host.text("150");
         press(&mut page, Key::Enter);

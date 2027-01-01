@@ -1,8 +1,3 @@
-//! Pins text that does not fit on one line: controls placed narrower than
-//! their labels truncate with an ellipsis that follows the reading order,
-//! and tooltips and alerts wrap their text and grow taller
-//! (`painted_text.txt`).
-
 use super::{golden, rect};
 use choscorui::controls::{
     AlertDialog, ControlHost, ControlValue, CustomControl, DataTable, DialogButton,
@@ -15,7 +10,6 @@ use choscorui::core::{
 };
 use std::fmt::Write;
 
-/// A row of one text column.
 struct Cell(&'static str);
 
 impl ItemData for Cell {
@@ -63,7 +57,6 @@ fn long_table() -> Box<dyn CustomControl> {
     ))
 }
 
-/// Mounts `control` at `bounds`, settles it, and writes its paint.
 fn paint_at(
     out: &mut String,
     name: &str,

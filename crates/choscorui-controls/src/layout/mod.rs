@@ -1,6 +1,3 @@
-//! Layout controls that mount through the control host: aspect-ratio
-//! boxes, collapsible sections, accordions, and item rows.
-
 mod accordion;
 mod aspect_ratio;
 mod collapsible;

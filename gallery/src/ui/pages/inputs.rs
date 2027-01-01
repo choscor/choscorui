@@ -1,5 +1,3 @@
-//! Buttons and other momentary or toggled inputs.
-
 use crate::ui::page::{Build, PageCx, caption, column, row, section, size_key};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -12,15 +10,12 @@ use choscorui::controls::{
 };
 use choscorui::core::{ColorRole, Icon, Key, Space, TextPreset};
 
-/// A small muted line whose catalog string follows state.
 fn readout(text: Localized) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-/// Buttons in several variants, one that a checkbox enables, a window
-/// shortcut, and each variant in each size.
 struct ButtonPage;
 
 impl View for ButtonPage {
@@ -59,7 +54,6 @@ impl View for ButtonPage {
     }
 }
 
-/// Each button variant with the catalog key of its name.
 const VARIANTS: [(ButtonVariant, &str); 6] = [
     (ButtonVariant::Default, "badge.default"),
     (ButtonVariant::Destructive, "badge.destructive"),
@@ -69,8 +63,6 @@ const VARIANTS: [(ButtonVariant, &str); 6] = [
     (ButtonVariant::Link, "badge.link"),
 ];
 
-/// A button of `variant` in each size, labelled with the size; the icon
-/// sizes show only an icon.
 fn sizes(variant: ButtonVariant, action: impl Fn() + Copy + 'static) -> impl View {
     row(ControlSize::ALL
         .into_iter()
@@ -91,13 +83,10 @@ pub fn button(_: &PageCx) -> AnyView {
     ButtonPage.into_any()
 }
 
-/// Checked, unchecked, mixed, invalid, and permanently disabled
-/// checkboxes.
 struct CheckboxPage;
 
 impl View for CheckboxPage {
     fn body(&self, cx: &mut Cx) -> impl View {
-        // `None` is the mixed state.
         let mut row = |key: &'static str, checked: Option<bool>, invalid: bool, enabled: bool| {
             let checked: State<Option<bool>> = cx.state(checked);
             Checkbox::mixed(t!(key), checked.binding())
@@ -119,7 +108,6 @@ pub fn checkbox(_: &PageCx) -> AnyView {
     CheckboxPage.into_any()
 }
 
-/// Plain, checkable, instant-menu, and split-menu tool buttons.
 struct ToolButtonPage;
 
 impl View for ToolButtonPage {
@@ -186,9 +174,6 @@ pub fn tool_button(_: &PageCx) -> AnyView {
     ToolButtonPage.into_any()
 }
 
-/// A joined group named by the catalog string `name`, of `members`
-/// named by the catalog strings `labels`; a separator has an empty key. `checked` edits the checked toggles, and
-/// the members join along `orientation`.
 fn group(
     name: &'static str,
     members: Vec<ButtonGroupMember>,
@@ -211,8 +196,6 @@ fn group(
     ButtonGroup::new(t!(name), group, names, checked.binding())
 }
 
-/// `count` toggle members, each 92 × 36 pt, and the frame that holds them
-/// along `orientation`.
 fn toggles(count: u64, orientation: Orientation) -> (Vec<ButtonGroupMember>, Frame) {
     let members = (1..=count)
         .map(|id| ButtonGroupMember::Toggle(CommandId(id)))
@@ -224,17 +207,12 @@ fn toggles(count: u64, orientation: Orientation) -> (Vec<ButtonGroupMember>, Fra
     (members, frame)
 }
 
-/// A group under its caption; assistive technology reads the caption as
-/// `name`.
 fn titled(title: &'static str, content: impl View) -> impl View {
     VStack::new((caption(t!(title)), content))
         .alignment(HorizontalAlignment::Leading)
         .spacing(Space::S2)
 }
 
-/// An exclusive alignment group, a non-exclusive style group, a vertical
-/// group, and a text size group of outline buttons with a separator and a
-/// text part.
 struct ButtonGroupPage;
 
 impl View for ButtonGroupPage {
@@ -339,7 +317,6 @@ pub fn button_group(_: &PageCx) -> AnyView {
     ButtonGroupPage.into_any()
 }
 
-/// `shortcut_text` for a few shortcuts.
 fn examples() -> String {
     let all = ShortcutModifiers {
         shift: true,
@@ -369,7 +346,6 @@ fn examples() -> String {
     .join("   ")
 }
 
-/// Records a shortcut of up to two chords.
 struct KeySequencePage;
 
 impl View for KeySequencePage {
@@ -413,7 +389,6 @@ pub fn key_sequence(_: &PageCx) -> AnyView {
     KeySequencePage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "button" => button,
@@ -497,7 +472,6 @@ mod tests {
         assert!(page.act("Recent", SemanticAction::Focus));
         press(&mut page, Key::Enter);
         assert_eq!(expanded(&mut page), Some(true));
-        // The keyboard open highlights the first row; Return chooses it.
         press(&mut page, Key::Enter);
         assert!(page.host.find("Last action: Chose Report.pdf").is_some());
         assert_eq!(expanded(&mut page), Some(false));
@@ -505,7 +479,6 @@ mod tests {
         press(&mut page, Key::Escape);
         assert!(page.host.find("Last action: Recent menu closed").is_some());
         assert_eq!(expanded(&mut page), Some(false));
-        // A press on the split arrow that ends on the label does nothing.
         let node = page.node("Undo");
         let bounds = page.host.tree().bounds(node).unwrap();
         let (y, none) = (bounds.center().y, ShortcutModifiers::default());
@@ -527,7 +500,6 @@ mod tests {
         );
         assert!(page.host.find("Last action: Chose Report.pdf").is_none());
         assert!(page.host.find("Last action: Recent menu closed").is_some());
-        // A press outside closes the open split menu.
         page.host.pointer(
             PointerEvent::Down {
                 position: arrow,
@@ -578,7 +550,6 @@ mod tests {
             choscorui::core::SemanticRole::Group
         );
         assert!(page.act("Smaller", SemanticAction::Focus));
-        // The arrow key passes the separator to the other button.
         press(&mut page, Key::ArrowRight);
         press(&mut page, Key::Enter);
         press(&mut page, Key::Enter);

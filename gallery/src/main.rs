@@ -1,21 +1,3 @@
-//! choscorui gallery: every public control in one window.
-//!
-//! It depends on the `choscorui` facade alone and forbids `unsafe`.
-//!
-//! Usage: `choscorui-gallery [--list | <page-id>]`. With no page id the
-//! last page is restored.
-//!
-//! Environment:
-//! - `CHOSCORUI_GALLERY_AUTOPILOT=1` runs the scripted gate checks, prints
-//!   one line per check, and exits non-zero on failure.
-//! - `CHOSCORUI_GALLERY_SETTINGS=<path>` stores settings there instead of
-//!   the per-user location.
-//! - `CHOSCORUI_GALLERY_LANG=<en|vi>` overrides the restored language.
-//! - `CHOSCORUI_GALLERY_AUTOCLOSE_MS=<n>` quits (saving settings) after n
-//!   milliseconds.
-//! - `CHOSCORUI_GALLERY_REPORT_FIRST_FRAME=1` prints `first_frame_us=<n>`
-//!   after the first presented frame and exits.
-
 #![forbid(unsafe_code)]
 
 mod autopilot;
@@ -28,10 +10,7 @@ mod settings;
 mod strings;
 mod ui;
 
-/// Starts the gallery. A target without a backend reports
-/// `AppError::Unsupported` and exits with status 1.
 fn main() {
-    // Process-entry timestamp for the startup benchmark.
     let entered = std::time::Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let page = match cli::parse(&args) {
@@ -59,8 +38,6 @@ fn main() {
     for note in gallery.notes.borrow().iter() {
         eprintln!("choscorui-gallery: {note}");
     }
-    // `choscorui-bench` launches the gallery with this set and times the
-    // first presented frame.
     if std::env::var_os("CHOSCORUI_GALLERY_REPORT_FIRST_FRAME").is_some() {
         match autopilot::first_frame(&gallery, &mut cx, entered) {
             Some(elapsed) => println!("first_frame_us={}", elapsed.as_micros()),

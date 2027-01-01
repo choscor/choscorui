@@ -1,7 +1,3 @@
-//! Headless acceptance tests of the view runtime: state updates, keyed
-//! lists, branches, environment and theme modifiers, modifier order,
-//! right-to-left layout, and presentation.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     Binding, Branch, ControlView, Cx, Dynamic, Either, Env, ForEach, HStack, HorizontalAlignment,
@@ -18,7 +14,6 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// A minimal button: Space or the press action emits `Activated`.
 struct Tap {
     label: String,
 }
@@ -69,7 +64,6 @@ impl CustomControl for Tap {
     }
 }
 
-/// A `Tap` that runs `action` when activated.
 fn tap(label: &str, action: impl Fn() + 'static) -> ControlView {
     ControlView::new(Tap {
         label: label.to_owned(),
@@ -162,7 +156,6 @@ fn pressing_increment_changes_the_label() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// A label that follows `value`, beside `rows` static labels.
 fn wide_tree(rows: usize) -> (ViewHost, choscorui_compose::view::State<i32>) {
     let runtime = Runtime::new();
     let mut host = ViewHost::new(
@@ -208,8 +201,6 @@ fn a_state_change_dirties_the_same_nodes_at_any_size() {
     assert!(counts[0] <= 2, "dirtied {} nodes", counts[0]);
 }
 
-/// The layout work of a change to one row of a scrolling column: the
-/// measures, the cache hits, and the placed nodes.
 fn row_change_work(rows: usize) -> (usize, usize) {
     let runtime = Runtime::new();
     let values: Vec<_> = (0..rows).map(|_| runtime.property(0u32)).collect();
@@ -339,7 +330,6 @@ fn for_each_keeps_identity_across_reorder_and_insert() {
             "item 2".to_owned()
         ]
     );
-    // The tree order follows the list.
     let parent = host.tree().parent(two).unwrap();
     let children = host.tree().children(parent).unwrap().to_vec();
     assert_eq!(children.first(), Some(&three));
@@ -425,12 +415,10 @@ fn a_branch_keeps_its_view_while_the_key_stays() {
     host.layout();
     let small = host.find("small").unwrap();
     host.focus(Some(small));
-    // The key stays false: the same node keeps focus.
     count.set(1);
     host.flush();
     assert_eq!(host.find("small"), Some(small));
     assert_eq!(host.tree().focus(), Some(small));
-    // The key changes: a new view replaces the old one.
     count.set(5);
     host.flush();
     assert_eq!(host.find("small"), None);
@@ -481,7 +469,6 @@ fn theme_modifier_changes_colors_without_remounting() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// The bounds of the named node.
 fn bounds(host: &mut ViewHost, name: &str) -> choscorui_core::Rect {
     let node = host.find(name).unwrap();
     host.tree().bounds(node).unwrap()
@@ -491,7 +478,6 @@ fn bounds(host: &mut ViewHost, name: &str) -> choscorui_core::Rect {
 fn padding_then_background_paints_the_padded_box() {
     let mut padded = host(Text::new("a").padding(10.0).background(ColorRole::Primary));
     let mut inner = host(Text::new("a").background(ColorRole::Primary).padding(10.0));
-    // The text keeps its size either way.
     let text = bounds(&mut padded, "a").size;
     assert_eq!(bounds(&mut inner, "a").size, text);
     let primary = DesignTokens::light().color(ColorRole::Primary);
@@ -555,11 +541,9 @@ fn dialog_traps_focus_closes_on_escape_and_returns_focus() {
     host.layout();
     let confirm = host.find("confirm").unwrap();
     assert_eq!(host.tree().focus(), Some(confirm));
-    // Tab stays inside the dialog.
     let cancel = host.find("cancel").unwrap();
     assert_eq!(host.focus_next(false), Some(cancel));
     assert_eq!(host.focus_next(false), Some(confirm));
-    // A press outside the panel lands on the scrim, not on the screen.
     let other = host.find("other").unwrap();
     host.key(
         KeyEvent::Down {
@@ -643,7 +627,6 @@ fn sheet_and_popover_trap_focus_close_on_escape_and_return_focus() {
         let first = host.find("first").unwrap();
         let second = host.find("second").unwrap();
         assert_eq!(host.tree().focus(), Some(first), "sheet: {sheet}");
-        // Tab and Shift-Tab stay inside the panel.
         assert_eq!(host.focus_next(false), Some(second), "sheet: {sheet}");
         assert_eq!(host.focus_next(false), Some(first), "sheet: {sheet}");
         assert_eq!(host.focus_next(true), Some(second), "sheet: {sheet}");
@@ -671,7 +654,6 @@ fn removed_nodes_leave_no_stale_ids() {
     assert_eq!(after.len(), 1);
 }
 
-/// The background that the button named `name` paints.
 fn button_fill(host: &mut ViewHost, name: &str) -> choscorui_core::Color {
     let node = host.find(name).unwrap();
     let bounds = host.tree().bounds(node).unwrap();
@@ -689,7 +671,6 @@ fn button_fill(host: &mut ViewHost, name: &str) -> choscorui_core::Color {
         .unwrap_or(choscorui_core::Color::TRANSPARENT)
 }
 
-/// The background of a button of `variant` in the tokens of `node`.
 fn variant_fill(
     host: &ViewHost,
     node: NodeId,
@@ -757,8 +738,6 @@ fn environment_button_variant_reaches_nested_buttons_only() {
     let _ = host.take_dirty_count();
     variant.set(ButtonVariant::Secondary);
     host.flush();
-    // Only the two buttons under the modifier change; they keep their
-    // nodes.
     assert_eq!(host.take_dirty_count(), 2);
     assert_eq!(host.find("a"), Some(a));
     assert_eq!(
@@ -780,17 +759,14 @@ fn style_precedence_ends_with_accessibility() {
             None => button,
         }
     };
-    // The application theme alone.
     let mut plain = host(button(None));
     let node = plain.find("save").unwrap();
     let fill = button_fill(&mut plain, "save");
     assert_eq!(fill, variant_fill(&plain, node, ButtonVariant::Default));
-    // The environment over the theme.
     let mut layered = host(VStack::new(button(None)).button_variant(ButtonVariant::Outline));
     let node = layered.find("save").unwrap();
     let fill = button_fill(&mut layered, "save");
     assert_eq!(fill, variant_fill(&layered, node, ButtonVariant::Outline));
-    // The control argument over the environment.
     let own = || VStack::new(button(Some(ButtonVariant::Secondary)));
     let mut argument = host(own().button_variant(ButtonVariant::Outline));
     let node = argument.find("save").unwrap();
@@ -799,12 +775,9 @@ fn style_precedence_ends_with_accessibility() {
         fill,
         variant_fill(&argument, node, ButtonVariant::Secondary)
     );
-    // A local modifier over the control argument.
     let local = VStack::new(button(Some(ButtonVariant::Secondary)).background(Fill::Color(red)));
     let mut local = host(local.button_variant(ButtonVariant::Outline));
     assert_eq!(button_fill(&mut local, "save"), red);
-    // Accessibility over everything: high contrast keeps the recipe's
-    // colors.
     local.set_accessibility(choscorui_core::AccessibilityPreferences {
         high_contrast: true,
         ..Default::default()
@@ -992,8 +965,6 @@ fn flexible_views_make_their_stacks_fill_the_window() {
     let leading = bounds(&mut host, "leading");
     let trailing = bounds(&mut host, "trailing");
     let one = bounds(&mut host, "one");
-    // The spacer pushes the texts to the window edges, and the scroll view
-    // takes the height below them, so its content starts at the top.
     assert_eq!(leading.min_x(), 0.0);
     assert_eq!(trailing.max_x(), 400.0);
     assert!(one.min_y() < 40.0, "{one:?}");
@@ -1016,8 +987,6 @@ fn a_divider_spans_the_frame_around_its_stack() {
     )));
     let edge = bounds(&mut host, "edge");
     let short = bounds(&mut host, "short");
-    // The divider stretches its stack to the frame width, so the leading
-    // text starts at the frame's leading edge, not centered in it.
     assert!(short.min_x() - edge.max_x() < 20.0, "{edge:?} {short:?}");
 }
 
@@ -1031,7 +1000,6 @@ fn a_vertical_divider_does_not_make_its_row_tall() {
     )));
     let (left, below) = (bounds(&mut row, "left"), bounds(&mut row, "below"));
     assert!(below.min_y() - left.max_y() < 20.0, "{left:?} {below:?}");
-    // An explicit orientation overrides the stack axis.
     let mut column = host(VStack::new((
         Text::new("top"),
         Divider::oriented(SeparatorOrientation::Vertical).frame(Frame::new().height(40.0)),
@@ -1050,7 +1018,6 @@ fn a_vertical_divider_does_not_make_its_row_tall() {
 fn wrapping_text_gives_up_width_in_a_full_row() {
     use choscorui_compose::view::{Frame, ViewExt};
     let long = "a status line long enough to need more than one line in this row";
-    // `host` asserts that the layout reports no error.
     let mut host = host(HStack::new((
         Text::new("fixed").frame(Frame::new().width(300.0)),
         Text::new(long),
@@ -1085,7 +1052,6 @@ fn a_long_column_paints_and_relayouts_only_what_it_must() {
                 if row == 0 {
                     format!("Row 0, {} edits", shown.get())
                 } else if row == 1 {
-                    // The widest row, so the edit keeps the column width.
                     "Row 1 is the widest row in this long column".to_owned()
                 } else {
                     format!("Row {row}")
@@ -1094,7 +1060,6 @@ fn a_long_column_paints_and_relayouts_only_what_it_must() {
         },
     ))));
     host.layout();
-    // Only the rows inside the window paint.
     let painted = host.paint().len();
     assert!(painted < 200, "{painted} commands");
     let _ = host.semantics();
@@ -1108,8 +1073,6 @@ fn a_long_column_paints_and_relayouts_only_what_it_must() {
     assert!(host.find("Row 0, 1 edits").is_some());
 }
 
-/// A recipe that changes only some slots of a control kind: the
-/// background of each, and their least thickness.
 struct SlotRecipe {
     fills: Vec<(choscorui_controls::Slot, choscorui_core::Color)>,
     thickness: f64,
@@ -1130,7 +1093,6 @@ impl choscorui_controls::Recipe for SlotRecipe {
     }
 }
 
-/// A scroll view of `rows` text rows in the 400 × 300 window.
 fn scroll_rows(rows: usize) -> impl View {
     use choscorui_compose::view::ScrollView;
     let rows: Vec<usize> = (0..rows).collect();
@@ -1141,7 +1103,6 @@ fn scroll_rows(rows: usize) -> impl View {
     )))
 }
 
-/// The rounded fills inside the trailing `edge` points of the window.
 fn edge_fills(
     host: &mut ViewHost,
     edge: f64,
@@ -1172,7 +1133,6 @@ fn press(position: Point) -> choscorui_core::PointerEvent {
     }
 }
 
-/// The node of the first scroll view.
 fn scroll_node(host: &mut ViewHost) -> NodeId {
     host.semantics()
         .0
@@ -1187,7 +1147,6 @@ fn a_scroll_view_paints_its_bar_with_the_scroll_area_recipe() {
     use choscorui_controls::{ControlKind, Slot};
     let border = DesignTokens::light().color(ColorRole::Border);
     let mut plain = host(scroll_rows(60));
-    // The default thumb: a `border` fill, inset 1 pt in the 10 pt bar.
     let fills = edge_fills(&mut plain, 10.0);
     let [(thumb, color)] = fills.as_slice() else {
         panic!("one thumb: {fills:?}");
@@ -1196,10 +1155,8 @@ fn a_scroll_view_paints_its_bar_with_the_scroll_area_recipe() {
     assert_eq!(thumb.min_x(), 391.0);
     assert_eq!(thumb.size.width, 8.0);
     assert_eq!(thumb.min_y(), 1.0);
-    // Content that fits paints no bar.
     let mut short = host(scroll_rows(2));
     assert_eq!(edge_fills(&mut short, 10.0), Vec::new());
-    // A custom recipe reaches the bar and the thumb.
     let red = choscorui_core::Color::rgb8(255, 0, 0);
     let green = choscorui_core::Color::rgb8(0, 255, 0);
     let custom = scroll_rows(60).recipe(
@@ -1223,7 +1180,6 @@ fn a_scroll_view_paints_its_bar_with_the_scroll_area_recipe() {
 #[test]
 fn dragging_the_thumb_scrolls_and_hover_changes_its_look() {
     let mut host = host(scroll_rows(60));
-    // With reduced motion, the look changes at once.
     host.set_accessibility(choscorui_core::AccessibilityPreferences {
         reduced_motion: true,
         ..Default::default()
@@ -1233,7 +1189,6 @@ fn dragging_the_thumb_scrolls_and_hover_changes_its_look() {
     assert_eq!(value(&mut host).as_deref(), Some("0%"));
     let (thumb, _) = edge_fills(&mut host, 10.0)[0];
     let tokens = DesignTokens::light();
-    // Hover over the thumb.
     let center = thumb.center();
     pointer(
         &mut host,
@@ -1241,7 +1196,6 @@ fn dragging_the_thumb_scrolls_and_hover_changes_its_look() {
     );
     let active = tokens.color(ColorRole::MutedForeground).with_alpha(0.5);
     assert_eq!(edge_fills(&mut host, 10.0)[0].1, active);
-    // Drag it down by 50 points.
     let row = bounds(&mut host, "Row 5").min_y();
     pointer(&mut host, press(center));
     let below = Point::new(center.x, center.y + 50.0);
@@ -1268,7 +1222,6 @@ fn dragging_the_thumb_scrolls_and_hover_changes_its_look() {
     );
     assert_eq!(host.tree().pointer_capture(), None);
     assert_ne!(value(&mut host).as_deref(), Some("0%"));
-    // Away from the thumb, it takes the resting look again.
     pointer(
         &mut host,
         choscorui_core::PointerEvent::Move {
@@ -1286,7 +1239,6 @@ fn a_press_on_the_track_pages_and_keys_scroll_a_focused_scroll_view() {
     let (thumb, _) = edge_fills(&mut host, 10.0)[0];
     let row = bounds(&mut host, "Row 0").min_y();
     pointer(&mut host, press(Point::new(thumb.center().x, 290.0)));
-    // A press below the thumb pages one viewport down.
     let paged = bounds(&mut host, "Row 0").min_y();
     assert!((row - paged - 300.0).abs() < 1.0, "{row} {paged}");
     assert_eq!(host.tree().pointer_capture(), None);
@@ -1308,8 +1260,6 @@ fn a_press_on_the_track_pages_and_keys_scroll_a_focused_scroll_view() {
 fn a_focusable_scroll_view_shows_the_ring_on_keyboard_focus() {
     let tokens = DesignTokens::light();
     let ring = tokens.ring_color(tokens.color(ColorRole::Ring));
-    // Paints at `time` and again a second later, when the ring has
-    // eased in.
     let rings = |host: &mut ViewHost, time: f64| {
         host.advance(time);
         host.paint();
@@ -1356,7 +1306,6 @@ fn a_divider_paints_with_the_separator_recipe() {
     let mut row = host(HStack::new((Text::new("start"), Divider, Text::new("end"))));
     let line = fill_of(&mut row, border).expect("a vertical line");
     assert_eq!(line.size.width, 1.0);
-    // A custom recipe gives the line its color and thickness.
     let red = choscorui_core::Color::rgb8(255, 0, 0);
     let recipe = Rc::new(SlotRecipe {
         fills: vec![(Slot::Root, red)],
@@ -1367,11 +1316,6 @@ fn a_divider_paints_with_the_separator_recipe() {
     assert_eq!(line.size, Size::new(400.0, 3.0));
 }
 
-// ---------------------------------------------------------------------------
-// Modifiers on a styled view inside a styled view
-
-/// A tap in two styled views behind opaque types, so that each caller
-/// adds modifiers around the styled view that it gets.
 fn nested_tap(label: &str, action: impl Fn() + 'static) -> impl View {
     fn padded(label: &str, action: impl Fn() + 'static) -> impl View {
         tap(label, action).padding(4.0)
@@ -1478,8 +1422,6 @@ fn nested_layout_and_paint_modifiers_compose_as_one_list() {
         .find_map(|(rect, color)| (color == primary).then_some(rect))
         .unwrap();
     assert_eq!(outer.size, Size::new(80.0 + 20.0, 24.0 + 20.0));
-    // A later local style modifier wins over the nested one, and the
-    // nested one stays when the outer list changes another value.
     fn red_button(red: choscorui_core::Color) -> impl View {
         Button::new("save", || {}).background(Fill::Color(red))
     }

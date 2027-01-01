@@ -1,6 +1,5 @@
 use choscorui_core::{Color, DisplayCommand, DisplayList, Point, Rect};
 
-/// A validated, fully owned sequence ready for a Windows drawing backend.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderPlan {
     operations: Vec<RenderOp>,
@@ -128,8 +127,6 @@ pub enum FrameResult {
     TargetLost,
 }
 
-/// Tracks device-dependent target ownership separately from device-independent
-/// Direct2D and DirectWrite factories.
 #[derive(Debug, Default)]
 pub struct DeviceResources {
     has_target: bool,

@@ -1,6 +1,3 @@
-//! Feedback controls that mount through the control host: alerts,
-//! spinners, skeletons, empty states, and toasts.
-
 mod alert;
 mod empty;
 pub(crate) mod loading;

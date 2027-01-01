@@ -83,7 +83,6 @@ fn strokes_and_rounded_corners_match_known_pixels() {
     list.fill_rounded_rect(rect(0.0, 0.0, 5.0, 5.0), 2.0, Color::rgba8(0, 255, 0, 255))
         .unwrap();
     let image = Raster::render(&list, 5, 5, 1.0).unwrap();
-    // Antialiased corner: the arc leaves most of the corner pixel empty.
     let corner = image.pixel(0, 0).unwrap();
     assert!(corner[3] > 0 && corner[3] < 128, "{corner:?}");
     assert_eq!(image.pixel(2, 2), Some([0, 255, 0, 255]));
@@ -97,7 +96,6 @@ fn strokes_and_rounded_corners_match_known_pixels() {
     )
     .unwrap();
     let image = Raster::render(&list, 5, 5, 1.0).unwrap();
-    // A one-point stroke centered on the top edge covers half of row 0.
     let edge = image.pixel(2, 0).unwrap();
     assert_eq!(&edge[..3], &[0, 0, 255]);
     assert!((edge[3] as i32 - 128).abs() <= 2, "{edge:?}");
@@ -202,7 +200,6 @@ mod vector {
         list.fill_rect(Rect::from_xywh(1.0, 0.0, 2.0, 1.0), Color::rgb8(0, 0, 255));
         list.pop_opacity().unwrap();
         let r = Raster::render(&list, 3, 1, 1.0).unwrap();
-        // Overlap shows only the top draw at half alpha, not a red/blue mix.
         assert_eq!(r.pixel(1, 0).unwrap(), [0, 0, 255, 128]);
     }
 
@@ -252,7 +249,6 @@ mod vector {
         )
         .unwrap();
         let r = Raster::render(&list, 20, 24, 1.0).unwrap();
-        // The casting shape is cut out; the shadow shows below it.
         assert_eq!(alpha(&r, 10, 10), 0);
         assert!(alpha(&r, 10, 15) > 150, "{}", alpha(&r, 10, 15));
         let edge = alpha(&r, 10, 18);
@@ -260,7 +256,6 @@ mod vector {
         assert_eq!(alpha(&r, 10, 23), 0);
         assert_eq!(alpha(&r, 0, 0), 0);
 
-        // An inset shadow darkens the inside edge and leaves the outside.
         let mut list = DisplayList::new();
         list.draw_shadow(
             Rect::from_xywh(4.0, 4.0, 16.0, 16.0),
@@ -279,7 +274,6 @@ mod vector {
         assert_eq!(alpha(&r, 10, 12), 0);
         assert_eq!(alpha(&r, 10, 2), 0);
 
-        // A negative spread shrinks the shadow under the shape.
         let mut list = DisplayList::new();
         list.draw_shadow(
             Rect::from_xywh(5.0, 5.0, 10.0, 10.0),

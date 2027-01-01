@@ -38,10 +38,6 @@ fn main() {
         .expect("window creation must succeed");
     window.show();
     assert!(window.is_visible());
-    // The virtual GPU of a new CI machine can need seconds to finish its
-    // first command buffers; later frames take milliseconds. The checks
-    // below give each paint a short run, so they start after the first
-    // paint. The limit only stops a test that never paints.
     pump_until(
         &app,
         Duration::from_secs(30),
@@ -153,7 +149,6 @@ fn main() {
         WindowEvent::Pointer { event: PointerEvent::Up { position, button: PointerButton::Primary }, modifiers, .. }
             if *position == Point::new(40.0, 30.0) && modifiers.shift
     )));
-    // The second press of a double click carries its click count.
     let double = native_mouse_event(window.content_size().height, 1, 0, 2, 2);
     native::send::<_, ()>(native::content_view(), c"mouseDown:", (double,));
     assert!(window.take_events().iter().any(|event| matches!(event,
@@ -208,8 +203,6 @@ fn main() {
                 replacement_utf16: None,
             }))
     );
-    // Dead key (Option-E then E on a US layout): AppKit marks the accent,
-    // then commits the composed letter in place of the marked text.
     send_native_marked_text("´", 1..1);
     assert!(
         window
@@ -229,8 +222,6 @@ fn main() {
                 replacement_utf16: None,
             }))
     );
-    // Vietnamese Telex composes "ệ" from marked "ê" in the same way.
-    // While the text is marked, the keys go to the input method only.
     send_native_marked_text("ê", 1..1);
     window.take_events();
     send_native_key_event_text(10, c"keyDown:", 0x26, 0, false, false, "j");
@@ -257,8 +248,6 @@ fn main() {
             .iter()
             .any(|event| matches!(event, WindowEvent::Text { .. } | WindowEvent::Ime(_)))
     );
-    // A key equivalent goes to the menus, unless the focused control
-    // captures keys, for example while it records a shortcut.
     assert!(!perform_native_key_equivalent(0x01, 1 << 20, "s"));
     assert!(window.take_events().is_empty());
     let capture = |captures_keys| TextInputState {
@@ -382,7 +371,6 @@ fn main() {
         *received.lock().unwrap(),
         vec![(0, ui_thread), (1, ui_thread), (2, ui_thread)]
     );
-    // A stop from a worker ends `run` even when no input event follows.
     let quiet_stop = poster.clone();
     let worker = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
@@ -500,8 +488,6 @@ fn main() {
             send_native_key_event(10, c"keyDown:", 0x7b, 0, false, true);
         })
         .unwrap();
-    // The run loop fires overdue timers in fire-date order, so the stop
-    // follows both injections even on a slow machine.
     let stopper = poster.clone();
     let stop = app
         .schedule_once(Duration::from_millis(150), move || {
@@ -510,8 +496,6 @@ fn main() {
         .unwrap();
     app.run();
     assert!(!stop.is_active());
-    // Both painters paint the shown window: Core Graphics in `drawRect:`,
-    // and Metal on the GPU, also while the new window reports occlusion.
     assert!(
         window.paint_count() > before_paint,
         "no paint with {:?} (occluded: {})",
@@ -564,9 +548,6 @@ fn main() {
     assert!(poster.post(|| {}).is_err());
 }
 
-/// Pumps the run loop until `done` returns true or `total` passes. One
-/// pump returns as soon as the run loop handles any source, so the wait
-/// counts elapsed time and not pumps.
 #[cfg(target_os = "macos")]
 fn pump_until(app: &Application, total: Duration, step: Duration, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + total;
@@ -599,8 +580,6 @@ fn check_surface(app: &Application, window: &choscorui_macos::Window) {
 
     let before = window.paint_count();
     window.set_display_list(surface_list(Color::rgba8(220, 60, 80, 255)));
-    // A Metal frame reaches the display after the call returns, so wait
-    // for its paint before counting.
     pump_until(
         app,
         Duration::from_secs(2),
@@ -608,7 +587,6 @@ fn check_surface(app: &Application, window: &choscorui_macos::Window) {
         || window.paint_count() > before,
     );
     assert!(window.paint_count() > before, "the new list never painted");
-    // Idle: nothing changed, so AppKit is never asked for another frame.
     let idle = window.paint_count();
     window.set_display_list(surface_list(Color::rgba8(220, 60, 80, 255)));
     for _ in 0..5 {
@@ -616,7 +594,6 @@ fn check_surface(app: &Application, window: &choscorui_macos::Window) {
     }
     assert_eq!(window.paint_count(), idle, "idle window repainted");
 
-    // Only the changed rectangle is invalidated.
     window.set_display_list(surface_list(Color::rgba8(40, 200, 90, 255)));
     assert_eq!(
         window.last_damage(),
@@ -683,7 +660,6 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
     board.write_text("dropped").unwrap();
     let at = Point::new(30.0, 40.0);
     window.take_events();
-    // Not accepting anything yet: the drag is refused silently.
     assert_eq!(
         window.simulate_external_drag(Phase::Enter, &board, at, DragOperations::ALL),
         DragOperation::None
@@ -697,7 +673,6 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         window.accept_drops(&[DragFormat::Custom("a b".into())], DragOperations::ALL),
         Err(Error::UnsupportedFormat)
     ));
-    // Across applications without modifiers the preferred operation is copy.
     assert_eq!(
         window.simulate_external_drag(Phase::Enter, &board, at, DragOperations::ALL),
         DragOperation::Copy
@@ -737,7 +712,6 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         ]
     );
 
-    // A link-only source still negotiates; exiting reports Leave once.
     let link_only = DragOperations {
         link: true,
         ..DragOperations::NONE
@@ -755,7 +729,6 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         .count();
     assert_eq!(leaves, 1);
 
-    // Unaccepted formats are refused.
     board
         .write(&[DragItem::Url("https://example.com".into())])
         .unwrap();
@@ -827,7 +800,6 @@ fn check_accessibility_collections_and_announcements(
             tree,
         )
         .unwrap();
-    // A virtualized list: one realized row standing for row 40 of 10,000.
     semantics
         .set_collection(
             list,
@@ -892,7 +864,6 @@ fn check_desktop_integration(app: &Application) {
         open_url("x-choscor-unregistered-scheme://nothing"),
         Err(DesktopError::NoHandler)
     );
-    // A file URL always has a handler (Finder); query it without opening.
     assert!(url_handler("file:///").unwrap().is_some());
 
     let mut item = StatusItem::new("Choscor").unwrap();
@@ -915,7 +886,6 @@ fn check_desktop_integration(app: &Application) {
     assert!(!item.is_visible());
     drop(item);
 
-    // The test binary is not bundled, so notifications report why.
     if !has_bundle_identifier() {
         assert_eq!(
             post_notification("build", "Done", "Build finished"),
@@ -1104,8 +1074,6 @@ fn send_native_scroll_event(units: u32, y: i32) {
     native::send::<_, ()>(native::content_view(), c"scrollWheel:", (event,));
 }
 
-/// A mouse `NSEvent` of `kind` at a point 30 points below the top of the
-/// content of the first window.
 #[cfg(target_os = "macos")]
 fn native_mouse_event(
     content_height: f64,
@@ -1179,7 +1147,6 @@ fn send_native_key_event(
     send_native_key_event_text(kind, method, code, flags, repeat, via_window, "\t");
 }
 
-/// A native key event of `kind` for the first window.
 #[cfg(target_os = "macos")]
 fn native_key_event(kind: usize, code: u16, flags: usize, repeat: bool, text: &str) -> native::Id {
     use native::{Id, NativePoint};
@@ -1205,8 +1172,6 @@ fn native_key_event(kind: usize, code: u16, flags: usize, repeat: bool, text: &s
     event
 }
 
-/// Offers a key-down event of `text` with `flags` to the content view as a
-/// key equivalent, and returns whether the view took it.
 #[cfg(target_os = "macos")]
 fn perform_native_key_equivalent(code: u16, flags: usize, text: &str) -> bool {
     let event = native_key_event(10, code, flags, false, text);

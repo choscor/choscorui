@@ -1,5 +1,3 @@
-//! Platform-independent Rust composition and reactive property primitives.
-
 mod reactive;
 mod reconcile;
 mod states;

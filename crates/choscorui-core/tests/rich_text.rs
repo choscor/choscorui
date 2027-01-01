@@ -4,8 +4,6 @@ use choscorui_core::{
     TextLayoutError, TextShaper, TextStyle, UndoStack, grapheme_boundaries,
 };
 
-/// One line, 10 points per grapheme (14 for bold), ascent 8, descent 2;
-/// headings scale with size.
 struct Mono;
 
 impl TextShaper for Mono {
@@ -57,11 +55,9 @@ fn editing_splits_merges_and_keeps_formats() {
     doc.toggle(pos(0, 0)..pos(0, 5), FormatFlag::Bold).unwrap();
     assert!(doc.has_flag(pos(0, 0)..pos(0, 5), FormatFlag::Bold));
     assert!(!doc.has_flag(pos(0, 0)..pos(0, 6), FormatFlag::Bold));
-    // Typing inside bold continues bold.
     let after = doc.insert(pos(0, 5), "!!", None).unwrap();
     assert_eq!(after, pos(0, 7));
     assert_eq!(doc.blocks()[0].runs()[0].text, "Hello!!");
-    // Toggling a mixed range sets the flag everywhere, then clears it.
     assert!(doc.toggle(pos(0, 3)..pos(0, 10), FormatFlag::Bold).unwrap());
     assert!(!doc.toggle(pos(0, 3)..pos(0, 10), FormatFlag::Bold).unwrap());
     assert_eq!(doc.blocks()[0].runs().len(), 2);
@@ -90,7 +86,6 @@ fn editing_splits_merges_and_keeps_formats() {
         "not a char boundary"
     );
 
-    // Undo via snapshots.
     let mut history = UndoStack::new(10);
     let before = doc.clone();
     doc.format_range(pos(0, 0)..pos(0, 11), |f| {
@@ -167,7 +162,6 @@ fn layout_wraps_words_aligns_and_hit_tests() {
     let mut doc = RichDocument::from_plain_text("aaa bbb ccc\nend");
     doc.toggle(pos(0, 4)..pos(0, 7), FormatFlag::Bold).unwrap();
     let layout = RichLayout::build(&doc, &theme, &Mono, 75.0).unwrap();
-    // "aaa " (40) + "bbb " bold (56) exceeds 75 → bbb wraps.
     let first = &layout.lines[0];
     assert_eq!(layout.pieces[first.pieces.clone()].len(), 1);
     assert_eq!(layout.lines.len(), 4, "three wrapped lines and `end`");
@@ -180,7 +174,6 @@ fn layout_wraps_words_aligns_and_hit_tests() {
     );
     assert!(bbb.format.bold);
     assert_eq!(layout.lines[2].block, 0);
-    // Block spacing (0.5 × 10) before "end".
     let end_line = layout.lines.iter().find(|line| line.block == 1).unwrap();
     assert_eq!(end_line.top, 35.0);
     assert_eq!(layout.size.height, 50.0);
@@ -242,7 +235,6 @@ fn layout_decorates_lists_quotes_code_and_links() {
         .filter(|command| matches!(command, DisplayCommand::DrawText { .. }))
         .count();
     assert_eq!(texts, layout.pieces.len());
-    // Underline (link) and strikethrough lines plus two decorations.
     let rects = list
         .commands()
         .iter()

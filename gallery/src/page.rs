@@ -1,7 +1,3 @@
-//! The catalog entry of a page and the page state that survives
-//! restarts.
-
-/// Sidebar groups, in display order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum Category {
     Static,
@@ -39,7 +35,6 @@ impl Category {
         Self::System,
     ];
 
-    /// Stable id, also the translation key suffix (`category.<id>`).
     pub const fn id(self) -> &'static str {
         match self {
             Self::Static => "static",
@@ -60,21 +55,15 @@ impl Category {
     }
 }
 
-/// One entry of the catalog.
 pub struct PageInfo {
-    /// Stable lowercase id used by the CLI, settings, and translations
-    /// (`page.<id>`).
     pub id: &'static str,
-    /// English title, also the fallback when a translation is missing.
     pub title: &'static str,
     pub category: Category,
 }
 
-/// Page state that survives restarts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageState {
     pub canvas_zoom: f64,
-    /// `DockLayout::save` text; empty means the default arrangement.
     pub dock: String,
 }
 

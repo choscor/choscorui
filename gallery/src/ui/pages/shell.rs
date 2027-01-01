@@ -1,6 +1,3 @@
-//! Window shell pieces: toolbars, the status bar, and main-window
-//! composition.
-
 use crate::ui::page::{Build, PageCx, column};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -20,17 +17,11 @@ const UNDO: CommandId = CommandId(4);
 const REDO: CommandId = CommandId(5);
 const SHARE: CommandId = CommandId(6);
 
-/// The length that the toolbar keeps for the search field.
 const SEARCH_LENGTH: f64 = 150.0;
 
-/// The distance from the end of a wide toolbar to the end of the search
-/// item: Share and the spacing around it.
 const SEARCH_END: f64 = 42.0;
 
-/// The items of the editor toolbar.
 fn editor_items(env: &Env) -> Vec<ToolbarItem> {
-    // The search field is a view laid over its item: the toolbar only
-    // keeps its length, so the item names no live node.
     let search = Tree::new(Rect::default()).root();
     let command = |key: &str, command: CommandId| {
         ToolbarItem::command(key, env.text(command_key(command), &[]), command)
@@ -57,7 +48,6 @@ fn editor_toolbar(env: &Env) -> controls::Toolbar {
     controls::Toolbar::new(env.text("toolbar.editor", &[]), editor_items(env))
 }
 
-/// The catalog key of a command's label.
 fn command_key(command: CommandId) -> &'static str {
     match command {
         NEW => "toolbar.new",
@@ -69,8 +59,6 @@ fn command_key(command: CommandId) -> &'static str {
     }
 }
 
-/// The edges a toolbar can sit on, with the catalog keys of their button
-/// labels.
 const AREAS: [(&str, ToolbarArea); 4] = [
     ("toolbar.top", ToolbarArea::Top),
     ("toolbar.bottom", ToolbarArea::Bottom),
@@ -78,8 +66,6 @@ const AREAS: [(&str, ToolbarArea); 4] = [
     ("toolbar.right", ToolbarArea::Right),
 ];
 
-/// A frame that takes all the space it is offered and stretches its
-/// content to it.
 fn fill() -> Frame {
     Frame::new()
         .max_width(f64::INFINITY)
@@ -87,14 +73,12 @@ fn fill() -> Frame {
         .alignment(Alignment::FILL)
 }
 
-/// A small muted line.
 fn note<M>(text: impl IntoLive<TextContent, M>) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-/// A card-colored surface around `content`, like a window.
 fn panel(content: impl View) -> impl View {
     content
         .background(ColorRole::Card)
@@ -103,20 +87,15 @@ fn panel(content: impl View) -> impl View {
         .clip_shape()
 }
 
-/// The toolbar page's state.
 #[derive(Clone, Copy)]
 struct ToolbarState {
-    /// The index of the toolbar's edge in `AREAS`.
     area: State<usize>,
     narrow: State<bool>,
-    /// Redo is enabled once something was undone.
     redo: State<bool>,
     last: State<String>,
-    /// The text of the search field.
     search: State<String>,
 }
 
-/// The editor toolbar on its edge of a miniature window.
 fn toolbar_window(env: &Env, state: ToolbarState) -> impl View + use<> {
     let area = AREAS[state.area.get()].1;
     let narrow = state.narrow.get();
@@ -154,8 +133,6 @@ fn toolbar_window(env: &Env, state: ToolbarState) -> impl View + use<> {
     );
     let window: AnyView = match area {
         ToolbarArea::Top | ToolbarArea::Bottom => {
-            // The search field sits over its item, just before Share,
-            // while the window is wide enough to place it.
             let search = (!narrow).then(|| {
                 Input::new(t!("toolbar.search"), state.search.binding())
                     .with_env(|input, env| {
@@ -187,9 +164,6 @@ fn toolbar_window(env: &Env, state: ToolbarState) -> impl View + use<> {
     panel(window).frame(Frame::size(if narrow { 300.0 } else { 720.0 }, 300.0))
 }
 
-/// A customizable toolbar: commands, a disabled command, an embedded
-/// search field, overflow when narrow, and placement on any edge. Arrow
-/// keys move focus; Return runs the focused command.
 struct ToolbarPage;
 
 impl View for ToolbarPage {
@@ -238,8 +212,6 @@ pub fn toolbar(_: &PageCx) -> AnyView {
     ToolbarPage.into_any()
 }
 
-/// A status bar with permanent sections and a temporary message that
-/// expires after three seconds.
 struct StatusBarPage;
 
 impl View for StatusBarPage {
@@ -266,9 +238,6 @@ impl View for StatusBarPage {
                 },
             ]
         };
-        // Only the bar knows the host time, so it shows the requested
-        // message at its first timer and reports `Dismissed` when the
-        // message expires.
         let bar = StatusBar::new(t!("status-bar.ready"), sections)
             .with_env(move |mut bar, env| {
                 if message.get() {
@@ -298,15 +267,12 @@ pub fn status_bar(_: &PageCx) -> AnyView {
     StatusBarPage.into_any()
 }
 
-/// The size of the window preview.
 const WINDOW: (f64, f64) = (640.0, 380.0);
 const TOP_TOOLBAR: f64 = 36.0;
 const SIDE_TOOLBAR: f64 = 44.0;
 const END_TOOLBAR: f64 = 72.0;
 const STATUS_BAR: f64 = 24.0;
 
-/// An empty toolbar named and captioned by catalog key `label` on
-/// `area`.
 fn preview_toolbar(label: &'static str, area: ToolbarArea) -> impl View {
     let bar = Toolbar::new(t!(label), area, Vec::new());
     ZStack::new((
@@ -318,12 +284,9 @@ fn preview_toolbar(label: &'static str, area: ToolbarArea) -> impl View {
     ))
 }
 
-/// The toolbars that the main-window page can show, in the order that
-/// `compose_main_window` stacks them inward from their edges.
 #[derive(Clone, Copy)]
 struct Bars {
     top: bool,
-    /// A second top toolbar below the first one.
     stacked: bool,
     bottom: bool,
     start: bool,
@@ -331,25 +294,17 @@ struct Bars {
     status: bool,
 }
 
-/// `view` at `frame` of a preview `width` points wide. The frames of
-/// `compose_main_window` are physical, so in a right-to-left layout the
-/// leading inset is measured from the right edge.
 fn placed(view: impl View, frame: Rect, width: f64, rtl: bool) -> impl View {
     let leading = if rtl {
         width - frame.max_x()
     } else {
         frame.origin.x
     };
-    // The padding insets the content of the node it is on, so the view
-    // goes in a stack of its own.
     ZStack::new((view.frame(Frame::size(frame.size.width, frame.size.height)),))
         .alignment(Alignment::TOP_LEADING)
         .padding(Edges::new(frame.origin.y, leading, 0.0, 0.0))
 }
 
-/// The window preview: each shown toolbar, the optional status bar, and
-/// the content area at the frames that `compose_main_window` gives. The
-/// side toolbars are on the start and end edges.
 fn window_preview(env: &Env, bars: Bars) -> impl View + use<> {
     let (width, height) = WINDOW;
     let direction = env.direction();
@@ -430,8 +385,6 @@ fn window_preview(env: &Env, bars: Bars) -> impl View + use<> {
         .accessibility_label(env.text("main-window.preview", &[]))
 }
 
-/// A miniature main window: toolbars on chosen edges, an optional status
-/// bar, and the content area that remains.
 struct MainWindowPage;
 
 impl View for MainWindowPage {
@@ -475,7 +428,6 @@ pub fn main_window(_: &PageCx) -> AnyView {
     MainWindowPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "toolbar" => toolbar,
@@ -504,9 +456,7 @@ mod tests {
         let editor = page.node("Editor");
         let wide = page.host.semantic(editor).unwrap();
         assert_eq!(wide.role, SemanticRole::Toolbar);
-        // Only a toolbar with an overflow menu reports whether it is open.
         assert_eq!(wide.state.expanded, None);
-        // The search field covers its item, just before Share.
         let search = page.node("Search");
         let bar = page.host.tree().bounds(editor).unwrap();
         let field = page.host.tree().bounds(search).unwrap();
@@ -595,8 +545,6 @@ mod tests {
         page.act("Second top toolbar", SemanticAction::Activate);
         page.act("Bottom toolbar", SemanticAction::Activate);
         page.act("End toolbar", SemanticAction::Activate);
-        // 380 less two top bars, a bottom bar, and the status bar; 640
-        // less the start and end bars.
         assert!(page.host.find("Content 524 × 248").is_some());
         let mut bounds = |name: &str| {
             let node = page.host.find(name).unwrap();

@@ -1,23 +1,15 @@
-//! The text of an input box: the value or the placeholder, the selection,
-//! IME marked text, and the caret. Text fields, masks, spin boxes, and
-//! combo boxes share it.
-
 use crate::style::{
     ControlKind, PaintContext, ResolvedStyle, Slot, StyleQuery, TextAlign, VisualState,
 };
 use choscorui_core::{ColorRole, Rect, grapheme_boundaries};
 use std::ops::Range;
 
-/// One line of input text and its editing marks, in grapheme indices.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputText<'a> {
     pub text: &'a str,
-    /// Shown in muted text while `text` is empty.
     pub placeholder: &'a str,
-    /// The caret, drawn only when the state is focused.
     pub caret: Option<usize>,
     pub selection: Range<usize>,
-    /// IME marked text, drawn underlined.
     pub marked: Option<Range<usize>>,
 }
 
@@ -41,15 +33,12 @@ impl<'a> InputText<'a> {
         self
     }
 
-    /// Paints the input box of the `Input` recipe in `state`, then the text
-    /// inside its padding. The text scrolls so the caret stays visible.
     pub fn paint(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root).state(state));
         let bounds = cx.bounds;
         cx.slot(bounds, &style, |cx, rect| self.paint_text(cx, rect, state));
     }
 
-    /// Paints only the text, selection, marks, and caret inside `rect`.
     pub fn paint_text(&self, cx: &mut PaintContext<'_>, rect: Rect, state: VisualState) {
         let query = |slot| StyleQuery::new(ControlKind::Input, slot).state(state);
         if self.text.is_empty() {
@@ -73,13 +62,11 @@ impl<'a> InputText<'a> {
             |cx: &PaintContext<'_>, index: usize| cx.measure(&self.text[..byte(index)], &style);
         let width = cx.measure(self.text, &style);
         let caret_x = self.caret.map_or(0.0, |caret| x_of(cx, caret));
-        // Scroll so the caret stays inside the box.
         let scroll = if state.focused() {
             (caret_x - rect.size.width + 1.0).max(0.0)
         } else {
             0.0
         };
-        // Physical x of a logical offset from the start of the text.
         let at = |offset: f64, rtl: bool| {
             if rtl {
                 rect.max_x() - offset + scroll
@@ -129,7 +116,6 @@ impl<'a> InputText<'a> {
     }
 }
 
-/// A 1 pt caret of the line height at physical `x`.
 fn paint_caret(cx: &mut PaintContext<'_>, rect: Rect, x: f64, style: &ResolvedStyle) {
     let height = style.text.line_height.min(rect.size.height);
     let y = rect.origin.y + (rect.size.height - height) / 2.0;

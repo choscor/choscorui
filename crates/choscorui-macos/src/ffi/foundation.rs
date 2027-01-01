@@ -1,5 +1,3 @@
-//! Foundation classes, messages, and helpers.
-
 use super::class::{AnyClass, AnyProtocol, ClassType, Obj, ProtocolType, objc_class};
 use super::msg::{Autoreleased, Init, Shared, Utf8, messages};
 use super::retained::Retained;
@@ -7,10 +5,7 @@ use super::sdk::c_functions;
 use crate::Error;
 use std::ffi::{CStr, CString, c_void};
 
-objc_class!(
-    /// The root class. As an argument type it stands for any object.
-    NSObject
-);
+objc_class!(NSObject);
 objc_class!(NSAutoreleasePool: NSObject);
 objc_class!(NSString: NSObject);
 objc_class!(NSValue: NSObject);
@@ -84,7 +79,6 @@ c_functions! {
 }
 
 impl<C> Obj<C> {
-    /// This object as an instance of `D`, when `isKindOfClass:` says so.
     pub(crate) fn downcast<D: ClassType>(&self) -> Option<&Obj<D>> {
         let class = D::class().ok()?;
         IS_KIND_OF_CLASS
@@ -92,7 +86,6 @@ impl<C> Obj<C> {
             .then(|| self.cast())
     }
 
-    /// This object as a `P`, when `conformsToProtocol:` says so.
     pub(crate) fn conforming<P: ProtocolType>(&self) -> Option<&Obj<P>> {
         let protocol = P::protocol().ok()?;
         CONFORMS_TO_PROTOCOL
@@ -101,12 +94,9 @@ impl<C> Obj<C> {
     }
 }
 
-/// Why a Rust string did not become an `NSString`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TextError {
-    /// The string contains a NUL character.
     InteriorNul,
-    /// Foundation returned nil.
     Unavailable,
 }
 
@@ -119,7 +109,6 @@ impl From<TextError> for Error {
     }
 }
 
-/// A new `NSString` with the UTF-8 text of `value`.
 pub(crate) fn ns_string(value: &str) -> Result<Retained<NSString>, TextError> {
     let value = CString::new(value).map_err(|_| TextError::InteriorNul)?;
     STRING_WITH_UTF8_STRING
@@ -129,21 +118,15 @@ pub(crate) fn ns_string(value: &str) -> Result<Retained<NSString>, TextError> {
         .ok_or(TextError::Unavailable)
 }
 
-/// A copy of the text of `value`, or `None` when it has no UTF-8 form.
-/// Invalid sequences become U+FFFD.
 pub(crate) fn string(value: &Obj<NSString>) -> Option<String> {
     let text = UTF8_STRING.send(value, ());
     if text.is_null() {
         return None;
     }
-    // SAFETY: `UTF8String` returns a NUL-terminated buffer that lives at
-    // least as long as `value` and the current autorelease pool; the text
-    // is copied before this function returns.
     let text = unsafe { CStr::from_ptr(text) };
     Some(text.to_string_lossy().into_owned())
 }
 
-/// A new `NSDictionary` with the key and value of each entry.
 pub(crate) fn ns_dictionary(
     entries: &[(&Obj<NSObject>, &Obj<NSObject>)],
 ) -> Result<Retained<NSDictionary>, Error> {
@@ -153,34 +136,28 @@ pub(crate) fn ns_dictionary(
         .ok_or(Error::AppKitUnavailable)
 }
 
-/// A new `NSArray` that retains each of `values`.
 pub(crate) fn ns_array(values: &[&Obj<NSObject>]) -> Result<Retained<NSArray>, Error> {
     ARRAY_WITH_OBJECTS
         .class_send((values.as_ptr().cast(), values.len()))?
         .ok_or(Error::AppKitUnavailable)
 }
 
-/// The objects of `array`, borrowed from it.
 pub(crate) fn array_items(array: &Obj<NSArray>) -> impl Iterator<Item = &Obj<NSObject>> {
     (0..COUNT.send(array, ())).filter_map(move |index| OBJECT_AT_INDEX.send(array, (index,)))
 }
 
-/// A new `NSData` with a copy of `bytes`.
 pub(crate) fn ns_data(bytes: &[u8]) -> Result<Retained<NSData>, Error> {
     DATA_WITH_BYTES
         .class_send((bytes.as_ptr().cast(), bytes.len()))?
         .ok_or(Error::AppKitUnavailable)
 }
 
-/// A copy of the bytes of `data`.
 pub(crate) fn data_bytes(data: &Obj<NSData>) -> Vec<u8> {
     let length = LENGTH.send(data, ());
     let bytes = BYTES.send(data, ());
     if length == 0 || bytes.is_null() {
         return Vec::new();
     }
-    // SAFETY: `bytes` points to `length` readable bytes that `data` owns;
-    // they are copied before `data` can change or be released.
     let bytes = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), length) };
     bytes.to_vec()
 }
@@ -194,7 +171,6 @@ mod tests {
 
     const SIGABRT: i32 = 6;
 
-    /// Set in the child process of the exception test.
     const CHILD: &str = "CHOSCORUI_OBJC_EXCEPTION_CHILD";
     const CHILD_TEST: &str = "ffi::foundation::tests::out_of_range_index_raises";
 
@@ -217,8 +193,6 @@ mod tests {
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
-        // The exception unwinds as a foreign exception and aborts the
-        // process; it never returns or exits normally.
         assert_eq!(output.status.signal(), Some(SIGABRT), "{stderr}");
     }
 }

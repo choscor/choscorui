@@ -1,6 +1,3 @@
-//! Navigation components: breadcrumbs, pagination, the navigation menu,
-//! and the sidebar.
-
 use crate::ui::page::{Build, PageCx, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -12,12 +9,10 @@ use choscorui::controls::{
 };
 use choscorui::core::{Icon, Space};
 
-/// The translation of `key`, for strings that controls keep.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
 
-/// The breadcrumb items with the catalog `keys`.
 fn trail(keys: &'static [&'static str]) -> impl Fn(&Env) -> Vec<String> {
     move |env| keys.iter().map(|key| text(env, key)).collect()
 }
@@ -60,7 +55,6 @@ pub fn breadcrumb(_: &PageCx) -> AnyView {
     ))
 }
 
-/// A short and a long run of pages, each on its own page state.
 struct PaginationPage;
 
 impl View for PaginationPage {
@@ -108,7 +102,6 @@ pub fn pagination(_: &PageCx) -> AnyView {
     PaginationPage.into_any()
 }
 
-/// The navigation menu's groups of links.
 fn menus(env: &Env) -> Vec<(String, Vec<NavigationLink>)> {
     let link = |title: &str, description: &str| {
         NavigationLink::new(text(env, title), text(env, description))
@@ -190,11 +183,8 @@ fn sidebar_groups(env: &Env) -> Vec<(String, Vec<SidebarItem>)> {
     ]
 }
 
-/// The index of the first sub-item, which opens the sub-menu.
 const SUB_ITEM: usize = 5;
 
-/// Sidebars in each variant, collapse mode, and menu size, and one on the
-/// right with its sub-menu open.
 struct SidebarPage;
 
 impl View for SidebarPage {
@@ -226,7 +216,6 @@ impl View for SidebarPage {
             sub_item.binding(),
         )
         .with(|sidebar| sidebar.with_side(SheetSide::Right));
-        // Two sidebars fit side by side in the narrowest content area.
         let first = row(vec![
             make(
                 "sidebar.offcanvas",
@@ -289,7 +278,6 @@ pub fn sidebar(_: &PageCx) -> AnyView {
     SidebarPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "breadcrumb" => breadcrumb,

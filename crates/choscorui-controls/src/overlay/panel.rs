@@ -1,7 +1,3 @@
-//! Parts that overlay panels and surfaces share: a wrapped title and
-//! description, a row or column of action buttons, and the focus and
-//! press tracking for buttons that are tab stops inside one control.
-
 use crate::custom::{ControlContext, ControlEvent, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
 use crate::hosted::Parts;
@@ -13,12 +9,10 @@ use choscorui_core::{
     SemanticRole,
 };
 
-/// The title and description of an overlay panel.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PanelText {
     pub title: String,
     pub description: String,
-    /// The room at the end of the title lines, for a close button.
     pub title_end: f64,
 }
 
@@ -31,7 +25,6 @@ impl PanelText {
         }
     }
 
-    /// The title and the description, one per line, for semantics.
     pub fn joined(&self) -> String {
         [self.title.as_str(), self.description.as_str()]
             .into_iter()
@@ -40,9 +33,6 @@ impl PanelText {
             .join("\n")
     }
 
-    /// The height of the title, the header gap, and the description,
-    /// wrapped in `width`. The title wraps [`PanelText::title_end`]
-    /// before the end. `query` names the overlay kind and variant.
     pub fn height(&self, cx: &MeasureContext<'_>, query: StyleQuery, width: f64) -> f64 {
         let title = cx.style(query.slot(Slot::Title));
         let description = cx.style(query.slot(Slot::Description));
@@ -59,7 +49,6 @@ impl PanelText {
         title_height + gap + description_height
     }
 
-    /// Paints the title and the description from the top of `rect`.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -91,19 +80,16 @@ impl PanelText {
     }
 }
 
-/// One button of an overlay footer.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PanelButton {
     pub label: String,
     pub variant: ButtonVariant,
 }
 
-/// Footer buttons and where they are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Buttons {
     pub buttons: Vec<PanelButton>,
     pub rects: Vec<Rect>,
-    /// The button size: `Default`, or `Sm` in a small card.
     pub size: ControlSize,
 }
 
@@ -115,33 +101,25 @@ impl Buttons {
             .state(state)
     }
 
-    /// The width of one button of the default size.
     pub fn width(cx: &MeasureContext<'_>, button: &PanelButton) -> f64 {
         Self::default().button_width(cx, button)
     }
 
-    /// The height of one button of the default size.
     pub fn button_height(cx: &MeasureContext<'_>) -> f64 {
         Self::default().one_height(cx)
     }
 
-    /// The width of one button of this size.
     pub fn button_width(&self, cx: &MeasureContext<'_>, button: &PanelButton) -> f64 {
         let style = cx.style(self.query(button.variant, VisualState::NONE));
         (cx.text.width(&button.label, &style.text) + style.padding.horizontal())
             .max(style.min_width)
     }
 
-    /// The height of one button of this size.
     pub fn one_height(&self, cx: &MeasureContext<'_>) -> f64 {
         cx.style(self.query(ButtonVariant::Default, VisualState::NONE))
             .min_height
     }
 
-    /// The buttons in rows no wider than `rect`, `gap` apart. A button
-    /// goes to a new row when the row has no room for it, and a button
-    /// wider than `rect` gets the full width. Each row sits at the end of
-    /// `rect`, or at its center with `centered`, in reading order.
     pub fn wrap(&self, cx: &MeasureContext<'_>, rect: Rect, gap: f64, centered: bool) -> Vec<Rect> {
         let height = self.one_height(cx);
         let room = rect.size.width.max(0.0);
@@ -176,7 +154,6 @@ impl Buttons {
         rects
     }
 
-    /// The height of the rows that [`Buttons::wrap`] makes in `width`.
     pub fn wrapped_height(&self, cx: &MeasureContext<'_>, width: f64, gap: f64) -> f64 {
         let rect = Rect::from_xywh(0.0, 0.0, width, 0.0);
         self.wrap(cx, rect, gap, false)
@@ -184,7 +161,6 @@ impl Buttons {
             .map_or(0.0, |last| last.max_y())
     }
 
-    /// The height of the buttons in a row, or stacked with `gap`.
     pub fn height(&self, cx: &MeasureContext<'_>, stacked: bool, gap: f64) -> f64 {
         let count = self.buttons.len();
         if count == 0 {
@@ -198,8 +174,6 @@ impl Buttons {
         }
     }
 
-    /// Places the buttons in a row at the end of `rect`, `gap` apart, in
-    /// reading order.
     pub fn place_row(&mut self, cx: &MeasureContext<'_>, rect: Rect, gap: f64) {
         let height = self.one_height(cx);
         let widths: Vec<f64> = self
@@ -229,7 +203,6 @@ impl Buttons {
             .collect();
     }
 
-    /// Stacks the buttons across the width of `rect`, `gap` apart.
     pub fn place_column(&mut self, cx: &MeasureContext<'_>, rect: Rect, gap: f64) {
         let height = self.one_height(cx);
         self.rects = (0..self.buttons.len())
@@ -240,8 +213,6 @@ impl Buttons {
             .collect();
     }
 
-    /// Adds a `Button` part for each button under `parent`. The button at
-    /// `focused` has the focus.
     pub fn semantic_parts(
         &self,
         focused: Option<usize>,
@@ -258,14 +229,10 @@ impl Buttons {
         }
     }
 
-    /// The button under `point`.
     pub fn hit(&self, point: Point) -> Option<usize> {
         crate::hosted::hit(&self.rects, point)
     }
 
-    /// Paints the buttons. `focused` shows the ring when `focus_visible`.
-    /// `parts` gives the hovered and pressed button, and the host state
-    /// of `cx` disables them.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -287,10 +254,6 @@ impl Buttons {
     }
 }
 
-/// Focus, hover, and press tracking for buttons that are tab stops
-/// inside one control. Tab and Shift+Tab move between the buttons and
-/// leave the control at the ends. Enter, Space, and a click activate a
-/// button.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct ButtonStops {
     pub focus: usize,
@@ -298,8 +261,6 @@ pub(crate) struct ButtonStops {
 }
 
 impl ButtonStops {
-    /// Handles `event` for `buttons`. Returns the reply and the button
-    /// that the event activated.
     pub fn event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -344,7 +305,6 @@ impl ButtonStops {
                 repeat: false,
             }) if self.focus < count => (EventReply::Stop, Some(self.focus)),
             ControlEvent::FocusChanged(focused) => {
-                // Shift+Tab arrives at the last button.
                 if *focused {
                     self.focus = if cx.modifiers().shift {
                         count.saturating_sub(1)

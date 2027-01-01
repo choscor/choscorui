@@ -1,10 +1,3 @@
-//! Hosted controls in states that the catalog samples do not reach: the
-//! child parts with their roles and states, for example a checked and a
-//! disabled menu item, an open submenu, a sorted column, and today in a
-//! calendar. Each fixture mounts left to right, takes the keyboard focus,
-//! opens when it can, and then plays its keys. The catalog samples stay
-//! small because the other golden files use them too.
-
 use super::{mount_hosted, write_parts};
 use choscorui::controls::{
     AddonAlign, Alert, AlertVariant, Bubble, ButtonVariant, Calendar, CommandId, CommandState,
@@ -19,16 +12,10 @@ use choscorui::core::{
 };
 use std::fmt::Write;
 
-/// Builds one control in a tree.
 type Build = fn(&mut Tree) -> Box<dyn CustomControl>;
 
-/// A fixture: its name, how to build it, the keys it plays, and a width
-/// that replaces its natural width. A resizable is as wide as its pane
-/// minimums by nature, which leaves no room to move its handle.
 type Fixture = (&'static str, Build, &'static [Key], Option<f64>);
 
-/// The menu of the menu fixtures: a checked check box item, a disabled
-/// item, and a submenu. The commands get their state from the control.
 fn menu() -> Vec<MenuItem> {
     vec![
         MenuItem::action("Show grid", CommandId(1)).with_check(MenuCheck::Checkbox),
@@ -47,12 +34,8 @@ const DISABLED: CommandState = CommandState {
     checked: false,
 };
 
-/// The keys that move from no highlight to the submenu, past the
-/// disabled item, and open it.
 const TO_SUBMENU: &[Key] = &[Key::ArrowDown, Key::ArrowDown, Key::ArrowRight];
 
-/// The keys that move from the first item to the submenu, past the
-/// disabled item, and open it: an open popup highlights its first item.
 const OPEN_TO_SUBMENU: &[Key] = &[Key::ArrowDown, Key::ArrowRight];
 
 fn labels() -> QuestionnaireLabels {
@@ -98,7 +81,6 @@ fn fixtures() -> Vec<Fixture> {
         (
             "drawer with buttons",
             |_| {
-                // A drawer has no close button: the label shows no part.
                 let drawer = Dialog::drawer(SheetSide::Bottom, "Open", "Move goal", "Set a goal.")
                     .with_action("Submit", ButtonVariant::Default)
                     .with_action("Cancel", ButtonVariant::Outline)
@@ -234,8 +216,6 @@ fn fixtures() -> Vec<Fixture> {
     ]
 }
 
-/// Writes each fixture: the control, its parts, its parts while open,
-/// and its parts after its keys.
 pub fn record(out: &mut String) {
     let themes = ThemeResolver::new(DesignTokens::light());
     let styles = Styles::new();
@@ -262,7 +242,6 @@ pub fn record(out: &mut String) {
         write_parts(out, &host.parts(node));
         if host.set_open(&mut tree, node, true) {
             host.arrange(&tree, &env);
-            // The opening motion ends before the keys.
             host.advance(&mut tree, 10.0);
             host.arrange(&tree, &env);
             writeln!(out, "  open:").unwrap();

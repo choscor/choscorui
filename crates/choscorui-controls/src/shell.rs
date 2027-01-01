@@ -1,10 +1,3 @@
-//! Main-window shell: movable toolbars with embedded controls and
-//! overflow, a status bar with temporary messages, and the composition
-//! contract that places toolbars, status bar, and the dock area.
-//!
-//! On macOS the menu bar is the native global menu (`MainMenu`), so it
-//! takes no space in the window.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts, Reveal};
 use crate::menu::MenuResponse;
@@ -29,16 +22,12 @@ pub enum ToolbarArea {
 }
 
 impl ToolbarArea {
-    /// The side edge where lines start in `direction`: the left edge, or
-    /// the right edge in a right-to-left layout.
     pub fn start(direction: LayoutDirection) -> Self {
         match direction {
             LayoutDirection::Ltr => Self::Left,
             LayoutDirection::Rtl => Self::Right,
         }
     }
-    /// The side edge where lines end in `direction`: the right edge, or
-    /// the left edge in a right-to-left layout.
     pub fn end(direction: LayoutDirection) -> Self {
         match direction {
             LayoutDirection::Ltr => Self::Right,
@@ -64,25 +53,20 @@ pub enum ToolbarItemKind {
         command: CommandId,
         label: String,
     },
-    /// An embedded control (search field, combo box) owned by the app.
     Control {
         node: NodeId,
         label: String,
         length: f64,
     },
     Separator,
-    /// Pushes later items to the far end (horizontal toolbars only).
     FlexibleSpace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolbarItem {
-    /// Stable key used for customization persistence.
     pub key: String,
     pub kind: ToolbarItemKind,
     pub visible: bool,
-    /// The icon of a command button. A command with an icon shows the
-    /// icon, and its label stays the name of the item.
     pub icon: Option<Icon>,
 }
 
@@ -104,7 +88,6 @@ impl ToolbarItem {
             icon: None,
         }
     }
-    /// The item with `icon` in place of its label.
     #[must_use]
     pub fn with_icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
@@ -145,37 +128,25 @@ impl ToolbarItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolbarLayout {
     pub rect: Rect,
-    /// Placed items as (index into `items()`, rect).
     pub items: Vec<(usize, Rect)>,
-    /// Items that did not fit, in order.
     pub overflow: Vec<usize>,
     pub overflow_button: Option<Rect>,
 }
 
-/// A toolbar: a single Tab stop with arrow-key (roving) focus between
-/// items. Overflowing items move to a chevron menu.
 #[derive(Clone, Debug)]
 pub struct Toolbar {
     pub name: String,
     items: Vec<ToolbarItem>,
     area: ToolbarArea,
-    /// Thickness across the toolbar. A hosted toolbar takes it, the
-    /// button length, and the spacing from the `Toolbar` recipe.
     pub thickness: f64,
     pub button_length: f64,
     pub spacing: f64,
-    /// The length of a separator item along the bar.
     separator: f64,
     focused: Option<usize>,
-    /// Whether the overflow chevron has the roving focus of a hosted
-    /// toolbar.
     chevron: bool,
-    /// The hovered and pressed command items of a hosted toolbar, and
-    /// the chevron as [`CHEVRON`].
     parts: Parts,
 }
 
-/// The part number of the overflow chevron in [`Toolbar`] parts.
 const CHEVRON: usize = usize::MAX;
 
 impl Toolbar {
@@ -199,7 +170,6 @@ impl Toolbar {
     pub fn area(&self) -> ToolbarArea {
         self.area
     }
-    /// Moves the toolbar to another edge (from a drag or a menu command).
     pub fn move_to(&mut self, area: ToolbarArea) {
         self.area = area;
     }
@@ -215,8 +185,6 @@ impl Toolbar {
             None => false,
         }
     }
-    /// Reorders by key (customization). Unknown keys are ignored and
-    /// items not listed keep their relative order at the end.
     pub fn set_order(&mut self, keys: &[&str]) {
         let mut ordered = Vec::with_capacity(self.items.len());
         for key in keys {
@@ -238,7 +206,6 @@ impl Toolbar {
         }
     }
 
-    /// Places items along `rect`. RTL mirrors horizontal toolbars.
     pub fn layout(&self, rect: Rect, direction: LayoutDirection) -> ToolbarLayout {
         let horizontal = self.area.horizontal();
         let total = if horizontal {
@@ -275,7 +242,6 @@ impl Toolbar {
             }
         }
         if !overflow.is_empty() {
-            // No dangling separator before the chevron.
             while placed.last().is_some_and(|(index, _)| {
                 matches!(
                     self.items[*index].kind,
@@ -285,7 +251,6 @@ impl Toolbar {
                 placed.pop();
             }
         }
-        // Flexible spaces share whatever is left over when nothing overflows.
         let spaces = placed
             .iter()
             .filter(|(index, _)| self.items[*index].kind == ToolbarItemKind::FlexibleSpace)
@@ -348,9 +313,6 @@ impl Toolbar {
         }
     }
 
-    /// Menu for the overflow chevron: commands become actions; embedded
-    /// controls are listed by label and activate `control_command` so the
-    /// app can present them (for example in a popover).
     pub fn overflow_menu(
         &self,
         layout: &ToolbarLayout,
@@ -375,8 +337,6 @@ impl Toolbar {
         self.focused
     }
 
-    /// Roving focus among placed, enabled items. Tab entering the toolbar
-    /// calls this with `Key::Home`. Enter/Space on a command returns it.
     pub fn handle_key(
         &mut self,
         key: Key,
@@ -427,11 +387,6 @@ impl Toolbar {
         None
     }
 
-    /// Paints the toolbar in `layout`: the bar with a border on the edge
-    /// that faces the content, ghost buttons for commands, 1 pt
-    /// separators, and the overflow chevron. The host paints embedded
-    /// controls; `focus_visible` rings the focused item, an embedded
-    /// control too.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -500,8 +455,6 @@ impl Toolbar {
                 ToolbarItemKind::Control { .. }
                     if focus_visible && self.focused == Some(*index) =>
                 {
-                    // The host paints the control over its rect, so the
-                    // ring of the item goes around the rect.
                     let state = VisualState::FOCUS_VISIBLE;
                     let style = cx.style(query(Slot::Item).state(state));
                     if let Some(ring) = style.ring {
@@ -539,7 +492,6 @@ impl Toolbar {
         }
     }
 
-    /// Persisted form: `<area>;<key>[,!hidden-key]...`.
     pub fn save(&self) -> String {
         let keys: Vec<String> = self
             .items
@@ -555,7 +507,6 @@ impl Toolbar {
         format!("{};{}", self.area.name(), keys.join(","))
     }
 
-    /// Restores area, order, and visibility; ignores unknown keys.
     pub fn restore(&mut self, text: &str) -> bool {
         let Some((area, keys)) = text.split_once(';') else {
             return false;
@@ -585,7 +536,6 @@ impl Toolbar {
     }
 }
 
-/// A permanent status-bar section, such as "Ln 12, Col 4".
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusSection {
     pub key: String,
@@ -593,18 +543,12 @@ pub struct StatusSection {
     pub width: f64,
 }
 
-/// Status bar with a temporary-message slot on the leading side and
-/// permanent sections on the trailing side.
 #[derive(Clone, Debug, Default)]
 pub struct StatusBar {
-    /// The height for `compose_main_window`. A hosted bar measures the
-    /// `StatusBar` recipe height.
     pub height: f64,
     sections: Vec<StatusSection>,
     default_text: String,
     message: Option<(String, Option<Duration>)>,
-    /// A message for a hosted bar to show at its next timer, with its
-    /// timeout.
     requested: Option<(String, Duration)>,
     announcement: Option<String>,
 }
@@ -644,14 +588,10 @@ impl StatusBar {
     pub fn sections(&self) -> &[StatusSection] {
         &self.sections
     }
-    /// Text shown when no temporary message is active.
     pub fn set_default_text(&mut self, text: impl Into<String>) {
         self.default_text = text.into();
     }
 
-    /// Shows a temporary message until `now + timeout` (or until replaced
-    /// or cleared when `timeout` is `None`). It is also queued for a
-    /// low-priority screen-reader announcement.
     pub fn show_message(
         &mut self,
         text: impl Into<String>,
@@ -662,10 +602,6 @@ impl StatusBar {
         self.announcement = Some(text.clone());
         self.message = Some((text, timeout.map(|timeout| now + timeout)));
     }
-    /// Asks a hosted bar to show `text` for `timeout` from its next
-    /// timer, because only the host knows the time. The bar announces the
-    /// message, and reports [`ControlMessage::Dismissed`] when the
-    /// message expires.
     pub fn request_message(&mut self, text: impl Into<String>, timeout: Duration) {
         self.requested = Some((text.into(), timeout));
     }
@@ -674,7 +610,6 @@ impl StatusBar {
         self.message = None;
         self.requested = None;
     }
-    /// Expires the message; returns the next deadline to wake for.
     pub fn poll(&mut self, now: Duration) -> Option<Duration> {
         match &self.message {
             Some((_, Some(deadline))) if *deadline <= now => {
@@ -690,14 +625,10 @@ impl StatusBar {
             .as_ref()
             .map_or(self.default_text.as_str(), |(text, _)| text.as_str())
     }
-    /// The message to pass to `Window::announce` (taken once).
     pub fn take_announcement(&mut self) -> Option<String> {
         self.announcement.take()
     }
 
-    /// Sends the message of the last [`show_message`](Self::show_message)
-    /// to the screen reader at low priority, once. A hosted bar does this
-    /// itself; a control that wraps a bar calls it after `show_message`.
     pub fn announce(&mut self, cx: &mut ControlContext<'_>) {
         if let Some(text) = self.take_announcement() {
             cx.announce(text, AnnouncementPriority::Low);
@@ -738,8 +669,6 @@ impl StatusBar {
         StatusBarLayout { message, sections }
     }
 
-    /// Paints the bar in the context's bounds with the `StatusBar` look:
-    /// a top border, the message, and each section after a 1 pt rule.
     pub fn paint(&self, cx: &mut PaintContext<'_>, layout: &StatusBarLayout) {
         let style = cx.style(StyleQuery::new(ControlKind::StatusBar, Slot::Root));
         let rule = cx.style(StyleQuery::new(ControlKind::StatusBar, Slot::Separator));
@@ -767,7 +696,6 @@ impl StatusBar {
                 (section.size.height - rule.padding.vertical()).max(0.0),
             );
             fill_area(cx.list, line, cx.rtl, &rule.background);
-            // A section's text starts one gap after its rule.
             let text = Rect::from_xywh(
                 section.origin.x + if cx.rtl { 0.0 } else { style.gap },
                 section.origin.y,
@@ -778,7 +706,6 @@ impl StatusBar {
         }
     }
 
-    /// The semantics, named in the language of `strings`.
     pub fn semantics(&self, strings: &Localizer) -> SemanticNode {
         let mut parts = vec![self.text().to_owned()];
         parts.extend(self.sections.iter().map(|section| section.text.clone()));
@@ -796,20 +723,13 @@ impl StatusBar {
     }
 }
 
-/// Frames of the main-window shell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MainWindowFrames {
-    /// One rect per toolbar passed to `compose_main_window`, same order.
     pub toolbars: Vec<Rect>,
     pub status_bar: Option<Rect>,
-    /// What remains for `DockLayout::arrange` (or the central widget).
     pub content: Rect,
 }
 
-/// Main-window composition: toolbars stack inward from their edge in the
-/// given order (top/bottom span the full width, left/right sit between
-/// them), the status bar spans the bottom edge below everything, and the
-/// rest is content.
 pub fn compose_main_window(
     bounds: Rect,
     toolbars: &[(ToolbarArea, f64)],
@@ -874,13 +794,10 @@ pub fn compose_main_window(
 }
 
 impl Toolbar {
-    /// The toolbar as a control for a [`crate::ControlHost`], with its own
-    /// command states. Every command starts enabled and unchecked.
     pub fn hosted(self) -> HostedToolbar {
         let mut commands = CommandRegistry::new();
         for item in &self.items {
             if let ToolbarItemKind::Command { command, .. } = item.kind {
-                // A command listed twice keeps one state.
                 let _ = commands.insert(command, CommandState::default());
             }
         }
@@ -899,7 +816,6 @@ impl Toolbar {
         }
     }
 
-    /// The length of the visible items along the bar, with the spacing.
     fn natural_length(&self) -> f64 {
         let visible: Vec<&ToolbarItem> = self.items.iter().filter(|item| item.visible).collect();
         let items: f64 = visible.iter().map(|item| self.item_length(item)).sum();
@@ -907,16 +823,12 @@ impl Toolbar {
     }
 }
 
-/// A [`Toolbar`] mounted in a [`crate::ControlHost`]: it owns the command
-/// states, places the items in its bounds, and opens the overflowed
-/// commands in a menu below the chevron. Make it with [`Toolbar::hosted`].
 pub struct HostedToolbar {
     toolbar: Toolbar,
     commands: CommandRegistry,
     layout: ToolbarLayout,
     direction: LayoutDirection,
     menu: MenuPopup,
-    /// The commands in the overflow menu.
     menu_items: Vec<CommandId>,
 }
 
@@ -925,16 +837,13 @@ impl HostedToolbar {
         &self.toolbar
     }
 
-    /// Moves the bar to the `area` edge of the window.
     pub fn move_to(&mut self, area: ToolbarArea) {
         self.toolbar.move_to(area);
     }
 
-    /// Sets the enabled and checked state of a toolbar command.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         self.commands.set_enabled(command, state.enabled)?;
         self.commands.set_checked(command, state.checked)?;
-        // The overflow menu lists only the overflowed commands.
         let _ = self.menu.set_command(command, state);
         Ok(())
     }
@@ -943,9 +852,6 @@ impl HostedToolbar {
         self.commands.state(command).ok()
     }
 
-    /// The placed items, the overflow, and the chevron of the last
-    /// arrangement. The view layer places embedded controls in the item
-    /// rectangles.
     pub fn layout(&self) -> &ToolbarLayout {
         &self.layout
     }
@@ -958,8 +864,6 @@ impl HostedToolbar {
             .map(|(index, _)| *index)
     }
 
-    /// The enabled command item or the chevron at `point`. The bar has no
-    /// hover or press while the overflow menu is open.
     fn command_at(&self, point: Point) -> Option<usize> {
         if self.menu.is_open() {
             return None;
@@ -982,8 +886,6 @@ impl HostedToolbar {
         }
     }
 
-    /// The roving stops in order: the placed items that take focus, then
-    /// the chevron as `None`.
     fn stops(&self) -> Vec<Option<usize>> {
         let mut stops: Vec<Option<usize>> = self
             .layout
@@ -999,8 +901,6 @@ impl HostedToolbar {
         stops
     }
 
-    /// Gives the roving focus to `stop`. An embedded control gets the
-    /// keyboard focus of the window.
     fn focus_stop(&mut self, cx: &mut ControlContext<'_>, stop: Option<usize>) {
         self.toolbar.focused = stop;
         self.toolbar.chevron = stop.is_none();
@@ -1012,7 +912,6 @@ impl HostedToolbar {
         cx.request_paint();
     }
 
-    /// The overflowed embedded control that the menu command `id` names.
     fn control_item(&self, id: CommandId) -> Option<usize> {
         self.layout.overflow.iter().copied().find(|index| {
             matches!(
@@ -1030,15 +929,11 @@ impl HostedToolbar {
         }
     }
 
-    /// Opens the overflow menu below the chevron at host `time`; a
-    /// `keyboard` open highlights the first item. Returns false when
-    /// nothing overflows.
     fn open_menu(&mut self, time: f64, keyboard: bool) -> bool {
         let Some(button) = self.layout.overflow_button else {
             return false;
         };
         if !self.menu.is_open() {
-            // The menu opens away from the window edge of the toolbar.
             let rtl = self.direction == LayoutDirection::Rtl;
             let side = match (self.toolbar.area, rtl) {
                 (ToolbarArea::Top, _) => Placement::Below,
@@ -1051,9 +946,6 @@ impl HostedToolbar {
         true
     }
 
-    /// Closes the overflow menu without a choice: reports
-    /// `OpenChanged(false)` and `Dismissed`. The reply is `Stop` when the
-    /// menu closed.
     fn dismiss_menu(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let open = self.menu.is_open();
         if open {
@@ -1069,7 +961,6 @@ impl HostedToolbar {
         if let MenuResponse::Activated(id) = response
             && let Some(index) = self.control_item(id)
         {
-            // An overflowed embedded control: the application presents it.
             self.menu.close(cx.time());
             cx.emit(ControlMessage::OpenChanged(false));
             cx.emit(ControlMessage::ItemActivated(index));
@@ -1084,7 +975,6 @@ impl HostedToolbar {
         cx.request_paint();
     }
 
-    /// `pressed` is the command item pressed before `event`.
     fn pointer(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1127,7 +1017,6 @@ impl HostedToolbar {
                     return EventReply::Stop;
                 }
                 if self.menu.is_open() {
-                    // A press on the bar outside the menu only closes it.
                     return self.dismiss_menu(cx);
                 }
                 let Some(index) = self.item_at(position) else {
@@ -1159,7 +1048,6 @@ impl HostedToolbar {
                 self.dismiss_menu(cx);
                 return EventReply::Continue;
             }
-            // Command and Control chords go on to the shortcuts.
             if cx.modifiers().is_chord() {
                 return EventReply::Continue;
             }
@@ -1216,8 +1104,6 @@ impl HostedToolbar {
 }
 
 impl HostedToolbar {
-    /// Takes the thickness, the spacing, and the item lengths from the
-    /// `Toolbar` recipe.
     fn geometry(&mut self, cx: &MeasureContext<'_>) {
         let query = |slot| StyleQuery::new(ControlKind::Toolbar, slot);
         let root = cx.style(query(Slot::Root));
@@ -1229,11 +1115,6 @@ impl HostedToolbar {
         self.toolbar.separator = rule.min_width + rule.padding.horizontal();
     }
 
-    /// Focus that enters the toolbar returns to the last focused item, or
-    /// goes to the first stop that is not an embedded control. When the
-    /// last focused item is an embedded control, the control gets the
-    /// keyboard focus again. Focus that comes from that control, such as
-    /// Shift+Tab out of it, stays on the toolbar, so that it can leave.
     fn enter(&mut self, cx: &mut ControlContext<'_>) {
         let control = |index: usize| match self.toolbar.items[index].kind {
             ToolbarItemKind::Control { node, .. } => Some(node),
@@ -1261,7 +1142,6 @@ impl HostedToolbar {
     }
 }
 
-/// The menu command of the overflowed embedded control at item `index`.
 fn control_command(index: usize) -> CommandId {
     CommandId(u64::MAX - index as u64)
 }
@@ -1295,8 +1175,6 @@ impl CustomControl for HostedToolbar {
             items.push(MenuItem::action(label.clone(), id));
         }
         if commands != self.menu_items {
-            // An overflowed embedded control is a menu row that reports
-            // `ItemActivated` with its item index.
             self.menu = MenuPopup::new(items);
             for command in &commands {
                 if let Ok(state) = self.commands.state(*command) {
@@ -1358,9 +1236,6 @@ impl CustomControl for HostedToolbar {
         node
     }
 
-    /// A `Button` part for each placed command, and a `PopUpButton` part
-    /// for the chevron with the open overflow menu under it. The item with
-    /// the roving focus is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let toolbar = &self.toolbar;
         for (index, rect) in &self.layout.items {
@@ -1403,8 +1278,6 @@ impl CustomControl for HostedToolbar {
         self.open_menu(time, false)
     }
 
-    /// An empty toolbar, or one with no item that takes focus, is not a
-    /// Tab stop.
     fn focusable(&self) -> bool {
         (self.toolbar.items.iter()).any(|item| item.visible && item.focusable(&self.commands))
     }
@@ -1462,10 +1335,6 @@ impl CustomControl for StatusBar {
         false
     }
 
-    /// The expiry of a timed message, in host time: pass the host time as
-    /// `now` to [`StatusBar::show_message`].
-    /// A requested message, or a message that waits for its
-    /// announcement, is due at once.
     fn deadline(&self) -> Option<f64> {
         if self.announcement.is_some() || self.requested.is_some() {
             return Some(f64::NEG_INFINITY);

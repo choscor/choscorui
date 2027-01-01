@@ -1,11 +1,3 @@
-//! Rich text documents: blocks (paragraphs, headings, list items, quotes,
-//! code) holding runs of formatted text, with range editing, format
-//! toggling, and conversion to and from plain text, a Markdown subset, and
-//! HTML.
-//!
-//! Positions are `(block, byte offset in the block's text)`. Documents are
-//! cheap to clone, so undo keeps snapshots in an `UndoStack<RichDocument>`.
-
 use crate::Color;
 use std::ops::Range;
 
@@ -15,7 +7,6 @@ pub struct SpanFormat {
     pub italic: bool,
     pub underline: bool,
     pub strikethrough: bool,
-    /// Monospaced inline code.
     pub code: bool,
     pub color: Option<Color>,
     pub link: Option<String>,
@@ -54,7 +45,6 @@ impl SpanFormat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlockKind {
     Paragraph,
-    /// Level 1–6.
     Heading(u8),
     Bullet,
     Numbered,
@@ -80,7 +70,6 @@ pub struct RichRun {
 pub struct RichBlock {
     pub kind: BlockKind,
     pub alignment: BlockAlignment,
-    /// Never contains `\n`; adjacent runs have different formats.
     runs: Vec<RichRun>,
 }
 
@@ -104,7 +93,6 @@ impl RichBlock {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// Runs with their byte ranges in the block text.
     pub fn spans(&self) -> impl Iterator<Item = (Range<usize>, &RichRun)> {
         let mut start = 0;
         self.runs.iter().map(move |run| {
@@ -131,7 +119,6 @@ impl RichBlock {
             self.push(&run.text, &run.format);
         }
     }
-    /// Splits at `offset`, returning the tail runs.
     fn split_off(&mut self, offset: usize) -> Vec<RichRun> {
         let mut tail = Vec::new();
         let mut head = Vec::new();
@@ -156,7 +143,6 @@ impl RichBlock {
         tail
     }
     fn format_at(&self, offset: usize) -> SpanFormat {
-        // The run before the offset wins, so typing continues its format.
         let mut found = None;
         for (range, run) in self.spans() {
             if range.start < offset || (offset == 0 && range.start == 0) {
@@ -170,7 +156,6 @@ impl RichBlock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RichPosition {
     pub block: usize,
-    /// Byte offset within the block's text, on a char boundary.
     pub offset: usize,
 }
 
@@ -210,7 +195,6 @@ impl Default for RichDocument {
 }
 
 impl RichDocument {
-    /// One empty paragraph.
     pub fn new() -> Self {
         Self {
             blocks: vec![RichBlock::new(BlockKind::Paragraph)],
@@ -249,7 +233,6 @@ impl RichDocument {
         RichPosition::new(last, self.blocks[last].len())
     }
 
-    /// Text with blocks joined by `\n`.
     pub fn plain_text(&self) -> String {
         self.blocks
             .iter()
@@ -258,8 +241,6 @@ impl RichDocument {
             .join("\n")
     }
 
-    /// Converts a plain-text byte offset (as from `plain_text`) to a
-    /// position, and back.
     pub fn position_from_plain(&self, mut offset: usize) -> RichPosition {
         for (index, block) in self.blocks.iter().enumerate() {
             if offset <= block.len() {
@@ -288,7 +269,6 @@ impl RichDocument {
         }
     }
 
-    /// The format new text typed at `position` takes.
     pub fn format_at(&self, position: RichPosition) -> SpanFormat {
         self.blocks
             .get(position.block)
@@ -296,9 +276,6 @@ impl RichDocument {
             .unwrap_or_default()
     }
 
-    /// Inserts text; `\n` splits blocks (a new block after a heading is a
-    /// paragraph; list items continue the list). Returns the position
-    /// after the inserted text.
     pub fn insert(
         &mut self,
         position: RichPosition,
@@ -337,7 +314,6 @@ impl RichDocument {
         Ok(RichPosition::new(block_index, offset))
     }
 
-    /// Deletes `range`, merging the first and last blocks.
     pub fn delete(&mut self, range: Range<RichPosition>) -> Result<(), RichTextError> {
         self.check(range.start)?;
         self.check(range.end)?;
@@ -356,7 +332,6 @@ impl RichDocument {
         Ok(())
     }
 
-    /// Applies `edit` to the formats in `range`.
     pub fn format_range(
         &mut self,
         range: Range<RichPosition>,
@@ -394,7 +369,6 @@ impl RichDocument {
         Ok(())
     }
 
-    /// Whether every character in `range` has `flag`.
     pub fn has_flag(&self, range: Range<RichPosition>, flag: FormatFlag) -> bool {
         let (start, end) = (range.start.min(range.end), range.start.max(range.end));
         let mut any = false;
@@ -427,7 +401,6 @@ impl RichDocument {
         any
     }
 
-    /// ⌘B-style toggle: sets `flag` unless the whole range already has it.
     pub fn toggle(
         &mut self,
         range: Range<RichPosition>,
@@ -438,7 +411,6 @@ impl RichDocument {
         Ok(value)
     }
 
-    /// Links in document order with their ranges.
     pub fn links(&self) -> Vec<(Range<RichPosition>, String)> {
         let mut links: Vec<(Range<RichPosition>, String)> = Vec::new();
         for (index, block) in self.blocks.iter().enumerate() {
@@ -446,7 +418,6 @@ impl RichDocument {
                 if let Some(url) = &run.format.link {
                     let start = RichPosition::new(index, span.start);
                     let end = RichPosition::new(index, span.end);
-                    // Adjacent runs (for example a partly bold link) merge.
                     match links.last_mut() {
                         Some((range, last)) if *last == *url && range.end == start => {
                             range.end = end
@@ -459,10 +430,6 @@ impl RichDocument {
         links
     }
 
-    /// Parses a Markdown subset: `#`–`######` headings, `-`/`*` and `1.`
-    /// list items, `>` quotes, fenced code blocks, `**bold**`, `*italic*`
-    /// or `_italic_`, `~~strike~~`, `` `code` ``, `[text](url)`, and `\`
-    /// escapes. Anything else is literal text.
     pub fn from_markdown(source: &str) -> Self {
         let mut blocks = Vec::new();
         let mut in_fence = false;
@@ -507,8 +474,6 @@ impl RichDocument {
         Self { blocks }
     }
 
-    /// Serializes to the same Markdown subset; `from_markdown` round-trips
-    /// it.
     pub fn to_markdown(&self) -> String {
         let mut out = Vec::new();
         let mut number = 0;
@@ -538,7 +503,6 @@ impl RichDocument {
             };
             let mut line = prefix;
             line.push_str(&inline_markdown(&block.runs));
-            // A paragraph that looks like markup is escaped.
             if block.kind == BlockKind::Paragraph && looks_like_block_markup(&line) {
                 line.insert(0, '\\');
             }
@@ -548,7 +512,6 @@ impl RichDocument {
         out.join("\n")
     }
 
-    /// HTML fragment with escaped text, semantic tags, and grouped lists.
     pub fn to_html(&self) -> String {
         let mut out = String::new();
         let mut open_list: Option<&str> = None;
@@ -615,7 +578,6 @@ fn escape_markdown(text: &str) -> String {
     out
 }
 
-/// Bold, italic, and strikethrough: the formats Markdown toggles inline.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Toggles {
     bold: bool,
@@ -647,9 +609,6 @@ impl Toggles {
     }
 }
 
-/// Emits the markers that switch `state` to `target`. The parser treats
-/// `**`, `_`, and `~~` as independent toggles, so any adjacent combination
-/// reads back unambiguously (`_` avoids `*`/`**` runs such as `***`).
 fn transition(out: &mut String, state: &mut Toggles, target: Toggles) {
     if state.bold != target.bold {
         out.push_str("**");
@@ -664,8 +623,6 @@ fn transition(out: &mut String, state: &mut Toggles, target: Toggles) {
 }
 
 fn push_run_text(out: &mut String, run: &RichRun) {
-    // Code spans cannot contain escapes; fall back to escaping when the
-    // text has a backtick.
     if run.format.code && !run.text.contains('`') {
         out.push('`');
         out.push_str(&run.text);
@@ -675,8 +632,6 @@ fn push_run_text(out: &mut String, run: &RichRun) {
     }
 }
 
-/// Serializes a block's runs as format transitions, mirroring the
-/// toggle-based parser so that parsing the output reproduces the runs.
 fn inline_markdown(runs: &[RichRun]) -> String {
     let mut out = String::new();
     let mut state = Toggles::default();
@@ -693,8 +648,6 @@ fn inline_markdown(runs: &[RichRun]) -> String {
             .position(|run| run.format.link.as_ref() != Some(link))
             .map_or(runs.len(), |offset| index + offset);
         let group = &runs[index..end];
-        // The parser applies the surrounding formats to the whole label, so
-        // only formats shared by every run in the group stay outside.
         let all = Toggles {
             bold: true,
             italic: true,
@@ -762,7 +715,6 @@ fn inline_html(run: &RichRun) -> String {
     text
 }
 
-/// Inline Markdown parser with a format stack.
 fn parse_inline(source: &str, block: &mut RichBlock) {
     let mut format = SpanFormat::default();
     let mut text = String::new();
@@ -827,15 +779,12 @@ fn parse_inline(source: &str, block: &mut RichBlock) {
     flush(&mut text, block, &format);
 }
 
-/// For `[label](url)` at the start of `chars`, returns the index of `]`
-/// and of `)`.
 fn find_link_end(chars: &[char]) -> Option<(usize, usize)> {
     let mut depth = 0;
     let mut i = 1;
     while i < chars.len() {
         match chars[i] {
             '\\' => i += 1,
-            // Brackets inside a code span are literal, as in `parse_inline`.
             '`' => {
                 if let Some(close) = chars[i + 1..].iter().position(|c| *c == '`') {
                     i += close + 1;

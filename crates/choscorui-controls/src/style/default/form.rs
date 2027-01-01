@@ -1,5 +1,3 @@
-//! Form controls: buttons, inputs, choices, toggles, and field layout.
-
 use super::{
     Cx, choice_invalid, disabled, field_box, field_invalid, field_states, focus, group_label,
     list_item, muted_text, rule, surface, text, text_selection,
@@ -34,7 +32,6 @@ pub(super) fn resolve(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The button look, shared by every control that shows a button.
 pub(crate) fn button(cx: &Cx, variant: ButtonVariant, size: ControlSize) -> ResolvedStyle {
     let s = cx.s();
     let mut style = cx.base();
@@ -139,7 +136,6 @@ fn button_group(cx: &Cx) -> ResolvedStyle {
         Slot::Text => {
             let mut style = cx.base();
             style.background = cx.c(ColorRole::Muted).into();
-            // The same edge as the outline toggle members it joins.
             style.border = cx.c(ColorRole::Input);
             style.border_width = cx.t.border_width;
             style.radius = Corners::all(cx.r(RadiusScale::Md));
@@ -166,7 +162,6 @@ fn button_group(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// A checkbox or radio box before its shape.
 fn choice_box(cx: &Cx) -> ResolvedStyle {
     let s = cx.s();
     let mut style = cx.base();
@@ -228,11 +223,8 @@ fn input(cx: &Cx) -> ResolvedStyle {
     match cx.q.slot {
         Slot::Placeholder => muted_text(cx, TextSize::Sm),
         Slot::Icon => {
-            // Stepper chevrons and other glyphs inside the field. A
-            // hovered stepper takes the muted fill.
             let mut style = muted_text(cx, TextSize::Sm);
             style.icon_size = 16.0;
-            // A stepper is a button, not text.
             style.cursor = Cursor::Arrow;
             if cx.q.kind == ControlKind::Input && cx.s().interactive_hover() {
                 style.background = cx.c(ColorRole::Muted).into();
@@ -262,7 +254,6 @@ fn textarea(cx: &Cx) -> ResolvedStyle {
     style
 }
 
-/// The select trigger, list surface, and rows. The combobox shares them.
 fn select(cx: &Cx) -> ResolvedStyle {
     let s = cx.s();
     match cx.q.slot {
@@ -398,8 +389,6 @@ fn date_picker(cx: &Cx) -> ResolvedStyle {
         }
         Slot::Placeholder => muted_text(cx, TextSize::Sm),
         _ => {
-            // The trigger is a field: the button look with the field
-            // invalid look.
             let mut style = button(cx, ButtonVariant::Outline, ControlSize::Default);
             style.gap = cx.sp(2.0);
             field_invalid(&mut style, cx);
@@ -519,7 +508,6 @@ fn toggle(cx: &Cx) -> ResolvedStyle {
         style.border = cx.c(ColorRole::Input);
         style.shadow = cx.shadow(ShadowScale::Xs);
     }
-    // A press, or the open menu of a tool button, looks like hover.
     if (s.interactive_hover() || s.pressed() || s.open()) && !s.disabled() {
         style.background = cx.c(ColorRole::Muted).into();
         style.foreground = cx.c(ColorRole::Foreground);
@@ -576,7 +564,6 @@ fn field(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Label => {
-            // A label that wraps a whole field becomes a selectable card.
             let mut style = invalid_label(cx);
             style.gap = cx.sp(2.0);
             style.text.line_height = style.text.size * 1.375;
@@ -657,7 +644,6 @@ fn input_group(cx: &Cx) -> ResolvedStyle {
         Slot::Action => {
             let mut style = button(cx, ButtonVariant::Ghost, cx.q.size);
             style.gap = cx.sp(2.0);
-            // The field shows the text cursor; a button in it does not.
             style.cursor = Cursor::Arrow;
             let small = (cx.t.radius - 5.0).max(0.0);
             match cx.q.size {
@@ -710,8 +696,6 @@ fn input_otp(cx: &Cx) -> ResolvedStyle {
                 inline_start: false,
                 ..Sides::ALL
             };
-            // The selected slot is the focused slot: it shows the
-            // focus ring, also while invalid.
             if s.selected() {
                 style.border = cx.c(ColorRole::Ring);
                 style.ring = cx.focus_ring();
@@ -730,8 +714,6 @@ fn input_otp(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Group => {
-            // The ring around the slots: the soft destructive ring
-            // while invalid and the slots do not show focus.
             let mut style = cx.base();
             style.radius = Corners::all(cx.r(RadiusScale::Md));
             field_invalid(&mut style, cx);
@@ -779,7 +761,6 @@ fn kbd(cx: &Cx) -> ResolvedStyle {
     style
 }
 
-/// A form label: small, medium weight, and tight leading.
 pub(crate) fn label(cx: &Cx) -> ResolvedStyle {
     let mut style = text(cx, ColorRole::Foreground, TextSize::Sm, FontWeight::MEDIUM);
     style.text.line_height = style.text.size;
@@ -788,8 +769,6 @@ pub(crate) fn label(cx: &Cx) -> ResolvedStyle {
     style
 }
 
-/// The label of a choice or a field, which can be invalid: an invalid
-/// label uses the destructive foreground.
 fn invalid_label(cx: &Cx) -> ResolvedStyle {
     let mut style = label(cx);
     if cx.s().invalid() {

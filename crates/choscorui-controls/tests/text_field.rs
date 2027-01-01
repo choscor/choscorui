@@ -299,7 +299,6 @@ fn field_paints_placeholder_text_caret_and_invalid_edge_with_focus() {
         )),
         "the caret shows while focused"
     );
-    // The edge is destructive, and the focus ring stays visible.
     let ring = tokens.ring_color(tokens.color(ColorRole::Ring));
     for color in [tokens.color(ColorRole::Destructive), ring] {
         assert!(typed.commands().iter().any(|command| matches!(
@@ -646,7 +645,6 @@ fn select_all_and_cut_expose_clipboard_command_seams() {
     assert_eq!(field.value(), "Xin chào 👩‍💻");
 }
 
-/// Sends `key` with `modifiers` to a focused field.
 fn edit_key(
     tree: &mut Tree,
     id: choscorui_core::NodeId,

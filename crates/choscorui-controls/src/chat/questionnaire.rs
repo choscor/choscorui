@@ -1,6 +1,3 @@
-//! A questionnaire: one question at a time, with choices or a freeform
-//! answer, and previous, skip, next, and submit buttons.
-
 use crate::TextField;
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
@@ -17,7 +14,6 @@ use choscorui_core::{
     TextInputInfo,
 };
 
-/// The answer that a question takes.
 #[derive(Clone, Debug, PartialEq)]
 enum Answer {
     Choices {
@@ -29,7 +25,6 @@ enum Answer {
     },
 }
 
-/// One question of a [`Questionnaire`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Question {
     title: String,
@@ -38,7 +33,6 @@ pub struct Question {
 }
 
 impl Question {
-    /// A question with one answer from `options`.
     pub fn choice(title: impl Into<String>, options: Vec<String>) -> Self {
         Self::new(
             title,
@@ -49,7 +43,6 @@ impl Question {
         )
     }
 
-    /// A question with any number of answers from `options`.
     pub fn multiple(title: impl Into<String>, options: Vec<String>) -> Self {
         Self::new(
             title,
@@ -60,7 +53,6 @@ impl Question {
         )
     }
 
-    /// A question with a typed answer.
     pub fn freeform(title: impl Into<String>, placeholder: impl Into<String>) -> Self {
         Self::new(
             title,
@@ -78,8 +70,6 @@ impl Question {
         }
     }
 
-    /// Requires an answer before Next or Submit. A required question has
-    /// no Skip button.
     #[must_use]
     pub fn required(mut self) -> Self {
         self.required = true;
@@ -94,18 +84,15 @@ impl Question {
     }
 }
 
-/// The text of the questionnaire buttons and of its error line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuestionnaireLabels {
     pub previous: String,
     pub skip: String,
     pub next: String,
     pub submit: String,
-    /// Shows when Next or Submit finds a required question unanswered.
     pub required: String,
 }
 
-/// Formats the progress line from the question number and the count.
 pub type ProgressText = Box<dyn Fn(usize, usize) -> String>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,7 +103,6 @@ enum Action {
     Submit,
 }
 
-/// A tab stop: the answer, or a button.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Stop {
     Answer,
@@ -129,21 +115,11 @@ struct Geometry {
     title: Rect,
     choices: Vec<Rect>,
     input: Rect,
-    /// The text area inside the input box.
     input_text: Rect,
     error: Rect,
     buttons: Vec<Rect>,
 }
 
-/// A questionnaire that shows one question at a time. Choice rows show
-/// a mark, the option, and its number key; the number keys 1 to 9 pick an
-/// option. The mark is a radio circle for a single choice and a check box
-/// for a multiple choice. The answer and the buttons are tab stops;
-/// ArrowUp and ArrowDown move between the choices, and pick in a single
-/// choice. Space or Enter picks one.
-/// Picking emits `Changed(Indices)`, and typing emits `Changed(Text)`.
-/// Moving to another question emits `Changed(Index(question))`, and
-/// Submit emits `Activated`.
 pub struct Questionnaire {
     name: String,
     questions: Vec<Question>,
@@ -156,7 +132,6 @@ pub struct Questionnaire {
     choice: usize,
     invalid: bool,
     pressed: Option<Stop>,
-    /// Hover and press of the footer buttons.
     button_parts: Parts,
     hovered: Option<usize>,
     geometry: Geometry,
@@ -198,8 +173,6 @@ impl Questionnaire {
         }
     }
 
-    /// Shows a progress line above the question, such as "Question 1 of
-    /// 3". `text` gets the question number, from 1, and the count.
     #[must_use]
     pub fn with_progress(mut self, text: impl Fn(usize, usize) -> String + 'static) -> Self {
         self.progress = Some(Box::new(text));
@@ -319,7 +292,6 @@ impl Questionnaire {
         cx.request_semantics();
     }
 
-    /// Shows `question` with the focus on its answer.
     fn move_to(&mut self, question: usize) {
         self.current = question;
         self.invalid = false;
@@ -327,9 +299,6 @@ impl Questionnaire {
         self.focus = Stop::Answer;
     }
 
-    /// Replaces the picks of the current question. Rejects an option past
-    /// the options, more than one pick of a single choice, and a freeform
-    /// question.
     fn set_picked(&mut self, indices: &[usize]) -> bool {
         let Some(Answer::Choices { options, multiple }) =
             self.question().map(|question| &question.answer)
@@ -381,7 +350,6 @@ impl Questionnaire {
         }
     }
 
-    /// The action of Enter in a freeform answer: Next or Submit.
     fn forward(&mut self, cx: &mut ControlContext<'_>) {
         if let Some(action) = self.actions().last().copied() {
             self.run(cx, action);
@@ -415,7 +383,6 @@ impl Questionnaire {
         y += title_height + title.padding.block_end;
         match &question.answer {
             Answer::Choices { options, .. } => {
-                // Each choice wraps between the check and the number key.
                 let indicator = cx.style(Self::query(Slot::Indicator));
                 let shortcut = cx.style(Self::query(Slot::Shortcut));
                 let room = (width
@@ -456,7 +423,6 @@ impl Questionnaire {
         let mut buttons = self.buttons();
         let previous = self.current > 0;
         if previous {
-            // Previous sits at the start; the other buttons at the end.
             let back = Buttons {
                 buttons: buttons.buttons[..1].to_vec(),
                 rects: Vec::new(),
@@ -541,7 +507,6 @@ impl Questionnaire {
             };
         }
         match self.focus {
-            // A held key does not run or pick again.
             Stop::Button(index) => match key {
                 Key::Enter | Key::Space => {
                     if !repeat {
@@ -578,8 +543,6 @@ impl Questionnaire {
                         }
                         EventReply::Stop
                     }
-                    // The arrows of a single choice pick, as radio buttons
-                    // do; those of a multiple choice only move.
                     key => match hosted::rove(key, self.choice, count, false, false) {
                         Some(next) if self.single() => {
                             if !self.picked[self.current].contains(&next) {
@@ -646,7 +609,6 @@ impl Questionnaire {
         EventReply::Stop
     }
 
-    /// True when the shown question takes one choice.
     fn single(&self) -> bool {
         matches!(
             self.question().map(|question| &question.answer),
@@ -659,8 +621,6 @@ impl Questionnaire {
 
     fn paint_choices(&self, cx: &mut PaintContext<'_>, host: VisualState, options: &[String]) {
         let picked = &self.picked[self.current];
-        // A single choice shows the radio circle and dot of a radio group;
-        // a multiple choice shows a check box.
         let radio = self.single();
         for (index, (option, rect)) in options.iter().zip(&self.geometry.choices).enumerate() {
             let checked = picked.contains(&index);
@@ -731,7 +691,6 @@ impl Questionnaire {
 impl CustomControl for Questionnaire {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max.width;
-        // An unbounded questionnaire takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -877,7 +836,6 @@ impl CustomControl for Questionnaire {
         let mut node = hosted::node(SemanticRole::Group, &self.name, actions);
         node.value = self.question().map(|question| question.title.clone());
         if self.invalid {
-            // The error line is the description.
             node.description.clone_from(&self.labels.required);
         }
         node.state.invalid = self.invalid;
@@ -885,10 +843,6 @@ impl CustomControl for Questionnaire {
         node
     }
 
-    /// A RadioButton part for each option of a single choice, or a
-    /// Checkbox part for a multiple choice, checked when picked. A
-    /// freeform answer is a TextField part. Then a Button part for each
-    /// button. The focused stop is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let geometry = &self.geometry;
         let answer = self.focus == Stop::Answer;
@@ -963,8 +917,6 @@ impl CustomControl for Questionnaire {
         }
     }
 
-    /// Takes `Index` to show a question, `Indices` for the picks of a
-    /// choice question, or `Text` for the answer of a freeform question.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         match value {
             ControlValue::Index(Some(question)) if *question < self.questions.len() => {

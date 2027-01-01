@@ -1,5 +1,3 @@
-//! The toast stack: timers, stacking, and painting.
-
 use super::{Toast, ToastId, ToastOp, ToastPosition, Toasts};
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
@@ -15,7 +13,6 @@ use choscorui_core::{
     Size, Transform,
 };
 
-/// The most toasts that show at once while the stack is collapsed.
 const VISIBLE: usize = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,14 +21,11 @@ enum Button {
     Close,
 }
 
-/// A toast in the stack, with its timer and its geometry.
 struct Entry {
     id: ToastId,
     toast: Toast,
-    /// When the toast arrived, and when it started to close.
     born: f64,
     leaving: Option<f64>,
-    /// Seconds left on the timer at `started`.
     remaining: Option<f64>,
     started: f64,
     height: f64,
@@ -46,32 +40,19 @@ impl Entry {
     }
 }
 
-/// A stack of toasts at a corner of the window. The app pushes toasts
-/// through a [`Toasts`] handle. The newest toast is at the front. While
-/// the pointer rests on the stack, or the stack has focus, the stack
-/// expands and the timers pause. The timers also pause while the window
-/// is hidden.
-///
-/// The action and the close buttons are tab stops. An action emits
-/// `ItemActivated(id)` and closes its toast. A close button, Escape on a
-/// focused toast, or the end of a toast's time emits `ItemDismissed(id)`.
 pub struct Toaster {
     name: String,
     toasts: Toasts,
     close_label: String,
     position: ToastPosition,
     always_expanded: bool,
-    /// Oldest first; the last entry is at the front.
     entries: Vec<Entry>,
     hovered: bool,
     focused: bool,
-    /// The window is fully hidden, so nobody sees the toasts.
     hidden: bool,
-    /// The focused tab stop, and the pressed button.
     focus: usize,
     parts: Parts<(ToastId, Button)>,
     viewport: Rect,
-    /// The smallest close button hit target, from the spacing.
     target: f64,
     motion_ms: u32,
     turn_ms: u32,
@@ -79,8 +60,6 @@ pub struct Toaster {
 }
 
 impl Toaster {
-    /// A toaster that shows the toasts of `toasts`. `close_label` names
-    /// the close buttons.
     pub fn new(name: impl Into<String>, toasts: Toasts, close_label: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -108,7 +87,6 @@ impl Toaster {
         self
     }
 
-    /// Lists every toast at all times instead of stacking them.
     #[must_use]
     pub fn expanded(mut self) -> Self {
         self.always_expanded = true;
@@ -127,7 +105,6 @@ impl Toaster {
         self.hovered || self.focused || self.hidden
     }
 
-    /// The entries that show, front first.
     fn shown(&self) -> Vec<usize> {
         let limit = if self.is_expanded() {
             self.entries.len()
@@ -137,7 +114,6 @@ impl Toaster {
         (0..self.entries.len()).rev().take(limit).collect()
     }
 
-    /// The tab stops in visual order, top first.
     fn stops(&self) -> Vec<(usize, Button)> {
         let mut entries = self.shown();
         if !self.position.top() {
@@ -171,7 +147,6 @@ impl Toaster {
         }
     }
 
-    /// Hover, focus, or window visibility changed from `was` paused.
     fn repause(&mut self, cx: &mut ControlContext<'_>, was: bool) {
         let now = self.paused();
         if was && !now {
@@ -224,12 +199,9 @@ impl Toaster {
         f64::from(self.motion_ms) / 1000.0
     }
 
-    /// Applies queued changes, closes toasts whose time ran out, and drops
-    /// toasts that finished closing.
     fn update(&mut self, cx: &mut ControlContext<'_>) {
         let time = cx.time();
         for op in self.toasts.take() {
-            // A new or changed toast is spoken; an error interrupts.
             if let ToastOp::Push(_, toast) | ToastOp::Update(_, toast) = &op {
                 let text = [toast.title.as_str(), toast.description.as_str()]
                     .into_iter()
@@ -290,8 +262,6 @@ impl Toaster {
         })
     }
 
-    /// The hit target of the close button `rect`: at least `target` on
-    /// each side, around the icon.
     fn close_target(&self, rect: Rect) -> Rect {
         let grow = |size: f64| ((self.target - size) / 2.0).max(0.0);
         Rect::from_xywh(
@@ -309,7 +279,6 @@ impl Toaster {
             .reduce(|a, b| a.union(b))
     }
 
-    /// The button under `point`, by toast id.
     fn part_at(&self, point: Point) -> Option<(ToastId, Button)> {
         self.button_at(point)
             .map(|(index, button)| (self.entries[index].id, button))
@@ -380,7 +349,6 @@ impl Toaster {
                 }
                 EventReply::Stop
             }
-            // Escape closes the toast of the focused button.
             Key::Escape => match stops.get(self.focus).copied() {
                 Some((index, _)) => {
                     self.activate(cx, index, Button::Close);
@@ -403,7 +371,6 @@ impl Toaster {
         }
     }
 
-    /// The text width of a toast `width` wide.
     fn text_width(cx: &MeasureContext<'_>, toast: &Toast, width: f64) -> f64 {
         let root = cx.style(Self::query(Slot::Root));
         let icon = cx.style(Self::query(Slot::Icon));
@@ -428,7 +395,6 @@ impl Toaster {
         )
     }
 
-    /// The space between the title and the description.
     fn line_gap(spacing: f64) -> f64 {
         spacing * 0.5
     }
@@ -447,8 +413,6 @@ impl Toaster {
         title_height + gap + description_height
     }
 
-    /// Places the toasts: the front one at the window edge, the others
-    /// behind it, inward.
     fn place(&mut self, cx: &MeasureContext<'_>) {
         let root = cx.style(Self::query(Slot::Root));
         let group = cx.style(Self::query(Slot::Group));
@@ -488,9 +452,6 @@ impl Toaster {
         let mut offset = 0.0;
         for (depth, index) in self.shown().into_iter().enumerate() {
             let entry = &mut self.entries[index];
-            // Expanded toasts sit one after another; collapsed toasts
-            // behind the front one take its height and peek out by the
-            // gap.
             let height = if expanded { entry.height } else { front };
             if !expanded {
                 offset = group.gap * depth as f64;
@@ -531,12 +492,9 @@ impl Toaster {
         }
     }
 
-    /// The enter and the exit progress of `entry` at `time`: 0 outside
-    /// the window, 1 in place.
     fn presence(&self, entry: &Entry, time: f64) -> f64 {
         let motion = self.motion();
         if motion <= 0.0 {
-            // Without motion, a closing toast is gone at once.
             return if entry.leaving.is_some() { 0.0 } else { 1.0 };
         }
         let enter = ((time - entry.born) / motion).clamp(0.0, 1.0);
@@ -556,12 +514,10 @@ impl Toaster {
         let entry = &self.entries[index];
         let root = cx.style(Self::query(Slot::Root));
         let presence = cx.tokens.motion.easing.solve(self.presence(entry, cx.time));
-        // Entering and leaving toasts slide from the window edge.
         let slide = (1.0 - presence) * entry.height * if self.position.top() { -1.0 } else { 1.0 };
         let mut transform = Transform::translate(0.0, slide);
         let collapsed_behind = depth > 0 && !self.is_expanded();
         if collapsed_behind {
-            // Each toast behind the front one is 5% smaller.
             let scale = 1.0 - 0.05 * depth as f64;
             let center = entry.rect.center();
             let anchor_y = if self.position.top() {
@@ -713,7 +669,6 @@ impl CustomControl for Toaster {
     fn arrange(&mut self, cx: &MeasureContext<'_>, _bounds: Rect) {
         self.viewport = cx.viewport;
         self.rtl = cx.rtl();
-        // Five spacing units: 20 pt at the default spacing.
         self.target = cx.tokens.spacing * 5.0;
         self.motion_ms = cx.style(Self::query(Slot::Group)).motion_ms;
         self.turn_ms = cx
@@ -790,7 +745,6 @@ impl CustomControl for Toaster {
 
     fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
         let stops = self.stops();
-        // Back to front, so the front toast covers the others.
         for (depth, index) in self.shown().into_iter().enumerate().rev() {
             self.paint_entry(cx, index, depth, &stops);
         }
@@ -823,8 +777,6 @@ impl CustomControl for Toaster {
         node
     }
 
-    /// A `Group` part for each toast in view, with its action and close
-    /// buttons. The focused stop is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let mut group = None;
         for (stop, (index, button)) in self.stops().into_iter().enumerate() {

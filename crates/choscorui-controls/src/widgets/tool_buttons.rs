@@ -1,6 +1,3 @@
-//! Tool buttons and command links, and the hosted controls that give
-//! them a node of their own.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -19,13 +16,10 @@ use choscorui_core::{
     Size,
 };
 
-/// What a tool button does on press.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolButtonMenu {
     None,
-    /// The whole button opens the menu.
     Instant,
-    /// Click runs the command; the arrow (or Down key) opens the menu.
     Split,
 }
 
@@ -37,15 +31,12 @@ pub enum ToolButtonAction {
     OpenMenu,
 }
 
-/// Toolbar button: optionally checkable (the command's checked state) and
-/// optionally with a menu.
 #[derive(Clone, Debug)]
 pub struct ToolButton {
     pub label: String,
     pub command: CommandId,
     pub checkable: bool,
     pub menu: ToolButtonMenu,
-    /// Width of the split-menu arrow at the trailing edge.
     pub arrow_width: f64,
 }
 
@@ -79,8 +70,6 @@ impl ToolButton {
         }
     }
 
-    /// A completed click at `x` within `bounds`. A disabled command does
-    /// nothing, and does not open the menu.
     pub fn click(&self, bounds: Rect, x: f64, commands: &mut CommandRegistry) -> ToolButtonAction {
         if !self.enabled(commands) {
             return ToolButtonAction::None;
@@ -96,7 +85,6 @@ impl ToolButton {
         }
     }
 
-    /// The action of `key`. A disabled command does nothing.
     pub fn handle_key(&self, key: Key, commands: &mut CommandRegistry) -> ToolButtonAction {
         if !self.enabled(commands) {
             return ToolButtonAction::None;
@@ -140,24 +128,16 @@ impl ToolButton {
         }
     }
 
-    /// The flags the toggle recipe reads: the host's flags in `host`, with
-    /// the command's checked and disabled state.
     pub fn visual_state(&self, commands: &CommandRegistry, host: VisualState) -> VisualState {
         let state = commands.state(self.command).unwrap_or_default();
         host.set(VisualState::CHECKED, self.checkable && state.checked)
             .set(VisualState::DISABLED, !state.enabled)
     }
 
-    /// Paints the button with the `Toggle` look: transparent, and `muted`
-    /// on hover or while checked. A menu adds a chevron at the end; a split
-    /// menu also adds a divider before the arrow.
     pub fn paint(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         self.paint_segments(cx, state, None);
     }
 
-    /// Paints the button in `state`. `segments` gives the hover and press
-    /// of the label and of the arrow: a split button fills each segment
-    /// on its own, and other buttons take the label's flags.
     fn paint_segments(
         &self,
         cx: &mut PaintContext<'_>,
@@ -167,7 +147,6 @@ impl ToolButton {
         let split = self.menu == ToolButtonMenu::Split;
         let pointer = VisualState::HOVERED.with(VisualState::PRESSED);
         let state = match segments {
-            // The split arrow shows the open menu.
             Some(_) if split => state.without(pointer.with(VisualState::OPEN)),
             Some([label, _]) => state
                 .without(pointer)
@@ -183,8 +162,6 @@ impl ToolButton {
             ToolButtonMenu::Split => self.arrow_width,
         }
         .min(bounds.size.width);
-        // Instant menus keep the chevron inside the padding; a split arrow
-        // spans the button's end edge.
         let (label_bounds, arrow_rect) = if arrow == 0.0 {
             (bounds, None)
         } else if split {
@@ -273,8 +250,6 @@ impl ToolButton {
         }
     }
 
-    /// The button for a control host, with its own enabled and checked
-    /// state in place of an application `CommandRegistry`.
     pub fn hosted(self) -> HostedToolButton {
         let mut commands = CommandRegistry::new();
         let _ = commands.insert(self.command, CommandState::default());
@@ -290,63 +265,45 @@ impl ToolButton {
     }
 }
 
-/// A [`ToolButton`] mounted in a control host. `ToolButton` reads its
-/// state from an application `CommandRegistry` that the host does not
-/// have, so this type keeps the command state itself. It reports
-/// `Command(id)` for its own command and for each menu action,
-/// `Changed(Bool)` when checkable, and `OpenChanged` for its menu. A menu
-/// that closes without a choice also reports `Dismissed`.
 pub struct HostedToolButton {
     button: ToolButton,
     commands: CommandRegistry,
     press: Press,
-    /// Hover and press of the label and of the split arrow.
     segments: Parts<Segment>,
-    /// The menu below the button.
     popup: MenuPopup,
-    /// The button's bounds, grown by the menu gap.
     anchor: Rect,
     rtl: bool,
 }
 
-/// A part of a hosted tool button that hovers on its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Segment {
-    /// The label, or the whole button without a split arrow.
     Label,
-    /// The split arrow.
     Arrow,
 }
 
 impl HostedToolButton {
-    /// The button with a check state when `checkable` is true.
     #[must_use]
     pub fn with_checkable(mut self, checkable: bool) -> Self {
         self.button.checkable = checkable;
         self
     }
 
-    /// The button with `menu`.
     #[must_use]
     pub fn with_menu(mut self, menu: ToolButtonMenu) -> Self {
         self.button.menu = menu;
         self
     }
 
-    /// The rows of the menu. Each action reports its own command, so give
-    /// the actions ids other than the button's command.
     #[must_use]
     pub fn with_items(mut self, items: Vec<MenuItem>) -> Self {
         self.popup = MenuPopup::new(items);
         self
     }
 
-    /// Sets the enabled and checked state of a menu command.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         self.popup.set_command(command, state)
     }
 
-    /// True while the menu is open.
     pub fn is_open(&self) -> bool {
         self.popup.is_open()
     }
@@ -370,8 +327,6 @@ impl HostedToolButton {
         cx.request_semantics();
     }
 
-    /// Closes an open menu without a choice: reports `OpenChanged(false)`
-    /// and `Dismissed`.
     fn close(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let open = self.popup.is_open();
         if open {
@@ -383,9 +338,6 @@ impl HostedToolButton {
         hosted::dismissed(cx, open)
     }
 
-    /// Input while the menu is open: the menu takes the pointer over its
-    /// panels and the keys. `None` means that the button handles the
-    /// event.
     fn menu_event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -420,7 +372,6 @@ impl HostedToolButton {
         Some(EventReply::Stop)
     }
 
-    /// The x of `point` in reading order, with the split arrow at the end.
     fn reading_x(&self, bounds: Rect, point: Point) -> f64 {
         if self.rtl {
             bounds.origin.x + bounds.max_x() - point.x
@@ -429,13 +380,11 @@ impl HostedToolButton {
         }
     }
 
-    /// A click at `point`.
     fn click(&mut self, bounds: Rect, point: Point) -> ToolButtonAction {
         let x = self.reading_x(bounds, point);
         self.button.click(bounds, x, &mut self.commands)
     }
 
-    /// The segment at `point` in `bounds`.
     fn segment_at(&self, bounds: Rect, point: Point) -> Option<Segment> {
         let arrow = self.button.menu == ToolButtonMenu::Split
             && self.reading_x(bounds, point) >= bounds.max_x() - self.button.arrow_width;
@@ -481,7 +430,6 @@ impl CustomControl for HostedToolButton {
         segments.track(cx, event, |point| self.segment_at(bounds, point));
         self.segments = segments;
         let (action, keyboard) = match self.press.event(cx, event) {
-            // A press that ends on the other segment does nothing.
             PressOutcome::Activated(Some(point)) if self.segment_at(bounds, point) != pressed => {
                 return EventReply::Stop;
             }
@@ -599,9 +547,6 @@ impl CustomControl for HostedToolButton {
     }
 }
 
-/// The look of a command link: an arrow, a title, and a description line
-/// in an item row. Behavior comes from a [`crate::Button`] on the same
-/// node.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CommandLink {
     pub title: String,
@@ -616,7 +561,6 @@ impl CommandLink {
         }
     }
 
-    /// Paints the link in `state`; hover and press highlight the row.
     pub fn paint(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let query = StyleQuery::new(ControlKind::Item, Slot::Root)
             .variant(ItemVariant::Outline)
@@ -653,8 +597,6 @@ impl CommandLink {
                 title.text.line_height,
             );
             cx.label(text, &self.title, &title, TextAlign::Start);
-            // The description line sits one spacing unit under the title,
-            // with its own line height.
             let below = Rect::from_xywh(
                 text.origin.x,
                 text.max_y() + cx.tokens.spacing,
@@ -665,8 +607,6 @@ impl CommandLink {
         });
     }
 
-    /// The link for a control host, with a [`crate::Button`] for
-    /// `command` that gives the behavior.
     pub fn hosted(self, command: CommandId) -> HostedCommandLink {
         HostedCommandLink {
             button: Button::new(self.title.clone(), command),
@@ -675,10 +615,6 @@ impl CommandLink {
     }
 }
 
-/// A [`CommandLink`] and its [`crate::Button`] on one hosted node.
-/// `CommandLink` is only a look, so this type adds the button. It reports
-/// `Activated`, and its node is the button's node with the link
-/// description.
 pub struct HostedCommandLink {
     link: CommandLink,
     button: Button,
@@ -696,11 +632,8 @@ impl CustomControl for HostedCommandLink {
             .width(&self.link.title, &title.text)
             .max(cx.text.width(&self.link.description, &description.text));
         let width = root.padding.horizontal() + media.icon_size + root.gap + text;
-        // The description line sits one spacing unit under the title, as
-        // `paint` draws.
         let lines = title.text.line_height + cx.tokens.spacing + description.text.line_height;
         let height = (root.padding.vertical() + lines).max(root.min_height);
-        // In less room, the title and the description truncate.
         let size = Size::new(width.max(root.min_width), height);
         Measured::new(cx.constraints.constrain(size))
     }
@@ -709,8 +642,6 @@ impl CustomControl for HostedCommandLink {
         self.button.event(cx, event)
     }
 
-    /// The button gives the pressed look: only while the pointer is over
-    /// the link, or while Space holds it down.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let state = cx.state.set(VisualState::PRESSED, self.button.is_pressed());
         self.link.paint(cx, state);

@@ -1,6 +1,3 @@
-//! The dropdown caption of a calendar: a month list and a year list in
-//! place of the caption text. `Calendar` and `DatePicker` share it.
-
 use crate::custom::MeasureContext;
 use crate::listbox::{ListEntry, ListPointer, ListPopup};
 use crate::style::{ControlKind, PaintContext, Slot, StyleQuery, TextAlign, VisualState};
@@ -9,25 +6,20 @@ use choscorui_core::{
     days_in_month, month_name,
 };
 
-/// One of the two caption dropdowns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CaptionPart {
     Month,
     Year,
 }
 
-/// The calendar state that the dropdowns read: the shown month and the
-/// range of days.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CaptionContext {
-    /// The shown year and month.
     pub shown: (i32, u8),
     pub minimum: Option<CivilDate>,
     pub maximum: Option<CivilDate>,
 }
 
 impl CaptionContext {
-    /// True when `month` of `year` has a day in the range.
     fn has_month(&self, year: i32, month: u8) -> bool {
         let (Ok(first), Ok(last)) = (
             CivilDate::new(year, month, 1),
@@ -40,23 +32,14 @@ impl CaptionContext {
     }
 }
 
-/// What the caption did with an input.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum CaptionReply {
-    /// The input is not for the caption.
     Ignored,
-    /// The caption used the input, and its look changed.
     Used,
-    /// A press on this dropdown's trigger: it takes focus, and its list
-    /// opened or closed.
     Pressed(CaptionPart),
-    /// The user chose this month to show, as a year and a month. The
-    /// list closed.
     Show(i32, u8),
 }
 
-/// The month and year dropdowns of a calendar caption, their trigger
-/// rectangles, and the open list.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CaptionDropdowns {
     first_year: i32,
@@ -68,8 +51,6 @@ pub(crate) struct CaptionDropdowns {
 }
 
 impl CaptionDropdowns {
-    /// Dropdowns for the localized month names and the years from
-    /// `first_year` to `last_year`, in either order, inside 1..=9999.
     pub fn new(locale: &Locale, first_year: i32, last_year: i32) -> Self {
         let (first, last) = (
             first_year.min(last_year).clamp(1, 9999),
@@ -105,7 +86,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// The list entry of the shown month or year, if the list has it.
     fn current(&self, part: CaptionPart, shown: (i32, u8)) -> Option<usize> {
         let index = match part {
             CaptionPart::Month => usize::from(shown.1).checked_sub(1)?,
@@ -114,7 +94,6 @@ impl CaptionDropdowns {
         (index < self.list(part).entries.len()).then_some(index)
     }
 
-    /// The trigger text: the month name or the year.
     pub fn label(&self, part: CaptionPart, shown: (i32, u8)) -> String {
         match part {
             CaptionPart::Month => self.months.entries[usize::from(shown.1.clamp(1, 12) - 1)]
@@ -124,10 +103,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// Adds the month and year triggers as `PopUpButton` parts under
-    /// `parent`, each with its open list. The trigger of the `focus`
-    /// dropdown has the focus, and the highlighted option of an open list
-    /// takes it.
     pub fn semantic_parts(
         &self,
         shown: (i32, u8),
@@ -169,14 +144,10 @@ impl CaptionDropdowns {
         self.open
     }
 
-    /// The rectangle of the open list.
     pub fn frame(&self) -> Option<Rect> {
         self.open.map(|part| self.list(part).frame)
     }
 
-    /// Places the triggers side by side in the middle of `caption`, the
-    /// month first in reading order, and each list below its trigger.
-    /// The month trigger narrows when both do not fit.
     pub fn arrange(&mut self, cx: &MeasureContext<'_>, caption: Rect) {
         let trigger = cx.style(StyleQuery::new(ControlKind::Calendar, Slot::Trigger));
         let icon = cx.style(StyleQuery::new(ControlKind::Calendar, Slot::Icon));
@@ -209,8 +180,6 @@ impl CaptionDropdowns {
         self.years.place(cx, self.year, year_width, spacing);
     }
 
-    /// Opens the list of `part` at the shown month or year. Months and
-    /// years with no day in the range are disabled.
     pub fn open(&mut self, part: CaptionPart, at: CaptionContext) {
         let shown = at.shown;
         for (index, entry) in self.months.entries.iter_mut().enumerate() {
@@ -231,14 +200,12 @@ impl CaptionDropdowns {
         list.highlight(start);
     }
 
-    /// Closes the open list.
     pub fn close(&mut self) {
         if let Some(part) = self.open.take() {
             self.list_mut(part).stop_scroll();
         }
     }
 
-    /// The month that choosing `index` in the list of `part` shows.
     fn choose(&mut self, part: CaptionPart, index: usize, shown: (i32, u8)) -> CaptionReply {
         self.close();
         match part {
@@ -247,10 +214,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// Handles a key while the trigger of `part` has focus. Enter, Space,
-    /// ArrowDown, or ArrowUp opens its list. In the open list the arrows,
-    /// Home, and End move the highlight, Enter or Space chooses, and
-    /// Escape closes. Tab is left to the calendar.
     pub fn key(&mut self, part: CaptionPart, key: Key, at: CaptionContext) -> CaptionReply {
         if self.open != Some(part) {
             return match key {
@@ -278,7 +241,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// Typed text highlights the first matching option of the open list.
     pub fn text(&mut self, text: &str, time: f64) -> CaptionReply {
         let Some(part) = self.open else {
             return CaptionReply::Ignored;
@@ -290,9 +252,6 @@ impl CaptionDropdowns {
         CaptionReply::Used
     }
 
-    /// Handles a pointer event at `time`. The open list gets it first. A
-    /// press on a trigger opens or closes its list, and a press anywhere
-    /// else closes the open list.
     pub fn pointer(&mut self, event: &PointerEvent, time: f64, at: CaptionContext) -> CaptionReply {
         if let Some(part) = self.open {
             match self.list_mut(part).pointer(event, time) {
@@ -326,20 +285,16 @@ impl CaptionDropdowns {
         CaptionReply::Pressed(pressed)
     }
 
-    /// Stops the hover scroll, for example when the pointer leaves.
     pub fn stop_scroll(&mut self) {
         if let Some(part) = self.open {
             self.list_mut(part).stop_scroll();
         }
     }
 
-    /// The host time of the open list's next hover scroll step.
     pub fn deadline(&self) -> Option<f64> {
         self.open.and_then(|part| self.list(part).deadline())
     }
 
-    /// Runs the hover scroll step that is due at `time`. Returns true
-    /// when the list scrolled.
     pub fn step_scroll(&mut self, time: f64) -> bool {
         match self.open {
             Some(part) => self.list_mut(part).step_scroll(time),
@@ -347,7 +302,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// Paints the two triggers. `focus` rings one of them.
     pub fn paint_triggers(
         &self,
         cx: &mut PaintContext<'_>,
@@ -381,7 +335,6 @@ impl CaptionDropdowns {
         }
     }
 
-    /// Paints the open list with a check mark at the shown month or year.
     pub fn paint_list(&self, cx: &mut PaintContext<'_>, shown: (i32, u8)) {
         if let Some(part) = self.open {
             let current = self.current(part, shown);

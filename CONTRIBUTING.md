@@ -25,14 +25,13 @@ Install these tools:
 - the Xcode Command Line Tools: `xcode-select --install`. `cargo test` uses their `xcrun clang++` to compile the SDK header check of `choscorui-macos`.
 - Rust stable with `rustfmt` and `clippy`
 - Rust 1.88 for the minimum version check: `rustup toolchain install 1.88`
-- the nightly toolchain that `tools/api-docs/nightly.txt` names, for the [API reference](#api-reference). Install it with `rustup toolchain install <nightly> --profile minimal --target aarch64-apple-darwin`.
 - the Windows and Linux targets for the portable app check: `rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu`
 
 Run the fast checks from the CI `check` job. CI supports only macOS, so it leaves out the Windows and Linux backend crates:
 
 ```sh
 scripts/check-docs.sh
-cargo run -p choscorui-api-docs --locked -- --check
+cargo run -p choscorui-tidy --locked
 cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
 cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked
@@ -62,7 +61,14 @@ CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
 CHOSCORUI_GALLERY_SETTINGS=/tmp/gallery.txt CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery --locked
 ```
 
-For changes to paint, layout, text, the display list, or the run loop, also run the benchmark check in [docs/performance.md](docs/performance.md).
+For changes to paint, layout, text, the display list, or the run loop, also run the benchmark check. The reference machine is a `Mac16,1` with an Apple M4:
+
+```sh
+cargo build --release -p choscorui-gallery -p choscorui-bench --locked
+target/release/choscorui-bench --check bench/budgets.txt
+```
+
+Raise a budget only for a stated reason that the user can see.
 
 ### Metal shaders
 
@@ -77,35 +83,25 @@ The test `shader_library_matches_source` of `choscorui-macos` fails when the sou
 
 The [CI workflow](.github/workflows/ci.yml) and the commands in this document are the reference.
 
-## API reference
+## Comments and documents
 
-`api-docs/` is the reference for application authors. The `choscorui-api-docs` tool generates it from the doc comments, so do not edit it by hand. The tool reads the rustdoc JSON of the pinned nightly toolchain. The JSON format is not stable, so the tool accepts only one `format_version`.
+The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `check` job runs it.
 
-After a change to the public API or to a doc comment, do these steps:
+The tool reports each comment in Rust, shader, shell, TOML, YAML, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
 
-1. Run `cargo run -p choscorui-api-docs --locked`.
-2. If the tool names an item with no topic, add a line for it to `tools/api-docs/topics.txt`.
-3. If the tool names an item with no summary or no example, add it to the doc comment.
-4. Commit the changes in `api-docs/` with the code change.
+- the shebang on the first line of a script
+- the version after an action that a full commit hash pins, such as `# v7`, which Dependabot updates
 
-The tool requires a doc summary on each item. It also requires an `# Examples` section with a Rust code block on these items:
+The tool also reports each document that is not in this list:
 
-- each view type
-- each `ViewExt` method
-- each public method of `App`, `AppContext`, and `Scene`
+- `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, and `SECURITY.md` at the root
+- the `README.md` and `THIRD-PARTY-NOTICES.txt` of a crate
+- the Markdown files in `.claude/skills/`
+- the pull request template
 
-The examples are doctests in the crate that defines the item. Start an example that opens a window with `no_run`.
+Golden files and `bench/budgets.txt` are test data, not documents. To permit a different file, change `tools/tidy/src/docs.rs`.
 
-The `--check` option writes nothing. It exits 1 and lists each stale, missing, or extra file. The tool exits 2 when the toolchain or rustdoc fails.
-
-To change the nightly toolchain, do these steps:
-
-1. Write the new toolchain name in `tools/api-docs/nightly.txt`.
-2. Install the toolchain.
-3. Set `FORMAT_VERSION` in `tools/api-docs/src/model.rs` to the version that the tool reports.
-4. Run `tools/api-docs/tests/fixture/generate.sh`.
-5. Run `cargo test -p choscorui-api-docs`.
-6. Run `cargo run -p choscorui-api-docs --locked`, and examine the changes in `api-docs/`.
+Make the code clear with names, types, and tests. Put the reason for a change in the commit message.
 
 ## Static analysis
 
@@ -137,7 +133,7 @@ cargo machete --with-metadata
 cargo bylaw check
 ```
 
-`bylaw.toml` keeps `choscorui-core` at the base of the workspace. The controls, composition, render, and platform crates can depend only on core. No library can depend on the gallery, and the crates cannot have cycles. [docs/architecture.md](docs/architecture.md) describes the layers.
+`bylaw.toml` keeps `choscorui-core` at the base of the workspace. The controls, composition, render, and platform crates can depend only on core. No library can depend on the gallery, and the crates cannot have cycles.
 
 ## Adding a control
 
@@ -160,16 +156,16 @@ Use these rules for code size:
 - Split a file by responsibility before it reaches the limit. Keep related operations together.
 - Keep private implementation details out of public APIs.
 - Write small functions that each do one logical task. A move of a large function to a different file does not make it simpler.
-- Do not compress the formatting or remove useful comments to meet the limit.
+- Do not compress the formatting to meet the limit.
 - Keep the crate layers in `bylaw.toml`. Run `cargo bylaw check` when a new module or dependency crosses crates.
 
 ## Exceptions and suppressions
 
-Fix first-party warnings and lint findings. An `#[allow(...)]` or `#[expect(...)]` names one specific lint at the narrowest location. Write the reason why the code is correct next to it. Do not add blanket lint allowances, test retries, or fixes that only increase a timeout.
+Fix first-party warnings and lint findings. An `#[allow(...)]` or `#[expect(...)]` names one specific lint at the narrowest location. Write the reason in the `reason` field of the attribute. Do not add blanket lint allowances, test retries, or fixes that only increase a timeout.
 
-The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use documents its safety invariant, has an entry in [docs/ffi.md](docs/ffi.md), and has a focused test.
+The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use has a focused test.
 
-In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies undocumented `unsafe` blocks and blocks with more than one `unsafe` operation.
+In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies blocks with more than one `unsafe` operation.
 
 The native smoke tests are the exception: the public API has no seam to read AppKit state. Each `unsafe` item in a smoke test allows `unsafe_code` by itself, with its reason.
 
@@ -177,11 +173,11 @@ Do not make a test weaker to hide a race. Required tests run one time. If you mu
 
 ## Documentation
 
-Update the documents in [docs/](docs/README.md) in the same change as the code. Write them in ASD-STE100 Simplified Technical English, and draw diagrams in Mermaid. `scripts/check-docs.sh` checks links, banned terms, and the sentence length. It also fails when a tracked file outside `docs/specs/` names the reference design system.
+Update the [permitted documents](#comments-and-documents) in the same change as the code. Write them in ASD-STE100 Simplified Technical English, and draw diagrams in Mermaid. `scripts/check-docs.sh` checks links, banned terms, and the sentence length. It also fails when a tracked file names the reference design system.
 
 Use these rules:
 
-- Describe only the current code. Do not write history, phases, future plans, comparisons with other toolkits, or counts and dates that drift. Put dated decision records in `docs/specs/`.
+- Describe only the current code. Do not write history, phases, future plans, comparisons with other toolkits, or counts and dates that drift.
 - Write procedures as numbered steps with one imperative instruction in each step.
 - Use at most 20 words in a procedural sentence and 25 words in a descriptive sentence. A code span counts as one word.
 - Use the active voice and simple tenses. Use at most 6 sentences in a paragraph.
@@ -189,8 +185,6 @@ Use these rules:
 - Do not use phrasal verbs or slang. Use noun clusters of at most three nouns.
 - Put a warning before the step that it applies to.
 - Draw diagrams in `mermaid` fences with `flowchart`, `sequenceDiagram`, or `stateDiagram-v2`. Do not use images or ASCII-art diagrams.
-- Name document files in lowercase kebab-case. `docs/README.md` is the exception.
-- Keep the control catalog in `docs/controls.md` complete.
 
 ## Scope of desktop evidence
 

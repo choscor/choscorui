@@ -54,7 +54,6 @@ fn light_and_dark_are_the_neutral_base() {
     assert_eq!(light.color(ColorRole::Primary), Color::rgb8(23, 23, 23));
     let dark = DesignTokens::dark();
     assert_eq!(dark.color(ColorRole::Background), Color::rgb8(10, 10, 10));
-    // The dark border is white at 10%.
     assert_eq!(
         dark.color(ColorRole::Border),
         Color::rgba8(255, 255, 255, 26)
@@ -446,7 +445,6 @@ fn every_text_preset_has_its_reference_size_leading_and_weight() {
     let tokens = DesignTokens::light();
     let (sans, mono) = (FontFamily::SYSTEM_UI, FontFamily::SYSTEM_MONO);
     let upright = FontSlant::Upright;
-    // Preset, family, size, line height, weight, tracking in em, slant, role.
     let table = [
         (
             TextPreset::H1,

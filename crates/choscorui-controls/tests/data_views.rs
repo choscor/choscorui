@@ -1,6 +1,3 @@
-//! Regression tests of the model views through the control host:
-//! ItemView, HeaderView, and ColumnBrowser.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -22,7 +19,6 @@ fn rows(count: usize) -> ItemView {
         .with_model(Box::new(model), Box::new(TextItemDelegate::default()))
 }
 
-/// The start of the text run `label` in `list`.
 fn text_x(list: &DisplayList, label: &str) -> f64 {
     list.commands()
         .iter()
@@ -52,7 +48,6 @@ fn a_flat_list_reserves_no_disclosure_gap() {
 fn focus_shows_a_current_row_and_space_does_not_type_ahead() {
     let mut h = Harness::new(rows(30));
     h.focus();
-    // The first row is current, so Space selects it.
     h.key(Key::Space);
     assert!(h.text(" "));
     h.text("r");
@@ -206,7 +201,6 @@ fn a_column_browser_keeps_the_focused_column_in_view() {
     assert!(bounds.contains(deepest), "{deepest:?} in {bounds:?}");
 }
 
-/// A folder whose children load only when a view fetches them.
 struct Lazy {
     store: TreeStore<String>,
     folder: ItemKey,

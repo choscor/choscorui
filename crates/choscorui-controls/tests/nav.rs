@@ -1,5 +1,3 @@
-//! Breadcrumb, Pagination, and NavigationMenu through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -177,8 +175,6 @@ fn pagination_clears_the_hover_when_the_slots_change() {
     h.hover(four.center());
     let hovered = settled(&mut h);
     assert_eq!(hovered.len(), 1, "page 4 shows hover");
-    // Page 6 shows "1, …, 5, 6, 7, …, 10", so the slots change and
-    // another page is under the pointer.
     for _ in 0..5 {
         assert!(h.perform(SemanticAction::Increment, None));
     }
@@ -272,7 +268,6 @@ fn navigation_menu_opens_on_hover_after_a_delay() {
     assert_eq!(h.host.next_deadline(&h.tree), Some(NAVIGATION_OPEN_DELAY));
     assert!(h.host.advance(&mut h.tree, NAVIGATION_OPEN_DELAY));
     assert_eq!(h.semantics().state.expanded, Some(true));
-    // Another trigger switches at once while a panel is open.
     let components = Point::new(bounds.center().x, bounds.center().y);
     h.hover(components);
     assert_eq!(h.host.next_deadline(&h.tree), None);
@@ -336,7 +331,6 @@ fn hover_does_not_reopen_a_panel_closed_by_a_click_until_the_pointer_leaves() {
     assert_eq!(h.semantics().state.expanded, Some(false));
     h.hover(Point::new(start.x + 2.0, start.y));
     assert_eq!(h.host.next_deadline(&h.tree), None, "no hover open");
-    // Off the trigger and back: hover opens it again.
     h.hover(Point::new(790.0, 590.0));
     h.hover(start);
     assert!(h.host.next_deadline(&h.tree).is_some());
@@ -381,8 +375,6 @@ fn a_press_on_the_trail_outside_the_ellipsis_menu_only_closes_it() {
     assert_eq!(h.messages(), [ControlMessage::ItemActivated(0)]);
 }
 
-/// Clicks across the trail until the ellipsis opens its menu, and
-/// returns the point.
 fn open_ellipsis(h: &mut Harness) -> Point {
     let bounds = h.bounds();
     let mut x = bounds.origin.x;
@@ -424,7 +416,6 @@ fn a_pressed_ellipsis_opens_its_menu_with_no_row_highlighted() {
     open_ellipsis(&mut h);
     h.key(Key::Enter);
     assert_eq!(h.messages(), [], "a press highlights no row to choose");
-    // A keyboard open highlights the first row.
     let mut h = Harness::new(trail());
     h.focus();
     assert!(tab(&mut h));

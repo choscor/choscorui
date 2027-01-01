@@ -151,7 +151,6 @@ fn keyed_plan_reuses_creates_removes_and_counts_minimal_moves() {
     );
     assert_eq!(plan.removed, vec![2]);
     assert_eq!(plan.duplicates, vec!["a"]);
-    // Only "d" moves; "a" and "b" keep their relative order.
     assert_eq!(
         plan.report,
         ReconcileReport {
@@ -224,7 +223,6 @@ fn a_changed_kind_gives_a_new_node_and_changed_properties_keep_it() {
         composition.kind(&Key::new("toggle")),
         Some(ControlKind::Switch)
     );
-    // The child of the replaced node keeps its node under the new node.
     assert_eq!(composition.node_id(&Key::new("inner")), Some(inner));
     assert_eq!(tree.parent(inner), Some(switch));
     assert_eq!(
@@ -261,7 +259,6 @@ fn unchanged_descriptions_report_no_work() {
 
 type Items = Property<Vec<(u32, &'static str)>>;
 
-/// A host that shows two labels for each item of `items`.
 fn list_host(items: Items, runtime: Runtime) -> ViewHost {
     struct List(Items);
     impl View for List {
@@ -301,7 +298,6 @@ fn for_each_keeps_multi_node_items_and_mounts_changed_values_again() {
     let b = host.find("b title").unwrap();
     let b_detail = host.find("b detail").unwrap();
 
-    // Key 1 keeps its key with a new value; key 2 moves to the front.
     items.set(vec![(2, "b"), (1, "x"), (3, "c")]);
     host.flush();
     host.layout();

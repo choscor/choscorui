@@ -1,7 +1,3 @@
-//! The static, range, selection, and text built-in controls through the
-//! control host: pointer, keys, assistive actions, values from the
-//! application, disabled state, semantics, and right-to-left paint.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -27,7 +23,6 @@ fn text(value: &str) -> ControlMessage {
     ControlMessage::Changed(ControlValue::Text(value.to_owned()))
 }
 
-/// The baseline x of the text run `label` in `list`.
 fn text_x(list: &DisplayList, label: &str) -> f64 {
     list.commands()
         .iter()
@@ -46,7 +41,6 @@ fn volume() -> Slider {
     )
 }
 
-/// The point at `fraction` along the bounds of `h`, at its middle.
 fn along(h: &Harness, fraction: f64) -> Point {
     let bounds = h.bounds();
     Point::new(
@@ -57,7 +51,6 @@ fn along(h: &Harness, fraction: f64) -> Point {
 
 #[test]
 fn a_hosted_label_and_separator_take_no_input() {
-    // A label names its node only for `set_text`; the host ignores it.
     let scratch = Tree::new(rect(0.0, 0.0, 10.0, 10.0));
     let mut h = Harness::new(Label::new(scratch.root(), "Email"));
     assert_eq!(h.semantics().role, SemanticRole::StaticText);
@@ -99,7 +92,6 @@ fn a_hosted_slider_reports_pointer_key_and_assistive_changes() {
     h.focus();
     h.key(Key::ArrowRight);
     h.key(Key::Home);
-    // A step past the minimum reports nothing.
     h.key(Key::ArrowLeft);
     assert!(h.perform(SemanticAction::Increment, None));
     assert!(h.perform(SemanticAction::SetValue, Some("40")));
@@ -143,7 +135,6 @@ fn a_hosted_slider_mirrors_in_right_to_left_layouts() {
     assert!(thumb(&ltr).center().x < middle);
     assert!(thumb(&rtl).center().x > middle);
 
-    // A press at the left end of a right-to-left slider is the maximum.
     rtl.click(along(&rtl, 0.0));
     assert_eq!(rtl.messages(), vec![number(100.0)]);
 }
@@ -155,7 +146,6 @@ fn a_hosted_spin_box_steps_by_pointer_key_and_action() {
     assert_eq!(h.semantics().role, SemanticRole::SpinButton);
     assert_eq!(h.semantics().name, "Copies");
     let bounds = h.bounds();
-    // The top half of the stepper column at the end steps up.
     h.click(Point::new(bounds.max_x() - 4.0, bounds.origin.y + 4.0));
     h.focus();
     h.key(Key::ArrowUp);
@@ -185,7 +175,6 @@ fn a_hosted_spin_box_steps_by_pointer_key_and_action() {
     assert!(!h.perform(SemanticAction::Increment, None));
     assert!(h.messages().is_empty());
 
-    // The steppers sit at the left in a right-to-left layout.
     let mut rtl = Harness::with_direction(SpinBox::new("Copies", range), LayoutDirection::Rtl);
     let bounds = rtl.bounds();
     rtl.click(Point::new(bounds.origin.x + 4.0, bounds.max_y() - 4.0));
@@ -201,7 +190,6 @@ fn spin_box_steppers_show_hover_and_press_while_inside() {
     let up = Point::new(bounds.max_x() - 4.0, bounds.origin.y + 4.0);
     let down = Point::new(bounds.max_x() - 4.0, bounds.max_y() - 4.0);
     let text = Point::new(bounds.origin.x + 4.0, bounds.center().y);
-    // The fills after the state transitions finish.
     let fills = |h: &mut Harness| {
         let time = h.time + 1.0;
         h.paint();
@@ -258,7 +246,6 @@ fn a_hosted_text_field_reports_edits_and_commits() {
     assert_eq!(h.semantics().role, SemanticRole::TextField);
     assert_eq!(h.semantics().name, "Name");
     assert_eq!(h.semantics().value.as_deref(), Some("Ada"));
-    // Text without focus does nothing.
     assert!(!h.text("x"));
 
     h.focus();
@@ -283,7 +270,6 @@ fn a_hosted_text_field_reports_edits_and_commits() {
     assert_eq!(h.semantics().value.as_deref(), Some("Linus"));
     assert!(h.messages().is_empty());
 
-    // A press at the start of the text puts the caret there.
     let _ = h.paint();
     let bounds = h.bounds();
     h.click(Point::new(bounds.origin.x + 1.0, bounds.center().y));
@@ -314,14 +300,11 @@ fn a_hosted_radio_group_selects_by_pointer_key_and_action() {
 
     let bounds = h.bounds();
     let start = bounds.origin.x + 4.0;
-    // The disabled middle option ignores a press.
     h.click(Point::new(start, bounds.center().y));
     h.click(Point::new(start, bounds.max_y() - 2.0));
     h.focus();
-    // Arrow keys wrap and skip the disabled option.
     h.key(Key::ArrowDown);
     h.key(Key::ArrowUp);
-    // Selection follows focus, so Space selects nothing new.
     h.key(Key::Space);
     assert!(h.perform(SemanticAction::SetValue, Some("Standard")));
     assert!(h.perform(SemanticAction::Increment, None));
@@ -362,7 +345,6 @@ fn an_invalid_hosted_radio_group_marks_each_option_and_reports_it() {
     group.set_invalid(true);
     let h = Harness::new(group);
     assert!(h.semantics().state.invalid);
-    // The unchecked option has the destructive border.
     assert!(paints(&h.paint(), destructive));
 }
 
@@ -431,12 +413,10 @@ fn a_hosted_tab_list_mirrors_in_right_to_left_layouts() {
     assert!(text_x(&list, "Account") < text_x(&list, "Billing"));
     assert!(text_x(&mirrored, "Account") > text_x(&mirrored, "Billing"));
 
-    // The last tab is at the left in a right-to-left layout.
     rtl.click(along(&rtl, 0.03));
     assert_eq!(rtl.messages(), vec![index(2)]);
 }
 
-/// The baseline of the text run `label` in `list`.
 fn text_at(list: &DisplayList, label: &str) -> Point {
     list.commands()
         .iter()
@@ -454,7 +434,6 @@ fn vertical_sections() -> impl CustomControl {
         .with_orientation(Orientation::Vertical)
 }
 
-/// The 2 pt line indicator in `list`.
 fn line_indicator(list: &DisplayList) -> Rect {
     let foreground = DesignTokens::light().color(ColorRole::Foreground);
     list.commands()
@@ -474,7 +453,6 @@ fn a_vertical_hosted_tab_list_stacks_its_tabs_and_moves_with_arrow_keys() {
     assert!(bounds.size.height > horizontal.size.height);
     assert!(bounds.size.width < horizontal.size.width);
 
-    // The tabs form one column from the top, each at the start edge.
     let list = h.paint();
     let [account, password, billing] =
         ["Account", "Password", "Billing"].map(|label| text_at(&list, label));
@@ -485,13 +463,11 @@ fn a_vertical_hosted_tab_list_stacks_its_tabs_and_moves_with_arrow_keys() {
     assert_eq!(indicator.size.width, 2.0);
     assert!(indicator.max_y() < password.y);
 
-    // A press on the bottom row selects the last tab.
     h.click(Point::new(bounds.center().x, bounds.max_y() - 6.0));
     h.focus();
     h.key(Key::ArrowDown);
     h.key(Key::ArrowUp);
     h.key(Key::ArrowUp);
-    // The arrows across a vertical list do nothing.
     h.key(Key::ArrowLeft);
     h.key(Key::ArrowRight);
     h.key(Key::End);
@@ -510,9 +486,6 @@ fn a_vertical_hosted_tab_list_mirrors_its_indicator_in_right_to_left_layouts() {
     let rtl = Harness::with_direction(vertical_sections(), LayoutDirection::Rtl);
     let (bounds, mirrored_bounds) = (ltr.bounds(), rtl.bounds());
     let (line, mirrored) = (line_indicator(&ltr.paint()), line_indicator(&rtl.paint()));
-    // The line sits 4 pt beyond the inline-end edge of the tab, over the
-    // 3 pt list padding: at the right, or at the left in a right-to-left
-    // layout.
     assert_eq!(line.max_x(), bounds.max_x() + 1.0);
     assert_eq!(mirrored.origin.x, mirrored_bounds.origin.x - 1.0);
     assert_eq!(

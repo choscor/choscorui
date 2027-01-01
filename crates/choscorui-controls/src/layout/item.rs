@@ -1,6 +1,3 @@
-//! Item rows: an optional header line, media, a title and a description,
-//! actions, and an optional footer line, stacked in a group.
-
 use crate::Avatar;
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
@@ -17,17 +14,14 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// What an item shows at its start.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemMedia {
     Icon(Icon),
-    /// An image in a rounded square.
     Image(Image),
     Avatar(Avatar),
 }
 
 impl ItemMedia {
-    /// The media variant of the item recipe: default, icon, or image.
     fn variant(&self) -> Variant {
         match self {
             Self::Avatar(_) => Variant(0),
@@ -37,7 +31,6 @@ impl ItemMedia {
     }
 }
 
-/// One item row. Mount items through an [`ItemGroup`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     title: String,
@@ -72,24 +65,18 @@ impl Item {
         self
     }
 
-    /// Adds a line across the full width of the row, above the media and
-    /// the title.
     #[must_use]
     pub fn with_header(mut self, header: impl Into<String>) -> Self {
         self.header = header.into();
         self
     }
 
-    /// Adds a line across the full width of the row, below the media and
-    /// the title.
     #[must_use]
     pub fn with_footer(mut self, footer: impl Into<String>) -> Self {
         self.footer = footer.into();
         self
     }
 
-    /// The text of the row for assistive technology: the header, the
-    /// title, and the footer.
     fn spoken(&self) -> String {
         [&self.header, &self.title, &self.footer]
             .into_iter()
@@ -99,8 +86,6 @@ impl Item {
             .join(", ")
     }
 
-    /// The height of the header or footer `text` in `slot` at `width`, or
-    /// zero without text.
     fn edge_height(&self, cx: &MeasureContext<'_>, slot: Slot, text: &str, width: f64) -> f64 {
         if text.is_empty() {
             return 0.0;
@@ -115,7 +100,6 @@ impl Item {
         self
     }
 
-    /// Adds an action button at the end. A link row ignores it.
     #[must_use]
     pub fn with_action(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         if self.link {
@@ -128,8 +112,6 @@ impl Item {
         self
     }
 
-    /// Makes the whole row a link with a chevron at the end. A link row
-    /// has no action buttons.
     #[must_use]
     pub fn as_link(mut self) -> Self {
         self.link = true;
@@ -143,7 +125,6 @@ impl Item {
         self
     }
 
-    /// Sets the size: `Default`, `Sm`, or `Xs`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -181,7 +162,6 @@ impl Item {
         }
     }
 
-    /// The width of the end part: the action buttons or the chevron.
     fn end_width(&self, cx: &MeasureContext<'_>) -> f64 {
         let action = cx.style(self.query(Slot::Action));
         if self.link {
@@ -210,8 +190,6 @@ impl Item {
         (title_height, gap, description_height)
     }
 
-    /// Lays the row out in `rect`, which has the row's width; the height
-    /// is ignored.
     fn layout(&self, cx: &MeasureContext<'_>, rect: Rect) -> RowLayout {
         let root = cx.style(self.query(Slot::Root));
         let rtl = cx.rtl();
@@ -235,7 +213,6 @@ impl Item {
         let content = text_height.max(media.height).max(buttons);
         let header = self.edge_height(cx, Slot::Header, &self.header, inner_width);
         let footer = self.edge_height(cx, Slot::Footer, &self.footer, inner_width);
-        // A header or footer sits one row gap away from the main row.
         let header_used = if header > 0.0 { header + root.gap } else { 0.0 };
         let footer_used = if footer > 0.0 { footer + root.gap } else { 0.0 };
         let height = header_used + content + footer_used + root.padding.vertical();
@@ -253,7 +230,6 @@ impl Item {
             inner_width,
             footer,
         );
-        // Places a part of `width` at `offset` from the start of `inner`.
         let at = |offset: f64, width: f64, height: f64| {
             let x = if rtl {
                 inner.max_x() - offset - width
@@ -290,7 +266,6 @@ impl Item {
     }
 }
 
-/// Where the parts of one row are.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct RowLayout {
     rect: Rect,
@@ -304,24 +279,18 @@ struct RowLayout {
     buttons: Vec<Rect>,
 }
 
-/// A tab stop: a link row, or an action of a row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Stop {
     item: usize,
     action: Option<usize>,
 }
 
-/// Item rows stacked with the group gap, or with separators between them.
-/// Link rows and action buttons are tab stops, in order. Enter, Space, or
-/// a click on a link row emits `ItemActivated(row)`, and on an action
-/// button `ItemAction { item: row, action }`.
 pub struct ItemGroup {
     name: String,
     items: Vec<Item>,
     separators: bool,
     rows: Vec<RowLayout>,
     focus: usize,
-    /// Hover and press over the stops, by stop index.
     parts: Parts,
     enabled: bool,
 }
@@ -339,7 +308,6 @@ impl ItemGroup {
         }
     }
 
-    /// Draws a separator between rows.
     #[must_use]
     pub fn with_separators(mut self) -> Self {
         self.separators = true;
@@ -361,7 +329,6 @@ impl ItemGroup {
             .collect()
     }
 
-    /// The space between two rows.
     fn spacing(&self, cx: &MeasureContext<'_>) -> f64 {
         let size = self
             .items
@@ -515,7 +482,6 @@ impl ItemGroup {
 impl CustomControl for ItemGroup {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max.width;
-        // An unbounded group takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -636,9 +602,6 @@ impl CustomControl for ItemGroup {
         node
     }
 
-    /// A `ListItem` part for each row, or a `Link` part for a link row,
-    /// with a `Button` part for each action. The focused stop is the
-    /// focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let focused = self.stops().get(self.focus).copied();
         for (index, (item, row)) in self.items.iter().zip(&self.rows).enumerate() {

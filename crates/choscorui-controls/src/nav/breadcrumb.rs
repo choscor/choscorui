@@ -1,6 +1,3 @@
-//! A trail of links to the current page, with an optional collapsed
-//! middle behind an ellipsis menu.
-
 use crate::CommandId;
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts};
@@ -21,20 +18,13 @@ enum Part {
     Separator,
 }
 
-/// A breadcrumb trail. Every item but the last is a link; the last is
-/// the current page. Each link is a tab stop inside the control.
 pub struct Breadcrumb {
     name: String,
     items: Vec<String>,
-    /// The items that `with_collapsed` hides.
     collapsed: std::ops::Range<usize>,
-    /// Items hidden behind the ellipsis: the collapsed items, and more
-    /// when the trail does not fit.
     hidden: std::ops::Range<usize>,
     parts: Vec<(Part, Rect)>,
-    /// The focused tab stop.
     focus: usize,
-    /// Hover and press of the links and the ellipsis.
     tracked: Parts,
     menu: MenuPopup,
     enabled: bool,
@@ -57,8 +47,6 @@ impl Breadcrumb {
         }
     }
 
-    /// Hides the items in `range` behind an ellipsis that opens a menu of
-    /// them. The first and the last item always show.
     #[must_use]
     pub fn with_collapsed(mut self, range: std::ops::Range<usize>) -> Self {
         let last = self.items.len().saturating_sub(1);
@@ -69,7 +57,6 @@ impl Breadcrumb {
         self
     }
 
-    /// Hides the items in `range` and rebuilds the ellipsis menu.
     fn hide(&mut self, range: std::ops::Range<usize>) {
         if self.hidden == range {
             return;
@@ -82,7 +69,6 @@ impl Breadcrumb {
         self.menu = MenuPopup::new(items.collect());
     }
 
-    /// The width of the trail with its gaps.
     fn total(&self, cx: &MeasureContext<'_>) -> f64 {
         let gap = cx.style(Self::query(Slot::Root, VisualState::NONE)).gap;
         let parts = self.sequence();
@@ -90,8 +76,6 @@ impl Breadcrumb {
         widths + gap * parts.len().saturating_sub(1) as f64
     }
 
-    /// Hides more middle items until the trail fits in `width`. The first
-    /// and the last item always show.
     fn collapse_to(&mut self, cx: &MeasureContext<'_>, width: f64) {
         if self.menu.is_open() {
             return;
@@ -117,7 +101,6 @@ impl Breadcrumb {
         StyleQuery::new(ControlKind::Breadcrumb, slot).state(state)
     }
 
-    /// The parts in reading order.
     fn sequence(&self) -> Vec<Part> {
         let mut parts = Vec::new();
         let last = self.items.len().saturating_sub(1);
@@ -139,7 +122,6 @@ impl Breadcrumb {
         parts
     }
 
-    /// The parts that take focus, as indices into `parts`.
     fn stops(&self) -> Vec<usize> {
         self.parts
             .iter()
@@ -159,9 +141,6 @@ impl Breadcrumb {
         self.items[self.hidden.clone()].join(", ")
     }
 
-    /// Opens the menu below the ellipsis at `time`. A `keyboard` open
-    /// highlights the first row. Returns false when no item is collapsed
-    /// or the trail is not arranged yet.
     fn open_menu(&mut self, time: f64, keyboard: bool) -> bool {
         let Some(rect) = self
             .parts
@@ -208,8 +187,6 @@ impl Breadcrumb {
         cx.request_semantics();
     }
 
-    /// Closes the open menu without a choice: reports `OpenChanged(false)`
-    /// and `Dismissed`. The reply is `Stop` when the menu closed.
     fn dismiss_menu(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let open = self.menu.is_open();
         if open {
@@ -251,7 +228,6 @@ impl CustomControl for Breadcrumb {
         let parts = self.sequence();
         let widths: f64 = parts.iter().map(|part| self.width(cx, *part)).sum();
         let gaps = root.gap * parts.len().saturating_sub(1) as f64;
-        // In less room, the labels truncate.
         let size = Size::new(
             widths + gaps,
             root.text.line_height.max(ellipsis.min_height),
@@ -270,8 +246,6 @@ impl CustomControl for Breadcrumb {
         };
         let parts = self.sequence();
         let widths: Vec<f64> = parts.iter().map(|part| self.width(cx, *part)).collect();
-        // When the trail is still wider than the bounds, each label gives
-        // up room in proportion to its width, and truncates.
         let gaps = root.gap * parts.len().saturating_sub(1) as f64;
         let labels: f64 = parts
             .iter()
@@ -330,7 +304,6 @@ impl CustomControl for Breadcrumb {
                         }
                         return EventReply::Stop;
                     }
-                    // A press on the trail outside the menu only closes it.
                     if matches!(pointer, PointerEvent::Down { .. }) {
                         return self.dismiss_menu(cx);
                     }
@@ -401,7 +374,6 @@ impl CustomControl for Breadcrumb {
                 _ => EventReply::Continue,
             },
             ControlEvent::FocusChanged(true) => {
-                // Shift+Tab arrives at the last link.
                 self.focus = if cx.modifiers().shift {
                     stops.len().saturating_sub(1)
                 } else {
@@ -489,9 +461,6 @@ impl CustomControl for Breadcrumb {
         node
     }
 
-    /// A `Link` part for each link and for the current page, which is
-    /// selected, and a `PopUpButton` part for the ellipsis with the open
-    /// menu under it. The focused stop is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let focused = self.stops().get(self.focus).copied();
         for (index, (part, rect)) in self.parts.iter().enumerate() {
@@ -551,7 +520,6 @@ impl CustomControl for Breadcrumb {
         }
     }
 
-    /// Opens the ellipsis menu of the collapsed items.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if !open {
             if self.hidden.is_empty() {

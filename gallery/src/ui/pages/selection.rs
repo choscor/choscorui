@@ -1,6 +1,3 @@
-//! Choosing one of several: radio groups, tabs, combo boxes, and the font
-//! chooser.
-
 use crate::ui::page::{Build, PageCx, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -10,8 +7,6 @@ use choscorui::compose::view::{
 use choscorui::controls::{CompletionMode, ControlMessage, ControlValue, Orientation, TabsVariant};
 use choscorui::core::{ColorRole, Point, RadiusScale, SemanticRole, Space, TextPreset};
 
-/// A small muted caption. It repeats the name of the control below it, so
-/// assistive technology skips it and reads the control.
 fn hidden_caption<M>(text: impl IntoLive<TextContent, M>) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
@@ -19,16 +14,12 @@ fn hidden_caption<M>(text: impl IntoLive<TextContent, M>) -> impl View {
         .accessibility_hidden(true)
 }
 
-/// A captioned control.
 fn captioned(caption: impl View, control: impl View) -> impl View {
     VStack::new((caption, control))
         .alignment(HorizontalAlignment::Leading)
         .spacing(Space::S2)
 }
 
-/// A radio group whose first option is selected, with the option at
-/// `disabled` unavailable, and invalid when `invalid` is true. The name
-/// and options are catalog keys.
 fn radios(
     cx: &mut Cx,
     name: &'static str,
@@ -47,7 +38,6 @@ fn radios(
     captioned(hidden_caption(t!(name)), group)
 }
 
-/// Three radio groups: one with a disabled option, and one invalid.
 struct RadioPage;
 
 impl View for RadioPage {
@@ -82,15 +72,12 @@ pub fn radio(_: &PageCx) -> AnyView {
     RadioPage.into_any()
 }
 
-/// The catalog keys of each tab's label and of the text of its panel.
 const TAB_CONTENT: [(&str, &str); 3] = [
     ("tabs.general", "tabs.general_panel"),
     ("tabs.appearance", "tabs.appearance_panel"),
     ("tabs.advanced", "tabs.advanced_panel"),
 ];
 
-/// A tab list in `variant` over the panel of the selected tab, or beside
-/// it for vertical tabs; the last tab is disabled.
 fn tab_set(cx: &mut Cx, variant: TabsVariant, orientation: Orientation) -> AnyView {
     let selected = cx.state(0usize);
     let labels = |env: &Env| TAB_CONTENT.map(|(label, _)| env.text(label, &[])).to_vec();
@@ -120,8 +107,6 @@ fn tab_set(cx: &mut Cx, variant: TabsVariant, orientation: Orientation) -> AnyVi
     }
 }
 
-/// Tabs in the default and line looks, each horizontal and vertical, with
-/// three panels each; the last tab is disabled.
 struct TabsPage;
 
 impl View for TabsPage {
@@ -155,9 +140,6 @@ fn city_items() -> Vec<String> {
     CITIES.iter().map(|city| (*city).to_owned()).collect()
 }
 
-/// A city combobox labeled by catalog key `label`, invalid when `invalid`
-/// is true; the read-only one starts on Huế. The caption names the
-/// selected city.
 fn city_combo(
     cx: &mut Cx,
     label: &'static str,
@@ -168,7 +150,6 @@ fn city_combo(
     let start = (!editable).then(|| CITIES.iter().position(|city| *city == "Huế"));
     let selected = cx.state(start.flatten());
     let combo = if editable {
-        // The caption follows the chosen city, not the typed text.
         Combobox::editable(t!(label), city_items(), cx.state(String::new()).binding()).on_message(
             move |message| {
                 if let ControlMessage::Changed(ControlValue::Index(index)) = message {
@@ -196,8 +177,6 @@ fn city_combo(
     captioned(caption, combo)
 }
 
-/// A read-only combo, an editable prefix-completing combo, an editable
-/// contains-matching combo, and an invalid combo.
 struct ComboboxPage;
 
 impl View for ComboboxPage {
@@ -227,7 +206,6 @@ pub fn combobox(_: &PageCx) -> AnyView {
     ComboboxPage.into_any()
 }
 
-/// Font families every page can offer without asking the platform.
 const FAMILIES: [&str; 8] = [
     "Helvetica",
     "Times New Roman",
@@ -241,13 +219,10 @@ const FAMILIES: [&str; 8] = [
 
 const FALLBACK: &str = "Helvetica";
 
-/// The font chooser with a preview in the resolved family.
 struct FontChooserPage;
 
 impl View for FontChooserPage {
     fn body(&self, cx: &mut Cx) -> impl View {
-        // The chosen family's index; `None` while the typed family is
-        // missing and the fallback renders.
         let chosen = cx.state(FAMILIES.iter().position(|family| *family == "Georgia"));
         let families: Vec<String> = FAMILIES.iter().map(|family| (*family).to_owned()).collect();
         let chooser = FontChooser::new(families, FALLBACK, chosen.binding())
@@ -296,7 +271,6 @@ pub fn font_chooser(_: &PageCx) -> AnyView {
     FontChooserPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "radio" => radio,
@@ -333,7 +307,6 @@ mod tests {
         page.act("Quality", SemanticAction::Focus);
         press(&mut page, Key::ArrowDown);
         assert_eq!(page.value("Quality").as_deref(), Some("Normal"));
-        // The disabled option is skipped; the selection wraps around.
         press(&mut page, Key::ArrowDown);
         assert_eq!(page.value("Quality").as_deref(), Some("Draft"));
     }
@@ -354,11 +327,9 @@ mod tests {
                 .find("Theme, accent color, and font size.")
                 .is_some()
         );
-        // The disabled tab is skipped; the selection wraps around.
         page.act("Settings", SemanticAction::Increment);
         assert_eq!(page.value("Settings").as_deref(), Some("General"));
         assert!(page.host.find("Hidden settings.").is_none());
-        // The shown panel is a tab panel.
         let panel = page.node("Name, icon, and startup behavior.");
         let role = page.host.semantic(panel).unwrap().role;
         assert_eq!(role, choscorui::core::SemanticRole::TabPanel);

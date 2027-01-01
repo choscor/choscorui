@@ -1,5 +1,3 @@
-//! The Command palette through the control host.
-
 mod hosted;
 
 use choscorui_controls::{Command, CommandItem, ControlMessage, ControlValue};
@@ -75,8 +73,6 @@ fn arrows_skip_disabled_commands_and_the_pointer_runs_commands() {
     for text in ["Suggestions", "Calendar", "Settings", "⌘P"] {
         assert!(painted.contains(&text.to_string()), "{text}");
     }
-    // Rows start below the 32 pt input and the 4 pt padding of the
-    // palette and the group. The group label comes first.
     let bounds = h.bounds();
     let label = 28.0;
     let calendar = Point::new(

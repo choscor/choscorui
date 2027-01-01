@@ -20,7 +20,7 @@ We try to reply to a report in 5 working days. We try to agree on a disclosure d
 
 These problems are in scope:
 
-- **Memory safety.** Undefined behavior, use after free, or access out of bounds from safe Rust through the public API. This includes the hand-written FFI in `choscorui-macos` (see [docs/ffi.md](docs/ffi.md)).
+- **Memory safety.** Undefined behavior, use after free, or access out of bounds from safe Rust through the public API. This includes the hand-written FFI in `choscorui-macos`.
 - **Untrusted input.** A panic or a crash from data that can come from an untrusted source. Examples are images, SVG, rich text, Markdown, HTML, settings files, and translation files. Pasted and dropped data are also untrusted.
 - **Data exposure.** A leak of the text in a password field through accessibility, the clipboard, or an input method.
 
