@@ -38,10 +38,11 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `copy(text)`, `paste()` | Write and read the text of the clipboard |
 | `open(url)` | Open an `http`, `https`, or `mailto` link |
 | `reveal(path)` | Show a file that the app can read in the file manager |
-| `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path |
+| `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
 | `setBadge(text)`, `setProgress(fraction)` | Change the app icon |
-| `quit()` | Quit without a question |
+| `quit()`, `relaunch()` | Quit without a question, or quit and start again |
+| `addFont(path)` | Add a font file before a view uses it. The result is the list of its families for `fontFamily`. |
 | `copyContent(content)`, `pasteContent()` | Write and read `text`, `html`, `url`, and `files` on the clipboard |
 | `clipboardChanges()` | A number that changes when the clipboard changes |
 | `trash(path)` | Move a file that the app can change to the trash |

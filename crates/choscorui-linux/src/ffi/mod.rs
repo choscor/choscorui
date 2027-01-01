@@ -104,6 +104,7 @@ pub(crate) fn declarations() -> (
         fontconfig::constants(),
         fontconfig::FcResult::constants(),
         fontconfig::FcMatchKind::constants(),
+        fontconfig::FcSetName::constants(),
         cairo::sys::constants(),
         x11::all_constants(),
         xlib::constants(),

@@ -12,6 +12,7 @@ use choscorui_core::{
     SystemAppearance, WindowState,
 };
 use std::cell::{Cell, RefCell};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -123,12 +124,20 @@ pub struct AppContext {
     pub(crate) commands: Option<Commands>,
     pub(crate) hooks: Hooks,
     pub(crate) quit: bool,
+    relaunch: bool,
     failure: Option<AppError>,
     pub(crate) recipes: Recipes,
     slow: SlowWork,
     events: Rc<RefCell<Vec<DesktopEvent>>>,
     _desktop: DesktopListener,
     pub(crate) session: Session,
+}
+
+fn start_again() -> std::io::Result<()> {
+    Command::new(std::env::current_exe()?)
+        .args(std::env::args_os().skip(1))
+        .spawn()
+        .map(drop)
 }
 
 impl AppContext {
@@ -184,6 +193,7 @@ impl AppContext {
             hooks,
             recipes: Recipes::new(),
             quit: false,
+            relaunch: false,
             failure: None,
             slow: SlowWork::new("slow update", SLOW_UPDATE),
             events,
@@ -217,6 +227,11 @@ impl AppContext {
     }
 
     pub fn quit(&mut self) {
+        self.quit = true;
+    }
+
+    pub fn relaunch(&mut self) {
+        self.relaunch = true;
         self.quit = true;
     }
 
@@ -334,8 +349,14 @@ impl AppContext {
         running
     }
 
-    pub fn take_error(&mut self) -> Option<AppError> {
-        self.failure.take()
+    pub fn finish(mut self) -> Result<(), AppError> {
+        let (failure, relaunch) = (self.failure.take(), self.relaunch);
+        drop(self);
+        match failure {
+            Some(error) => Err(error),
+            None if relaunch => start_again().map_err(|_| AppError::Unavailable),
+            None => Ok(()),
+        }
     }
 
     fn answer_desktop(&mut self) {

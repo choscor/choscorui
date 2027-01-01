@@ -1,10 +1,18 @@
+use crate::DesktopError;
+use crate::desktop::existing_file_url;
 use crate::ffi::appkit::{MONOSPACED_SYSTEM_FONT_OF_SIZE_WEIGHT, SYSTEM_FONT_OF_SIZE_WEIGHT};
 use crate::ffi::cf::{CFNumber, CFString, CfRetained, cf_number, cf_string};
+use crate::ffi::retained::Pool;
 use crate::ffi::text::{
     CTFont, CTFontCreateCopyWithSymbolicTraits, CTFontCreateWithName, FONT_TRAIT_BOLD,
     FONT_TRAIT_ITALIC, kCTKernAttributeName,
 };
-use choscorui_core::{FontSlant, FontWeight};
+use crate::ffi::text::{
+    CTFontCopyFamilyName, CTFontCreateWithFontDescriptor, font_file_descriptors, register_font_file,
+};
+use choscorui_core::{FontFamily, FontSlant, FontWeight};
+use std::collections::BTreeSet;
+use std::path::Path;
 
 pub(crate) const SYSTEM_UI: &str = "system-ui";
 pub(crate) const SYSTEM_MONO: &str = "ui-monospace";
@@ -55,6 +63,21 @@ pub(crate) fn create_font(
         font = apply_traits(font, false, true);
     }
     Some(font)
+}
+
+pub fn add_font_file(path: &Path) -> Result<Vec<FontFamily>, DesktopError> {
+    let _pool = Pool::new()?;
+    let url = existing_file_url(path)?;
+    let Some(fonts) = font_file_descriptors(&url) else {
+        return Ok(Vec::new());
+    };
+    register_font_file(&url);
+    let names: BTreeSet<String> = fonts
+        .iter()
+        .filter_map(|font| CTFontCreateWithFontDescriptor(font, 12.0, None))
+        .filter_map(|font| CTFontCopyFamilyName(&font)?.to_rust())
+        .collect();
+    Ok(names.iter().map(|name| FontFamily::named(name)).collect())
 }
 
 fn apply_traits(font: CfRetained<CTFont>, bold: bool, italic: bool) -> CfRetained<CTFont> {

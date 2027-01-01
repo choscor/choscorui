@@ -1,10 +1,11 @@
 #![cfg(target_os = "macos")]
 
 use choscorui_core::{
-    Color, DisplayList, FontSlant, FontWeight, Point, Rect, TextDirection, TextLayout,
+    Color, DisplayList, FontFamily, FontSlant, FontWeight, Point, Rect, TextDirection, TextLayout,
     TextLayoutCache, TextShaper, TextStyle,
 };
-use choscorui_macos::{CoreTextShaper, MacBitmap};
+use choscorui_macos::{CoreTextShaper, MacBitmap, add_font_file};
+use std::path::{Path, PathBuf};
 
 const FIXTURES: &[(&str, &str, bool)] = &[
     ("vietnamese", "Tiếng Việt có dấu: ắ ặ ờ ữ ỹ Đ", false),
@@ -25,6 +26,47 @@ fn style() -> TextStyle {
 
 fn shape(text: &str, style: &TextStyle, width: Option<f64>) -> TextLayout {
     CoreTextShaper.shape(text, style, width).unwrap()
+}
+
+fn renamed_font(source: &Path, from: &str, to: &str) -> PathBuf {
+    assert_eq!(from.len(), to.len());
+    let wide = |name: &str| -> Vec<u8> { name.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let mut bytes = std::fs::read(source).unwrap();
+    for (from, to) in [(from.into(), to.into()), (wide(from), wide(to))] {
+        let places: Vec<usize> = bytes
+            .windows(from.len())
+            .enumerate()
+            .filter(|(_, window)| *window == from)
+            .map(|(at, _)| at)
+            .collect();
+        for at in places {
+            bytes[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    let path = std::env::temp_dir().join(format!("choscorui-font-{}.ttf", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_font_file_gives_its_family_to_the_app() {
+    let installed = Path::new("/System/Library/Fonts/Supplemental/Courier New.ttf");
+    let path = renamed_font(installed, "Courier", "Choscor");
+    let style = TextStyle::new("Choscor New", 20.0);
+    let width = |text| shape(text, &style, None).lines()[0].width;
+    assert!(
+        (width("iiii") - width("mmmm")).abs() > 1.0,
+        "a fallback font"
+    );
+    let names = |families: Vec<FontFamily>| families.iter().map(|f| f.name()).collect::<Vec<_>>();
+    assert_eq!(names(add_font_file(&path).unwrap()), ["Choscor New"]);
+    assert_eq!(names(add_font_file(&path).unwrap()), ["Choscor New"]);
+    assert!(
+        (width("iiii") - width("mmmm")).abs() < 0.01,
+        "the added font"
+    );
+    assert!(add_font_file(Path::new("/nowhere.ttf")).is_err());
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

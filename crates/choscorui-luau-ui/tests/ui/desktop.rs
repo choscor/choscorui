@@ -177,7 +177,7 @@ fn the_app_can_use_only_the_file_that_the_user_chose() {
     let mut desk = desk(&buttons(&[
         (
             "choose",
-            "return fs.readText(desktop.chooseFile({ title = 'Open', extensions = { '.md' } }))",
+            "return fs.readText(desktop.chooseFile({ title = 'Open', extensions = { '.md' }, folder = '/srv', confirm = 'Import' }))",
         ),
         ("save", "fs.write(desktop.chooseSaveFile(), 'new')"),
         ("other", &format!("return fs.readText({other:?})")),
@@ -204,6 +204,8 @@ fn the_app_can_use_only_the_file_that_the_user_chose() {
         ]
     );
     assert_eq!(requests[0].allowed_types, ["md"]);
+    assert_eq!(requests[0].folder.as_deref(), Some(Path::new("/srv")));
+    assert_eq!(requests[0].confirm.as_deref(), Some("Import"));
 }
 
 #[test]

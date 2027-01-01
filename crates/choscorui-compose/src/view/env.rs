@@ -4,8 +4,8 @@ use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
 use choscorui_core::{
-    Animation, AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight,
-    LayoutDirection, Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers,
+    Animation, AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontFamily,
+    FontWeight, LayoutDirection, Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers,
     ShadowScale, Space, SystemAppearance, TextPreset, Tracking,
 };
 use std::any::{Any, TypeId};
@@ -143,6 +143,7 @@ impl From<ShadowLayers> for Elevation {
 #[derive(Clone, Default)]
 pub struct TextEnv {
     pub preset: Option<Live<TextPreset>>,
+    pub family: Option<Live<FontFamily>>,
     pub weight: Option<Live<FontWeight>>,
     pub tracking: Option<Live<Tracking>>,
     pub foreground: Option<Live<Fill>>,

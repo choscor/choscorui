@@ -49,7 +49,9 @@ mod text;
 #[cfg(target_os = "linux")]
 pub use paint::{CairoError, pdf_support, render_offscreen, render_pdf};
 #[cfg(target_os = "linux")]
-pub use text::{LinuxTextShaper, available_font_families, set_desktop_font, text_shaping_support};
+pub use text::{
+    LinuxTextShaper, add_font_file, available_font_families, set_desktop_font, text_shaping_support,
+};
 
 #[cfg(target_os = "linux")]
 pub mod atspi;

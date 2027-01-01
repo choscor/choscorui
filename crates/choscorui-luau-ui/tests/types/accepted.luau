@@ -104,7 +104,7 @@ local function Canvas(): ui.View
 			{ label = "On", checked = open },
 		}),
 		ui.List(names, function(name)
-			return ui.Text(name):italic():underline(over)
+			return ui.Text(name):italic():underline(over):fontFamily("mono"):preventsDismissal(over)
 		end, { selected = chosen, reorder = true, onDelete = print }),
 		ui.Button("Full", function()
 			ui.window.setFullScreen(not ui.window.state().fullScreen)

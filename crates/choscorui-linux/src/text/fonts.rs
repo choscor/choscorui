@@ -4,6 +4,7 @@ use crate::ffi::harfbuzz::HbFont;
 use choscorui_core::{FontSlant, TextStyle};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, RwLock};
 
@@ -63,6 +64,15 @@ pub(crate) fn resolve_family(family: &str) -> String {
         "ui-sans-serif" => "sans-serif".to_owned(),
         other => other.to_owned(),
     }
+}
+
+pub fn add_font_file(path: &Path) -> Vec<String> {
+    let Some(path) = std::path::absolute(path).ok() else {
+        return Vec::new();
+    };
+    let families = path.to_str().map(fontconfig::add_file).unwrap_or_default();
+    CHAINS.with(|chains| chains.borrow_mut().clear());
+    families
 }
 
 #[derive(Clone, Debug)]

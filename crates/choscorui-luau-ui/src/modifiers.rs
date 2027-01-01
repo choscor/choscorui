@@ -14,7 +14,7 @@ use crate::theme::{CONTROLS, PLAIN, PlainStyle};
 use choscorui::compose::view::{
     AnyView, Corner, Edges, Elevation, Fill, Frame, Live, Styled, TextContent, View,
 };
-use choscorui::core::{Axis, Color, FontWeight, Point, ShadowScale, TextPreset};
+use choscorui::core::{Axis, Color, FontFamily, FontWeight, Point, ShadowScale, TextPreset};
 use choscorui_luau::mlua::{Table, Value};
 use std::rc::Rc;
 
@@ -221,6 +221,7 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
             None => view,
         },
         "font" => view.text_style(call.live(TextPreset::Paragraph, parse::font)),
+        "fontFamily" => view.font_family(call.live(FontFamily::SYSTEM_UI, parse::family)),
         "weight" => view.font_weight(call.live(FontWeight::REGULAR, parse::weight)),
         "foreground" => view.foreground(call.fill()),
         "background" => view.background(call.fill()),
@@ -236,6 +237,7 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         "opacity" => view.opacity(call.live(1.0, parse::length)),
         "hidden" => view.hidden(call.live(false, parse::boolean)),
         "disabled" => view.disabled(call.live(false, parse::boolean)),
+        "preventsDismissal" => view.prevents_dismissal(call.flag()),
         "tooltip" => view.tooltip(call.text()),
         "accessibilityLabel" => view.accessibility_label(call.live(String::new(), parse::text)),
         "focused" => match place.binding(&call.arg(1), parse::boolean, |value| value) {

@@ -8,6 +8,9 @@ fn main() {
     if std::env::var_os(gate).is_none() {
         return;
     }
+    if let Some(runs) = std::env::var_os(RUNS) {
+        return smoke::run_again(runs.as_ref());
+    }
     let settings = std::env::temp_dir().join(format!(
         "choscorui-app-smoke-{}/settings.txt",
         std::process::id()
@@ -21,9 +24,13 @@ fn main() {
     windows::run(&settings);
     smoke::restore(&settings);
     smoke::recovery_and_services(&settings);
+    smoke::relaunch(settings.parent().unwrap());
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
     println!("app smoke: ok");
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const RUNS: &str = "CHOSCORUI_SMOKE_RUNS";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "app_smoke/windows.rs"]
@@ -43,6 +50,7 @@ mod smoke {
     use std::cell::{Cell, RefCell};
     use std::path::Path;
     use std::rc::Rc;
+    use std::time::{Duration, Instant};
 
     struct Counter;
 
@@ -397,6 +405,48 @@ mod smoke {
             Some(LogValue::Integer(1..))
         ));
         assert!(records.iter().any(|r| r.target == "choscorui.view"));
+    }
+
+    fn runs(path: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    pub fn run_again(path: &Path) {
+        let app = App::new().window(WindowOptions::new("Again", 200.0, 100.0), || Text::new("a"));
+        let mut running = app.start().expect("the app must start");
+        running.pump();
+        let mut all = runs(path);
+        let argument = std::env::args().nth(1).unwrap_or_default();
+        all.push(format!("{} {argument}", std::process::id()));
+        if all.len() == 1 {
+            running.relaunch();
+        } else {
+            running.quit();
+        }
+        assert!(!running.pump());
+        let whole = path.with_extension("part");
+        std::fs::write(&whole, all.join("\n")).unwrap();
+        std::fs::rename(whole, path).unwrap();
+        running.finish().unwrap();
+    }
+
+    pub fn relaunch(folder: &Path) {
+        let path = folder.join("runs.txt");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--kept")
+            .env(super::RUNS, &path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while runs(&path).len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let all = runs(&path);
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert_ne!(all[0], all[1], "another process");
+        assert!(all.iter().all(|run| run.ends_with(" --kept")), "{all:?}");
     }
 
     pub fn restore(settings: &Path) {

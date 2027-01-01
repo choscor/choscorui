@@ -23,9 +23,9 @@ use choscorui_controls::{
 };
 use choscorui_core::{
     Animation, Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
-    DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest, FontWeight, Insets,
-    ItemAlign, Key, LayoutDirection, LayoutKind, LayoutStyle, Length, Locale, NodeId, Point,
-    RecipeSet, Rect, SemanticRole, ServiceError, Size, TextPreset, Tracking,
+    DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest, FontFamily, FontWeight,
+    Insets, ItemAlign, Key, LayoutDirection, LayoutKind, LayoutStyle, Length, Locale, NodeId,
+    Point, RecipeSet, Rect, SemanticRole, ServiceError, Size, TextPreset, Tracking,
 };
 use std::cell::{Cell, RefCell};
 use std::hash::Hash;
@@ -208,6 +208,7 @@ pub(crate) enum Modifier {
     Ring(Live<Fill>, f64),
     Foreground(Live<Fill>),
     TextStyle(Live<TextPreset>),
+    Family(Live<FontFamily>),
     Weight(Live<FontWeight>),
     Tracking(Live<Tracking>),
     TextSelection(bool),
@@ -254,6 +255,7 @@ impl Modifier {
             self,
             Self::Foreground(_)
                 | Self::TextStyle(_)
+                | Self::Family(_)
                 | Self::Weight(_)
                 | Self::Tracking(_)
                 | Self::TextSelection(_)
@@ -265,6 +267,17 @@ impl Modifier {
                 | Self::Locale(_)
                 | Self::Direction(_)
                 | Self::Environment(_)
+        )
+    }
+
+    fn styles_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Foreground(_)
+                | Self::TextStyle(_)
+                | Self::Family(_)
+                | Self::Weight(_)
+                | Self::Tracking(_)
         )
     }
 
@@ -357,6 +370,7 @@ modifiers! {
     fn ring<M>(fill: impl IntoLive<Fill, M>, width: f64) => Modifier::Ring(fill.into_live(), width);
     fn foreground<M>(fill: impl IntoLive<Fill, M>) => Modifier::Foreground(fill.into_live());
     fn text_style<M>(preset: impl IntoLive<TextPreset, M>) => Modifier::TextStyle(preset.into_live());
+    fn font_family<M>(family: impl IntoLive<FontFamily, M>) => Modifier::Family(family.into_live());
     fn font_weight<M>(weight: impl IntoLive<FontWeight, M>) => Modifier::Weight(weight.into_live());
     fn tracking<M>(tracking: impl IntoLive<Tracking, M>) => Modifier::Tracking(tracking.into_live());
     fn italic<M>(italic: impl IntoLive<bool, M>) => text_look(italic.into_live(), |text, live| text.italic = Some(live));
@@ -426,6 +440,7 @@ modifiers! {
     }));
     fn on_message(handler: impl Fn(&ControlMessage) + 'static) => Modifier::OnMessage(Rc::new(handler));
     fn focused(focused: Binding<bool>) => Modifier::Focused(focused);
+    fn prevents_dismissal<M>(prevents: impl IntoLive<bool, M>) => Modifier::Attach(super::present::guard(prevents.into_live()));
     fn focusable(focusable: bool) => Modifier::Focusable(focusable);
     fn tooltip<M>(text: impl IntoLive<TextContent, M>) =>
         tooltip::tooltip(text.into_live(), choscorui_controls::Placement::Above);
@@ -437,6 +452,7 @@ modifiers! {
     fn toaster<M, N>(position: ToastPosition, name: impl IntoLive<TextContent, M>, close: impl IntoLive<TextContent, N>) => Modifier::Toaster(ToasterSpec::new(position, name.into_live(), close.into_live()));
     fn toast(presented: Binding<bool>, toast: impl Fn(&Env) -> Toast + 'static) => Modifier::Toast(presented, Rc::new(toast));
     fn file_importer(presented: Binding<bool>, types: &[&str], on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Open).allowed_types(types.iter().copied()), Rc::new(on_result));
+    fn file_dialog(presented: Binding<bool>, request: FileDialogRequest, on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, request, Rc::new(on_result));
     fn file_exporter(presented: Binding<bool>, name: &str, on_result: impl Fn(Result<Option<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Save).suggested_name(name), Rc::new(move |result: Result<Vec<PathBuf>, ServiceError>| on_result(result.map(|paths| paths.into_iter().next()))));
 
     present {
@@ -492,6 +508,7 @@ struct Patch {
     radius: Option<Corner>,
     shadow: Option<Elevation>,
     preset: Option<TextPreset>,
+    family: Option<FontFamily>,
     weight: Option<FontWeight>,
     tracking: Option<Tracking>,
 }
@@ -522,6 +539,9 @@ impl Patch {
         }
         if let Some(preset) = self.preset {
             style.text = tokens.preset(preset);
+        }
+        if let Some(family) = self.family {
+            style.text = style.text.with_family(family);
         }
         if let Some(weight) = self.weight {
             style.text = style.text.with_weight(weight);
@@ -593,6 +613,11 @@ fn enter_styled(cx: &mut Cx, modifiers: &[Modifier]) -> (Env, FragmentId) {
     (env, fragment)
 }
 
+fn is_control(inner: &Inner, node: NodeId) -> bool {
+    let data = inner.nodes.get(&node);
+    data.is_some_and(|data| data.control && !data.text)
+}
+
 #[inline(never)]
 fn finish_styled(
     cx: &mut Cx,
@@ -600,13 +625,14 @@ fn finish_styled(
     fragment: FragmentId,
     modifiers: Vec<Modifier>,
 ) -> Option<NodeId> {
+    let nodes = cx.inner.fragments.nodes(fragment);
+    let single = nodes.len() == 1 && cx.inner.fragments.children(fragment).is_empty();
     let only_environment = modifiers.iter().all(Modifier::is_environment);
-    if only_environment {
+    let restyles = single && modifiers.iter().any(Modifier::styles_text);
+    if only_environment && !(restyles && is_control(cx.inner, nodes[0])) {
         cx.inner.fragments.dissolve(fragment);
         return None;
     }
-    let nodes = cx.inner.fragments.nodes(fragment);
-    let single = nodes.len() == 1 && cx.inner.fragments.children(fragment).is_empty();
     let (outer_node, inner_node) = if single {
         let content = cx.inner.nodes.get(&nodes[0]).and_then(|data| data.content);
         (nodes[0], content.unwrap_or(nodes[0]))
@@ -614,11 +640,7 @@ fn finish_styled(
         let node = gather(cx, fragment);
         (node, node)
     };
-    let control = cx
-        .inner
-        .nodes
-        .get(&inner_node)
-        .is_some_and(|data| data.control && !data.text);
+    let control = is_control(cx.inner, inner_node);
     let mut target = Target {
         node: outer_node,
         wrapper: !single,
@@ -662,6 +684,7 @@ fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
         match modifier {
             Modifier::Foreground(fill) => env.text.foreground = Some(fill.clone()),
             Modifier::TextStyle(preset) => env.text.preset = Some(preset.clone()),
+            Modifier::Family(family) => env.text.family = Some(family.clone()),
             Modifier::Weight(weight) => env.text.weight = Some(weight.clone()),
             Modifier::Tracking(tracking) => env.text.tracking = Some(tracking.clone()),
             Modifier::Animation(animation) => env.animation = *animation,
@@ -1126,6 +1149,12 @@ fn apply(
             *patched = true;
             patch_value(cx, inner_node, patch, preset, |patch, preset| {
                 patch.preset = Some(preset);
+            });
+        }
+        Modifier::Family(family) if on_control => {
+            *patched = true;
+            patch_value(cx, inner_node, patch, family, |patch, family| {
+                patch.family = Some(family);
             });
         }
         Modifier::Weight(weight) if on_control => {

@@ -67,8 +67,8 @@ impl FileChooserRequest {
         Self {
             kind: request.kind,
             title: request.title.clone(),
-            accept_label: None,
-            current_folder: None,
+            accept_label: request.confirm.clone(),
+            current_folder: request.folder.clone(),
             current_name: request.suggested_name.clone(),
             extensions: request.allowed_types.clone(),
             parent_window: parent_window.to_owned(),
@@ -110,20 +110,20 @@ impl FileChooserRequest {
             options.push(("filters", Value::array("(sa(us))", vec![filter.clone()])));
             options.push(("current_filter", filter));
         }
+        if let Some(folder) = &self.current_folder {
+            let mut bytes: Vec<Value> = folder
+                .as_os_str()
+                .as_bytes()
+                .iter()
+                .map(|&byte| Value::Byte(byte))
+                .collect();
+            bytes.push(Value::Byte(0));
+            options.push(("current_folder", Value::array("y", bytes)));
+        }
         let method = match self.kind {
             FileDialogKind::Save => {
                 if let Some(name) = &self.current_name {
                     options.push(("current_name", Value::from(name.as_str())));
-                }
-                if let Some(folder) = &self.current_folder {
-                    let mut bytes: Vec<Value> = folder
-                        .as_os_str()
-                        .as_bytes()
-                        .iter()
-                        .map(|&byte| Value::Byte(byte))
-                        .collect();
-                    bytes.push(Value::Byte(0));
-                    options.push(("current_folder", Value::array("y", bytes)));
                 }
                 "SaveFile"
             }

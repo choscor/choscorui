@@ -11,6 +11,15 @@ fn rect() -> Rect {
 }
 
 #[test]
+fn equal_family_names_share_one_copy() {
+    let name = String::from("Family Of A Test");
+    let first = FontFamily::named(&name);
+    let second = FontFamily::named(&name.clone());
+    assert_eq!(first.name(), "Family Of A Test");
+    assert!(std::ptr::eq(first.name(), second.name()));
+}
+
+#[test]
 fn every_palette_role_matches_its_oklch_source() {
     for base in BaseColor::ALL {
         for scheme in [ColorScheme::Light, ColorScheme::Dark] {

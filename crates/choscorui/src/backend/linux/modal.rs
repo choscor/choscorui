@@ -189,6 +189,8 @@ impl Modal {
             title: request.title.clone(),
             allowed_types: request.extensions.clone(),
             suggested_name: request.current_name.clone(),
+            folder: None,
+            confirm: None,
         };
         let outcome = self
             .views

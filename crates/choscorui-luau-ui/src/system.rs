@@ -133,6 +133,18 @@ fn files(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -> mlua::Resul
     )?;
     let (at, paths) = (desktop.clone(), runtime.permissions());
     table.raw_set(
+        "addFont",
+        runtime.function("desktop.addFont", move |_, path: String| {
+            let path = paths.readable(&path)?;
+            let families = at.services()?.add_font_file(&path).map_err(refused)?;
+            Ok(families
+                .iter()
+                .map(|family| family.name())
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    let (at, paths) = (desktop.clone(), runtime.permissions());
+    table.raw_set(
         "addRecentFile",
         runtime.function("desktop.addRecentFile", move |_, path: String| {
             let path = paths.readable(&path)?;
