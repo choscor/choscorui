@@ -251,7 +251,10 @@ fn a_file_goes_to_the_trash_only_where_the_app_can_write() {
     assert!(refused.said().contains("not allowed to change"));
     assert!(refused.machine.removed.borrow().is_empty());
     let allowed = action(&trash, Permissions::none().allow_write(&data.0));
-    assert_eq!(*allowed.machine.removed.borrow(), [path.clone()]);
+    assert_eq!(
+        *allowed.machine.removed.borrow(),
+        std::slice::from_ref(&path)
+    );
     let mut recent = action(
         &format!(
             "desktop.addRecentFile({path:?}) local files = desktop.recentFiles() desktop.clearRecentFiles() return `{{#files}} {{#desktop.recentFiles()}}`"

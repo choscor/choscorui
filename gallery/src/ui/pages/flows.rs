@@ -69,7 +69,7 @@ fn report() -> impl View {
 fn printing(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let env = cx.env().clone();
-        let result = cx.state(String::new());
+        let result = cx.state(env.text("printing.idle", &[]));
         let printer = cx
             .printer()
             .title(env.text("printing.report", &[]))

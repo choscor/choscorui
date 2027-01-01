@@ -99,14 +99,19 @@ fn on_size_reports_each_new_size_once() {
 fn the_first_choice_that_fits_is_the_only_one_in_use() {
     let mut host = host(
         FirstThatFits::new((
-            Button::new("Save this document now".to_owned(), || ()),
+            HStack::new((
+                Button::new("Save this document now".to_owned(), || ()),
+                text("as a copy"),
+            ))
+            .padding(4.0),
             Button::new("Save".to_owned(), || ()),
         ))
         .along(choscorui_core::Axis::Horizontal),
     );
-    assert_eq!(names(&mut host), ["Save this document now"]);
+    assert_eq!(names(&mut host), ["Save this document now", "as a copy"]);
     host.resize(Size::new(90.0, 300.0));
     host.paint();
+    assert_eq!(host.take_errors(), []);
     assert_eq!(names(&mut host), ["Save"]);
     assert!(host.focus_next(false).is_some());
     let first = host.tree().focus();

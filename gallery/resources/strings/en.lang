@@ -1295,6 +1295,7 @@ adaptive.size = This area is {width} points wide
 adaptive.pasted = Pasted here: {text}
 screens.library = Library
 screens.chapter = Chapter {number}
+printing.idle = No action yet
 printing.report = Report
 printing.line = Line {number}
 printing.end = End of the report

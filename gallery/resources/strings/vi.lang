@@ -1289,6 +1289,7 @@ adaptive.size = Vùng này rộng {width} điểm
 adaptive.pasted = Đã dán vào đây: {text}
 screens.library = Thư viện
 screens.chapter = Chương {number}
+printing.idle = Chưa có thao tác nào
 printing.report = Báo cáo
 printing.line = Dòng {number}
 printing.end = Hết báo cáo

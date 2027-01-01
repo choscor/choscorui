@@ -153,7 +153,10 @@ impl CustomLayout for Fitting {
             .unwrap_or(count.saturating_sub(1));
         self.chosen.set(chosen);
         let mut size = Size::ZERO;
-        let mut places = vec![Rect::default(); count];
+        let mut places: Vec<Rect> = (0..count)
+            .map(|index| children.measure(index, Constraints::UNBOUNDED).size)
+            .map(|natural| Rect::new(Point::default(), natural))
+            .collect();
         if let Some(place) = places.get_mut(chosen) {
             size = children.measure(chosen, Constraints::loose(space.max)).size;
             *place = Rect::new(Point::new(0.0, 0.0), size);

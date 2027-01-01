@@ -87,7 +87,7 @@ fn folders() -> Vec<(&'static str, String)> {
 fn services(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let env = cx.env().clone();
-        let (last, on) = (cx.state(String::new()), cx.state(false));
+        let (last, on) = (cx.state(env.text("printing.idle", &[])), cx.state(false));
         let button = |label, action: fn(&Env) -> Result<String, ServiceError>| {
             let env = env.clone();
             Button::new(t!(label), move || {
