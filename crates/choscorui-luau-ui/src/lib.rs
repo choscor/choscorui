@@ -1,22 +1,29 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod arrange;
 mod content;
 mod desktop;
+mod drawing;
 mod gestures;
+mod kinds;
 mod live;
 mod logs;
+mod media;
 mod menus;
 mod modifiers;
 mod motion;
 mod node;
 mod parse;
 mod plain;
+mod printing;
 mod problem;
 mod reply;
 mod rows;
+mod screens;
 mod script;
 mod scrolling;
+mod system;
 mod theme;
 mod watch;
 mod window;

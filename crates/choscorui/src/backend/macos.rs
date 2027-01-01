@@ -6,8 +6,8 @@ use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
     DisplayList, DragFormat, DragOperation, DragOperations, Feedback, MenuBarModel, MenuCommandId,
-    MenuError, MenuRole, PointerEvent, SemanticChange, SemanticEntry, Services, Size, Support,
-    WindowCommand, WindowGeometry, WindowOptions, WindowState,
+    MenuError, MenuRole, NativeFrame, PointerEvent, SemanticChange, SemanticEntry, Services, Size,
+    Support, WindowCommand, WindowGeometry, WindowOptions, WindowState,
 };
 use choscorui_macos::{
     Application, CoreTextShaper, Error, ImeEvent, MainMenu, Modifiers, NativeServices,
@@ -328,6 +328,10 @@ impl NativeWindow {
 
     pub(crate) fn present(&self, list: DisplayList) {
         self.window.set_display_list(list);
+    }
+
+    pub(crate) fn set_native_views(&self, frames: &[NativeFrame]) {
+        let _ = self.window.set_native_views(frames);
     }
 
     pub(crate) fn set_cursor(&self, shape: CursorShape) {

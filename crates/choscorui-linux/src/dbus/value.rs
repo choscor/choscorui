@@ -1,4 +1,21 @@
 use super::names;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct File(Arc<OwnedFd>);
+
+impl File {
+    pub fn descriptor(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl PartialEq for File {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -14,6 +31,7 @@ pub enum Value {
     Str(String),
     ObjectPath(String),
     Signature(String),
+    File(File),
     Array {
         element: String,
         items: Vec<Value>,
@@ -93,6 +111,7 @@ impl Value {
             Self::Str(_) => "s".to_owned(),
             Self::ObjectPath(_) => "o".to_owned(),
             Self::Signature(_) => "g".to_owned(),
+            Self::File(_) => "h".to_owned(),
             Self::Array { element, .. } => format!("a{element}"),
             Self::Dict { key, value, .. } => format!("a{{{key}{value}}}"),
             Self::Struct(fields) => {
@@ -232,6 +251,13 @@ impl Value {
         }
     }
 
+    pub fn as_file(&self) -> Option<&File> {
+        match self.unvariant() {
+            Self::File(file) => Some(file),
+            _ => None,
+        }
+    }
+
     pub fn as_struct(&self) -> Option<&[Value]> {
         match self.unvariant() {
             Self::Struct(fields) => Some(fields),
@@ -283,6 +309,12 @@ value_from!(
     f64 => Double,
     String => Str,
 );
+
+impl From<OwnedFd> for Value {
+    fn from(file: OwnedFd) -> Self {
+        Self::File(File(Arc::new(file)))
+    }
+}
 
 impl From<&str> for Value {
     fn from(value: &str) -> Self {

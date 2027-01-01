@@ -1,48 +1,69 @@
-use crate::parse::{self, Parsed, check_fields, field};
-use crate::reply::{Reply, reply};
+use crate::parse::{self, Parsed, field};
+use crate::printing::Paper;
+use crate::reply::reply;
 use crate::script::Script;
-use choscorui::compose::view::Env;
+use crate::system;
+use choscorui::compose::view::{Cx, Env, Printer, View};
 use choscorui::core::{
-    DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationAction,
-    NotificationSound, ServiceError, Services, SystemNotification,
+    DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, KeepAwake,
+    NotificationAction, NotificationSound, ServiceError, Services, SystemNotification,
 };
 use choscorui_luau::mlua::{self, Function, Table, Value};
 use choscorui_luau::{Fault, Kind, Module, Runtime, TaskHandle};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::path::PathBuf;
-use std::rc::Rc;
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
-type Chosen = Result<Vec<PathBuf>, Fault>;
+type Show = Box<dyn FnOnce(&Desktop, &Runtime)>;
+
+#[derive(Clone, Default)]
+pub(crate) struct Reactions {
+    pub on_notification: Option<Function>,
+    pub on_sleep: Option<Function>,
+    pub on_wake: Option<Function>,
+}
 
 #[derive(Default)]
 pub(crate) struct Desktop {
     env: OnceCell<Env>,
     listener: OnceCell<DesktopListener>,
-    dialogs: RefCell<Vec<(FileDialogRequest, Reply<Chosen>)>>,
-    notified: Cell<u64>,
+    printer: OnceCell<(Printer, Weak<Script>)>,
+    waiting: RefCell<Vec<Show>>,
+    awake: RefCell<BTreeMap<u64, KeepAwake>>,
+    numbered: Cell<u64>,
     closing: RefCell<Option<TaskHandle>>,
 }
 
 impl Desktop {
-    pub fn attach(&self, env: &Env, script: &Rc<Script>, on_notification: Option<&Function>) {
+    pub fn attach(&self, cx: &Cx, script: &Rc<Script>, reactions: &Reactions) {
+        let env = cx.env();
         if self.env.set(env.clone()).is_err() {
             return;
         }
+        let _ = self.printer.set((cx.printer(), Rc::downgrade(script)));
         let (script, log) = (Rc::downgrade(script), env.log().clone());
-        let on_notification = on_notification.cloned();
+        let reactions = reactions.clone();
+        let react = move |action: &Option<Function>, run: &dyn Fn(&Script, &Function)| {
+            if let (Some(script), Some(action)) = (script.upgrade(), action) {
+                run(&script, action);
+            }
+        };
         let listener: DesktopListener = Rc::new(move |event| match event {
             DesktopEvent::NotificationActivated {
                 identifier,
                 action,
                 reply,
-            } => {
-                if let (Some(script), Some(act)) = (script.upgrade(), &on_notification) {
-                    activated(&script, act, identifier, action, reply.as_deref());
-                }
-            }
+            } => react(&reactions.on_notification, &|script, act| {
+                activated(script, act, identifier, action, reply.as_deref());
+            }),
+            DesktopEvent::Sleeping => react(&reactions.on_sleep, &|script, act| {
+                script.act(act, ());
+            }),
+            DesktopEvent::Woke => react(&reactions.on_wake, &|script, act| script.act(act, ())),
             DesktopEvent::NotificationPosted {
                 identifier,
                 result: Err(error),
@@ -62,30 +83,58 @@ impl Desktop {
         })
     }
 
-    fn services(&self) -> Result<&Services, Fault> {
+    pub fn services(&self) -> Result<&Services, Fault> {
         self.env().map(Env::services)
     }
 
+    pub fn ask<T: Send + 'static, F>(
+        &self,
+        show: F,
+    ) -> impl Future<Output = Result<T, Fault>> + Send + 'static + use<T, F>
+    where
+        F: FnOnce(&Self, &Runtime) -> Result<T, Fault> + 'static,
+    {
+        let (reply, answer) = reply();
+        self.waiting
+            .borrow_mut()
+            .push(Box::new(move |desktop, runtime| {
+                if reply.wanted() {
+                    reply.send(show(desktop, runtime));
+                }
+            }));
+        answer
+    }
+
     pub fn show_dialogs(&self, runtime: &Runtime) {
-        let Ok(services) = self.services() else {
-            return;
-        };
         loop {
-            let waiting = std::mem::take(&mut *self.dialogs.borrow_mut());
+            let waiting = self.waiting.take();
             if waiting.is_empty() {
                 return;
             }
-            for (request, reply) in waiting {
-                if !reply.wanted() {
-                    continue;
-                }
-                let chosen = services.choose_files(&request).map_err(refused);
-                for path in chosen.iter().flatten() {
-                    runtime.permissions().allow_chosen(path);
-                }
-                reply.send(chosen);
+            for show in waiting {
+                show(self, runtime);
             }
         }
+    }
+
+    pub fn paper(&self, paper: Paper) -> Result<(Printer, impl View + use<>), Fault> {
+        let (printer, script) = self
+            .printer
+            .get()
+            .and_then(|(printer, script)| Some((printer.clone(), script.upgrade()?)))
+            .ok_or_else(|| invalid("the app has no window yet; call this in an action"))?;
+        Ok(paper.on(printer, &script))
+    }
+
+    pub fn keep(&self, awake: KeepAwake) -> u64 {
+        let id = self.number();
+        self.awake.borrow_mut().insert(id, awake);
+        id
+    }
+
+    pub fn release(&self, id: u64) {
+        let released = self.awake.borrow_mut().remove(&id);
+        drop(released);
     }
 
     pub fn ask_to_close(&self, script: &Script, ask: &Function) {
@@ -108,10 +157,10 @@ impl Desktop {
         }
     }
 
-    fn next_id(&self) -> String {
-        let number = self.notified.get() + 1;
-        self.notified.set(number);
-        format!("notification-{number}")
+    fn number(&self) -> u64 {
+        let number = self.numbered.get() + 1;
+        self.numbered.set(number);
+        number
     }
 }
 
@@ -172,7 +221,8 @@ fn natives(runtime: &Runtime, desktop: &Rc<Desktop>) -> mlua::Result<Table> {
     table.raw_set(
         "notify",
         runtime.function("desktop.notify", move |_, options: Table| {
-            let notification = notification(&options, || at.next_id()).map_err(invalid)?;
+            let notification = notification(&options, || format!("notification-{}", at.number()))
+                .map_err(invalid)?;
             at.services()?
                 .post_notification(&notification)
                 .map_err(refused)?;
@@ -215,19 +265,21 @@ fn natives(runtime: &Runtime, desktop: &Rc<Desktop>) -> mlua::Result<Table> {
             "desktop.choose",
             move |_, (kind, options): (String, Option<Table>)| {
                 let request = request(&kind, options.as_ref()).map_err(invalid)?;
-                let (reply, answer) = reply::<Chosen>();
-                at.dialogs.borrow_mut().push((request, reply));
-                Ok(async move {
-                    answer.await.map(|paths| {
-                        paths
-                            .iter()
-                            .map(|path| path.to_string_lossy().into_owned())
-                            .collect::<Vec<_>>()
-                    })
-                })
+                Ok(at.ask(move |desktop, runtime| {
+                    let chosen = desktop.services()?.choose_files(&request);
+                    let chosen = chosen.map_err(refused)?;
+                    for path in &chosen {
+                        runtime.permissions().allow_chosen(path);
+                    }
+                    Ok(chosen
+                        .iter()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>())
+                }))
             },
         )?,
     )?;
+    system::natives(runtime, desktop, &table)?;
     Ok(table)
 }
 
@@ -242,11 +294,11 @@ fn request(kind: &str, options: Option<&Table>) -> Parsed<FileDialogRequest> {
     let Some(options) = options else {
         return Ok(request);
     };
-    only(options, &["title", "name", "extensions"])?;
+    parse::only(options, &["title", "name", "extensions"])?;
     request.title = field(options, "title", parse::text)?;
     request.suggested_name = field(options, "name", parse::text)?;
     request.allowed_types = field(options, "extensions", |value| {
-        list(value, |extension| {
+        parse::list(value, |extension| {
             parse::text(extension).map(|text| text.trim_start_matches('.').to_owned())
         })
     })?
@@ -255,7 +307,7 @@ fn request(kind: &str, options: Option<&Table>) -> Parsed<FileDialogRequest> {
 }
 
 fn notification(options: &Table, next_id: impl FnOnce() -> String) -> Parsed<SystemNotification> {
-    only(
+    parse::only(
         options,
         &[
             "id", "title", "body", "subtitle", "silent", "after", "actions",
@@ -273,7 +325,7 @@ fn notification(options: &Table, next_id: impl FnOnce() -> String) -> Parsed<Sys
         Duration::try_from_secs_f64(parse::length(value)?).map_err(|error| error.to_string())
     })?;
     notification.actions =
-        field(options, "actions", |value| list(value, action))?.unwrap_or_default();
+        field(options, "actions", |value| parse::list(value, action))?.unwrap_or_default();
     Ok(notification)
 }
 
@@ -281,7 +333,7 @@ fn action(value: &Value) -> Parsed<NotificationAction> {
     let Value::Table(options) = value else {
         return Err("expected a table with an id and a title".to_owned());
     };
-    only(
+    parse::only(
         options,
         &["id", "title", "reply", "destructive", "opensApp"],
     )?;
@@ -294,25 +346,7 @@ fn action(value: &Value) -> Parsed<NotificationAction> {
     Ok(action)
 }
 
-fn only(options: &Table, known: &[&str]) -> Parsed<()> {
-    check_fields("option", options, known)
-        .into_iter()
-        .next()
-        .map_or(Ok(()), Err)
-}
-
-fn list<T>(value: &Value, parse: impl Fn(&Value) -> Parsed<T>) -> Parsed<Vec<T>> {
-    let Value::Table(items) = value else {
-        return Err("expected a list".to_owned());
-    };
-    items
-        .sequence_values::<Value>()
-        .flatten()
-        .map(|item| parse(&item))
-        .collect()
-}
-
-fn openable(url: &str) -> Result<(), Fault> {
+pub(crate) fn openable(url: &str) -> Result<(), Fault> {
     let scheme = url.split_once(':').map_or("", |(scheme, _)| scheme);
     if SCHEMES
         .iter()
@@ -326,11 +360,11 @@ fn openable(url: &str) -> Result<(), Fault> {
     ))
 }
 
-fn invalid(message: impl Into<String>) -> Fault {
+pub(crate) fn invalid(message: impl Into<String>) -> Fault {
     Fault::new(Kind::Invalid, message)
 }
 
-fn refused(error: ServiceError) -> Fault {
+pub(crate) fn refused(error: ServiceError) -> Fault {
     let kind = match error {
         ServiceError::Unsupported(_) | ServiceError::Unavailable { .. } => Kind::Unsupported,
         ServiceError::PermissionDenied => Kind::Permission,

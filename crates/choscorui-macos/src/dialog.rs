@@ -162,7 +162,7 @@ impl Application {
     }
 }
 
-fn show_alert(spec: &AlertSpec) -> Result<AlertResponse, DialogError> {
+pub(crate) fn show_alert(spec: &AlertSpec) -> Result<AlertResponse, DialogError> {
     ensure_main_thread()?;
     let _pool = Pool::new().map_err(map_error)?;
     let alert = alloc_init::<NSAlert>().map_err(map_error)?;

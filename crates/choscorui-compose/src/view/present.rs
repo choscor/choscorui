@@ -2,6 +2,7 @@ use super::host::{Cx, Inner, ScopeId};
 use super::layout::{Alignment, HorizontalAlignment, VerticalAlignment, parent_tokens};
 use super::modifier::Styled;
 use super::motion::{Motion, Movement};
+use super::native::Cover;
 use super::scope;
 use super::state::{Binding, Live};
 use super::text::TextContent;
@@ -315,6 +316,13 @@ fn mount_layer(
         ..LayoutStyle::default()
     };
     cx.inner.set_style(layer, overlay);
+    cx.inner.covers.insert(
+        layer,
+        Cover {
+            panel: panel_bounds.clone(),
+            scrim: presentation.placement != Placement::Anchored,
+        },
+    );
     {
         let data = cx.inner.data(layer);
         data.child_align = Some(alignment(presentation.placement).items());

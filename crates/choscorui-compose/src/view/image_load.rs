@@ -113,7 +113,7 @@ fn workers() -> &'static Mutex<Sender<Job>> {
     })
 }
 
-fn decode(source: &ImageSource, decoder: Option<ImageDecoder>) -> Result<Image, String> {
+pub(super) fn decode(source: &ImageSource, decoder: Option<ImageDecoder>) -> Result<Image, String> {
     let decoder = decoder.ok_or("no image decoder is available")?;
     let read;
     let bytes: &[u8] = match source {

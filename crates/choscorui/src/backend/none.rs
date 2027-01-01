@@ -5,9 +5,9 @@ use choscorui_compose::view::{AnyView, ViewHost};
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CursorShape, DisplayList, Feedback,
-    MenuBarModel, MenuCommandId, MenuError, MenuRole, NoFeedback, Point, Rect, SemanticChange,
-    SemanticEntry, Services, Size, Support, WindowCommand, WindowGeometry, WindowOptions,
-    WindowState,
+    MenuBarModel, MenuCommandId, MenuError, MenuRole, NativeFrame, NoFeedback, Point, Rect,
+    SemanticChange, SemanticEntry, Services, Size, Support, WindowCommand, WindowGeometry,
+    WindowOptions, WindowState,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -127,6 +127,8 @@ impl NativeWindow {
     pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
 
     pub(crate) fn present(&self, _list: DisplayList) {}
+
+    pub(crate) fn set_native_views(&self, _frames: &[NativeFrame]) {}
 
     pub(crate) fn set_cursor(&mut self, shape: CursorShape) {
         self.cursor = shape;

@@ -733,7 +733,7 @@ impl LayoutEngine {
     }
 
     fn laid_out_children(&self, tree: &Tree, node: NodeId) -> Vec<NodeId> {
-        if tree.visible(node) != Some(true) {
+        if tree.laid_out(node) != Some(true) {
             return Vec::new();
         }
         tree.children(node)
@@ -905,7 +905,7 @@ impl LayoutEngine {
             min_cross: min_cross.to_bits(),
             max_cross: max_cross.to_bits(),
             direction,
-            shown: tree.visible(node) == Some(true),
+            shown: tree.laid_out(node) == Some(true),
         };
         let mut items = self.stack_items(tree, node, key, leaves)?;
         let gaps = spacing * items.len().saturating_sub(1) as f64;

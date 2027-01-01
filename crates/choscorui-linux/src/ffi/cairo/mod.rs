@@ -1,3 +1,4 @@
+pub(crate) mod pdf;
 pub(crate) mod sys;
 
 use super::ctypes::{CInt, CUlong, c_void};

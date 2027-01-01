@@ -34,6 +34,11 @@ pub enum AppEvent {
         identifier: String,
         frame: Rect,
     },
+    Sleeping,
+    Woke,
+    Authenticated {
+        granted: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,7 +253,7 @@ pub(crate) fn ns_string(value: &str) -> Result<Retained<NSString>, DesktopError>
     })
 }
 
-fn ns_url(url: &str) -> Result<Retained<NsUrl>, DesktopError> {
+pub(crate) fn ns_url(url: &str) -> Result<Retained<NsUrl>, DesktopError> {
     let text = ns_string(url).map_err(|_| DesktopError::InvalidUrl)?;
     let url = URL_WITH_STRING
         .class_send((&text,))?
@@ -353,6 +358,15 @@ pub fn capabilities() -> choscorui_core::BackendCapabilities {
     };
     capabilities.app_icon = Supported;
     capabilities.spelling = Supported;
+    capabilities.printing = Supported;
+    capabilities.alerts = Supported;
+    capabilities.trash = Supported;
+    capabilities.sharing = Supported;
+    capabilities.recent_files = Supported;
+    capabilities.power = Supported;
+    capabilities.authentication = Supported;
+    capabilities.native_views = Supported;
+    capabilities.media = Supported;
     capabilities.window_styles = Supported;
     capabilities.open_urls = Supported;
     capabilities.system_appearance = Supported;

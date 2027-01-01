@@ -6,7 +6,12 @@ mod introspect;
 mod mimeapps;
 mod notifications;
 mod portal;
+mod power;
+mod printing;
+mod recent;
+mod spelling;
 mod status_item;
+mod trash;
 mod urls;
 
 pub use appearance::SystemAppearance;
@@ -20,16 +25,22 @@ use crate::dbus::{self, Connection};
 use appearance::AppearanceWatch;
 use application::ApplicationService;
 use choscorui_core::{
-    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, DesktopEvent,
-    FileDialogRequest, NotificationPermission, Screen, Service, ServiceBackend, ServiceError,
+    AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, ColorScheme,
+    Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, KeepAwake,
+    NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend, ServiceError,
     StatusItemSpec, Support, SystemNotification,
 };
 use notifications::Notifier;
+use power::SleepWatch;
+use recent::RecentFiles;
+use spelling::Speller;
 use status_item::StatusItem;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DesktopError {
@@ -78,9 +89,12 @@ pub type PortalSessionFactory = Box<dyn Fn() -> PortalSession>;
 
 pub type ScreenSource = Box<dyn Fn() -> Vec<Screen>>;
 
-pub trait TextClipboard {
-    fn text(&self) -> Result<Option<String>, ServiceError>;
-    fn set_text(&self, text: &str) -> Result<(), ServiceError>;
+pub type AlertPresenter = Box<dyn Fn(&AlertRequest) -> Result<usize, ServiceError>>;
+
+pub trait DesktopClipboard {
+    fn read(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError>;
+    fn write(&self, items: &[DragItem]) -> Result<(), ServiceError>;
+    fn changes(&self) -> u64;
 }
 
 type EventQueue = Rc<RefCell<VecDeque<DesktopEvent>>>;
@@ -103,7 +117,10 @@ pub struct NativeServices {
     parent_window: RefCell<String>,
     file_dialog_fallback: RefCell<Option<FileDialogFallback>>,
     portal_session: RefCell<Option<PortalSessionFactory>>,
-    clipboard: RefCell<Option<Box<dyn TextClipboard>>>,
+    alert_presenter: RefCell<Option<AlertPresenter>>,
+    sleep: Option<SleepWatch>,
+    speller: OnceCell<Option<Speller>>,
+    clipboard: RefCell<Option<Box<dyn DesktopClipboard>>>,
 }
 
 impl std::fmt::Debug for NativeServices {
@@ -158,6 +175,9 @@ impl NativeServices {
             parent_window: RefCell::default(),
             file_dialog_fallback: RefCell::default(),
             portal_session: RefCell::default(),
+            alert_presenter: RefCell::default(),
+            sleep: None,
+            speller: OnceCell::new(),
             clipboard: RefCell::default(),
             options,
         };
@@ -210,8 +230,44 @@ impl NativeServices {
         *self.portal_session.borrow_mut() = session;
     }
 
-    pub fn set_clipboard(&self, clipboard: Option<Box<dyn TextClipboard>>) {
+    pub fn set_desktop_clipboard(&self, clipboard: Option<Box<dyn DesktopClipboard>>) {
         *self.clipboard.borrow_mut() = clipboard;
+    }
+
+    pub fn set_alert_presenter(&self, presenter: Option<AlertPresenter>) {
+        *self.alert_presenter.borrow_mut() = presenter;
+    }
+
+    pub fn watch_sleep(&mut self, system_bus: &Connection) -> Result<(), dbus::Error> {
+        self.sleep = Some(SleepWatch::new(system_bus)?);
+        Ok(())
+    }
+
+    fn with_clipboard<T>(
+        &self,
+        act: impl FnOnce(&dyn DesktopClipboard) -> Result<T, ServiceError>,
+    ) -> Result<T, ServiceError> {
+        match self.clipboard.borrow().as_ref() {
+            Some(clipboard) => act(clipboard.as_ref()),
+            None => Err(ServiceError::Unsupported(Service::Clipboard)),
+        }
+    }
+
+    fn speller(&self) -> Result<&Speller, ServiceError> {
+        self.speller
+            .get_or_init(Speller::from_env)
+            .as_ref()
+            .ok_or(ServiceError::Unsupported(Service::Spelling))
+    }
+
+    fn recent(&self) -> Result<RecentFiles, ServiceError> {
+        if self.options.flatpak {
+            return Err(ServiceError::Unsupported(Service::RecentFiles));
+        }
+        let info = self.app_info();
+        let application = info.identifier.or(info.name).unwrap_or_default();
+        RecentFiles::new(&XdgDirs::from_env(), &application)
+            .ok_or(ServiceError::Failed(Service::RecentFiles))
     }
 
     pub fn set_screens(&self, screens: Option<ScreenSource>) {
@@ -225,7 +281,9 @@ impl NativeServices {
                 .as_ref()
                 .is_none_or(|shared| !item.connection().is_same(shared))
         });
-        own.map(|item| item.connection().clone()).collect()
+        own.map(|item| item.connection().clone())
+            .chain(self.sleep.as_ref().map(|sleep| sleep.connection().clone()))
+            .collect()
     }
 
     pub fn set_active(&self, active: bool) {
@@ -358,6 +416,9 @@ impl NativeServices {
         for item in self.status_items.borrow().iter() {
             item.poll();
         }
+        if let Some(sleep) = &self.sleep {
+            self.events.borrow_mut().extend(sleep.take_events());
+        }
     }
 }
 
@@ -387,20 +448,159 @@ impl ServiceBackend for NativeServices {
         if self.clipboard.borrow().is_some() {
             capabilities.clipboard = Supported;
         }
+        capabilities.power = Supported;
+        capabilities.printing = crate::pdf_support();
+        capabilities.spelling = if crate::ffi::enchant::Enchant::available() {
+            Supported
+        } else {
+            Unsupported
+        };
+        capabilities.trash = if self.options.flatpak {
+            Unsupported
+        } else {
+            Supported
+        };
+        capabilities.recent_files = capabilities.trash;
+        if self.alert_presenter.borrow().is_some() {
+            capabilities.alerts = Supported;
+        }
         capabilities
     }
 
     fn clipboard_text(&self) -> Result<Option<String>, ServiceError> {
-        match self.clipboard.borrow().as_ref() {
-            Some(clipboard) => clipboard.text(),
-            None => Err(ServiceError::Unsupported(Service::Clipboard)),
-        }
+        let items = self.clipboard(&[DragFormat::Text])?;
+        Ok(items.into_iter().find_map(|item| match item {
+            DragItem::Text(text) => Some(text),
+            _ => None,
+        }))
     }
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), ServiceError> {
-        match self.clipboard.borrow().as_ref() {
-            Some(clipboard) => clipboard.set_text(text),
-            None => Err(ServiceError::Unsupported(Service::Clipboard)),
+        self.set_clipboard(&[DragItem::Text(text.to_owned())])
+    }
+
+    fn clipboard(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError> {
+        self.with_clipboard(|clipboard| clipboard.read(formats))
+    }
+
+    fn set_clipboard(&self, items: &[DragItem]) -> Result<(), ServiceError> {
+        self.with_clipboard(|clipboard| clipboard.write(items))
+    }
+
+    fn clipboard_changes(&self) -> Result<u64, ServiceError> {
+        self.with_clipboard(|clipboard| Ok(clipboard.changes()))
+    }
+
+    fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
+        Ok(self.speller()?.misspelled(text))
+    }
+
+    fn spelling_suggestions(&self, word: &str) -> Result<Vec<String>, ServiceError> {
+        Ok(self.speller()?.suggestions(word))
+    }
+
+    fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
+        self.speller()?.learn(word);
+        Ok(())
+    }
+
+    fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        if job.title.contains('\0') {
+            return Err(ServiceError::InvalidText);
+        }
+        crate::render_pdf(job).map_err(|_| ServiceError::Failed(Service::Printing))
+    }
+
+    fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        let connection = self
+            .connection
+            .as_ref()
+            .filter(|_| self.portal)
+            .ok_or(ServiceError::Unsupported(Service::Printing))?;
+        let pdf = self.pdf(job)?;
+        let session = self.portal_session.borrow().as_ref().map(|begin| begin());
+        let bus_turn = || connection.turn(None);
+        printing::print(
+            connection,
+            job,
+            &pdf,
+            &self.parent_window.borrow(),
+            session.as_deref().unwrap_or(&bus_turn),
+        )
+        .map_err(|error| match error {
+            portal::RequestError::NoPortal => ServiceError::Unsupported(Service::Printing),
+            portal::RequestError::Failed(_) => ServiceError::Failed(Service::Printing),
+        })
+    }
+
+    fn trash(&self, path: &Path) -> Result<(), ServiceError> {
+        if self.options.flatpak {
+            return Err(ServiceError::Unsupported(Service::Trash));
+        }
+        trash::move_to_trash(&XdgDirs::from_env(), path)
+    }
+
+    fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {
+        let list = self.recent()?;
+        list.add(path, &XdgDirs::from_env())
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
+    }
+
+    fn recent_files(&self) -> Result<Vec<PathBuf>, ServiceError> {
+        self.recent()?
+            .files()
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
+    }
+
+    fn clear_recent_files(&self) -> Result<(), ServiceError> {
+        self.recent()?
+            .clear()
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
+    }
+
+    fn power(&self) -> Result<PowerState, ServiceError> {
+        Ok(power::state_in(Path::new("/sys")))
+    }
+
+    fn idle_time(&self) -> Result<Duration, ServiceError> {
+        self.connection
+            .as_ref()
+            .and_then(power::idle_time)
+            .ok_or(ServiceError::Unsupported(Service::Power))
+    }
+
+    fn keep_awake(&self, awake: Awake, reason: &str) -> Result<KeepAwake, ServiceError> {
+        let connection = self
+            .connection
+            .as_ref()
+            .ok_or(ServiceError::Unsupported(Service::Power))?;
+        let window = self.parent_window.borrow();
+        let name = self.app_info().name.unwrap_or_default();
+        power::keep_awake(connection, awake, reason, &window, &name)
+            .ok_or(ServiceError::Failed(Service::Power))
+    }
+
+    fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
+        match self.alert_presenter.borrow().as_ref() {
+            Some(present) => present(request),
+            None => Err(ServiceError::Unsupported(Service::Alerts)),
+        }
+    }
+
+    fn app_info(&self) -> AppInfo {
+        let id = &self.options.app_id;
+        let desktop = XdgDirs::from_env().desktop_file(&format!("{id}.desktop"));
+        let executable = || {
+            let path = std::env::current_exe().ok()?;
+            Some(path.file_name()?.to_string_lossy().into_owned())
+        };
+        AppInfo {
+            name: desktop
+                .and_then(|path| mimeapps::application_name(&path))
+                .or_else(executable),
+            identifier: (!id.is_empty()).then(|| id.clone()),
+            version: None,
+            build: None,
         }
     }
 
@@ -457,6 +657,7 @@ impl ServiceBackend for NativeServices {
                 ColorScheme::Light
             },
             accessibility: appearance.accessibility,
+            accent: appearance.accent,
         })
     }
 

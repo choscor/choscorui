@@ -661,6 +661,20 @@ impl DisplayList {
         Ok(())
     }
 
+    pub(crate) fn repeat(&mut self, command: &DisplayCommand) -> Result<(), DisplayListError> {
+        match command {
+            DisplayCommand::PushClip(rect) => self.push_clip(*rect),
+            DisplayCommand::PushClipPath(path) => self.push_clip_path(path.clone())?,
+            DisplayCommand::PushOpacity(opacity) => self.push_opacity(*opacity)?,
+            DisplayCommand::PushTransform(transform) => self.push_transform(*transform)?,
+            DisplayCommand::PopClip => self.pop_clip()?,
+            DisplayCommand::PopOpacity => self.pop_opacity()?,
+            DisplayCommand::PopTransform => self.pop_transform()?,
+            draw => self.commands.push(draw.clone()),
+        }
+        Ok(())
+    }
+
     pub fn append(&mut self, other: &DisplayList) -> Result<(), DisplayListError> {
         if !other.is_balanced() {
             return Err(DisplayListError::UnbalancedClip);
@@ -906,7 +920,7 @@ pub fn damage(old: &DisplayList, new: &DisplayList) -> Option<Rect> {
     old.sorted_draw_regions().damage(&new.sorted_draw_regions())
 }
 
-fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
+pub(crate) fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
     let inflate = |rect: Rect, amount: f64| rect.inset(-amount);
     Some(match command {
         DisplayCommand::FillRect { rect, .. } | DisplayCommand::FillRoundedRect { rect, .. } => {

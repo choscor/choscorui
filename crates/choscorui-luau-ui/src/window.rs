@@ -1,4 +1,4 @@
-use crate::parse::{self, Parsed, check_fields, field};
+use crate::parse::{self, Parsed, field};
 use crate::script::{Phase, Script};
 use choscorui::compose::view::WindowActions;
 use choscorui::core::{
@@ -69,9 +69,7 @@ pub(crate) fn restyle(mut style: WindowStyle, value: &Value) -> Parsed<WindowSty
     let Value::Table(table) = value else {
         return Err("expected a table, such as { titleBar = \"overlay\" }".to_owned());
     };
-    if let Some(problem) = check_fields("option", table, &KNOWN).into_iter().next() {
-        return Err(problem);
-    }
+    parse::only(table, &KNOWN)?;
     let flag = |name| field(table, name, parse::boolean);
     let named = |name| field(table, name, parse::length);
     set(

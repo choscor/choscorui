@@ -1,6 +1,8 @@
 use crate::{
-    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, Image, ImageDecoder,
-    MenuCommandId, MenuSpec, Point, Rect, Screen, Support, SystemNotification,
+    AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, Color,
+    ColorScheme, Condition, DragFormat, DragItem, Image, ImageDecoder, KeepAwake, MediaPlayer,
+    MediaSource, MenuCommandId, MenuSpec, Point, PowerState, PrintJob, Rect, Screen, Support,
+    SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -18,6 +20,14 @@ pub enum Service {
     SystemAppearance,
     AppIcon,
     Spelling,
+    Printing,
+    Media,
+    Alerts,
+    Trash,
+    Sharing,
+    RecentFiles,
+    Power,
+    Authentication,
 }
 
 impl Service {
@@ -31,6 +41,14 @@ impl Service {
             Self::SystemAppearance => "the system appearance",
             Self::AppIcon => "the app icon",
             Self::Spelling => "the spelling checker",
+            Self::Printing => "printing",
+            Self::Media => "media playback",
+            Self::Alerts => "system alerts",
+            Self::Trash => "the trash",
+            Self::Sharing => "sharing",
+            Self::RecentFiles => "the list of recent files",
+            Self::Power => "power information",
+            Self::Authentication => "authentication",
         }
     }
 
@@ -44,6 +62,14 @@ impl Service {
             Self::SystemAppearance => capabilities.system_appearance,
             Self::AppIcon => capabilities.app_icon,
             Self::Spelling => capabilities.spelling,
+            Self::Printing => capabilities.printing,
+            Self::Media => capabilities.media,
+            Self::Alerts => capabilities.alerts,
+            Self::Trash => capabilities.trash,
+            Self::Sharing => capabilities.sharing,
+            Self::RecentFiles => capabilities.recent_files,
+            Self::Power => capabilities.power,
+            Self::Authentication => capabilities.authentication,
         }
     }
 }
@@ -128,6 +154,11 @@ pub enum DesktopEvent {
         frame: Rect,
     },
     DockMenu(MenuCommandId),
+    Sleeping,
+    Woke,
+    Authenticated {
+        granted: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +263,7 @@ impl FileDialogRequest {
 pub struct SystemAppearance {
     pub scheme: ColorScheme,
     pub accessibility: AccessibilityPreferences,
+    pub accent: Option<Color>,
 }
 
 impl Default for SystemAppearance {
@@ -239,6 +271,7 @@ impl Default for SystemAppearance {
         Self {
             scheme: ColorScheme::Light,
             accessibility: AccessibilityPreferences::default(),
+            accent: None,
         }
     }
 }
@@ -346,6 +379,87 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::Spelling))
     }
 
+    fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        let _ = job;
+        Err(ServiceError::Unsupported(Service::Printing))
+    }
+
+    fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        let _ = job;
+        Err(ServiceError::Unsupported(Service::Printing))
+    }
+
+    fn media_player(&self, source: &MediaSource) -> Result<Rc<dyn MediaPlayer>, ServiceError> {
+        let _ = source;
+        Err(ServiceError::Unsupported(Service::Media))
+    }
+
+    fn clipboard(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError> {
+        let _ = formats;
+        Err(ServiceError::Unsupported(Service::Clipboard))
+    }
+
+    fn set_clipboard(&self, items: &[DragItem]) -> Result<(), ServiceError> {
+        let _ = items;
+        Err(ServiceError::Unsupported(Service::Clipboard))
+    }
+
+    fn clipboard_changes(&self) -> Result<u64, ServiceError> {
+        Err(ServiceError::Unsupported(Service::Clipboard))
+    }
+
+    fn trash(&self, path: &Path) -> Result<(), ServiceError> {
+        let _ = path;
+        Err(ServiceError::Unsupported(Service::Trash))
+    }
+
+    fn share(&self, items: &[DragItem], from: Rect) -> Result<(), ServiceError> {
+        let _ = items;
+        let _ = from;
+        Err(ServiceError::Unsupported(Service::Sharing))
+    }
+
+    fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {
+        let _ = path;
+        Err(ServiceError::Unsupported(Service::RecentFiles))
+    }
+
+    fn recent_files(&self) -> Result<Vec<PathBuf>, ServiceError> {
+        Err(ServiceError::Unsupported(Service::RecentFiles))
+    }
+
+    fn clear_recent_files(&self) -> Result<(), ServiceError> {
+        Err(ServiceError::Unsupported(Service::RecentFiles))
+    }
+
+    fn power(&self) -> Result<PowerState, ServiceError> {
+        Err(ServiceError::Unsupported(Service::Power))
+    }
+
+    fn idle_time(&self) -> Result<Duration, ServiceError> {
+        Err(ServiceError::Unsupported(Service::Power))
+    }
+
+    fn keep_awake(&self, awake: Awake, reason: &str) -> Result<KeepAwake, ServiceError> {
+        let _ = awake;
+        let _ = reason;
+        Err(ServiceError::Unsupported(Service::Power))
+    }
+
+    fn authenticate(&self, reason: &str) -> Result<(), ServiceError> {
+        let _ = reason;
+        Err(ServiceError::Unsupported(Service::Authentication))
+    }
+
+    fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
+        let _ = request;
+        Err(ServiceError::Unsupported(Service::Alerts))
+    }
+
+    fn app_info(&self) -> AppInfo {
+        AppInfo::default()
+    }
+
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
@@ -376,6 +490,8 @@ impl ServiceBackend for Headless {
     }
 }
 
+type Authenticated = Box<dyn FnOnce(bool)>;
+
 #[derive(Clone)]
 pub struct Services {
     backend: Rc<dyn ServiceBackend>,
@@ -384,6 +500,7 @@ pub struct Services {
     waiting: Rc<RefCell<Vec<SystemNotification>>>,
     listeners: Rc<RefCell<Vec<WeakListener>>>,
     dialog_time: Rc<Cell<Duration>>,
+    authenticating: Rc<RefCell<Option<Authenticated>>>,
 }
 
 impl Default for Services {
@@ -409,6 +526,7 @@ impl Services {
             waiting: Rc::default(),
             listeners: Rc::default(),
             dialog_time: Rc::default(),
+            authenticating: Rc::default(),
         }
     }
 
@@ -489,6 +607,12 @@ impl Services {
             .filter_map(Weak::upgrade)
             .collect();
         for event in &events {
+            if let DesktopEvent::Authenticated { granted } = event {
+                let done = self.authenticating.borrow_mut().take();
+                if let Some(done) = done {
+                    done(*granted);
+                }
+            }
             for listener in &listeners {
                 listener(event);
             }
@@ -624,6 +748,85 @@ impl Services {
         self.check(Service::Spelling)?.learn_spelling(word)
     }
 
+    pub fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        self.check(Service::Printing)?.pdf(job)
+    }
+
+    pub fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        self.check(Service::Printing)?.print(job)
+    }
+
+    pub fn media_player(&self, source: &MediaSource) -> Result<Rc<dyn MediaPlayer>, ServiceError> {
+        self.check(Service::Media)?.media_player(source)
+    }
+
+    pub fn clipboard(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError> {
+        self.check(Service::Clipboard)?.clipboard(formats)
+    }
+
+    pub fn set_clipboard(&self, items: &[DragItem]) -> Result<(), ServiceError> {
+        self.check(Service::Clipboard)?.set_clipboard(items)
+    }
+
+    pub fn clipboard_changes(&self) -> Result<u64, ServiceError> {
+        self.check(Service::Clipboard)?.clipboard_changes()
+    }
+
+    pub fn trash(&self, path: &Path) -> Result<(), ServiceError> {
+        self.check(Service::Trash)?.trash(path)
+    }
+
+    pub fn share(&self, items: &[DragItem], from: Rect) -> Result<(), ServiceError> {
+        self.check(Service::Sharing)?.share(items, from)
+    }
+
+    pub fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {
+        self.check(Service::RecentFiles)?.add_recent_file(path)
+    }
+
+    pub fn recent_files(&self) -> Result<Vec<PathBuf>, ServiceError> {
+        self.check(Service::RecentFiles)?.recent_files()
+    }
+
+    pub fn clear_recent_files(&self) -> Result<(), ServiceError> {
+        self.check(Service::RecentFiles)?.clear_recent_files()
+    }
+
+    pub fn power(&self) -> Result<PowerState, ServiceError> {
+        self.check(Service::Power)?.power()
+    }
+
+    pub fn idle_time(&self) -> Result<Duration, ServiceError> {
+        self.check(Service::Power)?.idle_time()
+    }
+
+    pub fn keep_awake(&self, awake: Awake, reason: &str) -> Result<KeepAwake, ServiceError> {
+        self.check(Service::Power)?.keep_awake(awake, reason)
+    }
+
+    pub fn authenticate(
+        &self,
+        reason: &str,
+        done: impl FnOnce(bool) + 'static,
+    ) -> Result<(), ServiceError> {
+        let backend = self.check(Service::Authentication)?;
+        if self.authenticating.borrow().is_some() {
+            return Err(ServiceError::Failed(Service::Authentication));
+        }
+        backend.authenticate(reason)?;
+        *self.authenticating.borrow_mut() = Some(Box::new(done));
+        Ok(())
+    }
+
+    pub fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
+        let backend = self.check(Service::Alerts)?;
+        self.during_dialog(|| backend.alert(request))
+    }
+
+    pub fn app_info(&self) -> AppInfo {
+        self.backend.app_info()
+    }
+
     pub fn screens(&self) -> Vec<Screen> {
         self.backend.screens()
     }
@@ -634,11 +837,15 @@ impl Services {
 
     pub fn choose_files(&self, request: &FileDialogRequest) -> Result<Vec<PathBuf>, ServiceError> {
         let backend = self.check(Service::FileDialogs)?;
+        self.during_dialog(|| backend.choose_files(request))
+    }
+
+    fn during_dialog<T>(&self, show: impl FnOnce() -> T) -> T {
         let opened = Instant::now();
-        let chosen = backend.choose_files(request);
+        let answer = show();
         self.dialog_time
             .set(self.dialog_time.get() + opened.elapsed());
-        chosen
+        answer
     }
 
     pub fn dialog_time(&self) -> Duration {

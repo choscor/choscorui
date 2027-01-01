@@ -709,6 +709,12 @@ impl ControlHost {
             .find(|node| self.controls.get(node).is_some_and(|c| c.modal()))
     }
 
+    pub fn overlays(&self) -> impl Iterator<Item = Rect> + '_ {
+        self.controls
+            .values()
+            .filter_map(|control| control.overlay())
+    }
+
     fn overlay_at(&self, tree: &Tree, point: Point) -> Option<NodeId> {
         self.layered(tree).into_iter().rev().find(|node| {
             self.controls

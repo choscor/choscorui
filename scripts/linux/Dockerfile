@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libcairo2-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
         libdbus-1-dev dbus dbus-x11 at-spi2-core xdg-desktop-portal \
         libpng-dev libturbojpeg0-dev libgif-dev libtiff-dev libwebp-dev \
-        libheif-dev libcanberra-dev \
+        libheif-dev libcanberra-dev libenchant-2-dev hunspell-en-us \
         sway xvfb x11-xserver-utils xauth \
         fonts-dejavu-core fonts-liberation2 \
     && rm -rf /var/lib/apt/lists/*

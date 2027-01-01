@@ -155,6 +155,11 @@ pub(crate) fn desktop_record(event: &DesktopEvent) -> LogRecord {
         DesktopEvent::StatusMenu(_) => record("status menu chosen"),
         DesktopEvent::StatusClicked { .. } => record("status item clicked"),
         DesktopEvent::DockMenu(_) => record("dock menu chosen"),
+        DesktopEvent::Sleeping => record("the computer goes to sleep"),
+        DesktopEvent::Woke => record("the computer woke"),
+        DesktopEvent::Authenticated { granted } => {
+            record("the user was asked to authenticate").field("granted", *granted)
+        }
         _ => record("other desktop event"),
     }
 }

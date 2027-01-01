@@ -30,6 +30,8 @@ export type State<T> = {
 
 export type Live<T> = T | (() -> T) | State<T>
 
+export type Reading<T> = T | (() -> T)
+
 export type Color = string
 
 export type Font =
@@ -127,6 +129,38 @@ export type Dropped = {
 	url: string?,
 	files: { string }?,
 	image: string?,
+	html: string?,
+	data: string?,
+}
+
+export type Carried = string | {
+	text: string?,
+	html: string?,
+	url: string?,
+	files: { string }?,
+}
+
+export type Size = { width: number, height: number }
+
+export type ShapeName = "rectangle" | "rounded" | "capsule" | "ellipse" | "circle"
+
+export type Spot =
+	"center"
+	| "top"
+	| "bottom"
+	| "left"
+	| "right"
+	| "topLeft"
+	| "topRight"
+	| "bottomLeft"
+	| "bottomRight"
+
+export type Gradient = {
+	colors: { Color },
+	stops: { number }?,
+	from: Spot?,
+	to: Spot?,
+	center: Spot?,
 }
 
 export type Cursor =
@@ -182,12 +216,25 @@ export type View = {
 	lineSpacing: (self: View, points: number) -> View,
 	selectable: (self: View, on: boolean?) -> View,
 	shadow: (self: View, size: Live<"none" | "small" | "medium" | "large">) -> View,
-	offset: (self: View, by: Live<{ x: number?, y: number? }>) -> View,
+	offset: (self: View, by: Reading<{ x: number?, y: number? }>) -> View,
 	scale: (self: View, scale: Live<number>) -> View,
 	rotation: (self: View, degrees: Live<number>) -> View,
 	aspectRatio: (self: View, ratio: number) -> View,
 	priority: (self: View, priority: number) -> View,
-	clip: (self: View) -> View,
+	clip: (self: View, shape: ShapeName?) -> View,
+	gradient: (self: View, gradient: Reading<Gradient>) -> View,
+	blur: (self: View, radius: number) -> View,
+	zIndex: (self: View, order: number) -> View,
+	span: (self: View, columns: number, rows: number?) -> View,
+	allowsInput: (self: View, on: Live<boolean>) -> View,
+	combined: (self: View) -> View,
+	keepTogether: (self: View) -> View,
+	onAppear: (self: View, action: () -> ()) -> View,
+	onDisappear: (self: View, action: () -> ()) -> View,
+	onSize: (self: View, action: (size: Size) -> ()) -> View,
+	onCopy: (self: View, text: () -> string?) -> View,
+	onCut: (self: View, text: () -> string?) -> View,
+	onPaste: (self: View, action: (text: string) -> ()) -> View,
 	animation: (self: View, animation: Animation) -> View,
 	layoutAnimation: (self: View, animation: Animation) -> View,
 	transition: (self: View, transition: Transition) -> View,
@@ -201,10 +248,10 @@ export type View = {
 	onRotate: (self: View, action: (degrees: number, at: { x: number, y: number }) -> ()) -> View,
 	onVisible: (self: View, action: (visible: boolean) -> ()) -> View,
 	cursor: (self: View, cursor: Live<Cursor>) -> View,
-	draggable: (self: View, carried: Live<string | { text: string?, url: string?, files: { string }? }>) -> View,
+	draggable: (self: View, carried: Reading<Carried>) -> View,
 	onDrop: (
 		self: View,
-		formats: { "text" | "files" | "image" | "url" },
+		formats: { "text" | "files" | "image" | "url" | "html" },
 		action: (dropped: Dropped) -> (),
 		over: State<boolean>?
 	) -> View,
@@ -304,6 +351,9 @@ export type AppOptions = {
 	theme: Live<Theme>?,
 	onClose: (() -> boolean?)?,
 	onNotification: ((event: NotificationEvent) -> ())?,
+	onSleep: (() -> ())?,
+	onWake: (() -> ())?,
+	developerTools: boolean?,
 	window: WindowStyle?,
 	body: () -> Child,
 }
@@ -574,6 +624,19 @@ for _, name in
 		"aspectRatio",
 		"priority",
 		"clip",
+		"gradient",
+		"blur",
+		"zIndex",
+		"span",
+		"allowsInput",
+		"combined",
+		"keepTogether",
+		"onAppear",
+		"onDisappear",
+		"onSize",
+		"onCopy",
+		"onCut",
+		"onPaste",
 		"animation",
 		"layoutAnimation",
 		"transition",
@@ -668,7 +731,7 @@ export type ImageOptions = {
 	onLoad: ((problem: string?) -> ())?,
 }
 
-local function Image(source: Live<string | { bytes: string | buffer }>, label: Live<string>, extra: ImageOptions?): View
+local function Image(source: Reading<string | { bytes: string | buffer }>, label: Live<string>, extra: ImageOptions?): View
 	return node("Image", options({ source = source, label = label }, extra))
 end
 
@@ -732,6 +795,82 @@ end
 
 local function Show(condition: Live<any>, content: () -> Child, otherwise: (() -> Child)?): View
 	return node("Show", { condition = condition, content = content, otherwise = otherwise })
+end
+
+local function Link(label: Live<string>, url: Live<string>): View
+	return node("Link", { label = label, url = url })
+end
+
+local function ShareButton(label: Live<string>, items: Reading<Carried>): View
+	return node("ShareButton", { label = label, items = items })
+end
+
+export type ShapeOptions = {
+	fill: Live<Color>?,
+	gradient: Reading<Gradient>?,
+	stroke: Live<Color>?,
+	width: number?,
+	dash: { number }?,
+	radius: number?,
+}
+
+local function Shape(shape: ShapeName, extra: ShapeOptions?): View
+	return node("Shape", options({ shape = shape }, extra))
+end
+
+local function Svg(source: Reading<string | { text: string }>, label: Live<string>, extra: { tint: Live<Color>? }?): View
+	return node("Svg", options({ source = source, label = label }, extra))
+end
+
+export type Column = number | "fill" | "fit" | { min: number?, max: number? }
+
+local function Grid(content: { columns: number | { Column }, spacing: number?, [number]: Child }): View
+	return node("Grid", content)
+end
+
+local function FirstThatFits(content: { axis: Axis?, [number]: Child }): View
+	return node("FirstThatFits", content)
+end
+
+local function SizeReader(content: (size: State<Size>) -> Child): View
+	local size = state({ width = 0, height = 0 })
+	return node("SizeReader", {
+		size = size,
+		content = function()
+			return content(size)
+		end,
+	})
+end
+
+export type Screen = {
+	title: Live<string>,
+	content: () -> Child,
+	actions: (() -> Child)?,
+	bar: boolean?,
+}
+
+local function NavigationStack<R>(path: State<{ R }>, root: Screen, screen: (route: R) -> Screen): View
+	return node("NavigationStack", { path = path, root = root, screen = screen })
+end
+
+export type MediaOptions = {
+	playing: State<boolean>?,
+	position: State<number>?,
+	volume: Live<number>?,
+	muted: Live<boolean>?,
+	speed: Live<number>?,
+	repeats: boolean?,
+	onReady: ((duration: number?) -> ())?,
+	onEnd: (() -> ())?,
+	onProblem: ((problem: string) -> ())?,
+}
+
+local function Video(source: Live<string>, label: Live<string>, extra: (MediaOptions & { controls: boolean? })?): View
+	return node("Video", options({ source = source, label = label }, extra))
+end
+
+local function Audio(source: Live<string>, extra: MediaOptions?): View
+	return node("Audio", options({ source = source }, extra))
 end
 
 export type Row<T> = State<T>
@@ -1006,4 +1145,14 @@ return {
 	Show = Show,
 	ForEach = ForEach,
 	List = List,
+	Link = Link,
+	ShareButton = ShareButton,
+	Shape = Shape,
+	Svg = Svg,
+	Grid = Grid,
+	FirstThatFits = FirstThatFits,
+	SizeReader = SizeReader,
+	NavigationStack = NavigationStack,
+	Video = Video,
+	Audio = Audio,
 }

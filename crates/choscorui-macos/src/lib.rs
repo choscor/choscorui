@@ -41,8 +41,19 @@ mod window_style;
 pub use dock::{
     badge, request_attention, set_badge, set_dock_menu, set_dock_visible, set_progress,
 };
+mod media;
+pub use media::media_player;
+mod native_view;
+pub use native_view::AppKitView;
+mod printing;
+pub use printing::{pdf, print};
 mod spelling;
 pub use spelling::{learn_spelling, misspelled, spelling_suggestions};
+mod system;
+pub use system::{
+    add_recent_file, app_info, authenticate, clear_recent_files, idle_time, keep_awake,
+    move_to_trash, power_state, recent_files, share, system_accent,
+};
 mod status_item;
 pub use status_item::StatusItem;
 mod notifications;
@@ -515,7 +526,10 @@ impl Application {
         }
         desktop::install_app_delegate(application)?;
         static FINISH_LAUNCHING_ONCE: Once = Once::new();
-        FINISH_LAUNCHING_ONCE.call_once(|| FINISH_LAUNCHING.send(application, ()));
+        FINISH_LAUNCHING_ONCE.call_once(|| {
+            FINISH_LAUNCHING.send(application, ());
+            let _ = system::watch_sleep();
+        });
         desktop::handle_quit_events()?;
         let runloop = MainRunLoop::get().ok_or(Error::AppKitUnavailable)?;
         let posted = Arc::new(PostInner {
@@ -620,6 +634,7 @@ impl Application {
             window,
             parent: RefCell::new(None),
             backdrop,
+            native_views: RefCell::default(),
             events,
             paint,
             ime,
@@ -759,6 +774,7 @@ pub struct Window {
     window: Retained<NSWindow>,
     parent: RefCell<Option<Retained<NSWindow>>>,
     backdrop: RefCell<Option<window_style::Backdrop>>,
+    native_views: RefCell<Vec<native_view::Placed>>,
     events: WindowQueue,
     paint: PaintHandle,
     ime: ImeHandle,

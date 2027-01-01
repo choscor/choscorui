@@ -6,6 +6,7 @@ use crate::ffi::appkit::{
 use crate::ffi::foundation::{TextError, ns_string, string};
 use crate::ffi::msg::{Autoreleased, Msg};
 use crate::ffi::retained::Retained;
+use crate::ffi::system::CHANGE_COUNT;
 
 pub struct Clipboard {
     pasteboard: Retained<NSPasteboard>,
@@ -65,6 +66,10 @@ impl Clipboard {
     ) -> Result<Vec<choscorui_core::DragItem>, Error> {
         let _pool = Pool::new()?;
         Ok(pasteboard::read_items(&self.pasteboard, formats))
+    }
+
+    pub fn changes(&self) -> u64 {
+        u64::try_from(CHANGE_COUNT.send(&self.pasteboard, ())).unwrap_or(0)
     }
 
     pub(crate) fn pasteboard(&self) -> &ffi::Obj<NSPasteboard> {

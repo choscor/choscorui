@@ -1,4 +1,7 @@
-use choscorui_compose::{ReactiveError, Runtime, Subscription};
+use choscorui_compose::view::{Cx, Empty, Env, View, ViewHost};
+use choscorui_compose::{Property, ReactiveError, Runtime, Subscription};
+use choscorui_controls::EstimatedText;
+use choscorui_core::{DesignTokens, Size};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -259,4 +262,40 @@ fn an_observer_unsubscribed_during_a_flush_does_not_run_in_it() {
     })));
     source.set(1);
     assert_eq!(runs.get(), 0);
+}
+
+#[test]
+fn a_dropped_view_host_stops_its_effects() {
+    struct Page {
+        source: Property<i32>,
+        seen: Rc<RefCell<Vec<i32>>>,
+    }
+
+    impl View for Page {
+        fn body(&self, cx: &mut Cx) -> impl View {
+            let (source, seen) = (self.source.clone(), self.seen.clone());
+            cx.effect(move || seen.borrow_mut().push(source.get()));
+            Empty
+        }
+    }
+
+    let runtime = Runtime::new();
+    let source = runtime.property(1);
+    let seen: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let mut host = ViewHost::new(
+        Size::new(10.0, 10.0),
+        DesignTokens::light(),
+        Env::default(),
+        runtime.clone(),
+        Rc::new(EstimatedText),
+    );
+    host.mount(Page {
+        source: source.clone(),
+        seen: seen.clone(),
+    });
+    source.set(2);
+    drop(host);
+    source.set(3);
+    assert_eq!(*seen.borrow(), [1, 2]);
+    assert_eq!(Rc::strong_count(&seen), 1);
 }

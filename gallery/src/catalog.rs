@@ -12,6 +12,8 @@ macro_rules! page {
 
 pub const PAGES: &[PageInfo] = &[
     page!("label", "Label", Static),
+    page!("shapes", "Shapes and gradients", Static),
+    page!("player", "Video and sound", Static),
     page!("separator", "Separator", Static),
     page!("button", "Button", Inputs),
     page!("checkbox", "Checkbox", Inputs),
@@ -77,6 +79,7 @@ pub const PAGES: &[PageInfo] = &[
     page!("message-scroller", "Message scroller", Data),
     page!("questionnaire", "Questionnaire", Inputs),
     page!("group-box", "Group box", Containers),
+    page!("adaptive", "Adaptive layouts", Containers),
     page!("resizable", "Resizable", Containers),
     page!("stacked", "Stacked container", Containers),
     page!("scroll-area", "Scroll area", Containers),
@@ -94,6 +97,7 @@ pub const PAGES: &[PageInfo] = &[
     page!("breadcrumb", "Breadcrumb", Navigation),
     page!("pagination", "Pagination", Navigation),
     page!("navigation-menu", "Navigation menu", Navigation),
+    page!("screens", "Screens", Navigation),
     page!("sidebar", "Sidebar", Navigation),
     page!("dropdown-menu", "Dropdown menu", Popups),
     page!("tooltip", "Tooltip", Popups),
@@ -119,6 +123,8 @@ pub const PAGES: &[PageInfo] = &[
     page!("motion", "Motion", Recipes),
     page!("window", "Window and Dock", Recipes),
     page!("desktop", "Desktop integration", System),
+    page!("services", "System services", System),
+    page!("printing", "Printing", System),
 ];
 
 #[cfg(test)]

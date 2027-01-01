@@ -2,10 +2,11 @@ mod effects;
 pub(crate) mod glyphs;
 pub(crate) mod mask;
 
+use crate::ffi::cairo::pdf::{PdfSurface, pdf_available};
 use crate::ffi::cairo::{CairoFailure, Context, Format, Pattern, Surface};
 use choscorui_core::{
     Color, DisplayCommand, DisplayList, FillRule, Image, LineCap, LineJoin, Paint, Path,
-    PathElement, Point, Rect, Size, StrokeStyle, Transform,
+    PathElement, Point, PrintJob, Rect, Size, StrokeStyle, Support, Transform,
 };
 use std::fmt;
 
@@ -143,8 +144,16 @@ fn paint_surface(
     context.set_clear(false);
     context.scale(scale, scale);
     context.translate(origin.x, origin.y);
+    paint_commands(&context, surface, list)
+}
+
+fn paint_commands(
+    context: &Context<'_>,
+    surface: &Surface<'_>,
+    list: &DisplayList,
+) -> Result<(), CairoError> {
     let mut painter = Painter {
-        context: &context,
+        context,
         surface,
         stack: Vec::new(),
         text_failed: false,
@@ -160,6 +169,28 @@ fn paint_surface(
     } else {
         Ok(())
     }
+}
+
+pub fn pdf_support() -> Support {
+    if pdf_available() {
+        Support::Supported
+    } else {
+        Support::Unsupported
+    }
+}
+
+pub fn render_pdf(job: &PrintJob) -> Result<Vec<u8>, CairoError> {
+    let document = PdfSurface::new(job.size.width, job.size.height, &job.title)?;
+    {
+        let context = Context::new(document.surface())?;
+        for page in &job.pages {
+            context.save();
+            paint_commands(&context, document.surface(), page)?;
+            context.restore();
+            context.show_page();
+        }
+    }
+    Ok(document.finish()?)
 }
 
 enum Pushed {

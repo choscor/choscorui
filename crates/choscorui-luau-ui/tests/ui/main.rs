@@ -1,5 +1,6 @@
 mod controls;
 mod desktop;
+mod drawing;
 mod errors;
 mod harness;
 mod input;
@@ -7,6 +8,8 @@ mod lifetime;
 mod lists;
 mod reading;
 mod repositories;
+mod screens;
+mod services;
 mod state;
 mod themes;
 mod todos;

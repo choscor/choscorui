@@ -1,4 +1,4 @@
-use crate::ffi::ctypes::{CInt, CUlong, c_void};
+use crate::ffi::ctypes::{CChar, CInt, CUint, CUlong, c_void};
 use crate::ffi::freetype::FtFaceRec;
 use crate::ffi::macros::{ffi_enum, ffi_struct, libraries, opaque_types};
 
@@ -34,6 +34,7 @@ ffi_struct! {
 ffi_enum! {
     pub(crate) enum CairoStatus: u32 = "cairo_status_t" {
         CAIRO_STATUS_SUCCESS = 0,
+        CAIRO_STATUS_WRITE_ERROR = 11,
     }
 
     pub(crate) enum CairoFormat: i32 = "cairo_format_t" {
@@ -84,18 +85,24 @@ ffi_enum! {
         CAIRO_HINT_STYLE_FULL = 4,
     }
 
+    pub(crate) enum CairoPdfMetadata: u32 = "cairo_pdf_metadata_t" {
+        CAIRO_PDF_METADATA_TITLE = 0,
+    }
+
     pub(crate) enum CairoHintMetrics: u32 = "cairo_hint_metrics_t" {
         CAIRO_HINT_METRICS_OFF = 1,
     }
 }
 
+pub(crate) type CairoWriteFunc =
+    Option<unsafe extern "C" fn(*mut c_void, *const u8, CUint) -> CairoStatus>;
 pub(crate) type CairoDestroyFunc = Option<unsafe extern "C" fn(*mut c_void)>;
 
 libraries! {
     pub(crate) struct Cairo {
         library: "libcairo",
         sonames: ["libcairo.so.2"],
-        headers: ["cairo.h", "cairo-ft.h"],
+        headers: ["cairo.h", "cairo-ft.h", "cairo-pdf.h"],
         pkg_config: "cairo-ft",
         package: "libcairo2-dev",
         functions {
@@ -114,6 +121,8 @@ libraries! {
             fn cairo_surface_flush(surface: *mut CairoSurfaceRaw);
             fn cairo_surface_mark_dirty(surface: *mut CairoSurfaceRaw);
             fn cairo_surface_destroy(surface: *mut CairoSurfaceRaw);
+            fn cairo_surface_finish(surface: *mut CairoSurfaceRaw);
+            fn cairo_show_page(cr: *mut CairoRaw);
             fn cairo_create(target: *mut CairoSurfaceRaw) -> *mut CairoRaw;
             fn cairo_destroy(cr: *mut CairoRaw);
             fn cairo_status(cr: *mut CairoRaw) -> CairoStatus;
@@ -188,6 +197,19 @@ libraries! {
             ) -> CairoStatus;
             fn cairo_font_face_destroy(face: *mut CairoFontFaceRaw);
         }
+        optional {
+            fn cairo_pdf_surface_create_for_stream(
+                write: CairoWriteFunc,
+                closure: *mut c_void,
+                width: f64,
+                height: f64,
+            ) -> *mut CairoSurfaceRaw;
+            fn cairo_pdf_surface_set_metadata(
+                surface: *mut CairoSurfaceRaw,
+                metadata: CairoPdfMetadata,
+                text: *const CChar,
+            );
+        }
     }
 }
 
@@ -205,6 +227,7 @@ pub(crate) fn constants() -> Vec<crate::ffi::checks::ConstItem> {
         CairoAntialias::constants(),
         CairoHintStyle::constants(),
         CairoHintMetrics::constants(),
+        CairoPdfMetadata::constants(),
     ]
     .into_iter()
     .flatten()

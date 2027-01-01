@@ -12,6 +12,7 @@ mod ctypes;
 pub(crate) mod dbus;
 pub(crate) mod dl;
 pub(crate) mod egl;
+pub(crate) mod enchant;
 pub(crate) mod fontconfig;
 pub(crate) mod freetype;
 pub(crate) mod gles;
@@ -51,6 +52,7 @@ pub(crate) fn declarations() -> (
         fontconfig::Fontconfig::check_items(),
         cairo::sys::Cairo::check_items(),
         canberra::Canberra::check_items(),
+        enchant::Enchant::check_items(),
         db::DBusLib::check_items(),
         egl::Egl::check_items(),
         egl::EglExtensions::check_items(),
@@ -65,6 +67,7 @@ pub(crate) fn declarations() -> (
         libc::PollFd::layout(),
         libc::Timespec::layout(),
         libc::Itimerspec::layout(),
+        libc::Tm::layout(),
         process::Timeval::layout(),
         process::Rusage::layout(),
         wl::WlMessage::layout(),

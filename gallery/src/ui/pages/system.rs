@@ -31,6 +31,16 @@ pub fn capability_rows(capabilities: &BackendCapabilities) -> Vec<(&'static str,
         ("desktop.gpu_painting", capabilities.gpu_painting),
         ("desktop.app_icon", capabilities.app_icon),
         ("desktop.window_styles", capabilities.window_styles),
+        ("desktop.spelling", capabilities.spelling),
+        ("desktop.printing", capabilities.printing),
+        ("desktop.native_views", capabilities.native_views),
+        ("desktop.media", capabilities.media),
+        ("desktop.alerts", capabilities.alerts),
+        ("desktop.trash", capabilities.trash),
+        ("desktop.sharing", capabilities.sharing),
+        ("desktop.recent_files", capabilities.recent_files),
+        ("desktop.power", capabilities.power),
+        ("desktop.authentication", capabilities.authentication),
     ]
 }
 

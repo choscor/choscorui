@@ -136,6 +136,7 @@ pub enum DragFormat {
     Files,
     Image,
     Url,
+    Html,
     Custom(String),
 }
 
@@ -145,6 +146,7 @@ pub enum DragItem {
     Files(Vec<std::path::PathBuf>),
     Image(Vec<u8>),
     Url(String),
+    Html(String),
     Custom { format: String, bytes: Vec<u8> },
 }
 
@@ -155,6 +157,7 @@ impl DragItem {
             Self::Files(_) => DragFormat::Files,
             Self::Image(_) => DragFormat::Image,
             Self::Url(_) => DragFormat::Url,
+            Self::Html(_) => DragFormat::Html,
             Self::Custom { format, .. } => DragFormat::Custom(format.clone()),
         }
     }

@@ -35,6 +35,7 @@ smoke() {
     $session cargo test -p choscorui-linux --test atspi_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui-linux --test gallery_atspi_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui --test app_smoke --locked
+    $session cargo test -p choscorui --lib --locked documents:: -- --test-threads=1
     $session cargo test -p choscorui --test chrome_smoke --locked
     $session env CHOSCORUI_DECORATIONS=client cargo test -p choscorui --test chrome_smoke --locked
     $session cargo test -p choscorui --test dialog_smoke --locked -- --test-threads=1

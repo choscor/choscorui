@@ -2,7 +2,7 @@ use crate::{Point, Rect, Size};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &str = "choscorui-settings";
@@ -271,22 +271,7 @@ impl Settings {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), SettingsError> {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
-        }
-        let mut temp = path.as_os_str().to_owned();
-        temp.push(".tmp");
-        let temp = PathBuf::from(temp);
-        let write = || -> io::Result<()> {
-            let mut file = fs::File::create(&temp)?;
-            file.write_all(self.to_text().as_bytes())?;
-            file.sync_all()?;
-            fs::rename(&temp, path)
-        };
-        write().map_err(|error| {
-            let _ = fs::remove_file(&temp);
-            io_error(path, error)
-        })
+        crate::replace_file(path, self.to_text().as_bytes()).map_err(|error| io_error(path, error))
     }
 
     pub fn path(&self) -> Option<&Path> {

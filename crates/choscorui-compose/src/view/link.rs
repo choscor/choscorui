@@ -3,7 +3,9 @@ use super::text::TextContent;
 use super::widgets::Button;
 use super::{Cx, View, ViewExt};
 use choscorui_controls::ButtonVariant;
-use choscorui_core::SemanticRole;
+use choscorui_core::{DragItem, Rect, SemanticRole};
+use std::cell::Cell;
+use std::rc::Rc;
 
 pub struct Link {
     label: Live<TextContent>,
@@ -16,6 +18,38 @@ impl Link {
             label: label.into_live(),
             url: url.into_live(),
         }
+    }
+}
+
+pub struct ShareButton {
+    label: Live<TextContent>,
+    items: Rc<dyn Fn() -> Vec<DragItem>>,
+}
+
+impl ShareButton {
+    pub fn new<L>(
+        label: impl IntoLive<TextContent, L>,
+        items: impl Fn() -> Vec<DragItem> + 'static,
+    ) -> Self {
+        Self {
+            label: label.into_live(),
+            items: Rc::new(items),
+        }
+    }
+}
+
+impl View for ShareButton {
+    fn mount(self, cx: &mut Cx) {
+        let (services, log) = (cx.env().services().clone(), cx.env().log().clone());
+        let place = Rc::new(Cell::new(Rect::default()));
+        let (from, items) = (place.clone(), self.items);
+        Button::new(self.label, move || {
+            if let Err(error) = services.share(&items(), from.get()) {
+                log.warn("choscorui.share", &format!("sharing failed: {error}"));
+            }
+        })
+        .on_frame(move |frame| place.set(frame))
+        .mount(cx);
     }
 }
 

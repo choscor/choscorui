@@ -252,6 +252,11 @@ c_functions! {
             string: &CFString,
             attributes: &CFDictionary,
         ) -> Option<CfRetained<CFAttributedString>>;
+        safe fn CFNumberGetTypeID() -> usize;
+        safe fn CFBooleanGetTypeID() -> usize;
+        safe fn CFStringGetTypeID() -> usize;
+        unsafe fn CFNumberGetValue(number: NonNull<c_void>, kind: isize, value: &mut f64) -> u8;
+        unsafe fn CFBooleanGetValue(value: NonNull<c_void>) -> u8;
         unsafe fn CFNumberCreate(
             allocator: *const c_void,
             kind: isize,
@@ -337,6 +342,36 @@ impl CFDictionary {
         // value alive while it lives.
         unsafe { CFDictionaryGetValue(self, NonNull::from(key).cast()) }
     }
+
+    pub(crate) fn text(&self, key: &str) -> Option<String> {
+        let value = self.get(&*cf_string(key)?)?;
+        if value.type_id() != CFStringGetTypeID() {
+            return None;
+        }
+        // SAFETY: the type identifier says that the value is a string.
+        unsafe { NonNull::from(value).cast::<CFString>().as_ref() }.to_rust()
+    }
+
+    pub(crate) fn number(&self, key: &str) -> Option<f64> {
+        let value = self.get(&*cf_string(key)?)?;
+        if value.type_id() != CFNumberGetTypeID() {
+            return None;
+        }
+        let mut number = 0.0;
+        // SAFETY: the type identifier says that the value is a number, and
+        // the Float64 kind writes one f64.
+        let _ =
+            unsafe { CFNumberGetValue(NonNull::from(value).cast(), NUMBER_FLOAT64, &mut number) };
+        Some(number)
+    }
+
+    pub(crate) fn flag(&self, key: &str) -> bool {
+        cf_string(key)
+            .and_then(|key| self.get(&key))
+            .filter(|value| value.type_id() == CFBooleanGetTypeID())
+            // SAFETY: the type identifier says that the value is a boolean.
+            .is_some_and(|value| unsafe { CFBooleanGetValue(NonNull::from(value).cast()) } != 0)
+    }
 }
 
 pub(crate) fn cf_array<T: CfType>(values: &[&T]) -> Option<CfRetained<CFArray<T>>> {
@@ -411,6 +446,24 @@ mod tests {
     fn data_round_trips() {
         assert_eq!(cf_data(&[1, 2, 3]).unwrap().to_vec(), [1, 2, 3]);
         assert!(cf_mutable_data().unwrap().to_vec().is_empty());
+    }
+
+    #[test]
+    fn a_dictionary_gives_only_values_of_the_asked_type() {
+        let keys = ["name", "level", "on"].map(|key| cf_string(key).unwrap());
+        let name = cf_string("Pin").unwrap();
+        let level = cf_number(80.0).unwrap();
+        let dictionary = cf_dictionary(
+            &[&keys[0], &keys[1], &keys[2]],
+            &[&name, &level, kCFBooleanTrue],
+        )
+        .unwrap();
+        assert_eq!(dictionary.text("name").as_deref(), Some("Pin"));
+        assert_eq!(dictionary.number("level"), Some(80.0));
+        assert!(dictionary.flag("on"));
+        assert_eq!(dictionary.text("level"), None);
+        assert_eq!(dictionary.number("on"), None);
+        assert!(!dictionary.flag("name") && !dictionary.flag("absent"));
     }
 
     #[test]

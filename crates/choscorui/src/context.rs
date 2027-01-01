@@ -1,5 +1,6 @@
 use crate::backend::{NativeWindow, Platform};
 use crate::diagnostics::{SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds};
+use crate::documents::DocumentApp;
 use crate::menus::Commands;
 use crate::scene::{Openings, Parent};
 use crate::{AppError, CloseReply, Scene, WindowId};
@@ -36,6 +37,7 @@ pub(crate) struct Hooks {
     pub(crate) on_desktop_event: Option<DesktopHook>,
     pub(crate) on_error: ErrorHandler,
     pub(crate) reopen: Option<Scene>,
+    pub(crate) documents: Option<Rc<dyn DocumentApp>>,
 }
 
 pub(crate) type Recipes = Vec<(ControlKind, Rc<dyn Recipe>)>;
@@ -78,6 +80,8 @@ pub(crate) struct AppWindow {
 impl AppWindow {
     fn finish_frame(&mut self, log: &Log, now: Duration, watch: &Stopwatch) {
         self.frames += 1;
+        self.host
+            .record_frame(watch.parts().iter().map(|(_, part)| *part).sum());
         if log.enabled(LogLevel::Trace) {
             let mut record = LogRecord::new(LogLevel::Trace, "choscorui.frame", "frame drawn")
                 .field("window", self.id.0)
@@ -115,6 +119,7 @@ pub struct AppContext {
     pub(crate) active: Option<WindowId>,
     pub(crate) openings: Openings,
     pub(crate) stay_open: bool,
+    pub(crate) developer_tools: bool,
     pub(crate) commands: Option<Commands>,
     pub(crate) hooks: Hooks,
     pub(crate) quit: bool,
@@ -174,6 +179,7 @@ impl AppContext {
             active: None,
             openings,
             stay_open: false,
+            developer_tools: false,
             commands: None,
             hooks,
             recipes: Recipes::new(),
@@ -292,6 +298,9 @@ impl AppContext {
         if let Some(tick) = self.hooks.on_tick.clone() {
             tick(self);
         }
+        if let Some(documents) = self.hooks.documents.clone() {
+            documents.tick(self);
+        }
         self.run_actions();
         self.track_windows();
         watch.lap_without("tick", self.services().dialog_time());
@@ -332,6 +341,9 @@ impl AppContext {
     fn answer_desktop(&mut self) {
         let events = self.events.take();
         for event in &events {
+            if let Some(documents) = &self.hooks.documents {
+                documents.desktop(event);
+            }
             if let Some(handler) = self.hooks.on_desktop_event.clone() {
                 handler(self, event);
             }
@@ -403,6 +415,7 @@ impl AppContext {
             let list = entry.native.paint(&mut entry.host);
             watch.lap("paint");
             entry.native.present(list);
+            entry.native.set_native_views(&entry.host.native_frames());
             entry.native.set_cursor(entry.host.cursor());
             watch.lap("present");
             let (snapshot, changes) = entry.host.semantics();

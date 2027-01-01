@@ -1,3 +1,5 @@
+mod files;
+pub use files::replace_file;
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
 mod pose;
@@ -23,6 +25,10 @@ pub use display::{
     TextRun, damage,
 };
 mod icons;
+mod media;
+pub use media::{MediaPlayer, MediaSource, MediaStatus, NativeContent, NativeFrame};
+mod printing;
+pub use printing::{PageRules, PageSetup, PrintJob};
 mod oklch;
 mod svg;
 pub use icons::Icon;
@@ -67,6 +73,10 @@ mod system_notification;
 pub use system_notification::{NotificationAction, NotificationSound, SystemNotification};
 mod menu_role;
 pub use menu_role::MenuRole;
+mod folders;
+pub use folders::{AppFolder, UserFolder, app_folder, user_folder};
+mod system;
+pub use system::{AlertKind, AlertRequest, AppInfo, Awake, KeepAwake, PowerState};
 mod services;
 pub use services::{
     Attention, DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest,
@@ -156,6 +166,7 @@ pub use animation::{
     AnimationStart, AnimationUpdate, AnimationValues, CubicBezier, Easing,
 };
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -361,6 +372,7 @@ struct Node {
     focusable: bool,
     tab_stop: bool,
     visible: bool,
+    concealed: bool,
     hit_testable: bool,
     clips: bool,
     revision: u64,
@@ -374,6 +386,7 @@ pub struct Tree {
     focus: Option<NodeId>,
     modality: InputModality,
     pointer_capture: Option<NodeId>,
+    orders: HashMap<NodeId, i32>,
     poses: HashMap<NodeId, Pose>,
 }
 
@@ -397,6 +410,7 @@ impl Tree {
                 focusable: false,
                 tab_stop: true,
                 visible: true,
+                concealed: false,
                 hit_testable: true,
                 clips: false,
                 revision: 0,
@@ -410,6 +424,7 @@ impl Tree {
             focus: None,
             modality: InputModality::Keyboard,
             pointer_capture: None,
+            orders: HashMap::new(),
             poses: HashMap::new(),
         }
     }
@@ -435,6 +450,28 @@ impl Tree {
             current = self.parent(node);
         }
         false
+    }
+
+    pub fn set_order(&mut self, id: NodeId, order: i32) -> Result<(), TreeError> {
+        if !self.contains(id) {
+            return Err(TreeError::MissingNode);
+        }
+        if order == 0 {
+            self.orders.remove(&id);
+        } else {
+            self.orders.insert(id, order);
+        }
+        Ok(())
+    }
+
+    pub fn ordered<'a>(&self, children: &'a [NodeId]) -> Cow<'a, [NodeId]> {
+        let order = |id: &NodeId| self.orders.get(id).copied().unwrap_or_default();
+        if self.orders.is_empty() || children.iter().all(|child| order(child) == 0) {
+            return Cow::Borrowed(children);
+        }
+        let mut sorted = children.to_vec();
+        sorted.sort_by_key(order);
+        Cow::Owned(sorted)
     }
 
     pub fn children(&self, id: NodeId) -> Option<&[NodeId]> {
@@ -512,6 +549,7 @@ impl Tree {
                 focusable: false,
                 tab_stop: true,
                 visible: true,
+                concealed: false,
                 hit_testable: true,
                 clips: false,
                 revision: 0,
@@ -544,6 +582,7 @@ impl Tree {
         while let Some(current) = pending.pop() {
             if let Some(node) = self.nodes.remove(&current) {
                 self.poses.remove(&current);
+                self.orders.remove(&current);
                 if self.focus == Some(current) {
                     self.focus = None;
                 }
@@ -668,16 +707,33 @@ impl Tree {
     }
 
     pub fn visible(&self, id: NodeId) -> Option<bool> {
-        self.nodes.get(&id)?;
-        let mut current = Some(id);
-        while let Some(current_id) = current {
-            let node = &self.nodes[&current_id];
-            if !node.visible {
+        self.along_parents(id, |node| node.visible && !node.concealed)
+    }
+
+    pub(crate) fn laid_out(&self, id: NodeId) -> Option<bool> {
+        self.along_parents(id, |node| node.visible)
+    }
+
+    fn along_parents(&self, id: NodeId, holds: impl Fn(&Node) -> bool) -> Option<bool> {
+        let mut node = self.nodes.get(&id)?;
+        loop {
+            if !holds(node) {
                 return Some(false);
             }
-            current = node.parent;
+            match node.parent {
+                Some(parent) => node = &self.nodes[&parent],
+                None => return Some(true),
+            }
         }
-        Some(true)
+    }
+
+    pub fn set_concealed(&mut self, id: NodeId, concealed: bool) -> Result<(), TreeError> {
+        let node = self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?;
+        if node.concealed != concealed {
+            node.concealed = concealed;
+            self.visibility_changed(id, !concealed);
+        }
+        Ok(())
     }
 
     pub fn set_visible(&mut self, id: NodeId, visible: bool) -> Result<(), TreeError> {
@@ -689,6 +745,11 @@ impl Tree {
         if let Some(parent) = node.parent {
             self.revise(parent);
         }
+        self.visibility_changed(id, visible);
+        Ok(())
+    }
+
+    fn visibility_changed(&mut self, id: NodeId, visible: bool) {
         if !visible {
             if self
                 .focus
@@ -704,7 +765,6 @@ impl Tree {
             }
         }
         self.mark_ancestors(id, Dirty(Dirty::PAINT.0 | Dirty::SEMANTICS.0));
-        Ok(())
     }
 
     pub fn set_hit_testable(&mut self, id: NodeId, hit_testable: bool) -> Result<(), TreeError> {
@@ -758,7 +818,7 @@ impl Tree {
         let mut pending = vec![scope];
         while let Some(id) = pending.pop() {
             let node = self.nodes.get(&id).expect("attached child must exist");
-            if !node.visible {
+            if !node.visible || node.concealed {
                 continue;
             }
             if node.focusable && (node.tab_stop || self.focus == Some(id)) {
@@ -927,7 +987,7 @@ impl Tree {
 
     fn hit_node(&self, id: NodeId, point: Point, reached: bool) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
-        if !node.visible || !node.hit_testable {
+        if !node.visible || node.concealed || !node.hit_testable {
             return None;
         }
         let point = self.unposed(id, point)?;
@@ -935,7 +995,7 @@ impl Tree {
         if !inside && (node.clips || self.poses.is_empty()) {
             return None;
         }
-        node.children
+        self.ordered(&node.children)
             .iter()
             .rev()
             .find_map(|child| self.hit_node(*child, point, inside))

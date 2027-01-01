@@ -121,6 +121,13 @@ impl Display {
         }
     }
 
+    fn selection_changes(&self) -> u64 {
+        match self {
+            Self::Wayland(client) => client.selection_changes(),
+            Self::X11(client) => client.selection_changes(),
+        }
+    }
+
     fn selection_formats(&self) -> Vec<choscorui_core::DragFormat> {
         match self {
             Self::Wayland(client) => match client.selection() {

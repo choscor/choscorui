@@ -113,11 +113,72 @@ local function Canvas(): ui.View
 	})
 end
 
+local function Notes(): ui.View
+	local initial: { string } = {}
+	local path = ui.state(initial)
+	local playing, at = ui.state(false), ui.state(0)
+	return ui.NavigationStack(path, {
+		title = "Notes",
+		content = function()
+			return ui.Grid({
+				columns = { 80, "fill", { min = 40 } },
+				spacing = 4,
+				ui.Shape("circle", { gradient = { colors = { "#ff0000", "mark" }, center = "top" } }):span(2),
+				ui.Shape("rounded", { stroke = "mark", width = 2, dash = { 4, 2 } }):clip("capsule"),
+				ui.Svg({ text = "<svg/>" }, "Logo", { tint = "mark" }):zIndex(1),
+				ui.Video("film.mp4", "Film", { playing = playing, position = at, controls = false }),
+				ui.Audio("song.mp3", { repeats = true, onEnd = function() end }),
+				ui.Link("Help", "https://example.com"),
+				ui.ShareButton("Share", { text = "hi", url = "https://example.com" }),
+				ui.SizeReader(function(size)
+					return ui.Text(function()
+						return size.value.width
+					end)
+				end),
+				ui.FirstThatFits({ axis = "horizontal", ui.Text("long text"), ui.Text("text") }),
+				ui.Text("edit"):offset({ x = 4 })
+					:gradient({ colors = { "mark", "danger" }, stops = { 0.2, 1 } })
+					:onCopy(function()
+						return nil
+					end)
+					:onPaste(print)
+					:onSize(function(size)
+						print(size.width + size.height)
+					end),
+				ui.Button("Print", function()
+					local awake = desktop.keepAwake("printing", "display")
+					local printed: boolean = desktop.print({
+						content = function()
+							return ui.Text("page"):keepTogether()
+						end,
+						footer = function(page, pages)
+							return ui.Text(`{page}/{pages}`)
+						end,
+					})
+					awake()
+					local answer: number = desktop.alert({ message = `{printed}`, buttons = { "Yes", "No" } })
+					local pasted = desktop.pasteContent()
+					print(answer, desktop.power().charge, pasted.html, pasted.image)
+				end),
+			})
+		end,
+	}, function(route)
+		return {
+			title = route,
+			content = function()
+				return ui.Text(string.upper(route))
+			end,
+		}
+	end)
+end
+
 return ui.App({
 	title = "Todos",
+	developerTools = true,
+	onSleep = function() end,
 	theme = theme,
 	window = { titleBar = "overlay", backdrop = "sidebar" },
 	body = function()
-		return ui.VStack({ Todos(), Canvas() })
+		return ui.VStack({ Todos(), Canvas(), Notes() })
 	end,
 })

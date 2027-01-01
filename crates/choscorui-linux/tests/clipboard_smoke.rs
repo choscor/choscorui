@@ -107,8 +107,12 @@ fn a_second_process_reads_large_text() {
     let _window = focused_window(&application);
     let clipboard = application.clipboard();
     let text = large_text();
+    clipboard.write_text("before").unwrap();
+    let before = clipboard.changes();
+    assert_eq!(clipboard.changes(), before);
     clipboard.write_text(&text).unwrap();
     let lines = run_child(&application, "child_reads_large_text");
+    assert!(clipboard.changes() > before);
     assert_eq!(
         lines,
         vec![format!("{} {}", text.len(), text == large_text())]

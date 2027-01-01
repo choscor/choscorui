@@ -42,13 +42,27 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
 | `setBadge(text)`, `setProgress(fraction)` | Change the app icon |
 | `quit()` | Quit without a question |
+| `copyContent(content)`, `pasteContent()` | Write and read `text`, `html`, `url`, and `files` on the clipboard |
+| `clipboardChanges()` | A number that changes when the clipboard changes |
+| `trash(path)` | Move a file that the app can change to the trash |
+| `addRecentFile(path)`, `recentFiles()`, `clearRecentFiles()` | Keep the list of recent files |
+| `alert(options)` | Show a system alert. The result is the number of the button. |
+| `authenticate(reason)` | Ask the user for a fingerprint or a password. The result is `true` or `false`. |
+| `print(paper)`, `pdf(paper)` | Print the `content` view on pages, or get the data of a PDF |
+| `power()`, `idleTime()` | The battery, and the seconds since the last input |
+| `keepAwake(reason, what)` | Keep the `system` or the `display` awake. Call the result to stop. |
+| `about()` | The name and the version of the app |
+
+A printed page uses the colors that the theme had when the window opened.
 
 After the user chooses a file or a folder, the app can read and change it until the app quits.
 
-`ui.App` has two options for the system:
+`ui.App` has these options for the system:
 
 - `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The app stays open if it returns `false`.
 - `onNotification` gets the `id`, the `action`, and the `reply` when the user answers a notification. The action of a click on the notification is `open`.
+- `onSleep` and `onWake` run when the computer sleeps and wakes.
+- `developerTools = true` lets Command-Option-I open the view inspector and the frame times.
 
 ## State
 
@@ -88,6 +102,39 @@ These options of `ui.List` let people select and change rows. An id identifies e
 The `position` option of `ui.ScrollView` is a state with the offset in points. Write to it to scroll, and use `math.huge` for the end. Write an id to the `target` state to show the view that has the same `:scrollId(id)`.
 
 The `onScroll`, `onNearEnd`, `snap`, `followEnd`, `indicators`, and `bounces` options change how the view scrolls.
+
+## Layout and screens
+
+`ui.Grid` puts views in columns. A column is a width, `"fill"`, `"fit"`, or `{ min = 100, max = 300 }`. A number of columns makes columns of equal width. `:span(columns, rows)` makes one cell larger.
+
+`ui.SizeReader` gives its content a state with the `width` and the `height`. `ui.FirstThatFits` shows the first child that has sufficient space.
+
+`ui.NavigationStack(path, root, screen)` shows one screen above the other. The `path` state has the list of routes, and each route is text or a number. Add a route to open a screen. The `screen` function gets a route and returns a table with a `title`, a `content` function, and an optional `actions` function.
+
+## Drawing and media
+
+| View | Result |
+|---|---|
+| `ui.Shape(name, options)` | A `rectangle`, `rounded`, `capsule`, `ellipse`, or `circle` with a `fill`, `gradient`, or `stroke` |
+| `ui.Svg(source, label, options)` | A vector image from a file or from `{ text = ... }` |
+| `ui.Video(source, label, options)` | A film with the controls of the system |
+| `ui.Audio(source, options)` | Sound without a view |
+| `ui.Link(label, url)` | A link that opens in the browser |
+| `ui.ShareButton(label, content)` | The share menu of the system |
+
+A gradient has two or more `colors`, and optional `stops` from 0 to 1. It goes `from` one place `to` another place, or starts at a `center`. Use it in a shape or with `:gradient(gradient)`.
+
+The `playing` and `position` options of a film are states. Write to them to control the film. They also follow the film. An address on the internet needs `--allow-host`.
+
+| Modifier | Result |
+|---|---|
+| `:clip(shape)`, `:blur(radius)` | Cut the view to a shape, and blur what is behind it |
+| `:zIndex(order)` | Put the view above or below the views at its side |
+| `:onAppear`, `:onDisappear`, `:onSize` | Run a function when the view arrives, leaves, or changes its size |
+| `:onCopy`, `:onCut`, `:onPaste` | Answer the edit commands when the keyboard focus is in the view |
+| `:allowsInput(on)` | Let the pointer pass through the view |
+| `:combined()` | Read the view as one element in a screen reader |
+| `:keepTogether()` | Do not divide the view between two printed pages |
 
 ## Input and motion
 
