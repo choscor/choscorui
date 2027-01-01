@@ -2,12 +2,16 @@
 
 ## Checks
 
-- Rust change: run the CI `check` job commands from
+- Rust change: run the fast checks from
   [CONTRIBUTING.md](CONTRIBUTING.md#before-submitting-a-maintainer-change).
-  Backend or UI change: also run the CI `native` job commands.
-- Linux backend, facade, or controls change: also run the `linux-check` and
-  `linux-native` jobs (`scripts/linux/run-in-container.sh check|native`,
-  see [CONTRIBUTING.md](CONTRIBUTING.md#linux-checks)).
+  Backend or UI change: also run the native checks from the same section.
+- Linux backend, facade, or controls change: also run
+  `scripts/linux/run-in-container.sh check|native`,
+  see [CONTRIBUTING.md](CONTRIBUTING.md#linux-checks).
+- Merge only when `ci passed` is green. After the merge, watch the full run on
+  `main`, which adds Intel and the native Linux checks, and fix a failure
+  before other work.
+- New CI job: follow [the rules](CONTRIBUTING.md#checks-in-ci).
 - Markdown change: run `scripts/check-docs.sh`.
 - New or renamed file, or any comment question: run
   `cargo run -p choscorui-tidy --locked`.
