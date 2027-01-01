@@ -27,6 +27,10 @@ fn desktop(service: Service) -> impl Fn(DesktopError) -> ServiceError {
             service,
             condition: Condition::AppBundle,
         },
+        DesktopError::Starting => ServiceError::Unavailable {
+            service,
+            condition: Condition::Starting,
+        },
         DesktopError::PermissionDenied => ServiceError::PermissionDenied,
         DesktopError::InvalidText => ServiceError::InvalidText,
         DesktopError::NoHandler => ServiceError::NoHandler,

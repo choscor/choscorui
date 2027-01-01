@@ -43,6 +43,7 @@ pub enum DesktopError {
     RequiresAppBundle,
     PermissionDenied,
     InvalidText,
+    Starting,
     AppKitUnavailable,
 }
 
@@ -56,6 +57,7 @@ impl std::fmt::Display for DesktopError {
             ),
             Self::PermissionDenied => f.write_str("the user has not granted permission"),
             Self::InvalidText => f.write_str("text contains an interior NUL character"),
+            Self::Starting => f.write_str("the service is not ready yet"),
             Self::AppKitUnavailable => f.write_str("AppKit is unavailable"),
         }
     }
