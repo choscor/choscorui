@@ -286,6 +286,21 @@ impl TextField {
         self.input_text(&display).paint_text(cx, rect, state);
     }
 
+    fn shown_caret(&self) -> usize {
+        let Some(composition) = &self.composition else {
+            return self.caret();
+        };
+        let text = &composition.text;
+        let inside =
+            |byte: &usize| text[..*byte].encode_utf16().count() <= composition.selected_utf16.end;
+        let before = choscorui_core::grapheme_boundaries(text)
+            .into_iter()
+            .skip(1)
+            .take_while(inside)
+            .count();
+        composition.replacement.start + before
+    }
+
     fn input_text<'a>(&'a self, display: &'a str) -> InputText<'a> {
         let marked = self.composition.as_ref().map(|composition| {
             let start = composition.replacement.start;
@@ -294,7 +309,7 @@ impl TextField {
         InputText {
             text: display,
             placeholder: &self.placeholder,
-            caret: Some(self.caret()),
+            caret: Some(self.shown_caret()),
             selection: self.selection(),
             marked,
         }
@@ -879,7 +894,7 @@ impl TextField {
             .iter()
             .map(|end| cx.measure(&display[..*end], &style))
             .collect();
-        let caret_x = offsets.get(self.caret()).copied().unwrap_or(0.0);
+        let caret_x = offsets.get(self.shown_caret()).copied().unwrap_or(0.0);
         let scroll = if state.focused() {
             (caret_x - rect.size.width + 1.0).max(0.0)
         } else {
@@ -932,20 +947,12 @@ impl TextField {
         if !self.enabled {
             return None;
         }
-        let caret = match &self.composition {
-            Some(composition) => {
-                composition.replacement.start
-                    + choscorui_core::grapheme_boundaries(&composition.text).len()
-                    - 1
-            }
-            None => self.caret(),
-        };
         Some(TextInputInfo {
             selected_utf16: self
                 .semantics_for(false, Localizer::builtin())
                 .selection_utf16,
             marked_utf16: self.marked_range_utf16(),
-            caret: self.pointer.stops.borrow().caret_rect(caret),
+            caret: (self.pointer.stops.borrow()).caret_rect(self.shown_caret()),
         })
     }
 }

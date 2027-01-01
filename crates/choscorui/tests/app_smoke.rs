@@ -19,7 +19,9 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod smoke {
     use choscorui::compose::view::StorageError;
-    use choscorui::core::{Point, Rect, SemanticAction, Service, Size, WindowGeometry};
+    use choscorui::core::{
+        LogBuffer, LogSink, Point, Rect, SemanticAction, Service, Size, WindowGeometry,
+    };
     use choscorui::platform::{MenuShortcutModifiers, NativeAccess};
     use choscorui::prelude::*;
     use std::cell::RefCell;
@@ -204,7 +206,12 @@ mod smoke {
         std::fs::write(settings, "not a settings file\n").unwrap();
         let errors: Rc<RefCell<Vec<Reported>>> = Rc::default();
         let seen = errors.clone();
+        let logged = LogBuffer::new(256);
         let mut running = App::new()
+            .log(Log::new([(
+                LogLevel::Info,
+                Box::new(logged.clone()) as Box<dyn LogSink>,
+            )]))
             .settings_path(settings)
             .on_error(move |window, error| seen.borrow_mut().push((window, error.clone())))
             .window(WindowOptions::new("services", 320.0, 240.0), || {
@@ -251,6 +258,14 @@ mod smoke {
             running.close(id);
         }
         assert!(!running.pump());
+        drop(running);
+        let records = logged.records();
+        let messages: Vec<_> = records.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(messages.first(), Some(&"app started"));
+        assert_eq!(messages.last(), Some(&"app stopped"));
+        assert!(messages.contains(&"window opened"), "{messages:?}");
+        assert!(messages.contains(&"window closed"), "{messages:?}");
+        assert!(records.iter().any(|r| r.target == "choscorui.view"));
     }
 
     pub fn restore(settings: &Path) {

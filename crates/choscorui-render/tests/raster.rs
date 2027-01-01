@@ -1,5 +1,5 @@
-use choscorui_core::{Color, DisplayList, Point, Rect, Size};
-use choscorui_render::Raster;
+use choscorui_core::{Color, DisplayList, Image, ImageSampling, Point, Rect, Size};
+use choscorui_render::{Raster, compare};
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
@@ -303,5 +303,78 @@ mod vector {
         let count = |r: &Raster| r.pixels().chunks(4).filter(|p| p[3] > 127).count() as f64;
         let ratio = count(&two) / count(&one);
         assert!((ratio - 4.0).abs() < 0.3, "{ratio}");
+    }
+}
+
+#[test]
+fn compare_reports_the_worst_difference_and_the_share_over_tolerance() {
+    let solid = [100, 100, 100, 255].repeat(4);
+    let with = |pixel: usize, channel: usize, value: u8| {
+        let mut pixels = solid.clone();
+        pixels[pixel * 4 + channel] = value;
+        pixels
+    };
+    assert_eq!(compare(&solid, &solid, 0), Some((0, 0.0)));
+    assert_eq!(compare(&solid, &with(1, 0, 110), 10), Some((10, 0.0)));
+    assert_eq!(compare(&solid, &with(1, 0, 111), 10), Some((11, 0.25)));
+    assert_eq!(compare(&with(3, 2, 60), &solid, 10), Some((40, 0.25)));
+    assert_eq!(compare(&solid, &with(0, 3, 200), 10), Some((55, 0.25)));
+    assert_eq!(compare(&solid, &solid[4..], 10), None);
+    assert_eq!(compare(&solid[1..], &solid[1..], 10), None);
+}
+
+#[test]
+fn compare_ignores_the_color_of_pixels_that_are_clear_in_both() {
+    let pixel = |red: u8, alpha: u8| [red, 0, 0, alpha];
+    assert_eq!(compare(&pixel(0, 0), &pixel(255, 7), 7), Some((7, 0.0)));
+    assert_eq!(compare(&pixel(0, 0), &pixel(255, 8), 7), Some((255, 1.0)));
+    assert_eq!(compare(&pixel(255, 8), &pixel(0, 0), 7), Some((255, 1.0)));
+}
+
+#[test]
+fn an_opacity_group_blends_as_one_layer_over_its_background() {
+    let area = rect(0.0, 0.0, 1.0, 1.0);
+    let mut list = DisplayList::new();
+    list.fill_rect(area, Color::WHITE);
+    list.push_opacity(0.5).unwrap();
+    list.fill_rect(area, Color::rgb8(255, 0, 0));
+    list.fill_rect(area, Color::rgb8(0, 0, 255));
+    list.pop_opacity().unwrap();
+    let image = Raster::render(&list, 1, 1, 1.0).unwrap();
+    assert_eq!(image.pixel(0, 0), Some([128, 128, 255, 255]));
+}
+
+#[test]
+fn images_keep_their_alpha_and_place_every_pixel_at_each_scale() {
+    let clear = Color::rgba8(0, 0, 255, 128);
+    let pixels = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 128],
+        [255, 255, 255, 255],
+    ];
+    let image = Image::from_rgba8(2, 2, pixels.concat()).unwrap();
+    for scale in [1_u32, 2, 3] {
+        let mut list = DisplayList::new();
+        list.draw_image(
+            image.clone(),
+            rect(1.0, 2.0, 2.0, 2.0),
+            ImageSampling::Nearest,
+        )
+        .unwrap();
+        let side = 5 * scale;
+        let raster = Raster::render(&list, side, side, f64::from(scale)).unwrap();
+        for y in 0..side {
+            for x in 0..side {
+                let expected = match (x / scale, y / scale) {
+                    (1, 2) => pixels[0],
+                    (2, 2) => pixels[1],
+                    (1, 3) => [clear.red, clear.green, clear.blue, clear.alpha],
+                    (2, 3) => pixels[3],
+                    _ => [0; 4],
+                };
+                assert_eq!(raster.pixel(x, y), Some(expected), "{x},{y} at {scale}");
+            }
+        }
     }
 }

@@ -534,3 +534,20 @@ fn an_open_dialog_is_modal_and_a_tall_body_scrolls_inside_the_window() {
     );
     assert!((before - first_text_y(&mut h) - 60.0).abs() < 0.5);
 }
+
+#[test]
+fn losing_the_pointer_during_a_drawer_drag_keeps_the_drawer_open() {
+    let mut h = bottom_drawer();
+    let position = Point::new(400.0, 600.0 - 150.0);
+    let button = PointerButton::Primary;
+    pointer(&mut h, PointerEvent::Down { position, button });
+    let position = Point::new(400.0, 600.0 - 30.0);
+    pointer(&mut h, PointerEvent::Move { position });
+    h.messages();
+    h.host.cancel_pointer(&mut h.tree);
+    assert_eq!(h.tree.pointer_capture(), None);
+    assert!(h.messages().is_empty());
+    assert!(h.semantics().state.modal, "still open");
+    h.set_time(3.0);
+    assert!(panel_offset(&mut h).abs() < 0.01, "back in place");
+}

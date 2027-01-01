@@ -21,10 +21,27 @@ The gallery shows each public control on its own page. It uses only the `choscor
 - Run `cargo run -p choscorui-gallery -- --list` to print each page id.
 - Run `CHOSCORUI_GALLERY_SETTINGS=/tmp/gallery.txt CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery` to run the scripted checks. The private settings file keeps your own settings.
 
+## Read the log
+
+An application that sets `App::id` writes its own log file. Each line is one JSON object with the time, level, target, message, and run.
+
+| System | File |
+| --- | --- |
+| macOS | `~/Library/Logs/<app id>/app.log` |
+| Linux | `~/.local/state/<app id>/app.log` |
+
+- The log records starts, stops, windows, view errors, panics, slow frames, and slow updates.
+- It does not record typed text, file paths, or URLs that the user opens.
+- Set `CHOSCORUI_LOG` to `trace`, `debug`, `info`, `warn`, or `error` to change the level. The `trace` level records the time of each frame.
+- Call `cx.env().log()` in a view to write your own records.
+- Call `App::log` to use different destinations.
+
 ## Source
 
 - [`crates/choscorui`](crates/choscorui/src/lib.rs) is the facade. Its `prelude` module has the types that most applications use.
 - [`gallery/src/ui/pages`](gallery/src/ui/pages) has an example of each public control.
+
+- [`crates/choscorui-luau`](crates/choscorui-luau/README.md) runs app logic in Luau. It is an optional crate, and no other crate depends on it.
 
 ## Install, release, and security
 
