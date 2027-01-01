@@ -1,6 +1,7 @@
 use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
 use crate::watch::Themes;
+use choscorui::compose::view::WindowActions;
 use choscorui::{Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
@@ -8,6 +9,7 @@ use choscorui_luau::mlua::{
 use choscorui_luau::{Failure, Runtime as LuauRuntime, TaskHandle};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 pub(crate) trait Host {
@@ -40,6 +42,8 @@ pub(crate) struct Script {
     warned: RefCell<HashSet<Site>>,
     settling: Cell<bool>,
     pub themes: Themes,
+    pub root: PathBuf,
+    pub window: RefCell<Option<WindowActions>>,
     reloads: Property<u64>,
     drawn: Cell<u64>,
 }
@@ -80,10 +84,12 @@ impl Drop for Entered<'_> {
 }
 
 impl Script {
-    pub fn new(reactive: Runtime) -> Rc<Self> {
+    pub fn new(reactive: Runtime, root: PathBuf) -> Rc<Self> {
         Rc::new(Self {
             look: Look::new(&reactive),
             themes: Themes::default(),
+            root,
+            window: RefCell::default(),
             reloads: reactive.property(0),
             drawn: Cell::new(0),
             reactive,
@@ -110,7 +116,7 @@ impl Script {
         Entered(&self.phases)
     }
 
-    fn phase(&self) -> Option<Phase> {
+    pub fn phase(&self) -> Option<Phase> {
         self.phases.borrow().last().copied()
     }
 
@@ -152,8 +158,8 @@ impl Script {
         (result, registered)
     }
 
-    pub fn act(&self, action: &Function) {
-        drop(self.start(action, ()));
+    pub fn act(&self, action: &Function, args: impl IntoLuaMulti) {
+        drop(self.start(action, args));
     }
 
     pub fn table(&self) -> mlua::Result<Table> {
@@ -210,7 +216,7 @@ impl Script {
             }
             for leaving in leaving {
                 match leaving {
-                    Leaving::Run(function) => self.act(&function),
+                    Leaving::Run(function) => self.act(&function, ()),
                     Leaving::Cancel(task) => task.cancel(),
                 }
             }
@@ -335,6 +341,7 @@ impl Script {
                 theme.raw_set("__number", script.themes.add(file, &theme))
             })?,
         )?;
+        table.raw_set("window", crate::window::native(self, lua)?)?;
         let script = self.clone();
         table.raw_set(
             "stale",

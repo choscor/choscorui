@@ -72,6 +72,42 @@ A state freezes its table. Use `state:update` to change it.
 
 `ui.ForEach` builds each row. `ui.List` scrolls and builds only the visible rows. Each row gets a state, and a write to it changes the original list. A table item needs an `id` field or the `id` option. The `where` option filters the rows.
 
+These options of `ui.List` let people select and change rows. An id identifies each row.
+
+| Option | Result |
+|---|---|
+| `selected` | A state with the id of one row, or `nil` |
+| `selection` | A state with a list of ids |
+| `reorder` | People move rows, and the list in the state changes |
+| `onMove(ids, before)` | Your function moves the rows. `before` is `nil` at the end. |
+| `onDelete(ids)` | People pressed Delete on the selected rows |
+| `onActivate(id)` | People double-clicked a row or pressed Enter |
+
+## Scroll views
+
+The `position` option of `ui.ScrollView` is a state with the offset in points. Write to it to scroll, and use `math.huge` for the end. Write an id to the `target` state to show the view that has the same `:scrollId(id)`.
+
+The `onScroll`, `onNearEnd`, `snap`, `followEnd`, `indicators`, and `bounces` options change how the view scrolls.
+
+## Input and motion
+
+| Modifier | Result |
+|---|---|
+| `:onTap`, `:onDoubleTap`, `:onLongPress`, `:onHover` | Run a function for a pointer |
+| `:onDrag`, `:onWheel`, `:onMagnify`, `:onRotate` | Follow a movement |
+| `:draggable(value)`, `:onDrop(formats, run, over)` | Move data in and out of the app |
+| `:contextMenu(items)`, `:menu(open, items)` | Show a menu |
+| `:animation(animation)` | Animate each change of the modifiers before it |
+| `:layoutAnimation(animation)` | Animate the position and the size |
+| `:transition(transition)` | Animate the view when it arrives and leaves |
+| `:findable()` | Find text in the view with Command-F |
+
+An animation is a name, such as `"snappy"`, or a table, such as `{ curve = "easeOut", duration = 0.2 }`. All times are in seconds.
+
+## Window
+
+The `window` option of `ui.App` has the style of the window, such as `titleBar`, `level`, and `backdrop`. An action can call `ui.window`, for example `ui.window.minimize()`. `ui.window.restyle(style)` changes the style, and `ui.window.state()` gives the size and the state of the window.
+
 ## Themes
 
 The controls have no look of their own. They keep their behavior, layout, keyboard input, and accessibility. A theme, a named style, or a modifier supplies each color, border, corner, shadow, and space.

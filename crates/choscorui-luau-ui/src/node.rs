@@ -1,16 +1,18 @@
+use crate::content;
 use crate::live::Place;
 use crate::modifiers;
 use crate::parse::{self, Parsed, check_fields, kind_of};
 use crate::problem::Problem;
-use crate::rows::{ListView, each};
+use crate::rows::{each, list};
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
+use crate::scrolling::Scroller;
 use choscorui::compose::view::{
     AnyView, Binding, Branch, Button, Checkbox, Cx, Divider, Dynamic, Empty, HStack, Input, Live,
-    Progress, ScrollView, Select, Slider, Spacer, Spinner, Styled, Switch, Text, TextContent,
-    Textarea, VStack, View, ViewExt, ZStack,
+    Progress, Select, Slider, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea, VStack,
+    View, ViewExt, ZStack,
 };
 use choscorui::controls::ListEntry;
-use choscorui::core::{Axis, ColorRole, MainAlign};
+use choscorui::core::{ColorRole, MainAlign};
 use choscorui_luau::mlua::{self, Function, IntoLuaMulti, Table, Value};
 use std::rc::Rc;
 
@@ -190,6 +192,13 @@ impl Node {
         }
     }
 
+    pub fn handler<A: IntoLuaMulti + 'static>(&self, name: &str) -> Option<Rc<dyn Fn(A)>> {
+        match self.get(name) {
+            Value::Nil => None,
+            action => Some(self.place.part(name).handler(&action)),
+        }
+    }
+
     fn live_option<T: Clone + 'static>(
         &self,
         name: &str,
@@ -202,7 +211,7 @@ impl Node {
         }
     }
 
-    fn label(&self) -> Live<TextContent> {
+    pub fn label(&self) -> Live<TextContent> {
         self.place
             .part("label")
             .live(&self.get("label"), String::new(), parse::text)
@@ -225,19 +234,53 @@ impl Node {
         match self.kind.as_str() {
             "VStack" | "HStack" => &["spacing", "alignment", "distribution"],
             "ZStack" => &["alignment"],
-            "ScrollView" => &["axis"],
+            "ScrollView" => &[
+                "axis",
+                "position",
+                "target",
+                "align",
+                "onScroll",
+                "onNearEnd",
+                "nearEnd",
+                "snap",
+                "followEnd",
+                "indicators",
+                "bounces",
+            ],
+            "Image" => &[
+                "source",
+                "label",
+                "fit",
+                "pixelated",
+                "pixelsPerPoint",
+                "onLoad",
+            ],
+            "Markdown" => &["text", "onLink"],
             "Spacer" => &["minLength"],
             "Text" => &["text"],
             "Button" => &["label", "action", "icon", "loading"],
             "TextField" => &["label", "value", "kind", "placeholder"],
-            "TextEditor" => &["label", "value", "maxHeight", "placeholder"],
+            "TextEditor" => &["label", "value", "maxHeight", "placeholder", "spellCheck"],
             "Checkbox" | "Toggle" | "Progress" => &["label", "value"],
             "Slider" => &["label", "value", "min", "max", "step"],
             "Picker" => &["label", "value", "choices", "placeholder"],
             "Spinner" => &["label"],
             "Show" => &["condition", "content", "otherwise"],
             "ForEach" => &["rows", "content", "id", "where"],
-            "List" => &["rows", "content", "id", "where", "rowHeight", "spacing"],
+            "List" => &[
+                "rows",
+                "content",
+                "id",
+                "where",
+                "rowHeight",
+                "spacing",
+                "selected",
+                "selection",
+                "onActivate",
+                "onDelete",
+                "onMove",
+                "reorder",
+            ],
             _ => &[],
         }
     }
@@ -292,12 +335,9 @@ impl Node {
                 stack.into_any()
             }
             "ScrollView" => {
-                let axis = self.optional("axis", parse::axis);
                 let content = VStack::new(children(script, &self.props, Some(&self.place)))
                     .alignment(choscorui::compose::view::HorizontalAlignment::Fill);
-                ScrollView::new(content)
-                    .axis(axis.unwrap_or(Axis::Vertical))
-                    .into_any()
+                Scroller::new(self, content.into_any()).into_any()
             }
             "Spacer" => match self.optional("minLength", parse::length) {
                 Some(length) => Spacer::new().min_length(length).into_any(),
@@ -311,10 +351,12 @@ impl Node {
                     .map(TextContent::from);
                 Text::new(text).into_any()
             }
+            "Image" => content::image(self),
+            "Markdown" => content::markdown(self),
             "Spinner" => Spinner::new(self.label()).into_any(),
             "Show" => self.show()?,
             "ForEach" => each(self)?,
-            "List" => ListView::new(self)?.into_any(),
+            "List" => list(self)?,
             _ => self.control()?,
         })
     }
@@ -364,6 +406,9 @@ impl Node {
                 let mut editor = Textarea::new(self.label(), self.state(parse::text, |v| v)?);
                 if let Some(height) = self.optional("maxHeight", parse::length) {
                     editor = editor.max_height(height);
+                }
+                if let Some(spelling) = self.optional("spellCheck", parse::boolean) {
+                    editor = editor.spell_check(spelling);
                 }
                 let hint = self.placeholder();
                 editor = editor

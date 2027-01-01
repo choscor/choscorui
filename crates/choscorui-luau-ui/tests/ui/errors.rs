@@ -64,6 +64,54 @@ fn each_mistake_names_its_line_and_the_fix() {
         (r#"ui.state(1)"#, "write ui.Text(state) to show it"),
         (r#"ui.state(1).count"#, "a state has no field \"count\""),
         (
+            r#"Text("x"):animation("bounce")"#,
+            "did you mean \"bouncy\"?",
+        ),
+        (
+            r#"Text("x"):animation({ duration = -1 })"#,
+            "duration: expected a size of 0 or more",
+        ),
+        (
+            r#"Text("x"):transition({ edge = "botom" })"#,
+            "did you mean \"bottom\"?",
+        ),
+        (r#"Text("x"):onTap(print("now"))"#, "without calling it"),
+        (
+            r#"Text("x"):cursor("poniter")"#,
+            "did you mean \"pointer\"?",
+        ),
+        (
+            r#"Text("x"):onDrop({ "file" }, print)"#,
+            "did you mean \"files\"?",
+        ),
+        (
+            r#"Text("x"):contextMenu({ { titel = "Copy" } })"#,
+            "unknown item option \"titel\"",
+        ),
+        (
+            r#"Text("x"):contextMenu({ { label = "Copy", shortcut = "cmd+enter" } })"#,
+            "a menu shortcut needs a letter or a digit",
+        ),
+        (r#"Text("x"):lineLimit(0)"#, "a whole number of 1 or more"),
+        (r#"Text("x"):aspectRatio(0)"#, "width divided by height"),
+        (r#"Text("x"):offset({ x = 1 / 0 })"#, "not infinite"),
+        (
+            r#"ui.ScrollView({ snap = 0 })"#,
+            "\"page\" or a distance of more than 0",
+        ),
+        (
+            r#"ui.ScrollView({ position = 4 })"#,
+            "expected a state, got a number",
+        ),
+        (
+            r#"ui.Image({ bytes = "" }, "A", { fit = "contains" })"#,
+            "did you mean \"contain\"?",
+        ),
+        (
+            r#"ui.List(function() return { 1 } end, print, { reorder = true })"#,
+            "only a list in a state can reorder itself",
+        ),
+        (
             r#"ui.task.sleep(1)"#,
             "attempt to index function with 'sleep'",
         ),

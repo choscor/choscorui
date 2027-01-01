@@ -1,12 +1,12 @@
 use crate::live::Place;
 use crate::node::{Node, broken, build};
-use crate::parse;
+use crate::parse::{self, Parsed, kind_of};
 use crate::problem::Problem;
 use crate::script::Phase;
 use choscorui::compose::view::{
-    AnyView, Branch, Cx, ForEach, HorizontalAlignment, LazyVStack, ScrollView, View,
+    AnyView, Branch, Cx, ForEach, HorizontalAlignment, LazyVStack, RowList, ScrollView, View,
 };
-use choscorui_luau::mlua::{self, Function, Value};
+use choscorui_luau::mlua::{self, Function, IntoLua, Lua, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -17,12 +17,48 @@ pub(crate) enum RowKey {
 }
 
 impl RowKey {
+    pub fn parse(value: &Value) -> Parsed<Self> {
+        Self::of(value).ok_or_else(|| {
+            format!(
+                "expected an id, which is text or a number, got a {}",
+                kind_of(value)
+            )
+        })
+    }
+
+    pub fn optional(value: &Value) -> Parsed<Option<Self>> {
+        match value {
+            Value::Nil => Ok(None),
+            value => Self::parse(value).map(Some),
+        }
+    }
+
+    fn many(value: &Value) -> Parsed<Vec<Self>> {
+        match value {
+            Value::Table(list) => list
+                .sequence_values::<Value>()
+                .flatten()
+                .map(|id| Self::parse(&id))
+                .collect(),
+            value => Err(format!("expected a list of ids, got a {}", kind_of(value))),
+        }
+    }
+
     fn of(value: &Value) -> Option<Self> {
         match value {
             Value::String(text) => Some(Self::Text(text.as_bytes().to_vec())),
             Value::Integer(number) => Some(Self::Number((*number as f64).to_bits())),
             Value::Number(number) => Some(Self::Number(number.to_bits())),
             _ => None,
+        }
+    }
+}
+
+impl IntoLua for RowKey {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        match self {
+            Self::Text(text) => mlua::BString::from(text).into_lua(lua),
+            Self::Number(bits) => f64::from_bits(bits).into_lua(lua),
         }
     }
 }
@@ -100,6 +136,85 @@ pub(crate) fn each(node: &Node) -> Option<AnyView> {
         )
         .into_any(),
     )
+}
+
+const SELECTING: [&str; 6] = [
+    "selected",
+    "selection",
+    "onActivate",
+    "onDelete",
+    "onMove",
+    "reorder",
+];
+
+pub(crate) fn list(node: &Node) -> Option<AnyView> {
+    if SELECTING.iter().all(|name| node.get(name).is_nil()) {
+        return Some(ListView::new(node)?.into_any());
+    }
+    if !node.get("spacing").is_nil() {
+        node.place.part("spacing").report(
+            "rows that people select or move have no space between them; put padding in the row",
+        );
+    }
+    let rows = Rows::of(node)?;
+    let keys = rows.keys();
+    let height = node.optional("rowHeight", parse::length).unwrap_or(32.0);
+    let shown = rows.clone();
+    let mut list = RowList::new(
+        move || keys().to_vec(),
+        RowKey::clone,
+        height,
+        move |key| shown.view(key),
+    );
+    match (node.get("selected"), node.get("selection")) {
+        (Value::Nil, Value::Nil) => {}
+        (one, Value::Nil) => {
+            let place = node.place.part("selected");
+            list = list.selected(place.binding(&one, RowKey::optional, |key| key)?);
+        }
+        (_, many) => {
+            let place = node.place.part("selection");
+            list = list.selection(place.binding(&many, RowKey::many, |keys| keys)?);
+        }
+    }
+    if let Some(open) = node.handler::<RowKey>("onActivate") {
+        list = list.on_activate(move |key| open(key.clone()));
+    }
+    if let Some(delete) = node.handler::<Vec<RowKey>>("onDelete") {
+        list = list.on_delete(move |keys| delete(keys));
+    }
+    let moved = match node.optional("reorder", parse::boolean) {
+        Some(true) => {
+            let Value::Table(source) = node.get("rows") else {
+                return None;
+            };
+            let reorder = source.raw_get("reorder").unwrap_or(Value::Nil);
+            if reorder.is_nil() {
+                node.place.part("reorder").report(
+                    "only a list in a state can reorder itself; pass the state, or use onMove",
+                );
+                None
+            } else {
+                Some(node.place.part("reorder").handler(&reorder))
+            }
+        }
+        _ => node.handler("onMove"),
+    };
+    if let Some(moved) = moved {
+        let keys = rows.keys();
+        list = list.on_move(move |rows, to| {
+            let keys = choscorui::Runtime::untracked(&keys);
+            let ids: Vec<RowKey> = rows
+                .iter()
+                .filter_map(|row| keys.get(*row).cloned())
+                .collect();
+            let before = (to..keys.len())
+                .find(|row| !rows.contains(row))
+                .map(|row| keys[row].clone());
+            moved((ids, before));
+        });
+    }
+    Some(list.into_any())
 }
 
 pub(crate) struct ListView {
