@@ -117,7 +117,7 @@ extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void);
 extern "C" HRESULT WINAPI SHDoDragDrop(HWND, IDataObject *, IDropSource *, DWORD, DWORD *);
 
 extern "C" BOOL WINAPI UiaClientsAreListening(void);
-#ifdef __MINGW32__
+#ifndef UIA_IsReadOnlyAttributeId
 static const long UIA_IsReadOnlyAttributeId = 40015;
 #endif
 #ifndef __IRawElementProviderSimple2_INTERFACE_DEFINED__
