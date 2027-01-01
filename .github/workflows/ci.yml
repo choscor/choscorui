@@ -151,7 +151,7 @@ jobs:
       - name: Toolchains
         run: |
           rustup toolchain install stable --profile minimal --component clippy
-          rustup toolchain install 1.88 --profile minimal
+          rustup toolchain install 1.89 --profile minimal
       - name: Lint
         run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
       - name: Tests
@@ -162,7 +162,7 @@ jobs:
         run: xvfb-run --auto-servernum cargo test -p choscorui-luau --locked
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
-        run: cargo +1.88 check -p choscorui-luau --locked
+        run: cargo +1.89 check -p choscorui-luau --locked
       - name: Luau types
         if: runner.os == 'Linux'
         env:

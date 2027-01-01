@@ -6,6 +6,7 @@ use flate2::Compression;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use mlua::BString;
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
@@ -68,7 +69,11 @@ pub(super) fn module() -> Module {
                 )?
                 .files("list", |allowed, path: String| {
                     let archive = open(allowed, &path)?;
-                    Ok(archive.file_names().map(str::to_owned).collect::<Vec<_>>())
+                    archive
+                        .file_names()
+                        .map(|name| name.map(Cow::into_owned))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|error| failed(error, &path))
                 })?
                 .finish())
         },
@@ -157,7 +162,10 @@ fn unpack(allowed: &Permissions, path: &str, folder: &str, max_size: u64) -> Res
             .ok_or_else(|| {
                 Fault::new(
                     Kind::Permission,
-                    format!("{path}: {:?} would leave the folder", entry.name()),
+                    format!(
+                        "{path}: {:?} would leave the folder",
+                        entry.name().unwrap_or_default()
+                    ),
                 )
             })?;
         let place = target.join(name);
@@ -166,7 +174,10 @@ fn unpack(allowed: &Permissions, path: &str, folder: &str, max_size: u64) -> Res
         if !place.starts_with(&target) {
             return Err(Fault::new(
                 Kind::Permission,
-                format!("{path}: {:?} would leave the folder", entry.name()),
+                format!(
+                    "{path}: {:?} would leave the folder",
+                    entry.name().unwrap_or_default()
+                ),
             ));
         }
         if entry.is_dir() {

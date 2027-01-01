@@ -4,7 +4,7 @@ use crate::modules::Module;
 use crate::permissions::{Access, Links};
 use mlua::{FromLua, IntoLua, Lua, Table, UserData, UserDataRef, Value};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::types::{ToSqlOutput, Value as Sql, ValueRef};
+use rusqlite::types::{Assign, Value as Sql, ValueRef};
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, Row, Statement, ToSql, ffi};
 use std::path::Path;
 use std::sync::Arc;
@@ -77,11 +77,8 @@ pub(super) fn module() -> Module {
                             let connection = session.connection()?;
                             let mut statement = connection.prepare_cached(&sql).map_err(problem)?;
                             values.bind(&mut statement)?;
-                            let names: Vec<String> = statement
-                                .column_names()
-                                .into_iter()
-                                .map(str::to_owned)
-                                .collect();
+                            let names: Vec<String> =
+                                statement.column_names().map(str::to_owned).collect();
                             let mut found = Vec::new();
                             let mut rows = statement.raw_query();
                             while limit.is_none_or(|limit| found.len() < limit) {
@@ -172,7 +169,7 @@ pub(super) fn module() -> Module {
 
 impl Session {
     fn open(file: Option<&Path>) -> rusqlite::Result<Self> {
-        let connection = match file {
+        let mut connection = match file {
             Some(file) => Connection::open_with_flags(
                 file,
                 OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -190,7 +187,7 @@ impl Session {
         let controls = own.clone();
         connection.authorizer(Some(move |context: AuthContext<'_>| {
             authorize(&context.action, controls.load(Ordering::Relaxed))
-        }));
+        }))?;
         Ok(Self {
             connection: Some(connection),
             own,
@@ -214,9 +211,9 @@ impl Session {
 
     fn migrate(&self, steps: &[String]) -> Result<(), Fault> {
         let connection = self.connection()?;
-        let version: usize = connection
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(problem)?;
+        let version = connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .map_err(problem)? as usize;
         let steps = steps.get(version..).ok_or_else(|| {
             invalid(format!(
                 "the database is at version {version}, which is newer than the app"
@@ -230,7 +227,7 @@ impl Session {
             })?;
         }
         connection
-            .pragma_update(None, "user_version", version + steps.len())
+            .pragma_update(None, "user_version", (version + steps.len()) as i64)
             .map_err(problem)
     }
 
@@ -303,17 +300,23 @@ async fn work<T: Send + 'static>(
     shared: Shared,
     work: impl FnOnce(&Session) -> Result<T, Fault> + Send + 'static,
 ) -> Result<T, Fault> {
-    let session = lease(shared).await?;
+    let mut session = lease(shared).await?;
     let stop = StopOnDrop(Arc::default());
     let stopped = stop.0.clone();
     blocking(move || {
-        let connection = session.connection()?;
-        connection.progress_handler(
-            OPERATIONS_PER_CHECK,
-            Some(move || stopped.load(Ordering::Relaxed)),
-        );
+        let connection = session.connection.as_mut().ok_or_else(closed)?;
+        connection
+            .progress_handler(
+                OPERATIONS_PER_CHECK,
+                Some(move || stopped.load(Ordering::Relaxed)),
+            )
+            .map_err(problem)?;
         let done = work(&session);
-        connection.progress_handler(0, None::<fn() -> bool>);
+        if let Some(connection) = session.connection.as_mut() {
+            connection
+                .progress_handler(0, None::<fn() -> bool>)
+                .map_err(problem)?;
+        }
         done
     })
     .await
@@ -328,7 +331,7 @@ fn problem(error: Error) -> Fault {
         Error::SqliteFailure(failure, _) => match failure.code {
             ErrorCode::ConstraintViolation
                 if matches!(
-                    failure.extended_code,
+                    failure.extended_code.get(),
                     ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY
                 ) =>
             {
@@ -364,7 +367,7 @@ fn read(row: &Row<'_>, columns: usize) -> Result<Vec<Sql>, Fault> {
         .map(|column| {
             Ok(match row.get_ref(column).map_err(problem)? {
                 ValueRef::Integer(value) => Sql::Integer(whole(value)?),
-                value => value.into(),
+                _ => row.get(column).map_err(problem)?,
             })
         })
         .collect()
@@ -404,8 +407,8 @@ impl IntoLua for Rows {
 struct Parameter(Sql);
 
 impl ToSql for Parameter {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
+    fn to_sql(&self, target: Assign<'_>) -> rusqlite::Result<()> {
+        self.0.to_sql(target)
     }
 }
 

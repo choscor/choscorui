@@ -34,7 +34,7 @@ scripts/check-docs.sh
 cargo run -p choscorui-tidy --locked
 cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
-cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked
+cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
@@ -72,7 +72,7 @@ Raise a budget only for a stated reason that the user can see.
 
 ### Luau runtime
 
-The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. It needs Rust 1.89 or later, because the patched SQLite package needs it. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
 
 To check the types, run this command with the path of your `luau-analyze`:
 

@@ -9,11 +9,11 @@ pub(super) fn module() -> Module {
         let encoder = marks.clone();
         Ok(Natives::new(runtime, "yaml")?
             .function("decode", move |lua, text: String| {
-                let value = serde_yaml_ng::from_str(&text).map_err(invalid)?;
+                let value = serde_saphyr::from_str(&text).map_err(invalid)?;
                 marks.decode(lua, value).map_err(luau)
             })?
             .function("encode", move |_, value: Value| {
-                serde_yaml_ng::to_string(&encoder.encode(&value, 0)?).map_err(invalid)
+                serde_saphyr::to_string(&encoder.encode(&value, 0)?).map_err(invalid)
             })?
             .finish())
     })
