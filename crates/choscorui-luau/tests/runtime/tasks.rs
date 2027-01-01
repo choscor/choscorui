@@ -13,7 +13,9 @@ fn waiting_tasks_interleave_without_blocking_poll() {
         local task = require("@choscorui/task")
         local log = {}
         local slow = task.spawn(function()
-            task.sleep(0.2)
+            repeat
+                task.sleep(0.001)
+            until log[1] == "fast"
             table.insert(log, "slow")
         end)
         local fast = task.spawn(function()
@@ -47,7 +49,9 @@ fn a_call_can_wait_inside_pcall_and_a_nested_coroutine() {
                 table.insert(steps, "nested")
             end)
             coroutine.resume(nested)
-            task.sleep(0.05)
+            while #steps < 2 do
+                task.sleep(0.001)
+            end
             return ok, table.concat(steps, " ")
             "#,
         )
@@ -64,8 +68,10 @@ fn cancelling_a_task_stops_everything_it_started_and_runs_cleanup() {
         local task = require("@choscorui/task")
         local errors = require("@choscorui/errors")
         cleaned = {}
+        waiting = 0
         local function worker(name)
             return function()
+                waiting += 1
                 local ok, problem = pcall(task.sleep, 60)
                 table.insert(cleaned, `{name} {errors.from(problem).kind}`)
                 task.sleep(60)
@@ -79,7 +85,16 @@ fn cancelling_a_task_stops_everything_it_started_and_runs_cleanup() {
         worker("parent")()
         "#,
     );
-    app.runtime.poll();
+    while app
+        .runtime
+        .lua()
+        .globals()
+        .get::<i64>("waiting")
+        .unwrap_or(0)
+        < 3
+    {
+        app.wait();
+    }
     task.cancel();
     let failure = app.finish::<()>(&task).unwrap_err();
     assert_eq!(failure.kind, Kind::Cancelled);
@@ -166,7 +181,7 @@ fn a_result_that_arrives_after_cancellation_is_ignored() {
 #[test]
 fn all_keeps_the_order_and_stops_the_rest_after_a_failure() {
     let app = App::new();
-    let (ordered, kind, leaked): (String, String, bool) = app
+    let (ordered, kind, stopped): (String, String, String) = app
         .run(
             r#"
             local task = require("@choscorui/task")
@@ -178,24 +193,23 @@ fn all_keeps_the_order_and_stops_the_rest_after_a_failure() {
                 end
             end
             local ordered = task.all({ after(0.03, "a"), after(0.01, "b"), after(0.02, "c") })
-            local leaked = false
+            local stopped
             local ok, problem = pcall(task.all, {
                 function()
-                    task.sleep(0.05)
-                    leaked = true
+                    local _, reason = pcall(task.sleep, 60)
+                    stopped = errors.from(reason).kind
                 end,
                 function()
                     error(errors.new("network", "down"))
                 end,
             })
-            task.sleep(0.1)
-            return table.concat(ordered), errors.from(problem).kind, leaked
+            return table.concat(ordered), errors.from(problem).kind, stopped
             "#,
         )
         .unwrap();
     assert_eq!(
-        (ordered.as_str(), kind.as_str(), leaked),
-        ("abc", "network", false)
+        (ordered.as_str(), kind.as_str(), stopped.as_str()),
+        ("abc", "network", "cancelled")
     );
     assert!(app.reported.borrow().is_empty());
 }
@@ -203,23 +217,25 @@ fn all_keeps_the_order_and_stops_the_rest_after_a_failure() {
 #[test]
 fn timeout_returns_the_value_or_throws_and_stops_the_work() {
     let app = App::new();
-    let (value, kind, leaked): (i64, String, bool) = app
+    let (value, kind, stopped): (i64, String, String) = app
         .run(
             r#"
             local task = require("@choscorui/task")
             local errors = require("@choscorui/errors")
             local value = task.timeout(10, function() return 7 end)
-            local leaked = false
+            local stopped
             local _, problem = pcall(task.timeout, 0.01, function()
-                task.sleep(0.05)
-                leaked = true
+                local _, reason = pcall(task.sleep, 60)
+                stopped = errors.from(reason).kind
             end)
-            task.sleep(0.1)
-            return value, errors.from(problem).kind, leaked
+            return value, errors.from(problem).kind, stopped
             "#,
         )
         .unwrap();
-    assert_eq!((value, kind.as_str(), leaked), (7, "timeout", false));
+    assert_eq!(
+        (value, kind.as_str(), stopped.as_str()),
+        (7, "timeout", "cancelled")
+    );
 }
 
 #[test]
