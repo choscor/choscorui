@@ -32,7 +32,7 @@ fn at_home(test: &str, work: impl FnOnce(&Path)) {
     if let Some(home) = std::env::var_os(HOME) {
         return work(Path::new(&home));
     }
-    let home = Folder::with(&[("App.AppImage", "version 1")]);
+    let home = Folder::with(&[("App.AppImage", "version 1"), ("Library/app", "")]);
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "--nocapture", &format!("desktop::{test}")])
         .env(HOME, home.path())
