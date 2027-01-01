@@ -46,6 +46,7 @@ super::macros::c_consts! {
     const PROT_READ: CInt = 1;
     const PROT_WRITE: CInt = 2;
     const MAP_SHARED: CInt = 1;
+    const MAP_PRIVATE: CInt = 2;
     const IPC_PRIVATE: CInt = 0;
     const IPC_CREAT: CInt = 0o1000;
     const IPC_RMID: CInt = 0;
@@ -349,19 +350,19 @@ impl Mapping {
         if length == 0 {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-        let protection = if writable {
-            PROT_READ | PROT_WRITE
+        let (protection, flags) = if writable {
+            (PROT_READ | PROT_WRITE, MAP_SHARED)
         } else {
-            PROT_READ
+            (PROT_READ, MAP_PRIVATE)
         };
-        // SAFETY: a new shared mapping of a descriptor that stays open
+        // SAFETY: a new mapping of a descriptor that stays open
         // for the call; the kernel picks the address.
         let address = unsafe {
             mmap(
                 std::ptr::null_mut(),
                 length,
                 protection,
-                MAP_SHARED,
+                flags,
                 fd.as_raw_fd(),
                 0,
             )
