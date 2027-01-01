@@ -60,7 +60,7 @@ impl View for Built {
             });
         }
         for task in registered.tasks {
-            if let Some(handle) = script.start(&task) {
+            if let Some(handle) = script.start(&task, ()) {
                 hold(cx, &script, Leaving::Cancel(handle));
             }
         }
@@ -292,13 +292,7 @@ impl Node {
                 stack.into_any()
             }
             "ScrollView" => {
-                let axis = self.optional("axis", |value| {
-                    let axes = [
-                        ("vertical", Axis::Vertical),
-                        ("horizontal", Axis::Horizontal),
-                    ];
-                    parse::name("axis", value, &axes)
-                });
+                let axis = self.optional("axis", parse::axis);
                 let content = VStack::new(children(script, &self.props, Some(&self.place)))
                     .alignment(choscorui::compose::view::HorizontalAlignment::Fill);
                 ScrollView::new(content)

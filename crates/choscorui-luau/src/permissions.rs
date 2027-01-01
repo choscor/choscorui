@@ -3,6 +3,7 @@ use crate::libraries::normalize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock};
 use url::Url;
 
 #[derive(Clone, Debug, Default)]
@@ -13,6 +14,7 @@ pub struct Permissions {
     programs: Vec<String>,
     variables: Vec<String>,
     features: Vec<Feature>,
+    chosen: Arc<RwLock<Vec<PathBuf>>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,6 +71,25 @@ impl Permissions {
         self
     }
 
+    pub(crate) fn separate(self) -> Self {
+        Self {
+            chosen: Arc::default(),
+            ..self
+        }
+    }
+
+    pub fn readable(&self, path: &str) -> Result<PathBuf, Fault> {
+        self.path(path, Access::Read, Links::Follow)
+    }
+
+    pub fn allow_chosen(&self, path: impl Into<PathBuf>) {
+        let path = path.into();
+        let mut chosen = self.chosen.write().unwrap_or_else(PoisonError::into_inner);
+        if !chosen.contains(&path) {
+            chosen.push(path);
+        }
+    }
+
     pub(crate) fn feature(&self, feature: Feature) -> Result<(), Fault> {
         if self.features.contains(&feature) {
             return Ok(());
@@ -99,8 +120,10 @@ impl Permissions {
             Access::Read => &self.read,
             Access::Write => &self.write,
         };
+        let chosen = self.chosen.read().unwrap_or_else(PoisonError::into_inner);
         let allowed = roots
             .iter()
+            .chain(chosen.iter())
             .filter_map(|root| resolve(&normalize(root)).ok())
             .any(|root| resolved.starts_with(root));
         if allowed {

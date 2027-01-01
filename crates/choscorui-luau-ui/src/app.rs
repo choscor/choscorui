@@ -1,4 +1,6 @@
+use crate::desktop::{self, Desktop};
 use crate::live::Place;
+use crate::logs::Logs;
 use crate::node::build;
 use crate::parse::{self, check_fields, field};
 use crate::problem::{Problem, Site};
@@ -8,10 +10,10 @@ use crate::watch::Watched;
 use choscorui::compose::Subscription;
 use choscorui::compose::view::{AnyView, Cx, Env, Live, View, ViewError, ViewHost};
 use choscorui::controls::{EstimatedText, TextMeasure};
-use choscorui::core::{DesignTokens, RecipeSet, Size};
-use choscorui::{App, AppContext, AppError, Scene, Waker, WindowOptions};
+use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance};
+use choscorui::{App, AppContext, AppError, CloseReply, Scene, Waker, WindowOptions};
 use choscorui_luau::mlua::{Function, Table, Value};
-use choscorui_luau::{Module, Runtime, RuntimeBuilder, RuntimeError};
+use choscorui_luau::{Module, Permissions, Runtime, RuntimeBuilder, RuntimeError};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -76,12 +78,33 @@ pub struct LuauAppBuilder {
     runtime: RuntimeBuilder,
     on_problem: OnProblem,
     watch: bool,
+    identifier: Option<String>,
+    log: Option<Log>,
 }
 
 impl LuauAppBuilder {
     #[must_use]
     pub fn module(mut self, module: Module) -> Self {
         self.runtime = self.runtime.module(module);
+        self
+    }
+
+    #[must_use]
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.runtime = self.runtime.permissions(permissions);
+        self
+    }
+
+    #[must_use]
+    pub fn identifier(mut self, identifier: &str) -> Self {
+        self.runtime = self.runtime.identifier(identifier);
+        self.identifier = Some(identifier.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn log(mut self, log: Log) -> Self {
+        self.log = Some(log);
         self
     }
 
@@ -111,6 +134,9 @@ impl LuauAppBuilder {
         let waker: Arc<OnceLock<Waker>> = Arc::default();
         let wake = waker.clone();
         let on_problem = self.on_problem.clone();
+        let desktop: Rc<Desktop> = Rc::default();
+        let logs = Rc::new(Logs::new(self.log.clone()));
+        let logged = logs.clone();
         let runtime = self
             .runtime
             .app_root(root)
@@ -119,11 +145,13 @@ impl LuauAppBuilder {
                 include_str!("../../choscorui-luau/luau/ui.luau"),
                 move |runtime| native.native(runtime.lua()),
             ))
+            .module(desktop::module(desktop.clone()))
             .on_wake(move || {
                 if let Some(waker) = wake.get() {
                     waker.wake();
                 }
             })
+            .on_log(move |record| logged.write(record))
             .on_error(move |failure| on_problem(&Problem::from(failure)))
             .build()?;
         let engine = Rc::new(Engine {
@@ -141,7 +169,10 @@ impl LuauAppBuilder {
             file: name.to_string_lossy().into_owned(),
             line: 0,
         };
-        let options = Options::parse(&script, &main, &result)?;
+        let mut options = Options::parse(&script, &main, &result)?;
+        if self.identifier.is_some() {
+            options.id = self.identifier;
+        }
         let watched = if self.watch {
             let files = script.themes.files().into_iter();
             files
@@ -158,7 +189,10 @@ impl LuauAppBuilder {
             options,
             waker,
             watched: RefCell::new(watched),
-            theme: themed,
+            subscriptions: RefCell::new(themed.into_iter().collect()),
+            desktop,
+            log: self.log,
+            logs,
         })
     }
 }
@@ -179,6 +213,8 @@ struct Options {
     minimum: Size,
     id: Option<String>,
     theme: Option<Live<Option<Sheet>>>,
+    on_close: Option<Function>,
+    on_notification: Option<Function>,
     body: Function,
 }
 
@@ -204,6 +240,8 @@ impl Options {
             "minHeight",
             "id",
             "theme",
+            "onClose",
+            "onNotification",
             "body",
         ];
         for problem in check_fields("option", &content, &known) {
@@ -241,6 +279,8 @@ impl Options {
             minimum: Size::new(size("minWidth", 0.0)?, size("minHeight", 0.0)?),
             id: field(&content, "id", parse::text).map_err(fail)?,
             theme,
+            on_close: field(&content, "onClose", parse::function).map_err(fail)?,
+            on_notification: field(&content, "onNotification", parse::function).map_err(fail)?,
             body,
         })
     }
@@ -248,11 +288,15 @@ impl Options {
 
 struct Root {
     script: Rc<Script>,
+    desktop: Rc<Desktop>,
+    on_notification: Option<Function>,
     body: Function,
 }
 
 impl View for Root {
-    fn body(&self, _cx: &mut Cx) -> impl View {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        self.desktop
+            .attach(cx.env(), &self.script, self.on_notification.as_ref());
         build(&self.script, Phase::Build, &self.body, ())
     }
 }
@@ -263,13 +307,16 @@ pub struct LuauApp {
     options: Options,
     waker: Arc<OnceLock<Waker>>,
     watched: RefCell<Vec<Watched>>,
-    theme: Option<Subscription>,
+    subscriptions: RefCell<Vec<Subscription>>,
+    desktop: Rc<Desktop>,
+    log: Option<Log>,
+    logs: Rc<Logs>,
 }
 
 impl Drop for LuauApp {
     fn drop(&mut self) {
-        if let Some(theme) = self.theme.take() {
-            self.script.reactive.unsubscribe(theme);
+        for subscription in self.subscriptions.take() {
+            self.script.reactive.unsubscribe(subscription);
         }
     }
 }
@@ -280,6 +327,8 @@ impl LuauApp {
             runtime: Runtime::builder(),
             on_problem: Rc::new(print_problem),
             watch: false,
+            identifier: None,
+            log: None,
         }
     }
 
@@ -298,6 +347,8 @@ impl LuauApp {
     fn root(&self) -> Root {
         Root {
             script: self.script.clone(),
+            desktop: self.desktop.clone(),
+            on_notification: self.options.on_notification.clone(),
             body: self.options.body.clone(),
         }
     }
@@ -307,6 +358,8 @@ impl LuauApp {
         self.script.settle();
         self.engine.runtime.poll();
         self.script.settle();
+        self.desktop.show_dialogs(&self.engine.runtime);
+        self.desktop.finish_closing();
         self.script.restyled()
     }
 
@@ -336,11 +389,38 @@ impl LuauApp {
         }
     }
 
+    pub fn request_close(&self) -> CloseReply {
+        let Some(ask) = &self.options.on_close else {
+            return CloseReply::Close;
+        };
+        self.desktop.ask_to_close(&self.script, ask);
+        if let Some(waker) = self.waker.get() {
+            waker.wake();
+        }
+        CloseReply::Keep
+    }
+
+    fn follow(&self, appearance: impl Fn() -> SystemAppearance + 'static) {
+        let look = self.script.look.clone();
+        let subscription = self.script.reactive.effect(move || {
+            let scheme = appearance().scheme;
+            choscorui::Runtime::untracked(|| look.follow(scheme));
+        });
+        self.subscriptions.borrow_mut().push(subscription);
+    }
+
     pub fn headless(self) -> Headless {
+        self.headless_in(Env::default())
+    }
+
+    pub fn headless_in(self, env: Env) -> Headless {
+        let system = env.clone();
+        self.follow(move || system.system_appearance());
+        self.logs.open(self.log.clone().unwrap_or_default());
         let mut host = ViewHost::new(
             self.options.size,
             self.tokens(),
-            Env::default(),
+            env,
             self.script.reactive.clone(),
             Rc::new(EstimatedText) as Rc<dyn TextMeasure>,
         );
@@ -368,11 +448,16 @@ impl LuauApp {
         let window =
             WindowOptions::new(options.title.get(), options.size.width, options.size.height)
                 .minimum_size(options.minimum);
-        let rooted = app.clone();
-        let scene = Scene::new(window, move || rooted.root()).title(options.title.clone());
+        let (rooted, asked) = (app.clone(), app.clone());
+        let scene = Scene::new(window, move || rooted.root())
+            .title(options.title.clone())
+            .on_close_request(move || asked.request_close());
         let look = script.look.clone();
         let (ticking, reporting) = (app.clone(), app.engine.clone());
-        let mut shell = App::with_runtime(script.reactive.clone())
+        let shell = App::with_runtime(script.reactive.clone());
+        let system = shell.system_appearance();
+        app.follow(move || system.get());
+        let mut shell = shell
             .tokens(move || look.tokens())
             .on_error(move |_, error| reporting.report(view_problem(error)))
             .on_tick(move |context: &mut AppContext| {
@@ -391,7 +476,11 @@ impl LuauApp {
         if let Some(id) = &options.id {
             shell = shell.id(id);
         }
+        if let Some(log) = &app.log {
+            shell = shell.log(log.clone());
+        }
         let mut context = shell.start()?;
+        app.logs.open(context.log().clone());
         let _ = app.waker.set(context.waker());
         context.waker().wake();
         let started = Instant::now();

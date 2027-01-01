@@ -1,8 +1,10 @@
 mod controls;
+mod desktop;
 mod errors;
 mod harness;
 mod lifetime;
 mod lists;
+mod repositories;
 mod state;
 mod themes;
 mod todos;

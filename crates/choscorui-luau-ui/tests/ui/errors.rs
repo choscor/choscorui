@@ -51,6 +51,7 @@ fn each_mistake_names_its_line_and_the_fix() {
             r#"Button("x", function() end):shortcut("cmd+nope", print)"#,
             "unknown key \"nope\"",
         ),
+        (r#"Text("x"):grow("sideways")"#, "unknown axis \"sideways\""),
         (
             r#"ui.Slider("x", ui.state(1), { min = 5, max = 1 })"#,
             "must be less than max",

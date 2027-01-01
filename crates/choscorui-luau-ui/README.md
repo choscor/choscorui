@@ -8,7 +8,47 @@ This crate makes ChoscorUI apps from Luau. A Luau file describes the views, the 
 2. Do a check without a window: `cargo run -p choscorui-luau-ui -- --check main.luau`.
 3. Run the app: `cargo run -p choscorui-luau-ui -- main.luau`.
 
+[`examples/repositories`](examples/repositories/main.luau) is an app with more than one file. It gets data from GitHub, saves it, and refreshes it. Run it with its permissions:
+
+```sh
+cargo run -p choscorui-luau-ui -- --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
+```
+
 An app in Rust opens the same file with `LuauApp::builder().open(file)`. `LuauApp::run` opens a window where `choscorui` has a backend. `LuauApp::headless` needs no window.
+
+## Access
+
+An app starts without access to files and hosts. The command gives access with these options, and `LuauAppBuilder` has a method for each of them:
+
+| Option | Method | Result |
+|---|---|---|
+| `--id` | `identifier` | The app has its own data folder and a log file |
+| `--allow-host` | `permissions` | The app can connect to this host |
+| `--allow-read` | `permissions` | The app can read the files in this folder |
+| `--allow-write` | `permissions` | The app can change the files in this folder |
+
+The [libraries](../choscorui-luau/README.md#libraries) do work that waits, such as `http` and `fs`. Call them in an action of a control or in `ui.task`, and the window continues to respond. Records of the `log` library go to the same log as the records of the engine.
+
+## Desktop
+
+The library `@choscorui/desktop` connects an app to the system. An error has a `kind`, such as `unsupported` on a system without the function.
+
+| Call | Result |
+|---|---|
+| `copy(text)`, `paste()` | Write and read the text of the clipboard |
+| `open(url)` | Open an `http`, `https`, or `mailto` link |
+| `reveal(path)` | Show a file that the app can read in the file manager |
+| `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path |
+| `notify(options)`, `removeNotification(id)` | Show and remove a notification |
+| `setBadge(text)`, `setProgress(fraction)` | Change the app icon |
+| `quit()` | Quit without a question |
+
+After the user chooses a file or a folder, the app can read and change it until the app quits.
+
+`ui.App` has two options for the system:
+
+- `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The app stays open if it returns `false`.
+- `onNotification` gets the `id`, the `action`, and the `reply` when the user answers a notification. The action of a click on the notification is `open`.
 
 ## State
 
@@ -39,6 +79,8 @@ The controls have no look of their own. They keep their behavior, layout, keyboa
 `ui.Theme` has the colors and the styles. A style name is a control, such as `Button`, or a control and a name, such as `["Button.danger"]`. Use the second form with `:style("danger")`.
 
 A modifier on the view replaces a value of the named style. The named style replaces a value of the control style. In one style, a state such as `hover` replaces the base value. A style does not change the children of a view.
+
+A theme follows the light or dark mode of the system. Its `scheme` option keeps one mode. Give a color for each mode with `{ light = "#ffffff", dark = "#16181c" }`.
 
 Four colors always exist, and `colors` can replace each of them:
 

@@ -54,6 +54,8 @@ export type Alignment =
 	| "bottomLeading"
 	| "bottomTrailing"
 
+export type Axis = "horizontal" | "vertical"
+
 export type Insets = number | {
 	top: number?,
 	bottom: number?,
@@ -76,7 +78,7 @@ export type Frame = {
 export type View = {
 	padding: (self: View, insets: Insets) -> View,
 	frame: (self: View, frame: Frame) -> View,
-	grow: (self: View) -> View,
+	grow: (self: View, axis: Axis?) -> View,
 	font: (self: View, font: Live<Font>) -> View,
 	weight: (self: View, weight: Live<Weight>) -> View,
 	foreground: (self: View, color: Live<Color>) -> View,
@@ -138,6 +140,12 @@ export type ThemeOptions = {
 
 export type Theme = { read __theme: true }
 
+export type NotificationEvent = {
+	id: string,
+	action: string,
+	reply: string?,
+}
+
 export type AppOptions = {
 	title: Live<string>,
 	width: number?,
@@ -146,6 +154,8 @@ export type AppOptions = {
 	minHeight: number?,
 	id: string?,
 	theme: Live<Theme>?,
+	onClose: (() -> boolean?)?,
+	onNotification: ((event: NotificationEvent) -> ())?,
 	body: () -> Child,
 }
 
@@ -425,7 +435,7 @@ local function ZStack(content: StackOptions<Alignment>): View
 	return node("ZStack", content)
 end
 
-local function ScrollView(content: { axis: ("vertical" | "horizontal")?, [number]: Child }): View
+local function ScrollView(content: { axis: Axis?, [number]: Child }): View
 	return node("ScrollView", content)
 end
 

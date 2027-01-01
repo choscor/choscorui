@@ -52,4 +52,22 @@ local function Todos(): ui.View
 	}):padding(20)
 end
 
+local desktop = require("@choscorui/desktop")
+local file: string? = desktop.chooseFile({ title = "Open", extensions = { "md" } })
+local id: string = desktop.notify({ title = "Done", actions = { { id = "show", title = "Show" } } })
+desktop.copy(file or desktop.paste() or id)
+desktop.setBadge()
+local _closing = ui.App({
+	title = "Editor",
+	onClose = function()
+		return false
+	end,
+	onNotification = function(event)
+		print(event.id, event.action, event.reply)
+	end,
+	body = function()
+		return nil
+	end,
+})
+
 return ui.App({ title = "Todos", body = Todos, theme = theme })

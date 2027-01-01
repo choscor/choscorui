@@ -21,7 +21,10 @@ fn check_passes_for_each_example() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let mut checked = 0;
     for entry in std::fs::read_dir(examples).expect("the examples") {
-        let path = entry.expect("an entry").path();
+        let mut path = entry.expect("an entry").path();
+        if path.is_dir() {
+            path.push("main.luau");
+        }
         let output = runner(&["--check", &path.to_string_lossy()]);
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -58,7 +61,36 @@ fn a_file_that_cannot_open_and_wrong_arguments_fail() {
         &["a", "b"],
         &["--chekc", "a"],
         &["--quit-after", "soon", "a"],
+        &["--id", "a"],
     ] {
         assert_eq!(runner(arguments).status.code(), Some(2));
     }
+}
+
+#[test]
+fn an_app_reads_only_the_folders_that_the_command_allows() {
+    let notes = Path::new(env!("CARGO_TARGET_TMPDIR")).join("notes");
+    std::fs::create_dir_all(&notes).expect("the folder is created");
+    let file = file(
+        "reader",
+        &format!(
+            "local fs = require(\"@choscorui/fs\")\nlocal ui = require(\"@choscorui/ui\")\nreturn ui.App({{ title = \"x\", body = function()\n\tui.task(function()\n\t\tfs.list({:?})\n\tend)\n\treturn nil\nend }})\n",
+            notes.to_string_lossy()
+        ),
+    );
+    let main = file.to_string_lossy();
+    let refused = runner(&["--check", "--quit-after", "20000", &main]);
+    assert_eq!(refused.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert!(text.contains("the app is not allowed to read"), "{text}");
+    let allowed = runner(&[
+        "--check",
+        "--quit-after",
+        "300",
+        "--allow-read",
+        &notes.to_string_lossy(),
+        &main,
+    ]);
+    let text = String::from_utf8_lossy(&allowed.stderr);
+    assert!(allowed.status.success(), "{text}");
 }

@@ -128,7 +128,7 @@ To check the types, run this command with the path of your `luau-analyze`:
 LUAU_ANALYZE=/path/to/luau-analyze scripts/check-luau.sh
 ```
 
-The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. The `ui` library gets its native part from `choscorui-luau-ui`. Each other library obeys these rules:
+The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. The `ui` and `desktop` libraries get their native part from `choscorui-luau-ui`. Each other library obeys these rules:
 
 - A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
 - A call that fails throws an error with a `kind` and a `message`. It does not return an error value.

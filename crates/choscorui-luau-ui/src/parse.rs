@@ -1,8 +1,8 @@
 use crate::problem::unknown;
 use choscorui::compose::view::{Alignment, HorizontalAlignment, VerticalAlignment};
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::{Color, FontWeight, Icon, Key, ShadowScale, TextPreset};
-use choscorui_luau::mlua::{Table, Value};
+use choscorui::core::{Axis, Color, FontWeight, Icon, Key, ShadowScale, TextPreset};
+use choscorui_luau::mlua::{Function, Table, Value};
 
 pub(crate) type Parsed<T> = Result<T, String>;
 
@@ -52,6 +52,13 @@ pub(crate) fn boolean(value: &Value) -> Parsed<bool> {
     match value {
         Value::Boolean(value) => Ok(*value),
         value => Err(expected("true or false", value)),
+    }
+}
+
+pub(crate) fn function(value: &Value) -> Parsed<Function> {
+    match value {
+        Value::Function(function) => Ok(function.clone()),
+        value => Err(expected("a function", value)),
     }
 }
 
@@ -282,6 +289,14 @@ pub(crate) fn field<T>(
             .map(Some)
             .map_err(|error| format!("{name}: {error}")),
     }
+}
+
+pub(crate) fn axis(value: &Value) -> Parsed<Axis> {
+    let axes = [
+        ("vertical", Axis::Vertical),
+        ("horizontal", Axis::Horizontal),
+    ];
+    name("axis", value, &axes)
 }
 
 #[cfg(test)]

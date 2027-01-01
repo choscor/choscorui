@@ -11,7 +11,7 @@ use choscorui::core::{
 };
 use choscorui::{ControlKind, Property, Runtime};
 use choscorui_luau::mlua::{Table, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -380,21 +380,11 @@ fn role(name: &str) -> Option<ColorRole> {
         .map(|(_, role)| *role)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Sheet {
-    scheme: ColorScheme,
+    scheme: Option<ColorScheme>,
     colors: Colors,
     rules: HashMap<String, Rule>,
-}
-
-impl Default for Sheet {
-    fn default() -> Self {
-        Self {
-            scheme: ColorScheme::Light,
-            colors: Colors::default(),
-            rules: HashMap::new(),
-        }
-    }
 }
 
 impl Sheet {
@@ -438,17 +428,17 @@ impl Sheet {
                     value,
                     &[("light", ColorScheme::Light), ("dark", ColorScheme::Dark)],
                 )
-            })?
-            .unwrap_or(ColorScheme::Light),
+            })?,
             colors,
             rules,
         })
     }
 
-    fn tokens(&self) -> DesignTokens {
-        plain::tokens(self.scheme, |name| {
+    fn tokens(&self, system: ColorScheme) -> DesignTokens {
+        let scheme = self.scheme.unwrap_or(system);
+        plain::tokens(scheme, |name| {
             let (light, dark) = self.colors.0.get(name)?;
-            Some(match self.scheme {
+            Some(match scheme {
                 ColorScheme::Light => *light,
                 ColorScheme::Dark => *dark,
             })
@@ -479,6 +469,7 @@ pub(crate) struct PlainStyle {
 #[derive(Clone)]
 pub(crate) struct Look {
     sheet: Rc<RefCell<Sheet>>,
+    system: Rc<Cell<ColorScheme>>,
     version: Property<u64>,
 }
 
@@ -486,6 +477,7 @@ impl Look {
     pub fn new(reactive: &Runtime) -> Self {
         Self {
             sheet: Rc::default(),
+            system: Rc::new(Cell::new(ColorScheme::Light)),
             version: reactive.property(0),
         }
     }
@@ -498,19 +490,25 @@ impl Look {
         self.version.update(|version| *version += 1);
     }
 
+    pub fn follow(&self, system: ColorScheme) {
+        if self.system.replace(system) != system {
+            self.version.update(|version| *version += 1);
+        }
+    }
+
     pub fn version(&self) -> u64 {
         self.version.get()
     }
 
     pub fn tokens(&self) -> DesignTokens {
         self.version.with(|_| ());
-        self.sheet.borrow().tokens()
+        self.sheet.borrow().tokens(self.system.get())
     }
 
     pub fn fill(&self, name: &str) -> Parsed<Fill> {
         self.version.with(|_| ());
         let sheet = self.sheet.borrow();
-        let tokens = sheet.tokens();
+        let tokens = sheet.tokens(self.system.get());
         Ok(match sheet.colors.shade(name)? {
             Shade::Role(role) => Fill::Role(role),
             shade => Fill::Color(shade.resolve(&tokens)),
@@ -559,7 +557,7 @@ impl Look {
     pub fn plain(&self, control: &str, style: Option<&str>) -> PlainStyle {
         self.version.with(|_| ());
         let sheet = self.sheet.borrow();
-        let tokens = sheet.tokens();
+        let tokens = sheet.tokens(self.system.get());
         let named = style.map(|style| format!("{control}.{style}"));
         let mut plain = PlainStyle::default();
         let rules = [sheet.rules.get(control)]

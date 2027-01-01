@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../crates"
 analyze=${LUAU_ANALYZE:-luau-analyze}
 
-"$analyze" choscorui-luau/luau/*.luau choscorui-luau-ui/examples/*.luau
+"$analyze" choscorui-luau/luau/*.luau choscorui-luau-ui/examples/*.luau choscorui-luau-ui/examples/*/*.luau
 
 for crate in choscorui-luau choscorui-luau-ui; do
     types=$crate/tests/types
