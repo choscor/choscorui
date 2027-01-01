@@ -100,3 +100,25 @@ end)"#
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].message.contains("ui.focusedValue()"));
 }
+
+#[test]
+fn a_script_gathers_the_values_of_the_views_inside() {
+    let mut app = run(r#"
+local titles = ui.gathered()
+local more = ui.state(false)
+return App(function()
+	return VStack({
+		Text(function() return table.concat(titles.value, ",") end),
+		Text("x"):gives(titles, "one"),
+		ui.Show(more, function() return Text("y"):gives(titles, "two") end),
+		Button("More", function() more.value = true end):gives(titles, function() return "three" end),
+		Text("z"):gives(more, 1),
+	})
+end)"#);
+    assert_eq!(app.texts()[0], "one,three");
+    app.press("More");
+    assert_eq!(app.texts()[0], "one,two,three");
+    let problems = app.problems.borrow();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].message.contains("ui.gathered()"));
+}

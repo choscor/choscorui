@@ -245,6 +245,14 @@ impl ServiceBackend for NativeServices {
         }))
     }
 
+    fn claim_links(&self, scheme: &str) -> Result<(), ServiceError> {
+        crate::desktop::claim_links(scheme).map_err(desktop(Service::OpenUrls))
+    }
+
+    fn claims_links(&self, scheme: &str) -> Result<bool, ServiceError> {
+        crate::desktop::claims_links(scheme).map_err(desktop(Service::OpenUrls))
+    }
+
     fn open_url(&self, url: &str) -> Result<(), ServiceError> {
         crate::open_url(url).map_err(desktop(Service::OpenUrls))
     }

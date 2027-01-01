@@ -2,12 +2,13 @@ use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
     APPLICATION_DELEGATE, CORE_EVENT_CLASS, ChoscoruiV2AppDelegate, NSApplication, OPEN_URLS,
-    QUIT_EVENT, QUIT_EVENT_ID, REVEAL_URLS, SET_APPLICATION_DELEGATE, SHARED_APPLICATION,
-    SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN, URL_FOR_APPLICATION_TO_OPEN_URL, WORKSPACE_OPEN_URL,
+    QUIT_EVENT, QUIT_EVENT_ID, REVEAL_URLS, SET_APPLICATION_DELEGATE,
+    SET_DEFAULT_APPLICATION_FOR_SCHEME, SHARED_APPLICATION, SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN,
+    URL_FOR_APPLICATION_TO_OPEN_URL, WORKSPACE_OPEN_URL,
 };
 use crate::ffi::encode::Bool;
 use crate::ffi::foundation::{
-    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, FILE_URL_WITH_PATH, IS_FILE_URL, MAIN_BUNDLE,
+    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, BUNDLE_URL, FILE_URL_WITH_PATH, IS_FILE_URL, MAIN_BUNDLE,
     NSAppleEventDescriptor, NSArray, NSNotification, NSObject, NSString, NsUrl, PATH, SCHEME,
     SET_APPLE_EVENT_HANDLER, SHARED_APPLE_EVENT_MANAGER, TextError, URL_WITH_STRING, array_items,
     string,
@@ -277,6 +278,38 @@ pub fn url_handler(url: &str) -> Result<Option<PathBuf>, DesktopError> {
         .send(&app, ())
         .and_then(|path| string(&path))
         .map(PathBuf::from))
+}
+
+fn bundle_url() -> Result<Retained<NsUrl>, DesktopError> {
+    let bundle = MAIN_BUNDLE
+        .class_send(())?
+        .filter(|bundle| BUNDLE_IDENTIFIER.send(bundle, ()).is_some())
+        .ok_or(DesktopError::RequiresAppBundle)?;
+    BUNDLE_URL
+        .send(&bundle, ())
+        .ok_or(DesktopError::RequiresAppBundle)
+}
+
+pub(crate) fn claim_links(scheme: &str) -> Result<(), DesktopError> {
+    let _pool = Pool::new()?;
+    ns_url(&format!("{scheme}:x"))?;
+    let name = ns_string(scheme)?;
+    let app = bundle_url()?;
+    let workspace = SHARED_WORKSPACE
+        .class_send(())?
+        .ok_or(DesktopError::AppKitUnavailable)?;
+    SET_DEFAULT_APPLICATION_FOR_SCHEME.send(workspace, (&app, &name, None));
+    Ok(())
+}
+
+pub(crate) fn claims_links(scheme: &str) -> Result<bool, DesktopError> {
+    let handler = url_handler(&format!("{scheme}:x"))?;
+    let _pool = Pool::new()?;
+    let app = PATH
+        .send(&*bundle_url()?, ())
+        .and_then(|path| string(&path))
+        .map(PathBuf::from);
+    Ok(handler.is_some() && handler == app)
 }
 
 fn open(url: &Obj<NsUrl>) -> Result<(), DesktopError> {

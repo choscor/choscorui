@@ -38,27 +38,31 @@ impl Themes {
         self.made.borrow().get(&(file.to_owned(), number)).cloned()
     }
 
-    pub fn files(&self) -> Vec<String> {
-        let mut files: Vec<String> = self.counts.borrow().keys().cloned().collect();
-        files.sort();
-        files
+    pub fn restart_all(&self) {
+        self.counts.borrow_mut().clear();
+    }
+
+    pub fn has(&self, file: &str) -> bool {
+        self.counts.borrow().contains_key(file)
     }
 }
 
 pub(crate) struct Watched {
-    pub file: String,
-    path: PathBuf,
+    pub path: PathBuf,
     modified: Option<SystemTime>,
 }
 
 impl Watched {
-    pub fn new(root: &Path, file: String) -> Self {
-        let path = root.join(&file);
+    pub fn new(path: PathBuf) -> Self {
         Self {
             modified: modified(&path),
-            file,
             path,
         }
+    }
+
+    pub fn name(&self, root: &Path) -> String {
+        let name = self.path.strip_prefix(root).unwrap_or(&self.path);
+        name.to_string_lossy().replace('\\', "/")
     }
 
     pub fn changed(&mut self) -> bool {

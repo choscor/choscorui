@@ -6,7 +6,7 @@ use choscorui::core::{
     LogLevel, LogSink, MediaPlayer, MediaSource, MediaStatus, NativeContent, PowerState, PrintJob,
     Rect, ServiceBackend, ServiceError, Services, Support,
 };
-use choscorui_luau::Permissions;
+use choscorui_luau::{Feature, Permissions};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -55,6 +55,7 @@ struct Machine {
     opened: RefCell<Vec<MediaSource>>,
     clipboard: RefCell<Vec<DragItem>>,
     removed: RefCell<Vec<PathBuf>>,
+    claimed: RefCell<Vec<String>>,
     shared: RefCell<Vec<DragItem>>,
     recent: RefCell<Vec<PathBuf>>,
     awake: Rc<Cell<i32>>,
@@ -66,6 +67,7 @@ struct Machine {
 impl ServiceBackend for Machine {
     fn capabilities(&self) -> BackendCapabilities {
         let mut capabilities = BackendCapabilities::none("machine");
+        capabilities.open_urls = Support::Supported;
         for support in [
             &mut capabilities.clipboard,
             &mut capabilities.media,
@@ -187,6 +189,19 @@ impl ServiceBackend for Machine {
         }
     }
 
+    fn claim_links(&self, scheme: &str) -> Result<(), ServiceError> {
+        self.claimed.borrow_mut().push(scheme.to_owned());
+        Ok(())
+    }
+
+    fn claims_links(&self, scheme: &str) -> Result<bool, ServiceError> {
+        Ok(self
+            .claimed
+            .borrow()
+            .iter()
+            .any(|claimed| claimed == scheme))
+    }
+
     fn take_events(&self) -> Vec<DesktopEvent> {
         self.events.take()
     }
@@ -236,7 +251,12 @@ impl Desk {
     fn wait(&mut self, mut ready: impl FnMut(&mut Running) -> bool) {
         let start = Instant::now();
         while !ready(&mut self.app) {
-            assert!(start.elapsed() < Duration::from_secs(20), "it never ends");
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "it never ends: {:?} {:?}",
+                self.app.texts(),
+                self.app.errors()
+            );
             std::thread::sleep(Duration::from_millis(2));
             self.services.poll();
             self.app.ui.update();
@@ -532,4 +552,34 @@ fn developer_tools_open_only_when_the_app_allows_them() {
         );
         assert_eq!(desk.app.host().is_inspecting(), allowed);
     }
+}
+
+#[test]
+fn an_app_claims_its_links_and_gets_what_the_user_opens() {
+    let source = "local fs = require('@choscorui/fs')
+return App(function() return VStack({ Text(result), Button('claim', function()
+	local before = desktop.claimsLinks('notes')
+	local ok = pcall(desktop.claimLinks, 'notes')
+	result.value = `{before} {ok} {desktop.claimsLinks('notes')}`
+end) }) end, { onOpen = function(opened)
+	result.value = `{opened.links[1]} {opened.files[1] and fs.readText(opened.files[1])}`
+end })";
+    let mut refused = desk(source, Permissions::none());
+    refused.app.press("claim");
+    refused.wait(|app| !app.texts()[0].is_empty());
+    assert_eq!(refused.said(), "false false false");
+
+    let mut desk = desk(source, Permissions::none().allow(Feature::Links));
+    desk.app.press("claim");
+    desk.wait(|app| !app.texts()[0].is_empty());
+    assert_eq!(desk.said(), "false true true");
+    let link = DesktopEvent::OpenUrls(vec!["notes:7".to_owned()]);
+    desk.machine.events.borrow_mut().push(link);
+    desk.wait(|app| app.texts()[0].starts_with("notes:7"));
+    let file = desk.app.folder.0.join("seven.txt");
+    std::fs::write(&file, "seven").unwrap();
+    let file = DesktopEvent::OpenFiles(vec![file]);
+    desk.machine.events.borrow_mut().push(file);
+    desk.wait(|app| app.texts()[0] == "nil seven");
+    desk.app.assert_clean();
 }

@@ -37,6 +37,7 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 |---|---|
 | `copy(text)`, `paste()` | Write and read the text of the clipboard |
 | `open(url)` | Open an `http`, `https`, or `mailto` link |
+| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. Rust gives the permission with `Permissions::allow(Feature::Links)`. |
 | `reveal(path)` | Show a file that the app can read in the file manager |
 | `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
@@ -53,6 +54,8 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `power()`, `idleTime()` | The battery, and the seconds since the last input |
 | `keepAwake(reason, what)` | Keep the `system` or the `display` awake. Call the result to stop. |
 | `about()` | The name and the version of the app |
+| `usage()` | The processor time and the memory that the app uses |
+| `lastCrash()` | The last log records of the previous run, if it stopped with a crash |
 
 A printed page uses the colors that the theme had when the window opened.
 
@@ -62,6 +65,7 @@ After the user chooses a file or a folder, the app can read and change it until 
 
 - `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The app stays open if it returns `false`.
 - `onNotification` gets the `id`, the `action`, and the `reply` when the user answers a notification. The action of a click on the notification is `open`.
+- `onOpen` gets the `files` and the `links` that the user opens with the app. The app can read and change these files.
 - `onSleep` and `onWake` run when the computer sleeps and wakes.
 - `developerTools = true` lets Command-Option-I open the view inspector and the frame times.
 
@@ -82,6 +86,10 @@ A view function runs one time. A function argument, such as `Text(function() ret
 | `ui.onCleanup(run)` | Run one time when the view leaves |
 
 A state freezes its table. Use `state:update` to change it.
+
+`ui.focusedValue()` is a state with the value of the view that has the keyboard focus. Give the value with `:focusedValue(state, value)`, and give the value of the window with `:windowValue(state, value)`. A menu command can read it.
+
+`ui.gathered()` is a state with a list of values from the views below. Each view adds one value with `:gives(state, value)`, and the list has the order of the views.
 
 ## Lists
 
@@ -201,7 +209,13 @@ The `parts` table of a style changes one part of a control:
 | `Tooltip` | `arrow` |
 | `Menu` | `item`, `separator` |
 
-The command `choscorui-run` reads a theme file again when you save it. The app keeps its state. Put the theme in a different file from the main file.
+The command `choscorui-run` reads a theme file again when you save it, and the views do not start again. Put the theme in a different file from the main file.
+
+## Saved changes
+
+The command `choscorui-run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error. In Rust, `LuauAppBuilder::watch` starts this.
+
+A state keeps its value when its line did not change and the line ran one time. A state in a row of a list starts again. The size and the style of the window do not change until you start the app again.
 
 ## Errors
 

@@ -6,6 +6,7 @@ use super::file_dialog::{self, DialogResult};
 use super::find::TextFind;
 use super::focused_value::{self, FocusContent, FocusedValue, Reach};
 use super::fragment::FragmentId;
+use super::gathered::{self, Gathered};
 use super::gesture::{Drag, DragPhase, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
 use super::layout::{Alignment, parent_tokens};
@@ -311,6 +312,10 @@ impl<V: View> Styled<V> {
     }
 }
 
+pub trait ViewModifier {
+    fn modify(self, content: impl View) -> impl View;
+}
+
 macro_rules! modifiers {
     ($(
         fn $name:ident $(<$($generic:ident $(: $bound:path)?),*>)? ($($arg:ident : $ty:ty),*) => $build:expr;
@@ -319,6 +324,9 @@ macro_rules! modifiers {
         fn $pname:ident $(<$($pgeneric:ident),*>)? ($($parg:ident : $pty:ty),*) => $presentation:expr;
     )*}) => {
         pub trait ViewExt: View + Sized {
+            fn modifier<M: ViewModifier>(self, modifier: M) -> impl View {
+                modifier.modify(self)
+            }
             $(
                 fn $name $(<$($generic $(: $bound)?),*>)? (self, $($arg: $ty),*) -> Styled<Self> {
                     Styled::new(self).push($build)
@@ -446,6 +454,7 @@ modifiers! {
     fn focused(focused: Binding<bool>) => Modifier::Focused(focused);
     fn focused_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Focus));
     fn window_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Window));
+    fn gives<T: FocusContent, M>(target: &Gathered<T>, value: impl IntoLive<T, M>) => Modifier::Attach(gathered::give(target.clone(), value.into_live()));
     fn sheet_stops(stops: &[SheetStop], stop: Binding<usize>) => Modifier::Attach(sheet_stops::sheet_stops(stops.to_vec(), stop));
     fn prevents_dismissal<M>(prevents: impl IntoLive<bool, M>) => Modifier::Attach(super::present::guard(prevents.into_live()));
     fn focusable(focusable: bool) => Modifier::Focusable(focusable);

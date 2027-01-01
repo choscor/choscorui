@@ -203,7 +203,11 @@ impl Require for Modules {
     fn cache_key(&self) -> String {
         match &self.place {
             Place::BuiltIn(name) => format!("@{ALIAS}/{}", name.as_deref().unwrap_or_default()),
-            Place::App(path) => path.to_string_lossy().into_owned(),
+            Place::App(path) => {
+                let runtime = self.runtime.upgrade();
+                let start = runtime.map_or(0, |inner| inner.starts.get());
+                format!("{start}:{}", path.to_string_lossy())
+            }
         }
     }
 
@@ -218,6 +222,9 @@ impl Require for Modules {
 
     fn loader(&self, lua: &Lua) -> mlua::Result<Function> {
         if let (Some(root), Some(file)) = (&self.root, self.current_file()) {
+            if let Some(inner) = self.runtime.upgrade() {
+                inner.files.borrow_mut().insert(file.clone());
+            }
             return load_file(lua, root, &file);
         }
         let (runtime, place) = (self.runtime.clone(), self.place.clone());

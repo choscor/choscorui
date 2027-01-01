@@ -158,16 +158,7 @@ end, {{ theme = require(\"./theme\") }})"
     let mut app = open(folder).expect("the app opens");
     app.press("Add");
     assert!(paints(&mut app, DANGER));
-    let touch = |app: &crate::harness::Running, text: &str, seconds: u64| {
-        app.folder.write("theme.luau", text);
-        let file = std::fs::File::options()
-            .append(true)
-            .open(app.folder.0.join("theme.luau"))
-            .expect("the theme file");
-        let time = std::time::SystemTime::now() + std::time::Duration::from_secs(seconds);
-        file.set_modified(time).expect("the time is set");
-    };
-    touch(&app, "return nonsense(", 10);
+    app.folder.save("theme.luau", "return nonsense(", 10);
     app.ui.update();
     assert!(
         app.errors()[0].starts_with("theme.luau:1: "),
@@ -175,7 +166,7 @@ end, {{ theme = require(\"./theme\") }})"
         app.errors()
     );
     assert!(paints(&mut app, DANGER));
-    touch(&app, &theme("#112233"), 20);
+    app.folder.save("theme.luau", &theme("#112233"), 20);
     app.ui.update();
     assert!(paints(&mut app, HOVER));
     assert!(!paints(&mut app, DANGER));

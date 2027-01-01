@@ -79,6 +79,7 @@ local function Canvas(): ui.View
 	local chosen: ui.State<string?> = ui.state(nil :: string?)
 	local place = ui.state(0)
 	local aimed = ui.focusedValue() :: ui.State<string?>
+	local titles = ui.gathered() :: ui.State<{ string }>
 	return ui.ScrollView({
 		position = place,
 		fade = 24,
@@ -115,6 +116,7 @@ local function Canvas(): ui.View
 		ui.Button("Aim", print):focusedValue(aimed, "button"):windowValue(aimed, function()
 			return aimed.value or "window"
 		end),
+		ui.Text("one"):gives(titles, "one"),
 		ui.SidePanel({
 			open = over,
 			width = 200,
@@ -198,6 +200,10 @@ end
 return ui.App({
 	title = "Todos",
 	developerTools = true,
+	onOpen = function(opened)
+		print(opened.files[1], opened.links[1], desktop.claimsLinks("notes"))
+		desktop.claimLinks("notes")
+	end,
 	onSleep = function() end,
 	theme = theme,
 	window = { titleBar = "overlay", backdrop = "sidebar" },

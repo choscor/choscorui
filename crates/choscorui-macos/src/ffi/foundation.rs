@@ -70,6 +70,7 @@ messages! {
     pub(crate) SCHEME: instance NsUrl, c"scheme", () -> Autoreleased<NSString>;
     pub(crate) MAIN_BUNDLE: class NSBundle, c"mainBundle", () -> Autoreleased<NSBundle>;
     pub(crate) MAIN_RUN_LOOP: class NSRunLoop, c"mainRunLoop", () -> Shared<NSRunLoop>;
+    pub(crate) BUNDLE_URL: instance NSBundle, c"bundleURL", () -> Autoreleased<NsUrl>;
     pub(crate) BUNDLE_IDENTIFIER: instance NSBundle, c"bundleIdentifier",
         () -> Autoreleased<NSString>;
 

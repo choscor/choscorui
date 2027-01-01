@@ -4,18 +4,18 @@ use crate::logs::Logs;
 use crate::node::build;
 use crate::parse::{self, check_fields, field};
 use crate::problem::{Problem, Site};
+use crate::reload::Code;
 use crate::script::{Host, Phase, Script, site_of};
 use crate::theme::Sheet;
-use crate::watch::Watched;
 use crate::window;
 use choscorui::compose::Subscription;
-use choscorui::compose::view::{AnyView, Cx, Env, Live, View, ViewError, ViewHost};
+use choscorui::compose::view::{AnyView, Branch, Cx, Env, Live, View, ViewError, ViewHost};
 use choscorui::controls::{EstimatedText, TextMeasure};
 use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance, WindowStyle};
-use choscorui::{App, AppContext, AppError, CloseReply, Scene, Waker, WindowOptions};
+use choscorui::{App, AppContext, AppError, CloseReply, Property, Scene, Waker, WindowOptions};
 use choscorui_luau::mlua::{Function, Table, Value};
 use choscorui_luau::{Module, Permissions, Runtime, RuntimeBuilder, RuntimeError};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -60,8 +60,8 @@ impl From<AppError> for LuauAppError {
 
 type OnProblem = Rc<dyn Fn(&Problem)>;
 
-struct Engine {
-    runtime: Runtime,
+pub(crate) struct Engine {
+    pub runtime: Runtime,
     on_problem: OnProblem,
 }
 
@@ -116,7 +116,7 @@ impl LuauAppBuilder {
     }
 
     #[must_use]
-    pub fn watch_themes(mut self, watch: bool) -> Self {
+    pub fn watch(mut self, watch: bool) -> Self {
         self.watch = watch;
         self
     }
@@ -130,7 +130,7 @@ impl LuauAppBuilder {
             return Err(LuauAppError::NoFile(file.to_owned()));
         };
         let reactive = choscorui::Runtime::new();
-        let script = Script::new(reactive, root.to_owned());
+        let script = Script::new(reactive, root.to_owned(), self.watch);
         let native = script.clone();
         let waker: Arc<OnceLock<Waker>> = Arc::default();
         let wake = waker.clone();
@@ -161,67 +161,44 @@ impl LuauAppBuilder {
         });
         let host: Rc<dyn Host> = engine.clone();
         script.set_host(Rc::downgrade(&host));
-        let main = engine.runtime.load(name)?;
-        let result = script
-            .themes
-            .record(|| engine.runtime.call::<Value>(&main, ()))
-            .map_err(|failure| LuauAppError::Script(Problem::from(&failure)))?;
-        let main = Site {
-            file: name.to_string_lossy().into_owned(),
-            line: 0,
+        let code = Code {
+            main: name.to_string_lossy().into_owned(),
+            identifier: self.identifier,
+            starts: script.reactive.property(0),
+            watched: RefCell::default(),
         };
-        let mut options = Options::parse(&script, &main, &result)?;
-        if self.identifier.is_some() {
-            options.id = self.identifier;
-        }
-        let watched = if self.watch {
-            let files = script.themes.files().into_iter();
-            files
-                .filter(|file| *file != main.file)
-                .map(|file| Watched::new(root, file))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let themed = follow_theme(&script, &options);
-        Ok(LuauApp {
+        let options = code.start(&engine.runtime, &script)?;
+        let app = LuauApp {
             engine,
             script,
-            options,
+            options: Rc::new(RefCell::new(Rc::new(options))),
+            code,
             waker,
-            watched: RefCell::new(watched),
-            subscriptions: RefCell::new(themed.into_iter().collect()),
+            themed: Cell::default(),
+            subscriptions: RefCell::default(),
             desktop,
             log: self.log,
             logs,
-        })
+        };
+        app.follow_options();
+        Ok(app)
     }
 }
 
-fn follow_theme(script: &Rc<Script>, options: &Options) -> Option<Subscription> {
-    let theme = options.theme.clone()?;
-    let look = script.look.clone();
-    Some(script.reactive.effect(move || {
-        if let Some(sheet) = theme.get() {
-            choscorui::Runtime::untracked(|| look.set(sheet));
-        }
-    }))
-}
-
-struct Options {
+pub(crate) struct Options {
+    pub reactions: RefCell<Reactions>,
     title: Live<String>,
     size: Size,
-    id: Option<String>,
+    pub id: Option<String>,
     style: WindowStyle,
-    theme: Option<Live<Option<Sheet>>>,
+    pub theme: Option<Live<Option<Sheet>>>,
     on_close: Option<Function>,
-    reactions: Reactions,
     developer_tools: bool,
     body: Function,
 }
 
 impl Options {
-    fn parse(script: &Rc<Script>, main: &Site, result: &Value) -> Result<Self, LuauAppError> {
+    pub fn parse(script: &Rc<Script>, main: &Site, result: &Value) -> Result<Self, LuauAppError> {
         let app = match result {
             Value::Table(table) => table.raw_get::<Option<Table>>("__app").ok().flatten(),
             _ => None,
@@ -244,6 +221,7 @@ impl Options {
             "theme",
             "onClose",
             "onNotification",
+            "onOpen",
             "onSleep",
             "onWake",
             "developerTools",
@@ -294,12 +272,13 @@ impl Options {
             id: field(&content, "id", parse::text).map_err(fail)?,
             theme,
             on_close: field(&content, "onClose", parse::function).map_err(fail)?,
-            reactions: Reactions {
+            reactions: RefCell::new(Reactions {
                 on_notification: field(&content, "onNotification", parse::function)
                     .map_err(fail)?,
+                on_open: field(&content, "onOpen", parse::function).map_err(fail)?,
                 on_sleep: field(&content, "onSleep", parse::function).map_err(fail)?,
                 on_wake: field(&content, "onWake", parse::function).map_err(fail)?,
-            },
+            }),
             developer_tools: field(&content, "developerTools", parse::boolean)
                 .map_err(fail)?
                 .unwrap_or(false),
@@ -311,33 +290,47 @@ impl Options {
 struct Root {
     script: Rc<Script>,
     desktop: Rc<Desktop>,
-    reactions: Reactions,
-    body: Function,
+    options: Rc<RefCell<Rc<Options>>>,
+    starts: Property<u64>,
 }
 
 impl View for Root {
     fn body(&self, cx: &mut Cx) -> impl View {
         *self.script.window.borrow_mut() = Some(cx.env().window().clone());
-        self.desktop.attach(cx, &self.script, &self.reactions);
-        build(&self.script, Phase::Build, &self.body, ())
+        self.desktop.attach(cx, &self.script);
+        let (script, options) = (self.script.clone(), self.options.clone());
+        let starts = self.starts.clone();
+        Branch::new(
+            move || starts.get(),
+            move |_| {
+                let body = options.borrow().body.clone();
+                build(&script, Phase::Build, &body, ())
+            },
+        )
     }
 }
 
 pub struct LuauApp {
-    engine: Rc<Engine>,
-    script: Rc<Script>,
-    options: Options,
+    pub(crate) engine: Rc<Engine>,
+    pub(crate) script: Rc<Script>,
+    pub(crate) options: Rc<RefCell<Rc<Options>>>,
+    pub(crate) code: Code,
     waker: Arc<OnceLock<Waker>>,
-    watched: RefCell<Vec<Watched>>,
+    pub(crate) themed: Cell<Option<Subscription>>,
     subscriptions: RefCell<Vec<Subscription>>,
-    desktop: Rc<Desktop>,
+    pub(crate) desktop: Rc<Desktop>,
     log: Option<Log>,
     logs: Rc<Logs>,
 }
 
 impl Drop for LuauApp {
     fn drop(&mut self) {
-        for subscription in self.subscriptions.take() {
+        for subscription in self
+            .subscriptions
+            .take()
+            .into_iter()
+            .chain(self.themed.take())
+        {
             self.script.reactive.unsubscribe(subscription);
         }
     }
@@ -359,24 +352,28 @@ impl LuauApp {
     }
 
     pub fn title(&self) -> String {
-        self.options.title.get()
+        self.options().title.get()
     }
 
     pub fn tokens(&self) -> DesignTokens {
         self.script.look.tokens()
     }
 
+    fn options(&self) -> Rc<Options> {
+        self.options.borrow().clone()
+    }
+
     fn root(&self) -> Root {
         Root {
             script: self.script.clone(),
             desktop: self.desktop.clone(),
-            reactions: self.options.reactions.clone(),
-            body: self.options.body.clone(),
+            options: self.options.clone(),
+            starts: self.code.starts.clone(),
         }
     }
 
     pub fn update(&self) -> bool {
-        self.reload_themes();
+        self.reload();
         self.script.settle();
         self.engine.runtime.poll();
         self.script.settle();
@@ -385,34 +382,8 @@ impl LuauApp {
         self.script.restyled()
     }
 
-    fn reload_themes(&self) {
-        for watched in self.watched.borrow_mut().iter_mut() {
-            if !watched.changed() {
-                continue;
-            }
-            self.script.themes.restart(&watched.file);
-            let loaded = self.engine.runtime.load(&watched.file);
-            let ran = loaded.map_err(LuauAppError::from).and_then(|load| {
-                self.script
-                    .themes
-                    .record(|| self.engine.runtime.call::<Value>(&load, ()))
-                    .map_err(|failure| LuauAppError::Script(Problem::from(&failure)))
-            });
-            match ran {
-                Ok(_) => self.script.themes_changed(),
-                Err(LuauAppError::Runtime(RuntimeError::Load(failure))) => {
-                    self.engine.report(Problem::from(&failure));
-                }
-                Err(error) => self.engine.report(match error {
-                    LuauAppError::Script(problem) => problem,
-                    other => Problem::error(&Site::default(), other.to_string()),
-                }),
-            }
-        }
-    }
-
     pub fn request_close(&self) -> CloseReply {
-        let Some(ask) = &self.options.on_close else {
+        let Some(ask) = &self.options().on_close else {
             return CloseReply::Close;
         };
         self.desktop.ask_to_close(&self.script, ask);
@@ -440,7 +411,7 @@ impl LuauApp {
         self.follow(move || system.system_appearance());
         self.logs.open(self.log.clone().unwrap_or_default());
         let mut host = ViewHost::new(
-            self.options.size,
+            self.options().size,
             self.tokens(),
             env,
             self.script.reactive.clone(),
@@ -450,7 +421,7 @@ impl LuauApp {
             host.styles_mut()
                 .set_recipe(RecipeSet::DEFAULT, kind, recipe);
         }
-        host.allow_inspector(self.options.developer_tools);
+        host.allow_inspector(self.options().developer_tools);
         host.mount(self.root());
         host.layout();
         Headless { host, app: self }
@@ -467,13 +438,16 @@ impl LuauApp {
     fn drive(self, limit: Option<Duration>) -> Result<(), LuauAppError> {
         let app = Rc::new(self);
         let script = &app.script;
-        let options = &app.options;
+        let options = app.options();
         let window =
             WindowOptions::new(options.title.get(), options.size.width, options.size.height)
                 .styled(|style| *style = options.style.clone());
-        let (rooted, asked) = (app.clone(), app.clone());
+        let (rooted, titled, asked) = (app.clone(), app.clone(), app.clone());
         let scene = Scene::new(window, move || rooted.root())
-            .title(options.title.clone())
+            .title(move || {
+                titled.code.starts.with(|_| ());
+                titled.title()
+            })
             .on_close_request(move || asked.request_close());
         let look = script.look.clone();
         let (ticking, reporting) = (app.clone(), app.engine.clone());

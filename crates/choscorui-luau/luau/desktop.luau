@@ -104,6 +104,10 @@ desktop.paste = native.paste :: () -> string?
 
 desktop.open = native.open :: (url: string) -> ()
 
+desktop.claimLinks = native.claimLinks :: (scheme: string) -> ()
+
+desktop.claimsLinks = native.claimsLinks :: (scheme: string) -> boolean
+
 desktop.reveal = native.reveal :: (path: string) -> ()
 
 desktop.notify = native.notify :: (notification: Notification) -> string
