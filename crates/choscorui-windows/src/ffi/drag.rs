@@ -3,7 +3,7 @@ use super::com::{E_FAIL, Guid, HResult, Interface, S_OK, Unknown, borrowed, crea
 use super::imaging::create_instance;
 use super::input::drag_bitmap;
 use super::macros::{constants, functions, interfaces, structs};
-use super::object::{Base, Object, object};
+use super::object::{Base, Face, Table, object, value};
 use super::report_callback_panic;
 use super::window::{Hwnd, POINT};
 use std::ffi::c_void;
@@ -240,22 +240,12 @@ pub(crate) trait DropHandler {
 #[repr(C)]
 struct TargetTable {
     base: Base<Target>,
-    enter: unsafe extern "system" fn(
-        *mut Object<Target>,
-        *mut c_void,
-        u32,
-        POINT,
-        *mut u32,
-    ) -> HResult,
-    over: unsafe extern "system" fn(*mut Object<Target>, u32, POINT, *mut u32) -> HResult,
-    leave: unsafe extern "system" fn(*mut Object<Target>) -> HResult,
-    dropped: unsafe extern "system" fn(
-        *mut Object<Target>,
-        *mut c_void,
-        u32,
-        POINT,
-        *mut u32,
-    ) -> HResult,
+    enter:
+        unsafe extern "system" fn(*mut Face<Target>, *mut c_void, u32, POINT, *mut u32) -> HResult,
+    over: unsafe extern "system" fn(*mut Face<Target>, u32, POINT, *mut u32) -> HResult,
+    leave: unsafe extern "system" fn(*mut Face<Target>) -> HResult,
+    dropped:
+        unsafe extern "system" fn(*mut Face<Target>, *mut c_void, u32, POINT, *mut u32) -> HResult,
 }
 
 static TARGET_TABLE: TargetTable = TargetTable {
@@ -282,7 +272,8 @@ pub(crate) fn accept_drops(window: Hwnd, handler: Rc<dyn DropHandler>) -> Result
         handler,
     };
     // SAFETY: a drop target has four methods after the base.
-    let target = unsafe { object(&TARGET_TABLE, &[TARGET], target) }.ok_or(E_FAIL)?;
+    let table = unsafe { Table::new(&[TARGET], &TARGET_TABLE) };
+    let target = object(&[table], target).ok_or(E_FAIL)?;
     // SAFETY: the window and the target are live, and the registration keeps
     // its own reference.
     unsafe { RegisterDragDrop(window.raw(), target.as_raw()) }.ok()
@@ -297,13 +288,13 @@ pub(crate) fn refuse_drops(window: Hwnd) {
 ///
 /// `this` must be a live target, and `effect` must be valid storage.
 unsafe fn answer(
-    this: *mut Object<Target>,
+    this: *mut Face<Target>,
     effect: *mut u32,
     (keys, at): (u32, POINT),
     act: impl FnOnce(&Target, &Hover) -> u32,
 ) -> HResult {
     // SAFETY: the caller promises a live target.
-    let target = &unsafe { &*this }.value;
+    let target = unsafe { value(this) };
     // SAFETY: the caller promises valid storage.
     let allowed = unsafe { *effect };
     let hover = Hover { at, keys, allowed };
@@ -317,7 +308,7 @@ unsafe fn answer(
 }
 
 unsafe extern "system" fn entered(
-    this: *mut Object<Target>,
+    this: *mut Face<Target>,
     data: *mut c_void,
     keys: u32,
     at: POINT,
@@ -342,7 +333,7 @@ unsafe extern "system" fn entered(
 }
 
 unsafe extern "system" fn over(
-    this: *mut Object<Target>,
+    this: *mut Face<Target>,
     keys: u32,
     at: POINT,
     effect: *mut u32,
@@ -360,7 +351,7 @@ unsafe extern "system" fn over(
     unsafe { answer(this, effect, (keys, at), act) }
 }
 
-unsafe extern "system" fn leave(this: *mut Object<Target>) -> HResult {
+unsafe extern "system" fn leave(this: *mut Face<Target>) -> HResult {
     let act = |target: &Target, _: &Hover| {
         target.handler.leave();
         if let Some(helper) = &target.helper {
@@ -375,7 +366,7 @@ unsafe extern "system" fn leave(this: *mut Object<Target>) -> HResult {
 }
 
 unsafe extern "system" fn dropped(
-    this: *mut Object<Target>,
+    this: *mut Face<Target>,
     data: *mut c_void,
     keys: u32,
     at: POINT,

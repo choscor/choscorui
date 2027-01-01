@@ -33,7 +33,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use window::WindowShared;
+pub(crate) use window::WindowShared;
 
 pub(super) fn points(rect: crate::ffi::window::RECT, scale: f64) -> Rect {
     Rect::new(

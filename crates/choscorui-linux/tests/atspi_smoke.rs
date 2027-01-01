@@ -401,7 +401,7 @@ fn a_client_walks_invokes_and_listens() {
             .unwrap();
         match steps.try_recv() {
             Ok(Step::Invoked) => {
-                let actions = accessible.take_actions();
+                let actions = accessible.take_requests();
                 let queued: Vec<_> = actions
                     .iter()
                     .map(|each| (each.node, each.action))

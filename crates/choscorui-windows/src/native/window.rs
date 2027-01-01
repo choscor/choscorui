@@ -4,6 +4,8 @@ use super::pointer::Seat;
 use super::pump::Pump;
 use super::types::{Error, Painter};
 use super::{points, scale_of};
+use crate::accessibility::{self, Model};
+use crate::ffi::automation;
 use crate::ffi::display::{Monitor, monitors};
 use crate::ffi::ime::enable;
 use crate::ffi::input::{
@@ -14,12 +16,12 @@ use crate::ffi::window::{
     POINT, RECT, SC_KEYMENU, SIZE_MINIMIZED, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
     SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WINDOWPLACEMENT, WM_CLOSE, WM_DESTROY,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN,
-    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
-    WS_CAPTION, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
-    WS_MAXIMIZEBOX, WS_MINIMIZE, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
-    create, outer_rect, system_dpi,
+    WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_GETOBJECT, WM_KEYDOWN, WM_KEYUP,
+    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS,
+    WM_SIZE, WM_SYSCOMMAND, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZE, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    WS_THICKFRAME, WS_VISIBLE, create, outer_rect, system_dpi,
 };
 use crate::imaging::bgra;
 use choscorui_core::{
@@ -35,19 +37,20 @@ const ORIGIN: Point = Point::new(0.0, 0.0);
 const LARGEST_CURSOR: u32 = 256;
 const STAY: u32 = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 
-pub(super) struct WindowShared {
-    pub(super) hwnd: Cell<Hwnd>,
+pub(crate) struct WindowShared {
+    pub(crate) accessible: RefCell<Option<Rc<Model>>>,
+    pub(crate) hwnd: Cell<Hwnd>,
     pub(super) pump: Rc<Pump>,
     title: RefCell<String>,
     size: Cell<Size>,
     style: RefCell<WindowStyle>,
-    pub(super) scale: Cell<f64>,
-    pub(super) visible: Cell<bool>,
+    pub(crate) scale: Cell<f64>,
+    pub(crate) visible: Cell<bool>,
     pub(super) revealing: Cell<bool>,
     pub(super) waited: Cell<bool>,
     minimized: Cell<bool>,
     maximize_on_show: Cell<bool>,
-    pub(super) closed: Cell<bool>,
+    pub(crate) closed: Cell<bool>,
     pub(super) focused: Cell<bool>,
     cursor: RefCell<(CursorShape, Cursor)>,
     pub(super) text_input: RefCell<TextInputState>,
@@ -181,6 +184,10 @@ impl Handler for WindowShared {
             WM_GETMINMAXINFO => {
                 self.limit(window, message);
                 Some(0)
+            }
+            WM_GETOBJECT => {
+                let model = self.accessible.borrow().clone();
+                automation::answer(window, message, &accessibility::root(&model?))
             }
             WM_ERASEBKGND => Some(1),
             WM_PAINT => {
@@ -330,7 +337,7 @@ impl WindowShared {
         }
     }
 
-    pub(super) fn bounds(&self) -> Rect {
+    pub(crate) fn bounds(&self) -> Rect {
         Rect::new(ORIGIN, self.size.get())
     }
 
@@ -564,6 +571,7 @@ impl WindowShared {
         let shared = Rc::new(Self {
             hwnd: Cell::default(),
             pump: Rc::clone(pump),
+            accessible: RefCell::default(),
             title: RefCell::new(options.title().to_owned()),
             size: Cell::new(size),
             style: RefCell::new(style.clone()),
@@ -649,7 +657,7 @@ fn packed(point: POINT) -> isize {
 }
 
 pub struct Window {
-    pub(super) shared: Rc<WindowShared>,
+    pub(crate) shared: Rc<WindowShared>,
 }
 
 impl Window {

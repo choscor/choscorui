@@ -2,7 +2,7 @@ use super::clipboard::{Global, global_bytes};
 use super::com::{E_FAIL, E_NOTIMPL, Guid, HResult, Interface, S_OK, Unknown, created};
 use super::imaging::{IStream, create_instance, memory_stream, written};
 use super::macros::{constants, functions, interfaces, structs};
-use super::object::{Base, Object, object};
+use super::object::{Base, Face, Table, object, value};
 use super::shell::read_stream;
 use super::system::{text, wide};
 use super::window::Hwnd;
@@ -175,7 +175,7 @@ impl Drop for PrintingThread {
 }
 
 type Watcher = Sender<PrintDocumentPackageStatus>;
-type Watching = Object<Watcher>;
+type Watching = Face<Watcher>;
 
 #[repr(C)]
 struct WatcherTable {
@@ -256,7 +256,7 @@ unsafe extern "system" fn updated(
     status: *const PrintDocumentPackageStatus,
 ) -> HResult {
     // SAFETY: the caller has a reference, so the object is live.
-    let sender = &unsafe { &*this }.value;
+    let sender = unsafe { value(this) };
     // SAFETY: the caller passes a valid status.
     let status = unsafe { *status };
     let _ = sender.send(status);
@@ -321,8 +321,8 @@ impl Printout {
         let point: IConnectionPoint = unsafe { created(call) }?;
         let (sender, statuses) = channel();
         // SAFETY: the table has the methods of both interfaces.
-        let watcher = unsafe { object(&WATCHER_TABLE, &[DISPATCH, STATUS_EVENT], sender) };
-        let watcher = watcher.ok_or(E_FAIL)?;
+        let table = unsafe { Table::new(&[DISPATCH, STATUS_EVENT], &WATCHER_TABLE) };
+        let watcher = object(&[table], sender).ok_or(E_FAIL)?;
         let mut cookie = 0;
         // SAFETY: the watcher is live, and the connection keeps a reference.
         unsafe { point.Advise(watcher.as_raw(), &raw mut cookie) }.ok()?;

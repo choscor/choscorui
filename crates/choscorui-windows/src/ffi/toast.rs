@@ -1,6 +1,6 @@
 use super::com::{Guid, HResult, Interface, S_OK, Unknown, borrowed, created, enter};
 use super::macros::{functions, interface_types};
-use super::object::{Base, Object, object};
+use super::object::{Base, Face, Table, object, value};
 use super::report_callback_panic;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -145,7 +145,7 @@ fn document(xml: &str) -> Result<Unknown, HResult> {
 }
 
 type Invoked = Box<dyn Fn(Unknown) + Send + Sync>;
-type Delegate = Object<Invoked>;
+type Delegate = Face<Invoked>;
 
 #[repr(C)]
 struct DelegateTable {
@@ -164,7 +164,8 @@ fn delegate(
 ) -> Option<Unknown> {
     let invoked: Invoked = Box::new(invoked);
     // SAFETY: a delegate has one method after the base.
-    unsafe { object(&DELEGATE_TABLE, interfaces, invoked) }
+    let table = unsafe { Table::new(interfaces, &DELEGATE_TABLE) };
+    object(&[table], invoked)
 }
 
 unsafe extern "system" fn invoke(
@@ -173,12 +174,12 @@ unsafe extern "system" fn invoke(
     arguments: *mut c_void,
 ) -> HResult {
     // SAFETY: the caller has a reference, so the object is live.
-    let delegate = unsafe { &*this };
+    let invoked = unsafe { value(this) };
     // SAFETY: the caller passes null or a live object.
     let arguments: Option<Unknown> = unsafe { borrowed(arguments) };
     let run = || {
         if let Some(arguments) = arguments {
-            (delegate.value)(arguments);
+            invoked(arguments);
         }
     };
     if catch_unwind(AssertUnwindSafe(run)).is_err() {

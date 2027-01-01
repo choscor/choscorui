@@ -66,6 +66,7 @@ pub fn capabilities(mut base: BackendCapabilities) -> BackendCapabilities {
         &mut base.status_items,
         &mut base.app_icon,
         &mut base.printing,
+        &mut base.accessibility,
     ] {
         *supported = Support::Supported;
     }

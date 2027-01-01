@@ -1,5 +1,6 @@
 mod macros;
 
+pub(crate) mod automation;
 #[cfg(test)]
 mod checks;
 pub(crate) mod clipboard;
@@ -57,10 +58,11 @@ fn declarations() -> checks::Declarations {
             "documenttarget.h",
             "ocidl.h",
             "prntvpt.h",
+            "uiautomation.h",
         ],
-        functions: gather!(functions from printing, com, clipboard, drag, power, shell, spelling, taskbar, toast, imaging, fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
-        structs: gather!(structs from printing, imaging, drag, power, shell, taskbar, display, ime, input, system, window, graphics, direct2d, direct_write),
-        constants: gather!(constants from printing, clipboard, drag, power, shell, spelling, taskbar, imaging, display, ime, input, system, window, graphics, direct2d, direct_write),
-        interfaces: gather!(interfaces from printing, drag, shell, spelling, taskbar, imaging, graphics, direct2d, direct_write),
+        functions: gather!(functions from automation, printing, com, clipboard, drag, power, shell, spelling, taskbar, toast, imaging, fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
+        structs: gather!(structs from automation, printing, imaging, drag, power, shell, taskbar, display, ime, input, system, window, graphics, direct2d, direct_write),
+        constants: gather!(constants from automation, printing, clipboard, drag, power, shell, spelling, taskbar, imaging, display, ime, input, system, window, graphics, direct2d, direct_write),
+        interfaces: gather!(interfaces from automation, printing, drag, shell, spelling, taskbar, imaging, graphics, direct2d, direct_write),
     }
 }

@@ -14,6 +14,7 @@ The backend uses only the libraries that Windows supplies:
 | Direct3D 11, DXGI, Direct2D | The painter. Without a GPU, it uses WARP, the software renderer of Windows. |
 | DirectWrite | Text |
 | IMM32 | Input methods |
+| UI Automation | Accessibility |
 
 Without Direct3D 11, the backend name is `headless` and `App::run` returns an error.
 
@@ -31,4 +32,5 @@ Without Direct3D 11, the backend name is `headless` and `App::run` returns an er
 - The badge and the progress show on the taskbar button of each window. Windows has no Dock, so the Dock menu gives `Unsupported`.
 - The spelling checker uses the languages that the user installs.
 - The printer "Microsoft Print to PDF" makes the PDF files. Without this printer, `pdf` gives `Unsupported`.
-- The capabilities give `Unsupported` for accessibility. An app can examine them with `choscorui::capabilities()`.
+- Screen readers and other clients of UI Automation can read and control each window.
+- An app can examine the capabilities with `choscorui::capabilities()`.

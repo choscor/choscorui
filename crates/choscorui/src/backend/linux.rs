@@ -2,7 +2,7 @@ mod file_dialog;
 mod title_bar;
 
 use super::desktop::menus::Menus;
-use super::desktop::{Accessibility, Accessible, AddAccessible, modal};
+use super::desktop::{Accessibility, Accessible, AddAccessible, modal, perform};
 pub(crate) use super::desktop::{NativeMenu, NativeWindow};
 use crate::{AppError, Waker};
 use choscorui_compose::Runtime;
@@ -251,12 +251,7 @@ impl Accessible for AccessibleWindow {
     }
 
     fn perform_actions(&self, host: &mut ViewHost) {
-        for request in self.take_actions() {
-            match request.part {
-                Some(part) => host.perform_part(request.node, part, request.action),
-                None => host.perform(request.node, request.action, request.value.as_deref()),
-            };
-        }
+        perform(self.take_requests(), host);
     }
 
     fn announce(&self, text: &str, priority: AnnouncementPriority) {

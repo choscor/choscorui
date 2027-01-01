@@ -133,6 +133,7 @@ fn windows_session(capabilities: &choscorui::BackendCapabilities) {
         ("status_items", capabilities.status_items),
         ("notifications", capabilities.notifications),
         ("printing", capabilities.printing),
+        ("accessibility", capabilities.accessibility),
     ] {
         assert_eq!(support, Support::Supported, "{name}");
     }
