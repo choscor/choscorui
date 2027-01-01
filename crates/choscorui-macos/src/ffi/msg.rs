@@ -515,11 +515,20 @@ macro_rules! args_tuple {
                         Sel
                         $(, $arg::Raw<'a>)*
                     ) =
+                        // SAFETY: `objc_msgSend_stret` takes the result
+                        // pointer, the receiver, the selector, and the
+                        // arguments with the ABI types of the descriptor,
+                        // which the runtime check compares with the SDK.
                         unsafe { std::mem::transmute(runtime::msg_send(Recv::SUPER, true)) };
                     send(result.as_mut_ptr(), receiver, selector $(, $arg::raw(_args.$index))*);
+                    // SAFETY: the dispatcher wrote the whole struct.
                     return unsafe { result.assume_init() };
                 }
                 let send: extern "C-unwind" fn(Recv, Sel $(, $arg::Raw<'a>)*) -> R::Raw<'a> =
+                    // SAFETY: `objc_msgSend` takes the receiver, the
+                    // selector, and the arguments with the ABI types of the
+                    // descriptor, which the runtime check compares with the
+                    // SDK.
                     unsafe { std::mem::transmute(runtime::msg_send(Recv::SUPER, false)) };
                 send(receiver, selector $(, $arg::raw(_args.$index))*)
             }

@@ -211,10 +211,14 @@ pub(crate) fn srgb() -> Option<&'static CGColorSpace> {
         CGColorSpaceCreateWithName(kCGColorSpaceSRGB)
             .map(|space| space.into_raw().as_ptr() as usize)
     }))?;
+    // SAFETY: the address holds a color space whose reference is never
+    // released. Color spaces are immutable and thread-safe.
     Some(unsafe { &*(address as *const CGColorSpace) })
 }
 
 pub(crate) fn srgb_color(components: [f64; 4]) -> Option<CfRetained<CGColor>> {
+    // SAFETY: sRGB has three color components plus alpha, so the color
+    // reads the four values of the array.
     unsafe { CGColorCreate(srgb()?, components.as_ptr()) }
 }
 
@@ -225,6 +229,8 @@ pub(crate) fn srgb_gradient(
     if components.len() != locations.len().checked_mul(4)? {
         return None;
     }
+    // SAFETY: the arrays hold four components and one location for each
+    // of the `locations.len()` stops.
     unsafe {
         CGGradientCreateWithColorComponents(
             srgb()?,
@@ -255,6 +261,8 @@ pub(crate) fn image_from_pixels(
     }
     let data = cf_data(pixels)?;
     let provider = CGDataProviderCreateWithCFData(&data)?;
+    // SAFETY: the provider holds `bytes_per_row * height` bytes of 8-bit
+    // RGBA pixels, and a null decode array selects the default.
     unsafe {
         CGImageCreate(
             layout.width,
@@ -277,6 +285,8 @@ pub(crate) fn bitmap_context(
     height: usize,
     bitmap_info: u32,
 ) -> Option<CfRetained<CGContext>> {
+    // SAFETY: null data makes Core Graphics allocate and own the memory,
+    // and a zero row length lets it choose the row length.
     unsafe {
         CGBitmapContextCreate(
             std::ptr::null_mut(),
@@ -341,7 +351,11 @@ impl CGContext {
         out.reserve(rows.len().saturating_mul(columns.len()));
         for row in rows {
             let start = row * layout.bytes_per_row + columns.start;
+            // SAFETY: the bitmap holds `bytes_per_row * height` bytes, and
+            // the row and the columns are inside it.
             let first = unsafe { data.as_ptr().add(start) };
+            // SAFETY: `columns.len()` bytes from `first` are inside the
+            // bitmap. No drawing happens while the bytes are copied.
             let bytes = unsafe { std::slice::from_raw_parts(first, columns.len()) };
             out.extend_from_slice(bytes);
         }
@@ -349,6 +363,8 @@ impl CGContext {
     }
 
     pub(crate) fn set_line_dash(&self, lengths: &[f64]) {
+        // SAFETY: the pointer and the count describe `lengths`, which Core
+        // Graphics copies.
         unsafe { CGContextSetLineDash(self, 0.0, lengths.as_ptr(), lengths.len()) }
     }
 }

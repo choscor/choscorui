@@ -26,13 +26,18 @@ pub(crate) struct Block<A> {
 impl<A> Block<A> {
     fn invoke(&self) -> *const () {
         let header = NonNull::from(self).cast::<BlockHeader>();
+        // SAFETY: every block starts with the Block ABI header, and the
+        // block lives while it is borrowed.
         unsafe { header.as_ref() }.invoke
     }
 }
 
 impl Block<()> {
     pub(crate) fn call(&self) {
-        let invoke: extern "C-unwind" fn(&Self) = unsafe { std::mem::transmute(self.invoke()) };
+        let invoke: extern "C-unwind" fn(&Self) =
+            // SAFETY: the `invoke` of a block without arguments takes the
+            // block only.
+            unsafe { std::mem::transmute(self.invoke()) };
         invoke(self);
     }
 }
@@ -40,6 +45,8 @@ impl Block<()> {
 impl Block<(usize,)> {
     pub(crate) fn call(&self, value: usize) {
         let invoke: extern "C-unwind" fn(&Self, usize) =
+            // SAFETY: the `invoke` of a block with one NSUInteger argument
+            // takes the block and the value.
             unsafe { std::mem::transmute(self.invoke()) };
         invoke(self, value);
     }
@@ -101,7 +108,10 @@ pub(crate) struct GlobalBlock<A> {
     _args: PhantomData<fn(A)>,
 }
 
+// SAFETY: a global block is immutable after creation and has no captures,
+// so any thread can read it.
 unsafe impl<A> Sync for GlobalBlock<A> {}
+// SAFETY: as above, the block owns no thread-bound data.
 unsafe impl<A> Send for GlobalBlock<A> {}
 
 impl GlobalBlock<AuthorizationArgs> {
@@ -163,10 +173,13 @@ impl<C: 'static> GlobalBlock<(Option<&'static Obj<C>>,)> {
 impl<A> GlobalBlock<A> {
     pub(crate) fn as_block(&self) -> &Block<A> {
         let block = NonNull::from(self).cast::<Block<A>>();
+        // SAFETY: a global block is a block; `Block` is a zero-sized handle
+        // to the same address.
         unsafe { block.as_ref() }
     }
 }
 
 struct SyncDescriptor(BlockDescriptor);
 
+// SAFETY: the descriptor is immutable and points at a static C string.
 unsafe impl Sync for SyncDescriptor {}

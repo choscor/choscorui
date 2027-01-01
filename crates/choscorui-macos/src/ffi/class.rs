@@ -70,6 +70,8 @@ impl<C> Obj<C> {
 
     pub(in crate::ffi) fn cast<D>(&self) -> &Obj<D> {
         let pointer = NonNull::from(self).cast::<Obj<D>>();
+        // SAFETY: `Obj` is a zero-sized opaque handle, so the cast keeps
+        // the same object pointer and the same borrow.
         unsafe { pointer.as_ref() }
     }
 }
