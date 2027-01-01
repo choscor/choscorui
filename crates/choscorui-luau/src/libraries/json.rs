@@ -13,6 +13,12 @@ pub(super) struct Marks {
     object: Table,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Shape {
+    Array,
+    Object,
+}
+
 pub(super) fn module() -> Module {
     Module::new("json", include_str!("../../luau/json.luau"), |runtime| {
         let marks = Marks::shared(runtime.lua())?;
@@ -60,6 +66,23 @@ impl Marks {
         Ok(marks)
     }
 
+    pub(super) fn shape(&self, table: &Table) -> Result<Option<Shape>, Fault> {
+        match table.metatable() {
+            None => Ok(None),
+            Some(mark) if mark == self.array => Ok(Some(Shape::Array)),
+            Some(mark) if mark == self.object => Ok(Some(Shape::Object)),
+            Some(_) => Err(invalid("a table with a metatable is not plain data")),
+        }
+    }
+
+    pub(super) fn apply(&self, table: &Table, shape: Shape) -> mlua::Result<()> {
+        let mark = match shape {
+            Shape::Array => &self.array,
+            Shape::Object => &self.object,
+        };
+        table.set_metatable(Some(mark.clone()))
+    }
+
     pub(super) fn decode(&self, lua: &Lua, json: Json) -> mlua::Result<Value> {
         Ok(match json {
             Json::Null => Value::NULL,
@@ -71,7 +94,7 @@ impl Marks {
                 for (index, item) in items.into_iter().enumerate() {
                     table.raw_set(index + 1, self.decode(lua, item)?)?;
                 }
-                table.set_metatable(Some(self.array.clone()))?;
+                self.apply(&table, Shape::Array)?;
                 Value::Table(table)
             }
             Json::Object(fields) => {
@@ -79,7 +102,7 @@ impl Marks {
                 for (name, field) in fields {
                     table.raw_set(name, self.decode(lua, field)?)?;
                 }
-                table.set_metatable(Some(self.object.clone()))?;
+                self.apply(&table, Shape::Object)?;
                 Value::Table(table)
             }
         })

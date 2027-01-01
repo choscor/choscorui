@@ -21,6 +21,7 @@ mod toml;
 mod url;
 mod watch;
 mod websocket;
+mod worker;
 mod yaml;
 
 use crate::fault::{Fault, Kind};
@@ -53,6 +54,7 @@ pub(crate) fn all() -> Vec<Module> {
         url::module(),
         watch::module(),
         websocket::module(),
+        worker::module(),
         yaml::module(),
     ]
 }

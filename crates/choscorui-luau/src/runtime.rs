@@ -1,11 +1,11 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Faults, Kind};
 use crate::libraries::{self, AppFolders, Record};
-use crate::mailbox::{Completion, Mailbox, Wake};
+use crate::mailbox::{Completion, Mail, Mailbox, Wake};
 use crate::modules::{Module, Modules, load_file};
 use crate::permissions::Permissions;
 use crate::scheduler::{Scheduler, Task};
-use crate::watchdog::Watchdog;
+use crate::watchdog::{Halt, Watchdog};
 use mlua::luau::InterruptHandle;
 use mlua::{
     Error, FromLuaMulti, Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Value,
@@ -64,7 +64,7 @@ pub(crate) struct Inner {
     identifier: Option<Arc<str>>,
     app_folders: Option<AppFolders>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
-    on_log: Rc<dyn Fn(&Record)>,
+    pub(crate) on_log: Rc<dyn Fn(&Record)>,
     pub(crate) run: Function,
     immediate: Function,
     waitable: Function,
@@ -247,7 +247,7 @@ impl Runtime {
             let background = inner.background.as_ref().ok_or_else(Fault::cancelled)?;
             let started = background.spawn(async move {
                 let result = work.await;
-                mailbox.post(Completion {
+                mailbox.post(Mail::Done(Completion {
                     wait,
                     deliver: Box::new(move |lua| {
                         result
@@ -255,7 +255,7 @@ impl Runtime {
                             .into_lua_multi(lua)
                             .map_err(|error| Fault::of(&error))
                     }),
-                });
+                }));
             });
             inner.abort_with(wait, started.abort_handle());
             Ok(None)
@@ -287,6 +287,19 @@ impl Runtime {
         self.inner.waitable.call(native)
     }
 
+    pub(crate) fn halt_handle(&self) -> Halt {
+        self.inner.watchdog.halt_handle()
+    }
+
+    pub(crate) fn origin(&self) -> Origin {
+        Origin {
+            root: self.inner.root.clone(),
+            identifier: self.inner.identifier.clone(),
+            permissions: self.inner.permissions.clone(),
+            mailbox: self.inner.mailbox.clone(),
+        }
+    }
+
     pub(crate) fn permissions(&self) -> Arc<Permissions> {
         self.inner.permissions.clone()
     }
@@ -315,6 +328,31 @@ impl Runtime {
     }
 }
 
+pub(crate) struct Origin {
+    root: Option<PathBuf>,
+    identifier: Option<Arc<str>>,
+    permissions: Arc<Permissions>,
+    pub(crate) mailbox: Arc<Mailbox>,
+}
+
+impl Origin {
+    pub(crate) fn builder(&self) -> RuntimeBuilder {
+        let (logs, failures) = (self.mailbox.clone(), self.mailbox.clone());
+        RuntimeBuilder {
+            app_root: self.root.clone(),
+            identifier: self.identifier.as_deref().map(str::to_owned),
+            permissions: (*self.permissions).clone(),
+            task_limit: Duration::MAX,
+            ..Runtime::builder()
+        }
+        .on_log(move |record| logs.post(Mail::Log(record.clone())))
+        .on_error(move |failure| {
+            let failure = failure.clone();
+            failures.post(Mail::Failed(Box::new(|| Some(failure))));
+        })
+    }
+}
+
 fn arguments<A: FromLuaMulti>(lua: &Lua, args: MultiValue) -> Result<A, Fault> {
     A::from_lua_multi(args, lua)
         .map_err(|error| Fault::new(Kind::Invalid, Fault::of(&error).message))
@@ -331,6 +369,10 @@ pub struct TaskHandle {
 }
 
 impl TaskHandle {
+    pub(crate) fn observe(&self) {
+        self.task.observe();
+    }
+
     pub fn cancel(&self) {
         if let Some(inner) = self.runtime.upgrade() {
             inner.cancel_task(&self.task);
