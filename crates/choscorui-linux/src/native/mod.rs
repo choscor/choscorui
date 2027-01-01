@@ -13,6 +13,7 @@ pub(crate) mod x11;
 pub use clipboard::SystemClipboard;
 pub use event_loop::{PostError, Poster, Timer};
 pub use menu::{ContextMenu, MainMenu};
+pub(crate) use transfer::file_uri;
 pub use types::{
     Error, ImeEvent, Modifiers, PaintTiming, Painter, ResizeEdge, TextInputState, WindowEvent,
 };
@@ -22,7 +23,8 @@ pub(crate) use window::{Surface, WindowShared};
 use crate::ffi::libc::Watch;
 use crate::{BackendKind, BackendSelectionError, select_backend};
 use choscorui_core::{
-    BackendCapabilities, KeyConvention, MenuBarModel, MenuError, Rect, Size, Support, WindowOptions,
+    BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Rect, Size, Support,
+    WindowGeometry, WindowOptions,
 };
 use event_loop::{Posted, Timers};
 use std::cell::{Cell, RefCell};
@@ -162,11 +164,16 @@ impl Display {
     }
 }
 
+struct OpenWindow {
+    shared: std::rc::Weak<WindowShared>,
+    surface: std::rc::Weak<dyn Surface>,
+}
+
 pub struct Application {
     display: Display,
     posted: Posted,
     timers: Timers,
-    windows: RefCell<Vec<std::rc::Weak<WindowShared>>>,
+    windows: RefCell<Vec<OpenWindow>>,
     app_id: RefCell<String>,
     stopped: Cell<bool>,
     buses: RefCell<Vec<crate::dbus::Connection>>,
@@ -220,8 +227,14 @@ impl Application {
             }
         };
         let mut windows = self.windows.borrow_mut();
-        windows.retain(|window| window.upgrade().is_some_and(|window| !window.closed.get()));
-        windows.push(Rc::downgrade(&shared));
+        windows.retain(|window| {
+            let shared = window.shared.upgrade();
+            shared.is_some_and(|shared| !shared.closed.get())
+        });
+        windows.push(OpenWindow {
+            shared: Rc::downgrade(&shared),
+            surface: Rc::downgrade(&surface),
+        });
         Ok(Window { shared, surface })
     }
 
@@ -278,29 +291,21 @@ impl Application {
     }
 
     pub fn is_active(&self) -> bool {
-        self.live_windows().any(|window| window.focused.get())
+        self.open_windows()
+            .iter()
+            .any(|window| window.focused.get())
     }
 
     pub fn has_visible_windows(&self) -> bool {
-        self.live_windows().any(|window| window.visible.get())
-    }
-
-    fn live_windows(&self) -> impl Iterator<Item = Rc<WindowShared>> {
-        self.windows
-            .borrow()
+        self.open_windows()
             .iter()
-            .filter_map(std::rc::Weak::upgrade)
-            .filter(|window| !window.closed.get())
-            .collect::<Vec<_>>()
-            .into_iter()
+            .any(|window| window.visible.get())
     }
 
     pub fn focused_window_handle(&self) -> Option<String> {
-        self.windows
-            .borrow()
+        self.open_windows()
             .iter()
-            .filter_map(std::rc::Weak::upgrade)
-            .find(|window| window.focused.get() && !window.closed.get())
+            .find(|window| window.focused.get())
             .and_then(|window| window.parent_handle.borrow().clone())
     }
 
@@ -328,9 +333,32 @@ impl Application {
         self.windows
             .borrow()
             .iter()
-            .filter_map(std::rc::Weak::upgrade)
+            .filter_map(|window| window.shared.upgrade())
             .filter(|window| !window.closed.get())
             .collect()
+    }
+
+    pub fn perform_role(&self, role: MenuRole) -> bool {
+        let focused = self.windows.borrow().iter().find_map(|window| {
+            let shared = window.shared.upgrade()?;
+            (shared.focused.get() && !shared.closed.get())
+                .then(|| window.surface.upgrade())
+                .flatten()
+        });
+        let Some(surface) = focused else {
+            return false;
+        };
+        let geometry = surface.geometry();
+        match role {
+            MenuRole::Minimize => surface.minimize(),
+            MenuRole::Zoom => surface.set_maximized(!geometry.zoomed),
+            MenuRole::FullScreen => surface.set_geometry(&WindowGeometry {
+                full_screen: !geometry.full_screen,
+                ..geometry
+            }),
+            _ => return false,
+        }
+        true
     }
 
     pub fn attach_bus(&self, connection: crate::dbus::Connection) {

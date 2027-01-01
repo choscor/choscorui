@@ -2,7 +2,8 @@ use super::DesktopError;
 use super::mimeapps::{self, XdgDirs};
 use super::portal;
 use crate::dbus::{Connection, Value};
-use std::path::PathBuf;
+use crate::native::file_uri;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub fn scheme(url: &str) -> Result<String, DesktopError> {
@@ -90,6 +91,42 @@ pub(crate) fn open_url(
         return Err(DesktopError::NoHandler);
     }
     spawn_xdg_open(url)
+}
+
+fn existing_file_uri(path: &Path) -> Result<String, DesktopError> {
+    if !path.exists() {
+        return Err(DesktopError::NoHandler);
+    }
+    std::path::absolute(path)
+        .map(|path| file_uri(&path))
+        .map_err(|_| DesktopError::InvalidUrl)
+}
+
+pub(crate) fn open_path(path: &Path) -> Result<(), DesktopError> {
+    open_url(None, false, "", &existing_file_uri(path)?)
+}
+
+pub(crate) fn reveal_path(
+    connection: Option<&Connection>,
+    path: &Path,
+) -> Result<(), DesktopError> {
+    let uri = existing_file_uri(path)?;
+    let shown = connection.is_some_and(|connection| {
+        connection
+            .call_method(
+                "org.freedesktop.FileManager1",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1",
+                "ShowItems",
+                &[Value::strings([uri.as_str()]), Value::from("")],
+            )
+            .is_ok()
+    });
+    if shown {
+        return Ok(());
+    }
+    let path = std::path::absolute(path).map_err(|_| DesktopError::InvalidUrl)?;
+    open_path(path.parent().unwrap_or(&path))
 }
 
 fn spawn_xdg_open(url: &str) -> Result<(), DesktopError> {

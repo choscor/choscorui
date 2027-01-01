@@ -20,9 +20,9 @@ use crate::dbus::{self, Connection};
 use appearance::AppearanceWatch;
 use application::ApplicationService;
 use choscorui_core::{
-    AccessibilityPreferences, BackendCapabilities, Condition, DesktopEvent, FileDialogRequest,
-    NotificationPermission, Service, ServiceBackend, ServiceError, StatusItemSpec, Support,
-    SystemNotification,
+    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, DesktopEvent,
+    FileDialogRequest, NotificationPermission, Service, ServiceBackend, ServiceError,
+    StatusItemSpec, Support, SystemNotification,
 };
 use notifications::Notifier;
 use status_item::StatusItem;
@@ -116,6 +116,17 @@ fn failed(service: Service) -> impl Fn(dbus::Error) -> ServiceError {
     move |error| match error {
         dbus::Error::InvalidArgument(_) => ServiceError::InvalidText,
         _ => ServiceError::Failed(service),
+    }
+}
+
+fn open_error(error: DesktopError) -> ServiceError {
+    match error {
+        DesktopError::InvalidUrl => ServiceError::InvalidUrl,
+        DesktopError::NoHandler => ServiceError::NoHandler,
+        DesktopError::InvalidText => ServiceError::InvalidText,
+        DesktopError::Unavailable | DesktopError::Failed(_) => {
+            ServiceError::Failed(Service::OpenUrls)
+        }
     }
 }
 
@@ -395,10 +406,7 @@ impl ServiceBackend for NativeServices {
     }
 
     fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
-        let handler = urls::url_handler(url).map_err(|error| match error {
-            DesktopError::InvalidUrl => ServiceError::InvalidUrl,
-            _ => ServiceError::Failed(Service::OpenUrls),
-        })?;
+        let handler = urls::url_handler(url).map_err(open_error)?;
         Ok(handler.map(|path: PathBuf| {
             mimeapps::application_name(&path).unwrap_or_else(|| {
                 path.file_stem().map_or_else(
@@ -407,6 +415,30 @@ impl ServiceBackend for NativeServices {
                 )
             })
         }))
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        NativeServices::open_url(self, url).map_err(open_error)
+    }
+
+    fn open_path(&self, path: &Path) -> Result<(), ServiceError> {
+        urls::open_path(path).map_err(open_error)
+    }
+
+    fn reveal_path(&self, path: &Path) -> Result<(), ServiceError> {
+        urls::reveal_path(self.connection.as_ref(), path).map_err(open_error)
+    }
+
+    fn system_appearance(&self) -> Result<choscorui_core::SystemAppearance, ServiceError> {
+        let appearance = self.appearance();
+        Ok(choscorui_core::SystemAppearance {
+            scheme: if appearance.prefers_dark {
+                ColorScheme::Dark
+            } else {
+                ColorScheme::Light
+            },
+            accessibility: appearance.accessibility,
+        })
     }
 
     fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {

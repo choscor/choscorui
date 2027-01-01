@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub const APP_ID: &str = "com.choscor.gallery";
+pub const APP_NAME: &str = "choscorui gallery";
 pub const PATH_VARIABLE: &str = "CHOSCORUI_GALLERY_SETTINGS";
 pub const VERSION: u32 = 2;
 pub const MAIN_WINDOW: &str = "window.main";

@@ -1,11 +1,12 @@
+use super::Delivery;
 use crate::AppError;
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, ViewHost};
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CursorShape, DisplayList, Feedback, MenuBarModel,
-    MenuCommandId, MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry, Services,
-    Size, Support, WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, CursorShape, DisplayList, Feedback,
+    MenuBarModel, MenuCommandId, MenuError, MenuRole, NoFeedback, Point, Rect, SemanticChange,
+    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -78,6 +79,8 @@ impl Platform {
 
     pub(crate) fn activate(&self) {}
 
+    pub(crate) fn perform_role(&self, _role: MenuRole) {}
+
     pub(crate) fn screens(&self) -> Vec<Rect> {
         Vec::new()
     }
@@ -96,8 +99,8 @@ impl NativeWindow {
 
     pub(crate) fn show(&mut self) {}
 
-    pub(crate) fn deliver(&mut self, _host: &mut ViewHost) -> (bool, Option<bool>) {
-        (false, None)
+    pub(crate) fn deliver(&mut self, _host: &mut ViewHost) -> Delivery {
+        Delivery::default()
     }
 
     pub(crate) fn title(&self) -> String {
@@ -111,6 +114,8 @@ impl NativeWindow {
     pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         host.paint()
     }
+
+    pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
 
     pub(crate) fn present(&self, _list: DisplayList) {}
 

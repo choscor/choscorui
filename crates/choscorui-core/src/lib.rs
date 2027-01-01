@@ -56,11 +56,13 @@ pub use app_model::{
     MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
     MenuShortcutModifiers, MenuSpec, WindowOptions, menu_mnemonic,
 };
+mod menu_role;
+pub use menu_role::MenuRole;
 mod services;
 pub use services::{
     DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationDelivery,
     NotificationPermission, Service, ServiceBackend, ServiceError, Services, StatusItemSpec,
-    SystemNotification,
+    SystemAppearance, SystemNotification,
 };
 mod text;
 pub use text::{TextBuffer, TextError, TextMotion, UNDO_LIMIT, grapheme_boundaries};

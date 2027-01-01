@@ -110,6 +110,7 @@ impl Modal {
             self.text.clone(),
         );
         host.set_key_convention(crate::capabilities().keyboard);
+        host.set_accessibility(Runtime::untracked(|| views.env.system_appearance()).accessibility);
         Some(host)
     }
 
@@ -255,7 +256,6 @@ impl Modal {
         let session = self.application.begin_modal(&native.window);
         native.show();
         let started = Instant::now();
-        let mut focused = false;
         let outcome = loop {
             if let Some(value) = result() {
                 break Ok(Some(value));
@@ -282,18 +282,15 @@ impl Modal {
             if let Err(error) = self.application.dispatch_next_event(wait) {
                 break Err(error);
             }
-            let (closing, focus) = native.deliver(&mut host);
-            if let Some(focus) = focus {
-                focused = focus;
-            }
-            if closing {
+            let delivery = native.deliver(&mut host);
+            if delivery.closed || delivery.close_requested {
                 break Ok(result());
             }
             if let Some(driver) = self.driver.borrow_mut().as_mut() {
                 driver(ModalTurn {
                     host: &mut host,
                     window: &native.window,
-                    focused,
+                    focused: native.window.is_focused(),
                 });
             }
         };

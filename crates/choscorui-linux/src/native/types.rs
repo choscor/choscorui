@@ -96,6 +96,7 @@ pub enum WindowEvent {
         scale: f64,
     },
     Focused(bool),
+    CloseRequested,
     Closing,
     Pointer {
         event: PointerEvent,

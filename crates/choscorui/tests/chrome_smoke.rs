@@ -21,9 +21,12 @@ mod smoke {
     };
     use choscorui::platform::{ContextMenu, NativeAccess, Timer};
     use choscorui::prelude::*;
+    use std::cell::Cell;
     use std::process::Command;
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
+    const Q: u32 = 16;
     const ENTER: u32 = 28;
     const CTRL: u32 = 29;
     const F: u32 = 33;
@@ -42,6 +45,8 @@ mod smoke {
         let app = App::new();
         let count = app.runtime().property(0_u32);
         let counted = count.clone();
+        let asked = Rc::new(Cell::new(0));
+        let count_asked = asked.clone();
         let ctrl = ShortcutModifiers {
             command: true,
             ..ShortcutModifiers::default()
@@ -54,7 +59,11 @@ mod smoke {
             ]
         });
         let mut running = app
-            .commands([menu])
+            .commands([CommandMenu::app(), menu, CommandMenu::window()])
+            .on_quit_request(move || {
+                count_asked.set(count_asked.get() + 1);
+                CloseReply::Keep
+            })
             .window(WindowOptions::new("Chrome", 400.0, 300.0), || {
                 Text::new("content")
             })
@@ -74,8 +83,14 @@ mod smoke {
         if csd {
             let close = bounds(&mut running, window, "Close");
             assert!(file.origin.y >= close.max_y(), "{file:?} {close:?}");
+            assert!(
+                close.max_x() > 380.0,
+                "the buttons are at the edge: {close:?}"
+            );
             assert!(bounds(&mut running, window, "Minimize").size.width > 0.0);
         }
+        let bar = bounds(&mut running, window, "Menu bar");
+        assert_eq!((bar.origin.x, bar.size.width), (0.0, 400.0));
         let content = bounds(&mut running, window, "content");
         assert!(
             content.origin.y > file.max_y(),
@@ -100,6 +115,20 @@ mod smoke {
         chord(&mut running, &[DOWN]);
         chord(&mut running, &[ENTER]);
         assert_eq!(count.get(), 4, "F10, ArrowDown, Enter runs the command");
+
+        chord(&mut running, &[CTRL, Q]);
+        assert_eq!(asked.get(), 1, "Ctrl+Q asks the app");
+
+        for full_screen in [true, false] {
+            choose(&mut running, window, "Window");
+            choose(&mut running, window, "Toggle Full Screen");
+            pump_until(&mut running, |running| {
+                let native = running.native_window(window).unwrap();
+                native.geometry().full_screen == full_screen
+            });
+            pump(&mut running, Duration::from_millis(300));
+        }
+        place("Chrome", &mut running);
 
         context_menus(&mut running, window);
         if csd {
@@ -327,12 +356,26 @@ mod smoke {
     }
 
     fn click(running: &mut AppContext, at: Point) {
-        let point = screen(at);
+        click_screen(running, screen(at));
+    }
+
+    fn click_screen(running: &mut AppContext, point: Point) {
         virtual_input(&format!("move {} {}", point.x, point.y));
         pump(running, Duration::from_millis(50));
         virtual_input(&format!("button {LEFT_BUTTON} 1"));
         virtual_input(&format!("button {LEFT_BUTTON} 0"));
         pump(running, Duration::from_millis(200));
+    }
+
+    fn choose(running: &mut AppContext, window: WindowId, name: &str) {
+        let point = bounds(running, window, name).center();
+        let geometry = running.native_window(window).unwrap().geometry();
+        let point = if geometry.full_screen {
+            Point::new(point.x.round(), point.y.round())
+        } else {
+            screen(point)
+        };
+        click_screen(running, point);
     }
 
     fn chord(running: &mut AppContext, keys: &[u32]) {

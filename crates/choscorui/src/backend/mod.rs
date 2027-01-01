@@ -18,3 +18,10 @@ mod none;
 pub use none::platform;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) use none::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Delivery {
+    pub(crate) focused: bool,
+    pub(crate) close_requested: bool,
+    pub(crate) closed: bool,
+}

@@ -1,6 +1,6 @@
 use crate::ShortcutModifiers;
 use crate::custom::ControlContext;
-use choscorui_core::{Key, KeyConvention};
+use choscorui_core::{Key, KeyConvention, MenuRole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditCommand {
@@ -13,6 +13,18 @@ pub enum EditCommand {
 }
 
 impl EditCommand {
+    pub fn from_role(role: MenuRole) -> Option<Self> {
+        Some(match role {
+            MenuRole::Cut => Self::Cut,
+            MenuRole::Copy => Self::Copy,
+            MenuRole::Paste => Self::Paste,
+            MenuRole::SelectAll => Self::SelectAll,
+            MenuRole::Undo => Self::Undo,
+            MenuRole::Redo => Self::Redo,
+            _ => return None,
+        })
+    }
+
     pub fn from_shortcut(
         key: Key,
         modifiers: ShortcutModifiers,

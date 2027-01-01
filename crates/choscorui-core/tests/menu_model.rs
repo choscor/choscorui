@@ -1,6 +1,6 @@
 use choscorui_core::{
-    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
-    MenuShortcutModifiers, MenuSpec,
+    Catalog, Locale, MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuRole,
+    MenuShortcut, MenuShortcutModifiers, MenuSpec,
 };
 
 fn save_item() -> MenuEntry {
@@ -159,4 +159,28 @@ fn shortcuts_and_mnemonics_find_commands_and_menus() {
     assert_eq!(model.menu_for_mnemonic('F'), Some(0));
     assert_eq!(model.menu_for_mnemonic('e'), Some(1));
     assert_eq!(model.menu_for_mnemonic('q'), None);
+}
+
+#[test]
+fn standard_items_have_one_shortcut_each_and_a_title_in_every_builtin_language() {
+    let mut keys = Vec::new();
+    for role in MenuRole::ALL {
+        for language in ["en", "vi"] {
+            let locale = Locale::parse(language).unwrap();
+            let title = Catalog::builtin().text(&locale, role.message(), &[("app", "Notes")]);
+            let title = title.unwrap_or_else(|_| panic!("{role:?} has no {language} title"));
+            let names_app = matches!(role, MenuRole::About | MenuRole::Hide | MenuRole::Quit);
+            assert_eq!(title.contains("Notes"), names_app, "{title}");
+        }
+        if let Some(shortcut) = role.shortcut() {
+            assert!(!keys.contains(&shortcut), "{role:?} repeats {shortcut:?}");
+            keys.push(shortcut);
+        }
+    }
+    let menu = |title| MenuSpec::new("App", vec![MenuEntry::role(MenuRole::Quit, title)]);
+    assert!(MenuBarModel::new(vec![menu("Quit")]).is_ok());
+    assert_eq!(
+        MenuBarModel::new(vec![menu("Qu\0it")]),
+        Err(MenuError::InvalidText)
+    );
 }

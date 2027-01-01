@@ -1,11 +1,12 @@
+use super::Delivery;
 use crate::{AppContext, AppError, WindowId};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, ViewHost};
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CompositionEvent, CursorShape, DisplayList,
-    Feedback, MenuBarModel, MenuCommandId, MenuError, Rect, SemanticChange, SemanticEntry,
-    Services, Size, Support, WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
+    DisplayList, Feedback, MenuBarModel, MenuCommandId, MenuError, MenuRole, Rect, SemanticChange,
+    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
 };
 use choscorui_macos::{
     Application, CoreTextShaper, Error, ImeEvent, MainMenu, Modifiers, NativeServices,
@@ -124,6 +125,10 @@ impl Platform {
         self.application.activate();
     }
 
+    pub(crate) fn perform_role(&self, role: MenuRole) {
+        self.application.perform_role(role);
+    }
+
     pub(crate) fn screens(&self) -> Vec<Rect> {
         choscorui_macos::screen_visible_frames().unwrap_or_default()
     }
@@ -173,16 +178,20 @@ impl NativeWindow {
         self.window.show();
     }
 
-    pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> (bool, Option<bool>) {
-        let (mut closing, mut focus) = (false, None);
+    pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> Delivery {
+        let mut delivery = Delivery::default();
         for event in self.window.take_events() {
             match event {
-                WindowEvent::Closing => closing = true,
+                WindowEvent::CloseRequested => delivery.close_requested = true,
+                WindowEvent::Closing => delivery.closed = true,
+                WindowEvent::Menu(role) => {
+                    host.choose_role(role);
+                }
                 WindowEvent::Focused(focused) => {
                     if !focused {
                         host.cancel_interaction();
                     }
-                    focus = Some(focused);
+                    delivery.focused = focused;
                 }
                 WindowEvent::Resized { size, .. } => host.resize(size),
                 WindowEvent::Pointer {
@@ -221,7 +230,7 @@ impl NativeWindow {
             caret: input.caret,
             captures_keys: host.captures_keys(),
         });
-        (closing, focus)
+        delivery
     }
 
     pub(crate) fn title(&self) -> String {
@@ -234,6 +243,10 @@ impl NativeWindow {
 
     pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         host.paint()
+    }
+
+    pub(crate) fn set_color_scheme(&self, scheme: ColorScheme) {
+        let _ = self.window.set_color_scheme(scheme);
     }
 
     pub(crate) fn present(&self, list: DisplayList) {

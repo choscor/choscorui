@@ -8,7 +8,7 @@ use choscorui::compose::view::{
     HStack, HorizontalAlignment, Input, Localized, ScrollView, Spacer, Text, VStack,
     VerticalAlignment, View, ViewExt,
 };
-use choscorui::controls::{ButtonVariant, ControlSize, EditCommand};
+use choscorui::controls::{ButtonVariant, ControlSize};
 use choscorui::core::{
     BaseColor, Catalog, Color, ColorRole, ColorScheme, DesignTokens, Locale, Space, TextPreset,
     fold_for_search,
@@ -62,10 +62,7 @@ impl Theme {
 pub enum Request {
     NewWindow(usize),
     NewActiveWindow,
-    CloseWindow,
     StepPage(bool),
-    Edit(EditCommand),
-    Quit,
 }
 
 #[derive(Clone)]

@@ -109,3 +109,23 @@ choscorui.file_dialog.replace.message = Thay thế sẽ ghi đè nội dung củ
 
 choscorui.condition.app_bundle = Cần một gói ứng dụng có mã định danh gói
 choscorui.condition.status_notifier_host = Cần một máy chủ thông báo trạng thái
+
+choscorui.menu.about = Giới thiệu về {app}
+choscorui.menu.services = Dịch vụ
+choscorui.menu.hide = Ẩn {app}
+choscorui.menu.hide_others = Ẩn ứng dụng khác
+choscorui.menu.show_all = Hiện tất cả
+choscorui.menu.quit = Thoát {app}
+choscorui.menu.edit = Sửa
+choscorui.menu.undo = Hoàn tác
+choscorui.menu.redo = Làm lại
+choscorui.menu.cut = Cắt
+choscorui.menu.copy = Sao chép
+choscorui.menu.paste = Dán
+choscorui.menu.select_all = Chọn tất cả
+choscorui.menu.window = Cửa sổ
+choscorui.menu.close_window = Đóng cửa sổ
+choscorui.menu.minimize = Thu nhỏ
+choscorui.menu.zoom = Thu phóng
+choscorui.menu.full_screen = Bật/tắt toàn màn hình
+choscorui.menu.bring_all_to_front = Đưa tất cả ra trước

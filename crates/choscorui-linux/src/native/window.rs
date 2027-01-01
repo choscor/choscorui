@@ -245,6 +245,10 @@ impl Window {
         self.shared.visible.get() && !self.shared.closed.get()
     }
 
+    pub fn is_focused(&self) -> bool {
+        self.shared.focused.get()
+    }
+
     pub fn content_size(&self) -> Size {
         self.shared.size.get()
     }

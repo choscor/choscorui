@@ -15,6 +15,9 @@ fn main() {
     let _ = std::fs::remove_file(&settings);
     smoke::counter(&settings);
     smoke::commands(&settings);
+    smoke::close_questions(&settings);
+    #[cfg(target_os = "linux")]
+    smoke::system_theme(&settings);
     smoke::restore(&settings);
     smoke::recovery_and_services(&settings);
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
@@ -32,7 +35,7 @@ mod smoke {
     };
     use choscorui::platform::NativeAccess;
     use choscorui::prelude::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::path::Path;
     use std::rc::Rc;
 
@@ -174,6 +177,94 @@ mod smoke {
         assert!(!running.pump());
     }
 
+    struct Draft(Rc<RefCell<Option<WindowActions>>>);
+
+    impl View for Draft {
+        fn body(&self, cx: &mut Cx) -> impl View {
+            *self.0.borrow_mut() = Some(cx.env().window().clone());
+            Text::new("draft")
+        }
+    }
+
+    pub fn close_questions(settings: &Path) {
+        let reply = Rc::new(Cell::new(CloseReply::Keep));
+        let asked = Rc::new(Cell::new(0));
+        let actions: Rc<RefCell<Option<WindowActions>>> = Rc::default();
+        let (answer, count, slot) = (reply.clone(), asked.clone(), actions.clone());
+        let options = WindowOptions::new("draft", 320.0, 240.0);
+        let app = App::new().settings_path(settings).scene(
+            Scene::new(options.clone(), move || Draft(slot.clone())).on_close_request(move || {
+                count.set(count.get() + 1);
+                answer.get()
+            }),
+        );
+        let quit = app.actions();
+        let mut running = app
+            .window(options, || Text::new("other"))
+            .start()
+            .expect("the app must start on the main thread");
+        let [draft, other] = running.windows()[..] else {
+            panic!("two windows")
+        };
+        let window = actions.borrow().clone().unwrap();
+
+        window.request_close();
+        quit.request_quit();
+        assert!(running.pump());
+        assert_eq!((running.windows().len(), asked.get()), (2, 2));
+        running.request_close(other);
+        assert_eq!(running.windows(), [draft], "no handler keeps the window");
+
+        reply.set(CloseReply::Close);
+        window.request_close();
+        window.request_close();
+        assert!(!running.pump());
+        assert_eq!(asked.get(), 3);
+
+        let app = App::new().settings_path(settings);
+        let actions = app.actions();
+        let mut running = app
+            .window(WindowOptions::new("quit", 320.0, 240.0), || {
+                Text::new("quit")
+            })
+            .start()
+            .unwrap();
+        assert!(
+            running
+                .menu_bar()
+                .is_some_and(|menu| menu.menus().len() == 3)
+        );
+        #[cfg(target_os = "linux")]
+        {
+            let window = running.windows()[0];
+            let bar = running.host(window).unwrap().find("Menu bar");
+            assert!(bar.is_none(), "standard items alone draw no bar");
+        }
+        actions.request_quit();
+        assert!(!running.pump());
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn system_theme(settings: &Path) {
+        let app = App::new()
+            .settings_path(settings)
+            .window(WindowOptions::new("theme", 320.0, 240.0), || {
+                Text::new("theme")
+            });
+        let system = app.system_appearance();
+        let mut running = app.start().unwrap();
+        if running.services().system_appearance().is_ok() {
+            return;
+        }
+        assert_eq!(running.tokens().scheme, ColorScheme::Light);
+        system.set(SystemAppearance {
+            scheme: ColorScheme::Dark,
+            ..SystemAppearance::default()
+        });
+        assert!(running.pump());
+        assert_eq!(running.tokens().scheme, ColorScheme::Dark);
+    }
+
     fn restored_frame(settings: &Path, saved: Option<Rect>) -> (Rect, Rect) {
         let mut running = App::new()
             .settings_path(settings)
@@ -273,6 +364,14 @@ mod smoke {
             );
         }
         assert!(services.url_handler("not a url").is_err());
+        #[cfg(target_os = "macos")]
+        {
+            let system = services.system_appearance().unwrap();
+            assert_eq!(running.tokens().scheme, system.scheme);
+            let window = running.windows()[0];
+            let shown = running.native_window(window).unwrap().color_scheme();
+            assert_eq!(shown, system.scheme);
+        }
         for id in running.windows() {
             running.close(id);
         }

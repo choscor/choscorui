@@ -1,6 +1,6 @@
 use super::{
-    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcutModifiers,
-    MenuSpec, NSPoint, Pool,
+    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuRole,
+    MenuShortcutModifiers, MenuSpec, NSPoint, Pool, menu_role,
 };
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
@@ -9,7 +9,8 @@ use crate::ffi::appkit::{
     MODIFIER_COMMAND, MODIFIER_CONTROL, MODIFIER_OPTION, MODIFIER_SHIFT, NSMenu, NSMenuItem,
     NUMBER_OF_ITEMS, PERFORM_KEY_EQUIVALENT, SEPARATOR_ITEM, SET_ACTION, SET_AUTOENABLES_ITEMS,
     SET_ENABLED, SET_ITEM_TITLE, SET_KEY_EQUIVALENT, SET_KEY_EQUIVALENT_MODIFIER_MASK,
-    SET_MAIN_MENU, SET_STATE, SET_SUBMENU, SET_TARGET, SHARED_APPLICATION,
+    SET_MAIN_MENU, SET_SERVICES_MENU, SET_STATE, SET_SUBMENU, SET_TARGET, SET_WINDOWS_MENU,
+    SHARED_APPLICATION,
 };
 use crate::ffi::foundation::{NSObject, NSString, TextError};
 use crate::ffi::retained::{Retained, alloc, alloc_init};
@@ -68,6 +69,7 @@ pub struct MainMenu {
 impl MainMenu {
     pub(super) fn install(model: MenuBarModel) -> Result<Self, MenuError> {
         let _pool = Pool::new();
+        let application = shared_application()?;
         let root = owned_menu("")?;
         let target = new_target()?;
         let mut items = HashMap::new();
@@ -75,6 +77,9 @@ impl MainMenu {
         for menu in model.menus() {
             let submenu = owned_menu(&menu.title)?;
             SET_AUTOENABLES_ITEMS.send(&submenu, (false,));
+            if menu.entries.iter().any(is_window_list) {
+                SET_WINDOWS_MENU.send(application, (Some(&submenu),));
+            }
             let parent_item = owned_menu_item(&menu.title, None)?;
             SET_SUBMENU.send(&parent_item, (Some(&submenu),));
             ADD_ITEM.send(&root, (&parent_item,));
@@ -90,7 +95,7 @@ impl MainMenu {
                 panics: Arc::clone(&panics),
             },
         );
-        SET_MAIN_MENU.send(shared_application()?, (Some(&root),));
+        SET_MAIN_MENU.send(application, (Some(&root),));
         Ok(Self {
             root,
             target,
@@ -202,6 +207,7 @@ fn populate(
                 ADD_ITEM.send(menu, (&parent_item,));
                 populate(&submenu, entries, target, items, commands)?;
             }
+            MenuEntry::Role { role, title } => ADD_ITEM.send(menu, (&*role_item(*role, title)?,)),
             MenuEntry::Command { command, state } => {
                 let item = owned_menu_item(
                     &state.title,
@@ -217,6 +223,31 @@ fn populate(
         }
     }
     Ok(())
+}
+
+fn is_window_list(entry: &MenuEntry) -> bool {
+    matches!(
+        entry,
+        MenuEntry::Role {
+            role: MenuRole::BringAllToFront,
+            ..
+        }
+    )
+}
+
+fn role_item(role: MenuRole, title: &str) -> Result<Retained<NSMenuItem>, MenuError> {
+    let shortcut = role.shortcut();
+    let item = owned_menu_item(title, shortcut.as_ref().map(|keys| keys.key.as_str()))?;
+    if let Some(keys) = shortcut {
+        SET_KEY_EQUIVALENT_MODIFIER_MASK.send(&item, (modifier_mask(keys.modifiers),));
+    }
+    if role == MenuRole::Services {
+        let services = owned_menu(title)?;
+        SET_SUBMENU.send(&item, (Some(&services),));
+        SET_SERVICES_MENU.send(shared_application()?, (Some(&services),));
+    }
+    SET_ACTION.send(&item, (menu_role::action(role),));
+    Ok(item)
 }
 
 pub struct ContextMenu {

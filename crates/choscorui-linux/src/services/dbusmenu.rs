@@ -1,6 +1,6 @@
 use super::introspect;
 use crate::dbus::{Message, Reply, Value};
-use choscorui_core::{DesktopEvent, MenuCommandId, MenuEntry, MenuItemState, MenuSpec};
+use choscorui_core::{DesktopEvent, MenuCommandId, MenuEntry, MenuItemState, MenuRole, MenuSpec};
 
 pub const INTERFACE: &str = "com.canonical.dbusmenu";
 
@@ -12,6 +12,7 @@ enum Item {
         state: MenuItemState,
     },
     Submenu(String),
+    Quit(String),
     Separator,
 }
 
@@ -48,6 +49,11 @@ impl MenuModel {
                     state: state.clone(),
                 },
                 MenuEntry::Submenu { title, .. } => Item::Submenu(title.clone()),
+                MenuEntry::Role {
+                    role: MenuRole::Quit,
+                    title,
+                } => Item::Quit(title.clone()),
+                MenuEntry::Role { .. } => continue,
                 MenuEntry::Separator => Item::Separator,
             };
             self.items.push((item, Vec::new()));
@@ -113,6 +119,9 @@ impl MenuModel {
                 properties.push(("label", Value::from(label(title))));
                 properties.push(("children-display", Value::from("submenu")));
             }
+            Some((Item::Quit(title), _)) => {
+                properties.push(("label", Value::from(label(title))));
+            }
             Some((Item::Separator, _)) => {
                 properties.push(("type", Value::from("separator")));
             }
@@ -139,18 +148,17 @@ impl MenuModel {
         ])
     }
 
-    fn command(&self, id: i32) -> Option<MenuCommandId> {
+    fn click(&self, id: i32, event: &str) -> Option<DesktopEvent> {
+        if event != "clicked" {
+            return None;
+        }
         match self.item(id) {
-            Some((Item::Command { command, state }, _)) if state.enabled => Some(*command),
+            Some((Item::Command { command, state }, _)) if state.enabled => {
+                Some(DesktopEvent::StatusMenu(*command))
+            }
+            Some((Item::Quit(_), _)) => Some(DesktopEvent::QuitRequested),
             _ => None,
         }
-    }
-
-    fn click(&self, id: i32, event: &str) -> Option<DesktopEvent> {
-        (event == "clicked")
-            .then(|| self.command(id))
-            .flatten()
-            .map(DesktopEvent::StatusMenu)
     }
 }
 
@@ -344,5 +352,24 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_standard_quit_item_asks_the_app_and_others_stay_out() {
+        let model = MenuModel::new(Some(&MenuSpec::new(
+            "Status",
+            vec![
+                MenuEntry::role(MenuRole::Hide, "Hide Notes"),
+                MenuEntry::role(MenuRole::Quit, "Quit Notes"),
+            ],
+        )));
+        let label = model.properties(1, &[]);
+        assert_eq!(
+            label.get("label").and_then(Value::as_str),
+            Some("Quit Notes")
+        );
+        assert_eq!(model.click(1, "clicked"), Some(DesktopEvent::QuitRequested));
+        assert_eq!(model.click(1, "hovered"), None);
+        assert_eq!(model.click(2, "clicked"), None);
     }
 }

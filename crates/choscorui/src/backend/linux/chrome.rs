@@ -1,5 +1,7 @@
+use super::standard;
 use choscorui_compose::view::{
-    AnyView, Binding, Env, Frame, Localized, Menubar, TitleBar, VStack, View, ViewExt, ViewHost,
+    Alignment, AnyView, AppActions, Binding, Env, Frame, Localized, Menubar, TitleBar, VStack,
+    View, ViewExt, ViewHost,
 };
 use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{
@@ -22,9 +24,14 @@ const MENU_BAR_NAME: &str = "choscorui.menubar.name";
 pub(super) struct Menus {
     pub(super) installed: Rc<RefCell<Option<MainMenu>>>,
     model: RefCell<Option<Property<Option<MenuBarModel>>>>,
+    actions: RefCell<AppActions>,
 }
 
 impl Menus {
+    pub(super) fn attach(&self, actions: &AppActions) {
+        *self.actions.borrow_mut() = actions.clone();
+    }
+
     pub(super) fn install(&self, menu: MainMenu) {
         let model = menu.model();
         *self.installed.borrow_mut() = Some(menu);
@@ -46,6 +53,7 @@ pub(super) struct Chrome {
     title_bar: Option<TitleBarHandle>,
     menu_bar: Option<(Property<bool>, Property<Option<MenuBarModel>>)>,
     installed: Rc<RefCell<Option<MainMenu>>>,
+    actions: AppActions,
     hover: Option<ResizeEdge>,
     active: bool,
 }
@@ -65,12 +73,14 @@ impl Chrome {
         let menu_bar = menus
             .installed
             .borrow()
-            .is_some()
+            .as_ref()
+            .is_some_and(|menu| standard::has_own_items(&menu.model()))
             .then(|| (runtime.property(false), menus.model(runtime)));
         let chrome = Self {
             title_bar: title_bar.clone(),
             menu_bar: menu_bar.clone(),
             installed: menus.installed.clone(),
+            actions: menus.actions.borrow().clone(),
             hover: None,
             active: true,
         };
@@ -80,11 +90,8 @@ impl Chrome {
         let fill = Frame::new()
             .max_width(f64::INFINITY)
             .max_height(f64::INFINITY);
-        let title_bar = title_bar.map(|handle| {
-            TitleBar::new(handle.title(), handle).frame(Frame::new().max_width(f64::INFINITY))
-        });
-        let menu_bar =
-            menu_bar.map(|(focus, model)| menu_bar_view(focus, model, menus.installed.clone()));
+        let title_bar = title_bar.map(|handle| TitleBar::new(handle.title(), handle).frame(bar()));
+        let menu_bar = menu_bar.map(|(focus, model)| menu_bar_view(focus, model, menus));
         let view = VStack::new((title_bar, menu_bar, content.frame(fill)))
             .spacing(0.0)
             .frame(fill);
@@ -145,18 +152,8 @@ impl Chrome {
         if let Key::Character(character) = key
             && logical.is_chord()
             && !repeat
-            && let Some(menu) = &*self.installed.borrow()
-            && menu
-                .perform_key_equivalent(
-                    &character.to_string(),
-                    MenuShortcutModifiers {
-                        shift: logical.shift,
-                        control: logical.control,
-                        option: logical.option,
-                        command: logical.command,
-                    },
-                )
-                .unwrap_or(false)
+            && !host.captures_keys()
+            && self.shortcut(character, logical)
         {
             return true;
         }
@@ -189,6 +186,33 @@ impl Chrome {
             host.key(event, modifiers);
         }
         true
+    }
+
+    fn shortcut(&self, character: char, modifiers: ShortcutModifiers) -> bool {
+        let installed = self.installed.borrow();
+        let Some(menu) = &*installed else {
+            return false;
+        };
+        let wanted = MenuShortcut {
+            key: character.to_string(),
+            modifiers: MenuShortcutModifiers {
+                shift: modifiers.shift,
+                control: modifiers.control,
+                option: modifiers.option,
+                command: modifiers.command,
+            },
+        };
+        if menu
+            .perform_key_equivalent(&wanted.key, wanted.modifiers)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        let role = standard::role_for_shortcut(&menu.model(), &wanted);
+        if let Some(role) = role {
+            self.actions.perform(role);
+        }
+        role.is_some()
     }
 
     pub(super) fn set_active(&mut self, active: bool) {
@@ -246,11 +270,19 @@ impl Chrome {
     }
 }
 
+fn bar() -> Frame {
+    Frame::new()
+        .max_width(f64::INFINITY)
+        .alignment(Alignment::FILL)
+}
+
 fn menu_bar_view(
     focus: Property<bool>,
     model: Property<Option<MenuBarModel>>,
-    installed: Rc<RefCell<Option<MainMenu>>>,
-) -> impl View {
+    menus: &Menus,
+) -> impl View + use<> {
+    let installed = menus.installed.clone();
+    let actions = menus.actions.borrow().clone();
     let read = model.clone();
     let states = model.clone();
     let focused = focus.clone();
@@ -261,6 +293,7 @@ fn menu_bar_view(
                     .menus()
                     .iter()
                     .map(|menu| (menu.title.clone(), menu_items(&menu.entries)))
+                    .filter(|(_, items)| !items.is_empty())
                     .collect()
             })
         })
@@ -275,7 +308,9 @@ fn menu_bar_view(
         bar
     })
     .on_command(move |command| {
-        if let Some(menu) = &*installed.borrow() {
+        if let Some(role) = standard::role(command) {
+            actions.perform(role);
+        } else if let Some(menu) = &*installed.borrow() {
             let _ = menu.perform_action(MenuCommandId(command.0));
         }
     })
@@ -283,13 +318,13 @@ fn menu_bar_view(
         move || focused.get(),
         move |value| focus.set(value),
     ))
-    .frame(Frame::new().max_width(f64::INFINITY))
+    .frame(bar())
 }
 
 pub(super) fn menu_items(entries: &[MenuEntry]) -> Vec<MenuItem> {
-    entries
-        .iter()
-        .map(|entry| match entry {
+    let mut items: Vec<MenuItem> = Vec::new();
+    for entry in entries {
+        let item = match entry {
             MenuEntry::Command { command, state } => MenuItem::Action {
                 label: state.title.clone(),
                 command: CommandId(command.0),
@@ -306,9 +341,30 @@ pub(super) fn menu_items(entries: &[MenuEntry]) -> Vec<MenuItem> {
                 label: title.clone(),
                 items: menu_items(entries),
             },
+            MenuEntry::Role { role, title } => {
+                let Some(command) = standard::command(*role) else {
+                    continue;
+                };
+                MenuItem::Action {
+                    label: title.clone(),
+                    command,
+                    shortcut: standard::shortcut(*role).as_ref().and_then(shortcut),
+                    variant: MenuItemVariant::Default,
+                    check: MenuCheck::None,
+                    icon: None,
+                }
+            }
+            MenuEntry::Separator if matches!(items.last(), None | Some(MenuItem::Separator)) => {
+                continue;
+            }
             MenuEntry::Separator => MenuItem::Separator,
-        })
-        .collect()
+        };
+        items.push(item);
+    }
+    if matches!(items.last(), Some(MenuItem::Separator)) {
+        items.pop();
+    }
+    items
 }
 
 pub(super) fn command_states(entries: &[MenuEntry]) -> Vec<(CommandId, CommandState)> {
@@ -323,7 +379,7 @@ pub(super) fn command_states(entries: &[MenuEntry]) -> Vec<(CommandId, CommandSt
                     },
                 )),
                 MenuEntry::Submenu { entries, .. } => collect(entries, states),
-                MenuEntry::Separator => {}
+                MenuEntry::Role { .. } | MenuEntry::Separator => {}
             }
         }
     }

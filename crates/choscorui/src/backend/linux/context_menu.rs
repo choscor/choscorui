@@ -1,7 +1,8 @@
 use super::chrome::{command_states, menu_items};
-use super::{NativeWindow, shortcut_modifiers};
+use super::{NativeWindow, shortcut_modifiers, standard};
 use crate::{AppContext, WindowId};
 use choscorui_compose::view::{DropdownMenu, ViewHost};
+use choscorui_controls::CommandId;
 use choscorui_core::{KeyConvention, MenuCommandId, Point, PointerEvent, Rect, Size};
 use choscorui_linux::{ContextMenu, Window, WindowEvent};
 use std::cell::Cell;
@@ -18,7 +19,7 @@ pub(super) fn show(
     at: Point,
 ) -> Option<MenuCommandId> {
     let spec = menu.spec();
-    let chosen: Rc<Cell<Option<MenuCommandId>>> = Rc::default();
+    let chosen: Rc<Cell<Option<CommandId>>> = Rc::default();
     let dismissed: Rc<Cell<bool>> = Rc::default();
     let mut host = ViewHost::new(
         MEASURE_AREA,
@@ -29,6 +30,7 @@ pub(super) fn show(
     );
     host.set_feedback(context.platform.feedback());
     host.set_key_convention(KeyConvention::Pc);
+    host.set_accessibility(context.env.system_appearance().accessibility);
     let states = command_states(&spec.entries);
     let (choice, dismiss) = (chosen.clone(), dismissed.clone());
     host.mount(
@@ -39,7 +41,7 @@ pub(super) fn show(
                 }
                 control
             })
-            .on_command(move |command| choice.set(Some(MenuCommandId(command.0))))
+            .on_command(move |command| choice.set(Some(command)))
             .on_dismiss(move || dismiss.set(true)),
     );
     host.layout();
@@ -78,6 +80,11 @@ pub(super) fn show(
     }
     popup.close();
     let command = chosen.get()?;
+    if let Some(role) = standard::role(command) {
+        context.env.app().perform(role);
+        return None;
+    }
+    let command = MenuCommandId(command.0);
     menu.perform_action(command)
         .ok()
         .filter(|&enabled| enabled)
@@ -114,7 +121,7 @@ fn redirect(parent: &mut NativeWindow, host: &mut ViewHost) -> bool {
                 event: PointerEvent::Down { .. },
                 ..
             } => open = false,
-            WindowEvent::Closing => {
+            WindowEvent::CloseRequested | WindowEvent::Closing => {
                 parent.waiting.push(event);
                 open = false;
             }

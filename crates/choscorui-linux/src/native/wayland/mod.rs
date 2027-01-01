@@ -956,7 +956,7 @@ impl Client {
                             event.arg(2).array(),
                         );
                     }
-                    TOPLEVEL_CLOSE => window.shared.push(WindowEvent::Closing),
+                    TOPLEVEL_CLOSE => window.shared.push(WindowEvent::CloseRequested),
                     _ => {}
                 }
             }

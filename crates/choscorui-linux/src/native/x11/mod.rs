@@ -820,7 +820,7 @@ impl Client {
                     && event.u32(8) == self.atoms.wm_protocols
                     && event.u32(12) == self.atoms.wm_delete_window;
                 if protocols && let Some(window) = self.window(event.u32(4)) {
-                    window.shared.push(WindowEvent::Closing);
+                    window.shared.push(WindowEvent::CloseRequested);
                 }
             }
             XCB_GE_GENERIC if self.extensions.xinput == Some(event.u8(1)) => {

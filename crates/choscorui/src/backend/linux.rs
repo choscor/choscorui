@@ -1,14 +1,16 @@
 mod chrome;
 mod context_menu;
 
+use super::Delivery;
 use crate::{AppContext, AppError, WindowId};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CompositionEvent, CursorShape, DesignTokens,
-    DisplayList, Feedback, MenuBarModel, MenuCommandId, MenuError, Point, Rect, SemanticChange,
-    SemanticEntry, ServiceError, Services, Size, Support, WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
+    DesignTokens, DisplayList, Feedback, MenuBarModel, MenuCommandId, MenuError, MenuRole, Point,
+    Rect, SemanticChange, SemanticEntry, ServiceError, Services, Size, Support, WindowGeometry,
+    WindowOptions,
 };
 use choscorui_linux::atspi::{AccessibleWindow, Bridge};
 use choscorui_linux::services::{NativeServices, ServiceOptions, TextClipboard};
@@ -23,6 +25,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 mod modal;
+mod standard;
 
 static SHAPER: LinuxTextShaper = LinuxTextShaper;
 
@@ -182,6 +185,7 @@ impl Platform {
 
     pub(crate) fn attach(&self, runtime: &Runtime, env: &Env, tokens: &Live<DesignTokens>) {
         self.modal.attach(runtime, env, tokens);
+        self.menus.attach(env.app());
     }
 
     pub(crate) fn text(&self) -> Rc<dyn TextMeasure> {
@@ -259,6 +263,10 @@ impl Platform {
 
     pub(crate) fn activate(&self) {}
 
+    pub(crate) fn perform_role(&self, role: MenuRole) {
+        self.application.perform_role(role);
+    }
+
     pub(crate) fn screens(&self) -> Vec<Rect> {
         self.application.screens()
     }
@@ -311,13 +319,14 @@ impl NativeWindow {
         self.window.show();
     }
 
-    pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> (bool, Option<bool>) {
-        let (mut closing, mut focus) = (false, None);
+    pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> Delivery {
+        let mut delivery = Delivery::default();
         let mut events = std::mem::take(&mut self.waiting);
         events.extend(self.window.take_events());
         for event in events {
             match event {
-                WindowEvent::Closing => closing = true,
+                WindowEvent::CloseRequested => delivery.close_requested = true,
+                WindowEvent::Closing => delivery.closed = true,
                 WindowEvent::Focused(focused) => {
                     if !focused {
                         host.cancel_interaction();
@@ -328,7 +337,7 @@ impl NativeWindow {
                     if let Some(chrome) = &mut self.chrome {
                         chrome.set_active(focused);
                     }
-                    focus = Some(focused);
+                    delivery.focused = focused;
                 }
                 WindowEvent::Resized { size, .. } => host.resize(size),
                 WindowEvent::Pointer {
@@ -375,7 +384,7 @@ impl NativeWindow {
             };
         }
         if let Some(chrome) = &self.chrome {
-            closing |= chrome.sync(&self.window, host);
+            delivery.close_requested |= chrome.sync(&self.window, host);
         }
         let input = host.text_input();
         let active = input.is_some();
@@ -389,7 +398,7 @@ impl NativeWindow {
             secure: input.secure,
             captures_keys: host.captures_keys(),
         });
-        (closing, focus)
+        delivery
     }
 
     pub(crate) fn title(&self) -> String {
@@ -399,6 +408,8 @@ impl NativeWindow {
     pub(crate) fn set_title(&self, title: &str) {
         let _ = self.window.set_title(title);
     }
+
+    pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
 
     pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         let mut list = DisplayList::new();

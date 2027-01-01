@@ -4,12 +4,12 @@
 mod support;
 
 use choscorui_core::{
-    Condition, DesktopEvent, FileDialogKind, FileDialogRequest, MenuCommandId, MenuEntry,
-    MenuItemState, MenuSpec, Service, ServiceBackend, ServiceError, StatusItemSpec, Support,
-    SystemNotification, TextShaper, TextStyle, user_settings_path,
+    ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, MenuCommandId,
+    MenuEntry, MenuItemState, MenuSpec, Service, ServiceBackend, ServiceError, StatusItemSpec,
+    Support, SystemNotification, TextShaper, TextStyle, user_settings_path,
 };
 use choscorui_linux::LinuxTextShaper;
-use choscorui_linux::dbus::{Connection, Error, Message, Value};
+use choscorui_linux::dbus::{Connection, Error, Message, Reply, Value};
 use choscorui_linux::services::{
     FileDialogResponse, NativeServices, NotificationRoute, ServiceOptions,
 };
@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use support::bus::TestBus;
+use support::fake::{FakeService, Object};
 use support::notifications::FakeNotifications;
 use support::portal::{FakePortal, PortalScript};
 use support::watcher::FakeWatcher;
@@ -332,6 +333,29 @@ fn urls_open_through_the_portal() {
 }
 
 #[test]
+fn a_file_shows_in_the_file_manager() {
+    let bus = TestBus::start();
+    let manager = FakeService::start(
+        bus.address(),
+        &["org.freedesktop.FileManager1"],
+        vec![Object::new(
+            "/org/freedesktop/FileManager1",
+            Box::new(|_, _| Reply::Return(Vec::new())),
+        )],
+    );
+    let services = services(&bus, false);
+    let file = std::env::temp_dir().join(format!("choscorui reveal {}", std::process::id()));
+    std::fs::write(&file, "").unwrap();
+    services.reveal_path(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let call = manager.wait_for("ShowItems");
+    let uri = format!("file://{}", file.display()).replace(' ', "%20");
+    assert_eq!(call.arg(0).as_strings().unwrap(), [uri]);
+    assert_eq!(services.reveal_path(&file), Err(ServiceError::NoHandler));
+    assert_eq!(services.open_path(&file), Err(ServiceError::NoHandler));
+}
+
+#[test]
 fn the_appearance_follows_the_portal_settings() {
     let bus = TestBus::start();
     let portal = FakePortal::start(
@@ -353,6 +377,9 @@ fn the_appearance_follows_the_portal_settings() {
     assert_eq!(appearance.accessibility.text_scale, 1.25);
     assert_eq!(appearance.font_name.as_deref(), Some("Cantarell 11"));
     assert!(!services.take_appearance_changed());
+    let system = ServiceBackend::system_appearance(&services).unwrap();
+    assert_eq!(system.scheme, ColorScheme::Dark);
+    assert_eq!(system.accessibility, appearance.accessibility);
 
     portal.change_setting(
         "org.freedesktop.appearance",

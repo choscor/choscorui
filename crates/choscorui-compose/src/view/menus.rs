@@ -13,8 +13,8 @@ use choscorui_controls::{
     ShortcutModifiers, Variant,
 };
 use choscorui_core::{
-    EventPhase, EventReply, Icon, InputModality, KeyEvent, Measured, NodeId, Point, PointerEvent,
-    SemanticNode, SemanticRole, SemanticState,
+    EventPhase, EventReply, Icon, InputModality, KeyEvent, Measured, MenuRole, NodeId, Point,
+    PointerEvent, SemanticNode, SemanticRole, SemanticState,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,6 +26,7 @@ pub(crate) enum Row {
     Action(Live<TextContent>, Rc<dyn Fn()>),
     Check(Live<TextContent>, MenuCheck, Checked, Rc<dyn Fn()>),
     Submenu(Live<TextContent>, Vec<MenuChoice>),
+    Role(MenuRole),
     Separator,
     Label(Live<TextContent>),
 }
@@ -86,6 +87,10 @@ impl MenuChoice {
         Self::new(Row::Submenu(label.into_live(), items))
     }
 
+    pub fn role(role: MenuRole) -> Self {
+        Self::new(Row::Role(role))
+    }
+
     pub fn separator() -> Self {
         Self::new(Row::Separator)
     }
@@ -125,6 +130,10 @@ impl MenuChoice {
     }
 }
 
+pub(super) fn role_title(role: MenuRole, env: &Env) -> String {
+    env.text(role.message(), &[("app", env.app().name())])
+}
+
 pub(super) type Actions = Rc<RefCell<Vec<Rc<dyn Fn()>>>>;
 
 pub(super) fn build(
@@ -143,6 +152,17 @@ pub(super) fn build(
                     return MenuItem::submenu(
                         label.get().resolve(env),
                         build(items, env, actions, states),
+                    );
+                }
+                Row::Role(MenuRole::Services) => {
+                    return MenuItem::label_row(role_title(MenuRole::Services, env));
+                }
+                Row::Role(role) => {
+                    let (app, role) = (env.app().clone(), *role);
+                    actions.push(Rc::new(move || app.perform(role)));
+                    return MenuItem::action(
+                        role_title(role, env),
+                        CommandId(actions.len() as u64),
                     );
                 }
                 Row::Separator => return MenuItem::Separator,

@@ -1,11 +1,11 @@
 use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
 use choscorui_core::{
-    BackendCapabilities, Condition, DesktopEvent, FileDialogKind, FileDialogRequest,
+    BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest,
     NotificationPermission, Service, ServiceBackend, ServiceError, StatusItemSpec,
-    SystemNotification,
+    SystemAppearance, SystemNotification,
 };
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct NativeServices {
@@ -28,7 +28,8 @@ fn desktop(service: Service) -> impl Fn(DesktopError) -> ServiceError {
         },
         DesktopError::PermissionDenied => ServiceError::PermissionDenied,
         DesktopError::InvalidText => ServiceError::InvalidText,
-        DesktopError::NoHandler | DesktopError::AppKitUnavailable => ServiceError::Failed(service),
+        DesktopError::NoHandler => ServiceError::NoHandler,
+        DesktopError::AppKitUnavailable => ServiceError::Failed(service),
     }
 }
 
@@ -81,6 +82,30 @@ impl ServiceBackend for NativeServices {
         }))
     }
 
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        crate::open_url(url).map_err(desktop(Service::OpenUrls))
+    }
+
+    fn open_path(&self, path: &Path) -> Result<(), ServiceError> {
+        crate::open_path(path).map_err(desktop(Service::OpenUrls))
+    }
+
+    fn reveal_path(&self, path: &Path) -> Result<(), ServiceError> {
+        crate::reveal_path(path).map_err(desktop(Service::OpenUrls))
+    }
+
+    fn system_appearance(&self) -> Result<SystemAppearance, ServiceError> {
+        let failed = failed(Service::SystemAppearance);
+        Ok(SystemAppearance {
+            scheme: if crate::system_prefers_dark().map_err(&failed)? {
+                ColorScheme::Dark
+            } else {
+                ColorScheme::Light
+            },
+            accessibility: crate::system_accessibility_preferences().map_err(&failed)?,
+        })
+    }
+
     fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
         let mut slot = self.status_item.borrow_mut();
         let Some(spec) = item else {
@@ -111,6 +136,7 @@ impl ServiceBackend for NativeServices {
             .map(|event| match event {
                 AppEvent::Activated => DesktopEvent::Activated,
                 AppEvent::Deactivated => DesktopEvent::Deactivated,
+                AppEvent::QuitRequested => DesktopEvent::QuitRequested,
                 AppEvent::Reopen {
                     has_visible_windows,
                 } => DesktopEvent::Reopen {
