@@ -55,6 +55,8 @@ struct Decompressor {
 
 impl Drop for Decompressor {
     fn drop(&mut self) {
+        // SAFETY: the handle came from `tjInitDecompress`, and nothing
+        // uses it after the drop.
         unsafe { (self.tj.tjDestroy)(self.handle) };
     }
 }
@@ -62,6 +64,7 @@ impl Drop for Decompressor {
 impl Decompressor {
     fn only_warned(&self) -> bool {
         self.tj.tjGetErrorCode.is_some_and(|code| {
+            // SAFETY: the handle came from `tjInitDecompress`.
             let code = unsafe { code(self.handle) };
             code == TJERR_WARNING
         })
@@ -70,6 +73,7 @@ impl Decompressor {
 
 pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     let tj = TurboJpeg::get()?;
+    // SAFETY: the call has no arguments.
     let handle = unsafe { (tj.tjInitDecompress)() };
     if handle.is_null() {
         return Err(CodecError::Invalid);
@@ -77,6 +81,8 @@ pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     let decompressor = Decompressor { tj, handle };
     let size = CUlong::try_from(bytes.len()).map_err(|_| CodecError::Invalid)?;
     let (mut width, mut height, mut subsampling, mut colorspace) = (0, 0, 0, 0);
+    // SAFETY: the handle is a live decompressor, `bytes` holds `size`
+    // bytes, and each output points at a local integer.
     let header = unsafe {
         (tj.tjDecompressHeader3)(
             decompressor.handle,
@@ -98,6 +104,9 @@ pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
         .ok_or(CodecError::TooLarge)?;
     let cmyk = colorspace == TJCS_CMYK || colorspace == TJCS_YCCK;
     let mut pixels = vec![0_u8; count * 4];
+    // SAFETY: `pixels` holds `height` rows of `pitch` bytes, the size of
+    // both 4-byte pixel formats. The width and height come from the
+    // header, so they fit a C int.
     let result = unsafe {
         (tj.tjDecompress2)(
             decompressor.handle,

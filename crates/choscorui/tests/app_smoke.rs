@@ -27,7 +27,9 @@ mod smoke {
     use choscorui::core::MenuShortcutModifiers;
     #[cfg(target_os = "macos")]
     use choscorui::core::Service;
-    use choscorui::core::{Point, Rect, SemanticAction, Size, WindowGeometry};
+    use choscorui::core::{
+        LogBuffer, LogSink, LogValue, Point, Rect, SemanticAction, Size, WindowGeometry,
+    };
     use choscorui::platform::NativeAccess;
     use choscorui::prelude::*;
     use std::cell::RefCell;
@@ -220,7 +222,12 @@ mod smoke {
         std::fs::write(settings, "not a settings file\n").unwrap();
         let errors: Rc<RefCell<Vec<Reported>>> = Rc::default();
         let seen = errors.clone();
+        let logged = LogBuffer::new(4096);
         let mut running = App::new()
+            .log(Log::new([(
+                LogLevel::Trace,
+                Box::new(logged.clone()) as Box<dyn LogSink>,
+            )]))
             .settings_path(settings)
             .on_error(move |window, error| seen.borrow_mut().push((window, error.clone())))
             .window(WindowOptions::new("services", 320.0, 240.0), || {
@@ -270,6 +277,22 @@ mod smoke {
             running.close(id);
         }
         assert!(!running.pump());
+        drop(running);
+        let records = logged.records();
+        let messages: Vec<_> = records.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(messages.first(), Some(&"app started"));
+        assert_eq!(messages.last(), Some(&"app stopped"));
+        let find = |message: &str| {
+            let found = records.iter().find(|record| record.message == message);
+            found.unwrap_or_else(|| panic!("no record {message}: {messages:?}"))
+        };
+        assert!(find("window opened").value("first_frame_ms").is_some());
+        assert!(find("frame drawn").value("layout_ms").is_some());
+        assert!(matches!(
+            find("window closed").value("frames"),
+            Some(LogValue::Integer(1..))
+        ));
+        assert!(records.iter().any(|r| r.target == "choscorui.view"));
     }
 
     pub fn restore(settings: &Path) {

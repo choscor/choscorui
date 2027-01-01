@@ -39,6 +39,8 @@ struct Context(*mut CaContext);
 impl Drop for Context {
     fn drop(&mut self) {
         if let Ok(lib) = Canberra::get() {
+            // SAFETY: the context came from `ca_context_create` and this
+            // is its only release.
             unsafe { (lib.ca_context_destroy)(self.0) };
         }
     }
@@ -59,6 +61,7 @@ pub(crate) fn play_bell() -> bool {
             return Some(raw);
         }
         let mut raw = std::ptr::null_mut();
+        // SAFETY: `raw` is a valid out pointer for the new context.
         let status = unsafe { (lib.ca_context_create)(&raw mut raw) };
         if status != 0 || raw.is_null() {
             return None;
@@ -70,13 +73,20 @@ pub(crate) fn play_bell() -> bool {
         return false;
     };
     let mut list = std::ptr::null_mut();
+    // SAFETY: `list` is a valid out pointer for the new property list.
     if unsafe { (lib.ca_proplist_create)(&raw mut list) } != 0 || list.is_null() {
         return false;
     }
     let (key, value) = (c"event.id", c"bell");
+    // SAFETY: `list` is live, and both strings end with NUL; the call
+    // copies them.
     let set = unsafe { (lib.ca_proplist_sets)(list, key.as_ptr().cast(), value.as_ptr().cast()) };
+    // SAFETY: `context` and `list` are live. No callback is given, so
+    // the call keeps no pointer to Rust data.
     let played = set == 0
         && unsafe { (lib.ca_context_play_full)(context, 0, list, None, std::ptr::null_mut()) } == 0;
+    // SAFETY: `list` came from `ca_proplist_create`; the context copied
+    // the properties it needs.
     unsafe { (lib.ca_proplist_destroy)(list) };
     played
 }

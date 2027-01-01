@@ -67,6 +67,9 @@ macro_rules! libraries {
                                 &Self::LIBRARY,
                                 concat!(stringify!($name), "\0"),
                             )?;
+                            // SAFETY: the symbol is the C function of this
+                            // name, and the binding check compares the
+                            // declared signature with its header.
                             unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($ty),*) $(-> $ret)?,
@@ -79,6 +82,7 @@ macro_rules! libraries {
                             &Self::LIBRARY,
                             concat!(stringify!($oname), "\0"),
                         ) {
+                            // SAFETY: as for the required symbols above.
                             Ok(symbol) => Some(unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($oty),*) $(-> $oret)?,
@@ -93,6 +97,7 @@ macro_rules! libraries {
                                 &Self::LIBRARY,
                                 concat!(stringify!($vname), "\0"),
                             )?;
+                            // SAFETY: as for the required symbols above.
                             unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($vty,)* ...) $(-> $vret)?,
@@ -373,6 +378,10 @@ macro_rules! lookup_functions {
         }
 
         impl $table {
+            /// # Safety
+            ///
+            /// A non-null address that `lookup` returns for a name is the
+            /// C function of that name.
             pub(crate) unsafe fn load(lookup: impl Fn(&'static str) -> *mut $crate::ffi::ctypes::c_void) -> Self {
                 Self {
                     $(
@@ -381,6 +390,9 @@ macro_rules! lookup_functions {
                             if symbol.is_null() {
                                 None
                             } else {
+                                // SAFETY: the caller guarantees the function
+                                // of the name, and the binding check compares
+                                // the declared signature with its typedef.
                                 Some(unsafe {
                                     $crate::ffi::dl::function::<
                                         unsafe extern "C" fn($($ty),*) $(-> $ret)?,

@@ -166,23 +166,28 @@ fn table_messages(
     destructors: Option<&[bool]>,
 ) -> Vec<XmlMessage> {
     let count = usize::try_from(count).unwrap_or(0);
+    // SAFETY: a table holds `count` messages.
     let messages = unsafe { table(messages, count) };
     messages
         .iter()
         .enumerate()
         .map(|(index, message)| {
+            // SAFETY: the tables hold NUL-terminated literals.
             let name = unsafe { CStr::from_ptr(message.name.cast()) };
+            // SAFETY: as above.
             let signature = unsafe { CStr::from_ptr(message.signature.cast()) };
             let signature = signature.to_string_lossy().into_owned();
             let arguments = signature
                 .chars()
                 .filter(|c| c.is_ascii_alphabetic())
                 .count();
+            // SAFETY: the types table has one entry per argument.
             let types = unsafe { table(message.types, arguments) };
             let types = types
                 .iter()
                 .map(|&typed| {
                     (!typed.is_null()).then(|| {
+                        // SAFETY: a non-null type is a static table.
                         let interface = unsafe { &*typed.cast::<Interface>() };
                         interface.name.to_owned()
                     })

@@ -87,29 +87,41 @@ fn stream_of(display: *mut XDisplay) -> Option<Arc<Mutex<Stream>>> {
 
 static PREVIOUS_IO_HANDLER: OnceLock<IoErrorHandler> = OnceLock::new();
 
+/// # Safety
+///
+/// `event` points at a whole `XEvent`.
 unsafe fn mark(event: *mut XEvent, id: u64) {
     let pad = event.cast::<[CLong; 24]>();
+    // SAFETY: the caller passes a whole event.
     unsafe { (*pad)[MARK] = MARK_VALUE };
+    // SAFETY: as above.
     unsafe { (*pad)[MARK + 1] = CLong::from_ne_bytes(id.to_ne_bytes()) };
 }
 
 callback! {
+    /// # Safety
+    ///
+    /// Xlib passes its display, the `XEvent` of the queue, and a wire
+    /// event of 32 bytes, with the display locked.
     fn wire_to_event(display: *mut XDisplay, event: *mut XEvent, wire: *mut XWireEvent) -> CInt
         [boundary "Xlib wire to event", fallback 0]
     {
         let Some(stream) = stream_of(display) else {
             return 0;
         };
+        // SAFETY: a wire event has 32 bytes.
         let bytes = unsafe { table(wire.cast::<u8>().cast_const(), 32) }.to_vec();
         let code = bytes[0] & 0x7f;
         let previous = lock(&stream).previous[usize::from(code)];
         let core = code < FIRST_EXTENSION_EVENT;
         let filled = match previous {
             Some(previous) if core => {
+                // SAFETY: the arguments are those of this call.
                 unsafe { previous(display, event, wire) != 0 }
             }
             Some(previous) => {
                 let mut scratch = XEvent { pad: [0; 24] };
+                // SAFETY: the scratch event is a whole event.
                 unsafe { previous(display, &raw mut scratch, wire) };
                 false
             }
@@ -123,13 +135,20 @@ callback! {
                 display,
                 window: 0,
             };
+            // SAFETY: Xlib passes a whole event, which starts with the
+            // fields of `XAnyEvent`.
             unsafe { event.cast::<XAnyEvent>().write(any) };
         }
         let id = lock(&stream).push(bytes);
+        // SAFETY: Xlib passes a whole event.
         unsafe { mark(event, id) };
         1
     }
 
+    /// # Safety
+    ///
+    /// Xlib passes its display, the cookie of a whole `XEvent` of the
+    /// queue, and a generic event whose payload follows its 32 bytes.
     fn wire_to_cookie(
         display: *mut XDisplay,
         cookie: *mut XGenericEventCookie,
@@ -141,9 +160,12 @@ callback! {
             return 0;
         };
         let pointer = wire.cast::<u8>().cast_const();
+        // SAFETY: a wire event has 32 bytes.
         let header = unsafe { table(pointer, 32) };
         let units = u32::from_ne_bytes([header[4], header[5], header[6], header[7]]);
         let length = 32 + 4 * usize::try_from(units).unwrap_or(0);
+        // SAFETY: Xlib moved the `length` units of the payload after the
+        // 32 bytes.
         let bytes = unsafe { table(pointer, length) }.to_vec();
         let filled = XGenericEventCookie {
             r#type: GENERIC_EVENT,
@@ -155,22 +177,31 @@ callback! {
             cookie: 0,
             data: std::ptr::null_mut(),
         };
+        // SAFETY: Xlib passes the cookie of a whole event.
         unsafe { *cookie = filled };
         let id = lock(&stream).push(bytes);
+        // SAFETY: the cookie is the start of a whole event.
         unsafe { mark(cookie.cast::<XEvent>(), id) };
         1
     }
 
+    /// # Safety
+    ///
+    /// Xlib passes its display and a wire error of 32 bytes.
     fn wire_to_error(display: *mut XDisplay, _event: *mut XErrorEventRec, wire: *mut XWireError) -> CInt
         [boundary "Xlib wire to error", fallback 0]
     {
         if let Some(stream) = stream_of(display) {
+            // SAFETY: a wire error has 32 bytes.
             let bytes = unsafe { table(wire.cast::<u8>().cast_const(), 32) }.to_vec();
             lock(&stream).errors.push_back(Bytes::from(bytes));
         }
         0
     }
 
+    /// # Safety
+    ///
+    /// Xlib passes a display.
     fn io_error(display: *mut XDisplay) -> CInt
         [boundary "Xlib I/O error", fallback 0]
     {
@@ -179,11 +210,15 @@ callback! {
             return 0;
         }
         match PREVIOUS_IO_HANDLER.get().copied().flatten() {
+            // SAFETY: the previous handler takes the display of this call.
             Some(previous) => unsafe { previous(display) },
             None => 0,
         }
     }
 
+    /// # Safety
+    ///
+    /// Xlib passes the display of the handler.
     fn io_error_exit(display: *mut XDisplay, _data: *mut c_void)
         [boundary "Xlib I/O error exit", fallback ()]
     {
@@ -203,6 +238,7 @@ pub(crate) struct XlibEvent(XEvent);
 
 impl XlibEvent {
     pub(crate) fn kind(&self) -> CInt {
+        // SAFETY: every event starts with its type.
         unsafe { self.0.r#type }
     }
 
@@ -210,6 +246,8 @@ impl XlibEvent {
         if self.kind() == GENERIC_EVENT {
             return 0;
         }
+        // SAFETY: every other event starts with the fields of
+        // `XAnyEvent`.
         unsafe { self.0.xany.window }
     }
 
@@ -218,6 +256,7 @@ impl XlibEvent {
         if kind != KEY_PRESS && kind != KEY_RELEASE {
             return None;
         }
+        // SAFETY: the type says that the event is a key event.
         Some(unsafe { self.0.xkey })
     }
 
@@ -233,6 +272,7 @@ impl XlibEvent {
     }
 
     fn id(&self) -> Option<u64> {
+        // SAFETY: the pad covers the whole event.
         let pad = unsafe { self.0.pad };
         (pad[MARK] == MARK_VALUE).then(|| u64::from_ne_bytes(pad[MARK + 1].to_ne_bytes()))
     }
@@ -259,13 +299,20 @@ impl SharedDisplay {
         let shared =
             XlibXcb::get().map_err(|error| OpenError::Library(XlibError::Library(error)))?;
         let xcb = Xcb::get().map_err(|error| OpenError::Library(XlibError::Library(error)))?;
-        PREVIOUS_IO_HANDLER.get_or_init(|| unsafe { (lib.XSetIOErrorHandler)(Some(io_error)) });
+        PREVIOUS_IO_HANDLER.get_or_init(|| {
+            // SAFETY: the handler stays valid for the process.
+            unsafe { (lib.XSetIOErrorHandler)(Some(io_error)) }
+        });
+        // SAFETY: null opens the display of `DISPLAY`.
         let raw = unsafe { (lib.XOpenDisplay)(std::ptr::null()) };
         if raw.is_null() {
             return Err(OpenError::Refused);
         }
+        // SAFETY: the display is open.
         unsafe { (lib.XSetIOErrorExitHandler)(raw, Some(io_error_exit), std::ptr::null_mut()) };
+        // SAFETY: the display is open; the connection lives as long.
         let connection = unsafe { (shared.XGetXCBConnection)(raw) };
+        // SAFETY: the display is open.
         let root0 = unsafe { (lib.XRootWindow)(raw, 0) };
         let stream = Arc::new(Mutex::new(Stream::new()));
         {
@@ -288,6 +335,8 @@ impl SharedDisplay {
             display.watch_event(code);
         }
         for code in 1..=255 {
+            // SAFETY: the display is open; the hook stays valid for the
+            // process. The previous procedure is the default one.
             unsafe { (lib.XESetWireToError)(raw, code, Some(wire_to_error)) };
         }
         Ok(std::rc::Rc::new(display))
@@ -298,6 +347,8 @@ impl SharedDisplay {
         if lock(&self.stream).watched[index] {
             return;
         }
+        // SAFETY: the display is open; the hook stays valid for the
+        // process.
         let previous =
             unsafe { (self.lib.XESetWireToEvent)(self.raw, CInt::from(code), Some(wire_to_event)) };
         let mut stream = lock(&self.stream);
@@ -306,6 +357,8 @@ impl SharedDisplay {
     }
 
     pub(crate) fn watch_generic(&self, opcode: u8) {
+        // SAFETY: the display is open; the hook stays valid for the
+        // process. No procedure of Xlib handles these events.
         unsafe {
             (self.lib.XESetWireToEventCookie)(self.raw, CInt::from(opcode), Some(wire_to_cookie))
         };
@@ -328,6 +381,7 @@ impl SharedDisplay {
     }
 
     pub(in crate::ffi) fn default_screen(&self) -> CInt {
+        // SAFETY: the display is open.
         unsafe { (self.lib.XDefaultScreen)(self.raw) }
     }
 
@@ -335,6 +389,7 @@ impl SharedDisplay {
         if lock(&self.stream).lost {
             return true;
         }
+        // SAFETY: the connection lives as long as the display.
         unsafe { (self.xcb.xcb_connection_has_error)(self.connection) != 0 }
     }
 
@@ -342,6 +397,7 @@ impl SharedDisplay {
         if self.lost() {
             return;
         }
+        // SAFETY: the display is open.
         unsafe { (self.lib.XFlush)(self.raw) };
     }
 
@@ -352,6 +408,8 @@ impl SharedDisplay {
         if self.lost() {
             return None;
         }
+        // SAFETY: the display is open. The call reads the socket without
+        // a wait when the queue is empty.
         let queued = unsafe { (self.lib.XEventsQueued)(self.raw, QUEUED_AFTER_READING) };
         if queued <= 0 {
             let mut stream = lock(&self.stream);
@@ -362,6 +420,7 @@ impl SharedDisplay {
             return None;
         }
         let mut event = XlibEvent(XEvent { pad: [0; 24] });
+        // SAFETY: an event is queued, so the call does not wait.
         unsafe { (self.lib.XNextEvent)(self.raw, event.raw()) };
         let copy = event
             .id()
@@ -375,6 +434,8 @@ impl SharedDisplay {
 
 impl Drop for SharedDisplay {
     fn drop(&mut self) {
+        // SAFETY: this is the only close of the display, after every user
+        // of it, because each holds the display.
         unsafe { (self.lib.XCloseDisplay)(self.raw) };
         let mut streams = lock(&STREAMS);
         streams.retain(|(_, stream)| !Arc::ptr_eq(stream, &self.stream));
@@ -416,6 +477,7 @@ mod tests {
     fn events_keep_their_mark() {
         let mut event = XlibEvent(XEvent { pad: [0; 24] });
         assert_eq!(event.id(), None);
+        // SAFETY: the event is whole.
         unsafe { mark(event.raw(), 7) };
         assert_eq!(event.id(), Some(7));
     }

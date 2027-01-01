@@ -208,13 +208,18 @@ struct DisplayInner {
 
 impl DisplayInner {
     fn error(&self) -> i32 {
+        // SAFETY: `eglGetError` reads the thread's last error.
         unsafe { (self.lib.eglGetError)() }
     }
 }
 
 impl Drop for DisplayInner {
     fn drop(&mut self) {
+        // SAFETY: the display is initialized; releasing a context that is
+        // not current is allowed.
         unsafe { (self.lib.eglMakeCurrent)(self.raw, NONE, NONE, NONE) };
+        // SAFETY: every context and surface of the display is gone, since
+        // each holds an `Rc` of it.
         unsafe { (self.lib.eglTerminate)(self.raw) };
     }
 }
@@ -224,10 +229,13 @@ fn has_name(list: &str, name: &str) -> bool {
 }
 
 fn query_string(lib: &Egl, display: Handle, name: EglInt) -> String {
+    // SAFETY: `display` is null (for client extensions) or initialized.
     let pointer = unsafe { (lib.eglQueryString)(display, name) };
     if pointer.is_null() {
         return String::new();
     }
+    // SAFETY: EGL returns a NUL-terminated string that lives as long as
+    // the display.
     unsafe { CStr::from_ptr(pointer.cast()) }
         .to_string_lossy()
         .into_owned()
@@ -299,12 +307,17 @@ impl EglDisplay {
         let lib = Egl::get().map_err(EglFailure::Library)?;
         let mut list = attributes.to_vec();
         list.push(attribute(EGL_NONE));
+        // SAFETY: `pointer` is null or the live native display that `keep`
+        // holds open; the attribute list ends with EGL_NONE.
         let raw = unsafe { (lib.eglGetPlatformDisplay)(platform, pointer, list.as_ptr()) };
         if raw.is_null() {
+            // SAFETY: as in `DisplayInner::error`.
             return Err(EglFailure::Display(unsafe { (lib.eglGetError)() }));
         }
         let (mut major, mut minor) = (0, 0);
+        // SAFETY: `raw` is a display of EGL; the out pointers are locals.
         if unsafe { (lib.eglInitialize)(raw, &raw mut major, &raw mut minor) } == EGL_FALSE {
+            // SAFETY: as in `DisplayInner::error`.
             return Err(EglFailure::Display(unsafe { (lib.eglGetError)() }));
         }
         let extensions = query_string(lib, raw, EGL_EXTENSIONS);
@@ -312,9 +325,11 @@ impl EglDisplay {
             let Ok(name) = CStr::from_bytes_with_nul(name.as_bytes()) else {
                 return NONE;
             };
+            // SAFETY: `name` is NUL-terminated.
             let address = unsafe { (lib.eglGetProcAddress)(name.as_ptr().cast()) };
             address.0.map_or(NONE, |function| function as *mut c_void)
         };
+        // SAFETY: `eglGetProcAddress` returns the function of each name.
         let table = unsafe { EglExtensions::load(lookup) };
         let swap_with_damage = if has_name(&extensions, "EGL_KHR_swap_buffers_with_damage") {
             table.eglSwapBuffersWithDamageKHR
@@ -347,6 +362,7 @@ impl EglDisplay {
     fn context_with(&self, window: bool, visual: Option<u32>) -> Result<EglContext, EglFailure> {
         let display = &self.0;
         let lib = display.lib;
+        // SAFETY: binding the API sets thread state only.
         if unsafe { (lib.eglBindAPI)(EGL_OPENGL_ES_API) } == EGL_FALSE {
             return Err(EglFailure::Context(display.error()));
         }
@@ -372,6 +388,8 @@ impl EglDisplay {
         ];
         let mut configs = [NONE; 64];
         let mut count = 0;
+        // SAFETY: the attribute list ends with EGL_NONE; `configs` has room
+        // for the count that the call gets.
         let chosen = unsafe {
             (lib.eglChooseConfig)(
                 display.raw,
@@ -407,6 +425,8 @@ impl EglDisplay {
             0,
             EGL_NONE,
         ];
+        // SAFETY: `config` came from this display; the list ends with
+        // EGL_NONE.
         let raw = unsafe { (lib.eglCreateContext)(display.raw, config, NONE, attributes.as_ptr()) };
         if raw.is_null() {
             return Err(EglFailure::Context(display.error()));
@@ -421,6 +441,8 @@ impl EglDisplay {
     fn config_attribute(&self, config: Handle, attribute: EglInt) -> Option<EglInt> {
         let display = &self.0;
         let mut value = 0;
+        // SAFETY: `config` came from this display; the out pointer is a
+        // local.
         let read = unsafe {
             (display.lib.eglGetConfigAttrib)(display.raw, config, attribute, &raw mut value)
         };
@@ -437,7 +459,10 @@ pub(crate) struct EglContext {
 impl Drop for EglContext {
     fn drop(&mut self) {
         let display = &self.display;
+        // SAFETY: the context belongs to the display; a current context is
+        // released first, so the call never leaves one current.
         unsafe { (display.lib.eglMakeCurrent)(display.raw, NONE, NONE, NONE) };
+        // SAFETY: as above.
         unsafe { (display.lib.eglDestroyContext)(display.raw, self.raw) };
     }
 }
@@ -446,6 +471,8 @@ impl EglContext {
     pub(crate) fn make_current(&self, surface: Option<&EglSurface>) -> Result<(), EglFailure> {
         let display = &self.display;
         let draw = surface.map_or(NONE, |surface| surface.raw);
+        // SAFETY: the context and the surface belong to the display and
+        // live during the call.
         let made = unsafe { (display.lib.eglMakeCurrent)(display.raw, draw, draw, self.raw) };
         if made == EGL_FALSE {
             Err(EglFailure::MakeCurrent(display.error()))
@@ -455,6 +482,7 @@ impl EglContext {
     }
 
     pub(crate) fn set_swap_interval(&self, interval: i32) {
+        // SAFETY: the call applies to the current surface of the thread.
         unsafe { (self.display.lib.eglSwapInterval)(self.display.raw, interval) };
     }
 }
@@ -467,6 +495,8 @@ struct WlEglWindow {
 
 impl Drop for WlEglWindow {
     fn drop(&mut self) {
+        // SAFETY: the window came from `wl_egl_window_create`, and its EGL
+        // surface is already destroyed.
         unsafe { (self.lib.wl_egl_window_destroy)(self.raw) }
     }
 }
@@ -479,6 +509,8 @@ pub(crate) struct EglSurface {
 
 impl Drop for EglSurface {
     fn drop(&mut self) {
+        // SAFETY: the surface belongs to the display. EGL defers the
+        // destruction of a current surface until it is released.
         unsafe { (self.display.lib.eglDestroySurface)(self.display.raw, self.raw) };
     }
 }
@@ -492,6 +524,7 @@ impl EglSurface {
     ) -> Result<Self, EglFailure> {
         let lib = WaylandEgl::get().map_err(EglFailure::Library)?;
         let (width, height) = (size(width), size(height));
+        // SAFETY: the proxy is a live `wl_surface`; `window` holds it.
         let raw = unsafe {
             (lib.wl_egl_window_create)(surface.raw().cast::<WlSurfaceRaw>(), width, height)
         };
@@ -504,6 +537,8 @@ impl EglSurface {
             _surface: Rc::clone(surface),
         };
         let display = &context.display;
+        // SAFETY: the config came from this display, and `window` is a live
+        // `wl_egl_window`; the attribute list is null.
         let raw = unsafe {
             (display.lib.eglCreatePlatformWindowSurface)(
                 display.raw,
@@ -531,6 +566,9 @@ impl EglSurface {
             Native::Xlib { .. } => (&raw mut xlib_window).cast::<c_void>(),
             Native::None | Native::Wayland { .. } => return Err(EglFailure::Surface(0)),
         };
+        // SAFETY: the config came from this display, and `pointer` points
+        // to the window id that the platform of the display takes; EGL
+        // reads it during the call. The attribute list is null.
         let raw = unsafe {
             (display.lib.eglCreatePlatformWindowSurface)(
                 display.raw,
@@ -553,6 +591,7 @@ impl EglSurface {
         let Some(window) = &self.window else {
             return;
         };
+        // SAFETY: the window is live.
         unsafe { (window.lib.wl_egl_window_resize)(window.raw, size(width), size(height), 0, 0) };
     }
 
@@ -564,6 +603,8 @@ impl EglSurface {
             return None;
         }
         let mut age = 0;
+        // SAFETY: the surface belongs to the display; the out pointer is a
+        // local.
         let queried = unsafe {
             (display.lib.eglQuerySurface)(display.raw, self.raw, EGL_BUFFER_AGE_EXT, &raw mut age)
         };
@@ -575,7 +616,12 @@ impl EglSurface {
         let flat: Vec<EglInt> = damage.iter().flatten().copied().collect();
         let count = EglInt::try_from(damage.len()).unwrap_or(0);
         let swapped = match display.swap_with_damage {
-            Some(swap) if count > 0 => unsafe { swap(display.raw, self.raw, flat.as_ptr(), count) },
+            Some(swap) if count > 0 => {
+                // SAFETY: the surface belongs to the display, and `flat`
+                // holds four values for each of `count` rectangles.
+                unsafe { swap(display.raw, self.raw, flat.as_ptr(), count) }
+            }
+            // SAFETY: the surface belongs to the display.
             _ => unsafe { (display.lib.eglSwapBuffers)(display.raw, self.raw) },
         };
         if swapped == EGL_FALSE {

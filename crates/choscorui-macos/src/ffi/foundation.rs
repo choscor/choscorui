@@ -123,6 +123,9 @@ pub(crate) fn string(value: &Obj<NSString>) -> Option<String> {
     if text.is_null() {
         return None;
     }
+    // SAFETY: `UTF8String` returns a NUL-terminated buffer that lives at
+    // least as long as `value` and the current autorelease pool; the text
+    // is copied before this function returns.
     let text = unsafe { CStr::from_ptr(text) };
     Some(text.to_string_lossy().into_owned())
 }
@@ -158,6 +161,8 @@ pub(crate) fn data_bytes(data: &Obj<NSData>) -> Vec<u8> {
     if length == 0 || bytes.is_null() {
         return Vec::new();
     }
+    // SAFETY: `bytes` points to `length` readable bytes that `data` owns;
+    // they are copied before `data` can change or be released.
     let bytes = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), length) };
     bytes.to_vec()
 }

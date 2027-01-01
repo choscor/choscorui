@@ -67,6 +67,8 @@ impl CursorTheme {
             .as_deref()
             .map_or(std::ptr::null(), |name| name.as_ptr());
         let size = CInt::try_from(size).ok()?;
+        // SAFETY: `pointer` is null or a NUL-terminated name, and `shm` is
+        // a live `wl_shm` proxy of this connection.
         let raw = unsafe {
             (lib.wl_cursor_theme_load)(pointer.cast::<CChar>(), size, shm.raw().cast::<WlShm>())
         };
@@ -83,20 +85,27 @@ impl CursorTheme {
 
     fn first_frame(&self, name: &str) -> Option<CursorImage> {
         let name = CString::new(name).ok()?;
+        // SAFETY: the theme is live and `name` is NUL-terminated.
         let cursor =
             unsafe { (self.lib.wl_cursor_theme_get_cursor)(self.raw, name.as_ptr().cast()) };
         if cursor.is_null() {
             return None;
         }
+        // SAFETY: a non-null cursor of a live theme stays valid while the
+        // theme lives.
         let cursor = unsafe { &*cursor };
         if cursor.image_count == 0 || cursor.images.is_null() {
             return None;
         }
+        // SAFETY: `images` holds `image_count` entries, and there is one.
         let image = unsafe { *cursor.images };
         if image.is_null() {
             return None;
         }
+        // SAFETY: the image belongs to the live theme.
         let frame = unsafe { *image };
+        // SAFETY: the image belongs to the live theme; the theme owns the
+        // buffer that the call returns.
         let buffer = unsafe { (self.lib.wl_cursor_image_get_buffer)(image) };
         if buffer.is_null() {
             return None;
@@ -119,6 +128,8 @@ impl CursorTheme {
 
 impl Drop for CursorTheme {
     fn drop(&mut self) {
+        // SAFETY: the theme came from `wl_cursor_theme_load` and this is
+        // its only release; the connection is still open.
         unsafe { (self.lib.wl_cursor_theme_destroy)(self.raw) };
     }
 }

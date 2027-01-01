@@ -54,3 +54,8 @@ harness = false
 name = "display_lost_smoke"
 path = "tests/display_lost_smoke.rs"
 harness = false
+
+[[test]]
+name = "journey_smoke"
+path = "tests/journey_smoke.rs"
+harness = false

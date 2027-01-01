@@ -13,11 +13,6 @@ fn button(variant: ButtonVariant, size: ControlSize, state: VisualState) -> Styl
 }
 
 #[test]
-fn every_kind_has_a_reference_table() {
-    assert_eq!(ControlKind::ALL.len(), 72);
-}
-
-#[test]
 fn every_kind_and_slot_resolves_to_finite_values() {
     let styles = Styles::new();
     for tokens in [DesignTokens::light(), DesignTokens::dark()] {

@@ -46,7 +46,10 @@ struct Shared {
     lock: Mutex<()>,
 }
 
+// SAFETY: the library pointer is only used under `lock` for face creation
+// and release, which FreeType permits from any thread.
 unsafe impl Send for Shared {}
+// SAFETY: as above.
 unsafe impl Sync for Shared {}
 
 fn shared() -> Option<&'static Shared> {
@@ -55,6 +58,7 @@ fn shared() -> Option<&'static Shared> {
         .get_or_init(|| {
             let lib = FreeType::get().ok()?;
             let mut library = std::ptr::null_mut();
+            // SAFETY: the out-pointer is valid for the call.
             let error = unsafe { (lib.FT_Init_FreeType)(&raw mut library) };
             (error == 0 && !library.is_null()).then(|| Shared {
                 library,
@@ -74,11 +78,16 @@ pub(crate) fn lock() -> Option<MutexGuard<'static, ()>> {
     )
 }
 
+/// # Safety
+///
+/// `face` is a live face, and the caller owns the reference it releases.
 pub(crate) unsafe fn release_face(face: *mut FtFaceRec) {
     let Ok(lib) = FreeType::get() else {
         return;
     };
     let _guard = lock();
+    // SAFETY: the caller owns this reference; the lock serializes the
+    // release with face creation on other threads.
     unsafe { (lib.FT_Done_Face)(face) };
 }
 
@@ -94,6 +103,8 @@ impl FtFace {
         let mut raw = std::ptr::null_mut();
         let error = {
             let _guard = lock();
+            // SAFETY: the library is initialized, the path is
+            // NUL-terminated, and the out-pointer is valid for the call.
             unsafe { (lib.FT_New_Face)(shared.library, path.as_ptr().cast(), index, &raw mut raw) }
         };
         (error == 0 && !raw.is_null()).then_some(Self { raw })
@@ -104,16 +115,20 @@ impl FtFace {
             return false;
         };
         let size = (pixels * 64.0).round() as CLong;
+        // SAFETY: the face is live; the call changes only its size.
         let error = unsafe { (lib.FT_Set_Char_Size)(self.raw, 0, size, 72, 72) };
         error == 0
     }
 
     pub(crate) fn postscript_name(&self) -> Option<String> {
         let lib = FreeType::get().ok()?;
+        // SAFETY: the face is live.
         let name = unsafe { (lib.FT_Get_Postscript_Name)(self.raw) };
         if name.is_null() {
             return None;
         }
+        // SAFETY: FreeType returns a NUL-terminated string that lives as
+        // long as the face; it is copied at once.
         let name = unsafe { CStr::from_ptr(name.cast()) };
         Some(name.to_string_lossy().into_owned())
     }
@@ -131,6 +146,7 @@ impl FtFace {
 
 impl Drop for FtFace {
     fn drop(&mut self) {
+        // SAFETY: `self` owns one reference to the live face.
         unsafe { release_face(self.raw) }
     }
 }

@@ -181,6 +181,7 @@ pub(crate) struct Context {
 impl Context {
     pub(crate) fn new() -> Result<Self, super::dl::LoadError> {
         let lib = XkbCommon::get()?;
+        // SAFETY: plain call with a flag value.
         let raw = unsafe { (lib.xkb_context_new)(ContextFlags::XKB_CONTEXT_NO_FLAGS) };
         if raw.is_null() {
             return Err(super::dl::LoadError::MissingLibrary {
@@ -193,6 +194,8 @@ impl Context {
 
     pub(crate) fn keymap_from_text(&self, text: &[u8]) -> Option<Keymap> {
         let text = text.strip_suffix(&[0]).unwrap_or(text);
+        // SAFETY: `text` is valid for its length during the call, and the
+        // keymap copies it.
         let raw = unsafe {
             (self.lib.xkb_keymap_new_from_buffer)(
                 self.raw,
@@ -207,6 +210,7 @@ impl Context {
 
     pub(crate) fn compose_from_locale(&self, locale: &str) -> Option<Compose> {
         let locale = CString::new(locale).ok()?;
+        // SAFETY: `locale` is NUL-terminated for the call.
         let table = unsafe {
             (self.lib.xkb_compose_table_new_from_locale)(
                 self.raw,
@@ -217,9 +221,11 @@ impl Context {
         if table.is_null() {
             return None;
         }
+        // SAFETY: `table` is a live compose table.
         let state = unsafe {
             (self.lib.xkb_compose_state_new)(table, ComposeStateFlags::XKB_COMPOSE_STATE_NO_FLAGS)
         };
+        // SAFETY: the state holds its own reference to the table.
         unsafe { (self.lib.xkb_compose_table_unref)(table) };
         (!state.is_null()).then_some(Compose {
             lib: self.lib,
@@ -234,6 +240,7 @@ impl Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
+        // SAFETY: the context is owned; keymaps hold their own references.
         unsafe { (self.lib.xkb_context_unref)(self.raw) }
     }
 }
@@ -244,6 +251,9 @@ pub(crate) struct Keymap {
 }
 
 impl Keymap {
+    /// # Safety
+    ///
+    /// `raw` is a keymap whose reference the caller gives up, or null.
     pub(crate) unsafe fn adopt(raw: *mut XkbKeymapRaw) -> Option<Self> {
         let lib = XkbCommon::get().ok()?;
         (!raw.is_null()).then_some(Self { lib, raw })
@@ -254,23 +264,28 @@ impl Keymap {
     }
 
     pub(crate) fn repeats(&self, key: u32) -> bool {
+        // SAFETY: the keymap is live; any key code is valid input.
         unsafe { (self.lib.xkb_keymap_key_repeats)(self.raw, key) != 0 }
     }
 
     pub(crate) fn base_sym(&self, key: u32, layout: u32) -> Option<u32> {
         let mut syms: *const u32 = std::ptr::null();
+        // SAFETY: the out-pointer is valid; the result points into the
+        // keymap, which outlives this call.
         let count = unsafe {
             (self.lib.xkb_keymap_key_get_syms_by_level)(self.raw, key, layout, 0, &raw mut syms)
         };
         if count <= 0 || syms.is_null() {
             return None;
         }
+        // SAFETY: the keymap reported at least one keysym at `syms`.
         Some(unsafe { *syms })
     }
 }
 
 impl Drop for Keymap {
     fn drop(&mut self) {
+        // SAFETY: the reference is owned.
         unsafe { (self.lib.xkb_keymap_unref)(self.raw) }
     }
 }
@@ -283,6 +298,7 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn new(keymap: Keymap) -> Option<Self> {
+        // SAFETY: the keymap is live; the state takes its own reference.
         let raw = unsafe { (keymap.lib.xkb_state_new)(keymap.raw) };
         (!raw.is_null()).then_some(Self {
             lib: keymap.lib,
@@ -291,6 +307,10 @@ impl State {
         })
     }
 
+    /// # Safety
+    ///
+    /// `raw` is a state of `keymap` whose reference the caller gives up,
+    /// or null.
     pub(crate) unsafe fn adopt(raw: *mut XkbStateRaw, keymap: Keymap) -> Option<Self> {
         (!raw.is_null()).then_some(Self {
             lib: keymap.lib,
@@ -304,21 +324,26 @@ impl State {
     }
 
     pub(crate) fn update_mask(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+        // SAFETY: the state is live.
         unsafe {
             (self.lib.xkb_state_update_mask)(self.raw, depressed, latched, locked, 0, 0, group);
         }
     }
 
     pub(crate) fn sym(&self, key: u32) -> u32 {
+        // SAFETY: the state is live.
         unsafe { (self.lib.xkb_state_key_get_one_sym)(self.raw, key) }
     }
 
     pub(crate) fn layout(&self, key: u32) -> u32 {
+        // SAFETY: the state is live.
         unsafe { (self.lib.xkb_state_key_get_layout)(self.raw, key) }
     }
 
     pub(crate) fn utf8(&self, key: u32) -> String {
         let mut buffer = [0u8; 64];
+        // SAFETY: the buffer is valid for its length, and xkbcommon
+        // writes a NUL-terminated string that fits it.
         let length = unsafe {
             (self.lib.xkb_state_key_get_utf8)(
                 self.raw,
@@ -332,6 +357,7 @@ impl State {
     }
 
     pub(crate) fn modifier(&self, name: &std::ffi::CStr) -> bool {
+        // SAFETY: the state is live and `name` is NUL-terminated.
         let active = unsafe {
             (self.lib.xkb_state_mod_name_is_active)(
                 self.raw,
@@ -345,6 +371,7 @@ impl State {
 
 impl Drop for State {
     fn drop(&mut self) {
+        // SAFETY: the reference is owned.
         unsafe { (self.lib.xkb_state_unref)(self.raw) }
     }
 }
@@ -364,11 +391,13 @@ pub(crate) struct Compose {
 
 impl Compose {
     pub(crate) fn feed(&mut self, sym: u32) -> bool {
+        // SAFETY: the state is live.
         let result = unsafe { (self.lib.xkb_compose_state_feed)(self.raw, sym) };
         result == ComposeFeedResult::XKB_COMPOSE_FEED_ACCEPTED
     }
 
     pub(crate) fn status(&self) -> ComposeStatus {
+        // SAFETY: the state is live.
         match unsafe { (self.lib.xkb_compose_state_get_status)(self.raw) } {
             ComposeStatusRaw::XKB_COMPOSE_COMPOSING => ComposeStatus::Composing,
             ComposeStatusRaw::XKB_COMPOSE_COMPOSED => ComposeStatus::Composed,
@@ -379,6 +408,7 @@ impl Compose {
 
     pub(crate) fn utf8(&self) -> String {
         let mut buffer = [0u8; 64];
+        // SAFETY: the buffer is valid for its length.
         let length = unsafe {
             (self.lib.xkb_compose_state_get_utf8)(
                 self.raw,
@@ -391,18 +421,21 @@ impl Compose {
     }
 
     pub(crate) fn reset(&mut self) {
+        // SAFETY: the state is live.
         unsafe { (self.lib.xkb_compose_state_reset)(self.raw) }
     }
 }
 
 impl Drop for Compose {
     fn drop(&mut self) {
+        // SAFETY: the reference is owned.
         unsafe { (self.lib.xkb_compose_state_unref)(self.raw) }
     }
 }
 
 pub(crate) fn keysym_char(sym: u32) -> Option<char> {
     let lib = XkbCommon::get().ok()?;
+    // SAFETY: plain conversion of a number.
     let code = unsafe { (lib.xkb_keysym_to_utf32)(sym) };
     char::from_u32(code).filter(|&character| character != '\0')
 }

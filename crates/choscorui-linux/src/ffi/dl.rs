@@ -71,6 +71,9 @@ impl Handle {
             let Ok(name) = std::ffi::CString::new(*soname) else {
                 continue;
             };
+            // SAFETY: `name` is a NUL-terminated string. Loading runs the
+            // library's initializers, which the system libraries allow on
+            // any thread.
             let raw = unsafe { dlopen(name.as_ptr().cast(), RTLD_NOW | RTLD_LOCAL) };
             if !raw.is_null() {
                 return Ok(Self { raw });
@@ -92,6 +95,8 @@ impl Handle {
             symbol: symbol.trim_end_matches('\0'),
         };
         let name = CStr::from_bytes_with_nul(symbol.as_bytes()).map_err(|_| missing())?;
+        // SAFETY: the handle came from `dlopen` and stays open; `name` is
+        // NUL-terminated.
         let address = unsafe { dlsym(self.raw, name.as_ptr().cast()) };
         if address.is_null() {
             Err(missing())
@@ -101,10 +106,15 @@ impl Handle {
     }
 }
 
+/// # Safety
+///
+/// `address` is the address of a C function whose signature is `F`.
 pub(crate) unsafe fn function<F: Copy>(address: *mut c_void) -> F {
     const {
         assert!(size_of::<F>() == size_of::<*mut c_void>());
     }
+    // SAFETY: `F` is a function pointer of the same size as the address,
+    // and the caller guarantees the signature.
     unsafe { std::mem::transmute_copy::<*mut c_void, F>(&address) }
 }
 

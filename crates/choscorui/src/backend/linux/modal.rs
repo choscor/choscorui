@@ -263,11 +263,13 @@ impl Modal {
             host.advance(started.elapsed().as_secs_f64());
             if host.needs_frame() {
                 host.layout();
-                native.present(&mut host);
+                native.present(native.paint(&mut host));
                 native.set_cursor(host.cursor());
             }
             for error in host.take_errors() {
-                eprintln!("choscorui: {error}");
+                if let Some(env) = self.env() {
+                    env.log().error("choscorui.view", &error.to_string());
+                }
             }
             let wait = if host.needs_frame() {
                 FRAME_WAIT

@@ -117,6 +117,8 @@ libraries! {
 fn library() -> Option<&'static Fontconfig> {
     static READY: OnceLock<bool> = OnceLock::new();
     let lib = Fontconfig::get().ok()?;
+    // SAFETY: `FcInit` loads the default configuration; fontconfig makes
+    // it safe to call from any thread.
     let ready = *READY.get_or_init(|| unsafe { (lib.FcInit)() } != 0);
     ready.then_some(lib)
 }
@@ -165,6 +167,7 @@ struct Pattern {
 
 impl Pattern {
     fn new(lib: &Fontconfig) -> Option<Self> {
+        // SAFETY: plain constructor.
         let raw = unsafe { (lib.FcPatternCreate)() };
         (!raw.is_null()).then_some(Self { raw })
     }
@@ -173,18 +176,22 @@ impl Pattern {
         let Ok(value) = CString::new(value) else {
             return;
         };
+        // SAFETY: the pattern is live and both strings are NUL-terminated;
+        // fontconfig copies the value.
         unsafe {
             (lib.FcPatternAddString)(self.raw, object.as_ptr().cast(), value.as_ptr().cast())
         };
     }
 
     fn add_integer(&self, lib: &Fontconfig, object: &CStr, value: CInt) {
+        // SAFETY: the pattern is live and the object name NUL-terminated.
         unsafe { (lib.FcPatternAddInteger)(self.raw, object.as_ptr().cast(), value) };
     }
 
     fn for_query(lib: &Fontconfig, query: &FontQuery) -> Option<Self> {
         let pattern = Self::new(lib)?;
         pattern.add_string(lib, FC_FAMILY, &query.family);
+        // SAFETY: plain conversion of an integer.
         let weight = unsafe { (lib.FcWeightFromOpenType)(CInt::from(query.weight)) };
         pattern.add_integer(lib, FC_WEIGHT, weight);
         let slant = if query.italic {
@@ -196,6 +203,7 @@ impl Pattern {
         if let Some(language) = &query.language {
             pattern.add_string(lib, FC_LANG, language);
         }
+        // SAFETY: the pattern is live; a null config is the current one.
         unsafe {
             (lib.FcConfigSubstitute)(
                 std::ptr::null_mut(),
@@ -203,6 +211,7 @@ impl Pattern {
                 FcMatchKind::FcMatchPattern,
             )
         };
+        // SAFETY: the pattern is live.
         unsafe { (lib.FcDefaultSubstitute)(pattern.raw) };
         Some(pattern)
     }
@@ -211,6 +220,7 @@ impl Pattern {
 impl Drop for Pattern {
     fn drop(&mut self) {
         if let Ok(lib) = Fontconfig::get() {
+            // SAFETY: `self` owns the live pattern.
             unsafe { (lib.FcPatternDestroy)(self.raw) };
         }
     }
@@ -225,10 +235,12 @@ impl FontSet {
         if self.raw.is_null() {
             return Vec::new();
         }
+        // SAFETY: the set is live; the struct is read by value.
         let set = unsafe { *self.raw };
         if set.fonts.is_null() || set.nfont <= 0 {
             return Vec::new();
         }
+        // SAFETY: fontconfig stores `nfont` live patterns in `fonts`.
         unsafe { std::slice::from_raw_parts(set.fonts, set.nfont as usize) }.to_vec()
     }
 }
@@ -238,6 +250,7 @@ impl Drop for FontSet {
         if let Ok(lib) = Fontconfig::get()
             && !self.raw.is_null()
         {
+            // SAFETY: `self` owns the live set and its patterns.
             unsafe { (lib.FcFontSetDestroy)(self.raw) };
         }
     }
@@ -255,6 +268,7 @@ impl CharSet {
             return false;
         };
         let _ = &self.owner;
+        // SAFETY: the owner keeps the character set alive.
         unsafe { (lib.FcCharSetHasChar)(self.raw, u32::from(character)) != 0 }
     }
 }
@@ -264,12 +278,17 @@ struct OwnedPattern {
     raw: *mut FcPattern,
 }
 
+// SAFETY: the pattern is never changed after the match. fontconfig is
+// thread-safe for reads, and it counts pattern references atomically, so
+// any thread may read or destroy it.
 unsafe impl Send for OwnedPattern {}
+// SAFETY: as above.
 unsafe impl Sync for OwnedPattern {}
 
 impl Drop for OwnedPattern {
     fn drop(&mut self) {
         if let Ok(lib) = Fontconfig::get() {
+            // SAFETY: `self` owns the live pattern.
             unsafe { (lib.FcPatternDestroy)(self.raw) };
         }
     }
@@ -277,17 +296,21 @@ impl Drop for OwnedPattern {
 
 fn get_string(lib: &Fontconfig, pattern: *mut FcPattern, object: &CStr) -> Option<String> {
     let mut value = std::ptr::null_mut();
+    // SAFETY: the pattern is live and the out-pointer valid.
     let result =
         unsafe { (lib.FcPatternGetString)(pattern, object.as_ptr().cast(), 0, &raw mut value) };
     if result != FcResult::FcResultMatch || value.is_null() {
         return None;
     }
+    // SAFETY: fontconfig returns a NUL-terminated string owned by the
+    // pattern, copied at once.
     let text = unsafe { CStr::from_ptr(value.cast()) };
     Some(text.to_string_lossy().into_owned())
 }
 
 fn get_integer(lib: &Fontconfig, pattern: *mut FcPattern, object: &CStr) -> Option<CInt> {
     let mut value = 0;
+    // SAFETY: the pattern is live and the out-pointer valid.
     let result =
         unsafe { (lib.FcPatternGetInteger)(pattern, object.as_ptr().cast(), 0, &raw mut value) };
     (result == FcResult::FcResultMatch).then_some(value)
@@ -295,6 +318,7 @@ fn get_integer(lib: &Fontconfig, pattern: *mut FcPattern, object: &CStr) -> Opti
 
 fn get_bool(lib: &Fontconfig, pattern: *mut FcPattern, object: &CStr) -> Option<bool> {
     let mut value = 0;
+    // SAFETY: the pattern is live and the out-pointer valid.
     let result =
         unsafe { (lib.FcPatternGetBool)(pattern, object.as_ptr().cast(), 0, &raw mut value) };
     (result == FcResult::FcResultMatch).then_some(value != 0)
@@ -316,6 +340,8 @@ fn font_match(lib: &Fontconfig, pattern: *mut FcPattern) -> Option<FontMatch> {
         }
     };
     let mut charset = std::ptr::null_mut();
+    // SAFETY: the pattern is live and the out-pointer valid; the character
+    // set stays owned by the pattern, which `owner` keeps.
     let result = unsafe {
         (lib.FcPatternGetCharSet)(pattern, FC_CHARSET.as_ptr().cast(), 0, &raw mut charset)
     };
@@ -336,6 +362,8 @@ pub(crate) fn match_font(query: &FontQuery) -> Option<FontMatch> {
     let lib = library()?;
     let pattern = Pattern::for_query(lib, query)?;
     let mut result = FcResult::FcResultMatch;
+    // SAFETY: the pattern is live and the out-pointer valid; the result
+    // is a new pattern that the caller owns.
     let matched = unsafe { (lib.FcFontMatch)(std::ptr::null_mut(), pattern.raw, &raw mut result) };
     if matched.is_null() {
         return None;
@@ -351,6 +379,8 @@ pub(crate) fn sort_fonts(query: &FontQuery) -> Vec<FontMatch> {
         return Vec::new();
     };
     let mut result = FcResult::FcResultMatch;
+    // SAFETY: the pattern is live and the out-pointers are valid or null;
+    // the set is new and owned by `set`.
     let raw = unsafe {
         (lib.FcFontSort)(
             std::ptr::null_mut(),
@@ -364,6 +394,8 @@ pub(crate) fn sort_fonts(query: &FontQuery) -> Vec<FontMatch> {
     set.patterns()
         .into_iter()
         .filter_map(|font| {
+            // SAFETY: both patterns are live; the result is a new pattern
+            // with the render settings, which the match then owns.
             let prepared =
                 unsafe { (lib.FcFontRenderPrepare)(std::ptr::null_mut(), pattern.raw, font) };
             (!prepared.is_null())
@@ -378,6 +410,7 @@ pub(crate) fn match_postscript_name(name: &str) -> Option<FontMatch> {
     let pattern = Pattern::new(lib)?;
     pattern.add_string(lib, FC_POSTSCRIPT_NAME, name);
     let objects = ObjectSet::new(lib, &[FC_FILE, FC_INDEX, FC_FAMILY, FC_CHARSET])?;
+    // SAFETY: the pattern and the object set are live; the set is new.
     let raw = unsafe { (lib.FcFontList)(std::ptr::null_mut(), pattern.raw, objects.raw) };
     let set = FontSet { raw };
     let first = *set.patterns().first()?;
@@ -398,12 +431,14 @@ struct ObjectSet {
 
 impl ObjectSet {
     fn new(lib: &Fontconfig, objects: &[&CStr]) -> Option<Self> {
+        // SAFETY: plain constructor.
         let raw = unsafe { (lib.FcObjectSetCreate)() };
         if raw.is_null() {
             return None;
         }
         let set = Self { raw };
         for object in objects {
+            // SAFETY: the set is live and the name is a static string.
             unsafe { (lib.FcObjectSetAdd)(set.raw, object.as_ptr().cast()) };
         }
         Some(set)
@@ -413,6 +448,7 @@ impl ObjectSet {
 impl Drop for ObjectSet {
     fn drop(&mut self) {
         if let Ok(lib) = Fontconfig::get() {
+            // SAFETY: `self` owns the live set.
             unsafe { (lib.FcObjectSetDestroy)(self.raw) };
         }
     }
@@ -428,6 +464,7 @@ pub(crate) fn families() -> Vec<String> {
     let Some(objects) = ObjectSet::new(lib, &[FC_FAMILY, FC_STYLE]) else {
         return Vec::new();
     };
+    // SAFETY: the pattern and the object set are live; the set is new.
     let raw = unsafe { (lib.FcFontList)(std::ptr::null_mut(), pattern.raw, objects.raw) };
     let set = FontSet { raw };
     let mut names: Vec<String> = set

@@ -400,12 +400,16 @@ impl NativeWindow {
         let _ = self.window.set_title(title);
     }
 
-    pub(crate) fn present(&self, host: &mut ViewHost) {
+    pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         let mut list = DisplayList::new();
         if let Some(chrome) = &self.chrome {
             chrome.paint_frame(&self.window, host, &mut list);
         }
         host.paint_into(&mut list);
+        list
+    }
+
+    pub(crate) fn present(&self, list: DisplayList) {
         self.window.set_display_list(list);
     }
 
@@ -417,10 +421,15 @@ impl NativeWindow {
         let _ = self.window.set_cursor(shape);
     }
 
-    pub(crate) fn announce(&self, text: &str, priority: AnnouncementPriority) {
+    pub(crate) fn announce(
+        &self,
+        text: &str,
+        priority: AnnouncementPriority,
+    ) -> Result<(), String> {
         if let Some(accessible) = &self.accessible {
             accessible.announce(text, priority);
         }
+        Ok(())
     }
 
     pub(crate) fn publish(

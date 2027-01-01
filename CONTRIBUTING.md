@@ -56,6 +56,7 @@ CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui-macos --test window_smoke --
 CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui-macos --test menu_smoke --locked
 NSDeallocateZombies=YES CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui-macos --test lifetime_smoke --locked
 CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui --test app_smoke --locked
+CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui --test journey_smoke --locked
 CHOSCORUI_RUN_MACOS_SMOKE=1 cargo test -p choscorui --test metal_parity_smoke --locked
 CHOSCORUI_RUN_MACOS_SMOKE=1 CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
 CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
@@ -105,6 +106,24 @@ On a Linux machine, run [scripts/linux/jobs.sh](scripts/linux/jobs.sh) `check` a
 
 The native checks also need `sway`, `xvfb`, `dbus`, `at-spi2-core`, and Mesa. A missing package makes the binding check fail with the package name.
 
+### Luau runtime
+
+The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+
+To check the types, run this command with the path of your `luau-analyze`:
+
+```sh
+LUAU_ANALYZE=/path/to/luau-analyze scripts/check-luau.sh
+```
+
+The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. Each library obeys these rules:
+
+- A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
+- A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
+- A cancelled call throws an error of the kind `cancelled`, and its background work stops.
+
+An accepted use goes in `tests/types/accepted.luau`. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+
 ### Metal shaders
 
 The Metal painter loads the precompiled library `crates/choscorui-macos/src/shaders/ui.metallib`, so a build does not need the Metal toolchain. You need the toolchain only to change `ui.metal`. To change the shaders, do these steps:
@@ -126,6 +145,7 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `linux-check`: lint, minimum Rust version, and tests on Linux, with the binding check | yes, on x86_64 | yes, on x86_64 and aarch64 |
 | `linux-native`: smoke tests, gallery autopilot, and budgets on Wayland and X11 | no | yes, on x86_64 and aarch64 |
+| `luau`: lints, tests, and types of `choscorui-luau`, on Linux and Windows | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with the tests of all crates |
 | `macos` on Intel | no | yes |
 
@@ -157,10 +177,12 @@ The `publish` job reads the secret `CARGO_REGISTRY_TOKEN` of the `crates-io` env
 
 ## Comments and documents
 
-The code has no comments, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
+The code has no comments except safety notes, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
 
-The tool reports each comment in Rust, shader, shell, TOML, YAML, and `.lang` files. Documentation comments, `#[doc = "..."]` attributes, and `SAFETY` comments are also comments. Two forms are permitted because tools read them:
+The tool reports each comment in Rust, shader, shell, TOML, YAML, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
 
+- a `// SAFETY:` comment in Rust that tells why the `unsafe` code below it is correct
+- a `/// # Safety` section on an `unsafe` function, with only the conditions that the caller must keep
 - the shebang on the first line of a script
 - the version after an action that a full commit hash pins, such as `# v7`, which Dependabot updates
 
@@ -235,9 +257,9 @@ Use these rules for code size:
 
 Fix first-party warnings and lint findings. An `#[allow(...)]` or `#[expect(...)]` names one specific lint at the narrowest location. Write the reason in the `reason` field of the attribute. Do not add blanket lint allowances, test retries, or fixes that only increase a timeout.
 
-The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use has a focused test.
+The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the platform crates. Each use documents its safety invariant and has a focused test.
 
-In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies blocks with more than one `unsafe` operation.
+In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies undocumented `unsafe` blocks and blocks with more than one `unsafe` operation.
 
 The native smoke tests are the exception: the public API has no seam to read AppKit state. Each `unsafe` item in a smoke test allows `unsafe_code` by itself, with its reason.
 

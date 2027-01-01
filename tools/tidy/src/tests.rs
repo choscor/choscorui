@@ -16,6 +16,33 @@ fn every_rust_comment_form_is_found() {
 }
 
 #[test]
+fn safety_notes_are_allowed() {
+    for source in [
+        "// SAFETY: a\n// b\nunsafe { f() };\n",
+        "f(|| {\n    // SAFETY: a\n    unsafe { f() }\n});\n",
+        "/// # Safety\n///\n/// a\nunsafe fn f() {}\n",
+    ] {
+        assert!(lines("a.rs", source).is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_safety_note_excuses_no_other_comment() {
+    assert_eq!(lines("a.rs", "// a\n// SAFETY: b\n\n// c\n"), [1, 4]);
+    assert_eq!(lines("a.rs", "// SAFETY: a\nf(); // b\n// c\n"), [2, 3]);
+    assert_eq!(lines("a.rs", "// SAFETY: a\n/// b\n"), [2]);
+    assert_eq!(lines("a.rs", "// SAFETY:\n// a\n"), [1, 2]);
+    assert_eq!(
+        lines(
+            "a.rs",
+            "/// a\n///\n/// # Safety\n/// b\n/// # Panics\n/// c\n"
+        ),
+        [1, 2, 5, 6]
+    );
+    assert_eq!(lines("a.metal", "// SAFETY: a\n"), [1]);
+}
+
+#[test]
 fn documentation_attributes_are_found() {
     let source = "#![doc = \"a\"]\n#[doc(hidden)]\n#[doc = include_str!(\"b\")]\n#[ doc=\"c\" ]\n";
     assert_eq!(lines("a.rs", source), [1, 3, 4]);

@@ -33,6 +33,8 @@ impl<C> std::ops::Deref for Retained<C> {
     type Target = Obj<C>;
 
     fn deref(&self) -> &Obj<C> {
+        // SAFETY: the handle owns a +1 reference, so the object is alive
+        // while the handle is borrowed.
         unsafe { self.pointer.as_ref() }
     }
 }
@@ -73,7 +75,10 @@ pub(crate) struct ProcessObject<C> {
     pointer: NonNull<Obj<C>>,
 }
 
+// SAFETY: `get` borrows the object only on the main thread, and nothing
+// releases the object.
 unsafe impl<C> Send for ProcessObject<C> {}
+// SAFETY: as above.
 unsafe impl<C> Sync for ProcessObject<C> {}
 
 impl<C> ProcessObject<C> {
@@ -87,6 +92,8 @@ impl<C> ProcessObject<C> {
         if !super::is_main_thread() {
             return None;
         }
+        // SAFETY: the +1 reference is never released, so the object lives
+        // until the process exits.
         Some(unsafe { self.pointer.as_ref() })
     }
 }

@@ -30,39 +30,16 @@ unsafe extern "C" {
 
 #[allow(
     unsafe_code,
-    reason = "the scroll test creates a Core Graphics event with deltas that the NSEvent factories cannot make"
-)]
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreateScrollWheelEvent2(
-        source: Id,
-        units: u32,
-        count: u32,
-        y: i32,
-        x: i32,
-        z: i32,
-    ) -> Id;
-}
-
-#[allow(
-    unsafe_code,
-    reason = "the scroll test releases the event that it creates"
-)]
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFRelease(object: Id);
-}
-
-#[allow(
-    unsafe_code,
     reason = "the test looks up AppKit classes in the runtime"
 )]
 pub(crate) fn class(name: &CStr) -> Id {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
 #[allow(unsafe_code, reason = "the test registers the selectors that it sends")]
 fn selector(name: &CStr) -> Sel {
+    // SAFETY: `name` is a NUL-terminated string that lives for the call.
     unsafe { sel_registerName(name.as_ptr()) }
 }
 
@@ -76,6 +53,11 @@ macro_rules! args {
             #[allow(unsafe_code, reason = "the test sends messages through objc_msgSend, cast to the argument types of each message")]
             fn send<R>(self, receiver: Id, selector: Sel) -> R {
                 let send: extern "C" fn(Id, Sel $(, $arg)*) -> R =
+                    // SAFETY: on arm64 and x86-64, `objc_msgSend` takes the
+                    // receiver, the selector, and the arguments with their
+                    // C ABI. Each call in the test uses the SDK argument and
+                    // result types of its selector, and no result is a
+                    // struct larger than 16 bytes.
                     unsafe { std::mem::transmute(objc_msgSend as *const ()) };
                 send(receiver, selector $(, self.$index)*)
             }
@@ -107,6 +89,8 @@ pub(crate) fn ns_string(text: &str) -> Id {
 pub(crate) fn rust_string(string: Id) -> String {
     let utf8: *const c_char = send(string, c"UTF8String", ());
     assert!(!utf8.is_null());
+    // SAFETY: `UTF8String` returns a NUL-terminated buffer that lives as
+    // long as the string, which the current autorelease pool keeps.
     unsafe { CStr::from_ptr(utf8) }.to_str().unwrap().to_owned()
 }
 
@@ -125,17 +109,4 @@ pub(crate) fn content_view() -> Id {
 pub(crate) fn accessibility_child(index: usize) -> Id {
     let children: Id = send(content_view(), c"accessibilityChildren", ());
     send(children, c"objectAtIndex:", (index,))
-}
-
-#[allow(
-    unsafe_code,
-    reason = "the test creates and releases a Core Graphics event"
-)]
-pub(crate) fn scroll_event(units: u32, y: i32) -> Id {
-    let cg = unsafe { CGEventCreateScrollWheelEvent2(std::ptr::null_mut(), units, 1, y, 0, 0) };
-    assert!(!cg.is_null());
-    let event: Id = send(class(c"NSEvent"), c"eventWithCGEvent:", (cg,));
-    unsafe { CFRelease(cg) };
-    assert!(!event.is_null());
-    event
 }

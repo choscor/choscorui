@@ -34,15 +34,14 @@ Read the layer rules in [bylaw.toml](bylaw.toml) before a cross-crate change.
 ## FFI
 
 - `unsafe` lives only in platform crates. In `choscorui-macos` it lives only
-  in `src/ffi/`: each block is one raw call.
+  in `src/ffi/`: each block is one raw call with a `SAFETY` comment.
 - Outside `ffi` the code is safe. Send messages through a registered `Msg`,
   hold objects in `Retained`/`CfRetained`, and declare C functions, SDK
   constants, structs, and callbacks through the `ffi` macros.
 - `cargo test -p choscorui-macos` checks each binding against the runtime and
   the SDK headers, deprecations included. Fix the binding; never weaken, skip,
   or suppress the check.
-- Catch callback panics at the boundary. State the safety invariant of new
-  `unsafe` code in the commit message and the PR.
+- Catch callback panics at the boundary.
 
 ## Controls and theming
 
@@ -65,7 +64,9 @@ Read the layer rules in [bylaw.toml](bylaw.toml) before a cross-crate change.
 ## Code
 
 - Over a size limit: split by responsibility; do not squash formatting.
-- Write no comments, doc comments included. Use names, types, and tests.
+- Write no comments, doc comments included. Use names, types, and tests. The
+  one exception is safety notes on `unsafe` code: `// SAFETY:` comments and
+  `/// # Safety` sections.
 - Delete code with its last caller. No test-only wrappers or unused parameters.
 
 ## Docs

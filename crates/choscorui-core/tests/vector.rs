@@ -387,3 +387,36 @@ fn ellipse_paths_report_their_bounds() {
         Path::ellipse(rect).transformed(Transform::scale(1.0, 0.5).then(Transform::rotate(0.3)));
     assert_eq!(squashed.as_ellipse(), None);
 }
+
+#[test]
+fn a_gradient_blends_between_its_stops_and_holds_the_ends() {
+    let stop = |offset, color| GradientStop { offset, color };
+    let stops = vec![
+        stop(0.25, Color::rgba8(0, 100, 200, 0)),
+        stop(0.5, Color::rgba8(100, 0, 200, 200)),
+        stop(0.75, Color::WHITE),
+    ];
+    let linear = Paint::LinearGradient {
+        start: Point::new(10.0, 0.0),
+        end: Point::new(50.0, 0.0),
+        stops: stops.clone(),
+    };
+    let radial = Paint::RadialGradient {
+        center: Point::new(0.0, 7.0),
+        radius: 40.0,
+        stops,
+    };
+    for (t, expected) in [
+        (-1.0, Color::rgba8(0, 100, 200, 0)),
+        (0.25, Color::rgba8(0, 100, 200, 0)),
+        (0.3, Color::rgba8(20, 80, 200, 40)),
+        (0.5, Color::rgba8(100, 0, 200, 200)),
+        (0.7, Color::rgba8(224, 204, 244, 244)),
+        (2.0, Color::WHITE),
+    ] {
+        let along = Point::new(10.0 + 40.0 * t, 33.0);
+        assert_eq!(linear.color_at(along), expected, "linear at {t}");
+        let out = Point::new(0.0, 7.0 + 40.0 * f64::max(t, 0.0));
+        assert_eq!(radial.color_at(out), expected, "radial at {t}");
+    }
+}

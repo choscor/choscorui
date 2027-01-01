@@ -3,8 +3,8 @@ use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
 use choscorui_core::{
     AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight, LayoutDirection,
-    Locale, Localizer, RadiusScale, Rect, Services, ShadowLayers, ShadowScale, Space, TextPreset,
-    Tracking,
+    Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers, ShadowScale, Space,
+    TextPreset, Tracking,
 };
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -158,6 +158,7 @@ pub struct Env {
     services: Services,
     storage: Option<Storage>,
     announcer: Announcer,
+    log: Log,
     values: HashMap<TypeId, Rc<dyn Any>>,
 }
 
@@ -174,6 +175,7 @@ impl Default for Env {
             services: Services::none(),
             storage: None,
             announcer: Announcer::default(),
+            log: Log::none(),
             values: HashMap::new(),
         }
     }
@@ -235,6 +237,14 @@ impl Env {
 
     pub fn set_services(&mut self, services: Services) {
         self.services = services;
+    }
+
+    pub fn log(&self) -> &Log {
+        &self.log
+    }
+
+    pub fn set_log(&mut self, log: Log) {
+        self.log = log;
     }
 
     pub fn announcer(&self) -> &Announcer {

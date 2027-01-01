@@ -1,7 +1,8 @@
 use crate::{BackendCapabilities, Condition, MenuCommandId, MenuSpec, Support};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Service {
@@ -260,6 +261,7 @@ pub struct Services {
     status_item: Rc<RefCell<Option<StatusItemSpec>>>,
     waiting: Rc<RefCell<Vec<SystemNotification>>>,
     listeners: Rc<RefCell<Vec<WeakListener>>>,
+    dialog_time: Rc<Cell<Duration>>,
 }
 
 impl Default for Services {
@@ -284,6 +286,7 @@ impl Services {
             status_item: Rc::default(),
             waiting: Rc::default(),
             listeners: Rc::default(),
+            dialog_time: Rc::default(),
         }
     }
 
@@ -409,6 +412,15 @@ impl Services {
     }
 
     pub fn choose_files(&self, request: &FileDialogRequest) -> Result<Vec<PathBuf>, ServiceError> {
-        self.check(Service::FileDialogs)?.choose_files(request)
+        let backend = self.check(Service::FileDialogs)?;
+        let opened = Instant::now();
+        let chosen = backend.choose_files(request);
+        self.dialog_time
+            .set(self.dialog_time.get() + opened.elapsed());
+        chosen
+    }
+
+    pub fn dialog_time(&self) -> Duration {
+        self.dialog_time.get()
     }
 }

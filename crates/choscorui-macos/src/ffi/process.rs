@@ -44,6 +44,8 @@ c_functions! {
 }
 
 pub(crate) fn process_rusage(info: &mut RusageInfoV2) -> bool {
+    // SAFETY: The `RUSAGE_INFO_V2` flavor writes one `rusage_info_v2`, and
+    // `info` is one of the same layout, which the SDK header check checks.
     let status = unsafe { proc_pid_rusage(getpid(), RUSAGE_INFO_V2, info) };
     status == 0
 }

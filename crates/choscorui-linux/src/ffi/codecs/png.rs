@@ -89,6 +89,9 @@ impl Image {
 
 impl Drop for Image {
     fn drop(&mut self) {
+        // SAFETY: the image is initialized. `png_image_free` frees the
+        // state of an unfinished read and does nothing when `opaque` is
+        // null, after `png_image_finish_read` or a write.
         unsafe { (self.png.png_image_free)(&mut self.image) };
     }
 }
@@ -102,6 +105,9 @@ fn stride(width: u32) -> Result<i32, CodecError> {
 
 pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     let mut image = Image::new(Png::get()?);
+    // SAFETY: the image is initialized with the version and a null
+    // `opaque`. libpng reads `bytes.len()` bytes, which live until the
+    // read finishes in this function.
     let begun = unsafe {
         (image.png.png_image_begin_read_from_memory)(
             &mut image.image,
@@ -116,6 +122,9 @@ pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     let row_stride = stride(width)?;
     image.image.format = PNG_FORMAT_RGBA;
     let mut pixels = vec![0_u8; count * 4];
+    // SAFETY: the read began. `pixels` holds `height` rows of
+    // `row_stride` bytes, the size that the RGBA format needs. The
+    // background and the colormap are null, which the RGBA format allows.
     let finished = unsafe {
         (image.png.png_image_finish_read)(
             &mut image.image,
@@ -150,6 +159,10 @@ pub(crate) fn encode(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, 
         image.image.format = PNG_FORMAT_RGBA;
         let mut output = vec![0_u8; capacity];
         let mut size = capacity;
+        // SAFETY: the image is initialized for a write. `output` holds
+        // `size` writable bytes, and `pixels` holds `height` rows of
+        // `row_stride` bytes. The colormap is null, which the RGBA format
+        // allows.
         let written = unsafe {
             (png.png_image_write_to_memory)(
                 &mut image.image,

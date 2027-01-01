@@ -1,8 +1,11 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, Commands, ErrorHandler, Hook, Root};
+use crate::context::{AppContext, Commands, ErrorHandler, Hook, Hooks, Root};
+use crate::diagnostics::{Session, default_log};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{CommandMenu, Env, IntoLive, Live, Storage, View, ViewError};
-use choscorui_core::{DesignTokens, Locale, MenuError, SettingsSchema, Support, WindowOptions};
+use choscorui_core::{
+    DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, WindowOptions,
+};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -85,6 +88,7 @@ pub struct App {
     id: Option<String>,
     settings_path: Option<PathBuf>,
     schema: SettingsSchema,
+    log: Option<Log>,
 }
 
 impl Default for App {
@@ -102,10 +106,11 @@ impl App {
             scenes: Vec::new(),
             commands: Vec::new(),
             on_tick: None,
-            on_error: Rc::new(|_, error| eprintln!("choscorui: {error}")),
+            on_error: Rc::new(|_, _| {}),
             id: None,
             settings_path: None,
             schema: SettingsSchema::new(1),
+            log: None,
         }
     }
 
@@ -172,6 +177,12 @@ impl App {
         self
     }
 
+    #[must_use]
+    pub fn log(mut self, log: Log) -> Self {
+        self.log = Some(log);
+        self
+    }
+
     pub fn start(self) -> Result<AppContext, AppError> {
         self.start_on(backend::window_support())
     }
@@ -180,6 +191,11 @@ impl App {
         if windows != Support::Supported {
             return Err(AppError::Unsupported);
         }
+        let log = self.log.unwrap_or_else(|| {
+            let path = self.id.as_deref().and_then(choscorui_core::user_log_path);
+            default_log(path.as_deref())
+        });
+        let session = Session::start(log.clone());
         let platform = Platform::new(self.id.as_deref())?;
         let path = self.settings_path.or_else(|| {
             self.id
@@ -191,16 +207,20 @@ impl App {
             None => Storage::in_memory(self.schema),
         };
         let mut env = self.env;
+        env.set_log(log);
         env.set_services(platform.services());
         env.set_storage(storage.clone());
         let mut context = AppContext::new(
+            session,
             platform,
             self.runtime,
             env,
             storage,
             self.tokens,
-            self.on_tick,
-            self.on_error,
+            Hooks {
+                on_tick: self.on_tick,
+                on_error: self.on_error,
+            },
         );
         if !self.commands.is_empty() {
             context.commands = Some(Commands::new(&context, self.commands));

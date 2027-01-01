@@ -1689,8 +1689,9 @@ impl ViewHost {
     }
 
     pub fn cancel_interaction(&mut self) {
-        let _ = self.inner.tree.set_pointer_capture(None);
+        self.inner.controls.cancel_pointer(&mut self.inner.tree);
         self.inner.needs_paint = true;
+        self.after_input();
     }
 }
 

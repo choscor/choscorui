@@ -1,7 +1,7 @@
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
-    Binding, Branch, ControlView, Cx, Dynamic, Either, Env, ForEach, HStack, HorizontalAlignment,
-    ScrollView, Spacer, Text, VStack, View, ViewExt, ViewHost,
+    Binding, Branch, Button, ControlView, Cx, Dynamic, Either, Env, ForEach, HStack,
+    HorizontalAlignment, ScrollView, Spacer, Text, VStack, View, ViewExt, ViewHost,
 };
 use choscorui_controls::{
     ControlContext, ControlEvent, ControlMessage, CustomControl, EstimatedText, MeasureContext,
@@ -1431,4 +1431,25 @@ fn nested_layout_and_paint_modifiers_compose_as_one_list() {
     assert_eq!(button_fill(&mut over, "save"), blue);
     let mut kept = host(red_button(red).foreground(ColorRole::Primary));
     assert_eq!(button_fill(&mut kept, "save"), red);
+}
+
+#[test]
+fn a_live_theme_change_restyles_and_lays_out_a_mounted_view() {
+    let mut host = host(Button::new("Save", || {}));
+    let node = host.find("Save").unwrap();
+    let (light, compact) = (button_fill(&mut host, "Save"), bounds(&mut host, "Save"));
+    assert!(!host.needs_frame());
+
+    let mut tokens = DesignTokens::dark();
+    tokens.spacing *= 2.0;
+    host.set_tokens(tokens);
+    assert!(host.needs_frame());
+    host.layout();
+
+    let dark = button_fill(&mut host, "Save");
+    assert_ne!(dark, light);
+    let expected = variant_fill(&host, node, choscorui_controls::ButtonVariant::Default);
+    assert_eq!(dark, expected);
+    assert!(bounds(&mut host, "Save").size.height > compact.size.height);
+    assert_eq!(host.find("Save"), Some(node), "the view stays mounted");
 }

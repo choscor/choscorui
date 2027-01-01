@@ -117,6 +117,11 @@ mod rich_layout;
 pub use rich_layout::{RichLayout, RichLine, RichPiece, RichTheme};
 mod scene;
 pub use scene::{ItemShape, ItemStyle, Scene, SceneChange, SceneError, SceneItem, SceneItemId};
+mod log;
+pub use log::{
+    Log, LogBuffer, LogFile, LogFileOptions, LogLevel, LogRecord, LogSink, LogValue, StderrLog,
+    user_log_path,
+};
 mod settings;
 pub use settings::{
     LoadReport, SettingValue, Settings, SettingsError, SettingsMigration, SettingsSchema,

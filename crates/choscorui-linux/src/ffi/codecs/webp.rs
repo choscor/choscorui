@@ -29,6 +29,8 @@ struct Pixels {
 
 impl Drop for Pixels {
     fn drop(&mut self) {
+        // SAFETY: libwebp allocated the pointer, and nothing uses it after
+        // the drop.
         unsafe { (self.webp.WebPFree)(self.pointer.cast()) };
     }
 }
@@ -36,12 +38,15 @@ impl Drop for Pixels {
 pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     let webp = WebP::get()?;
     let (mut width, mut height) = (0, 0);
+    // SAFETY: `bytes` holds `bytes.len()` bytes, and the outputs point at
+    // local integers.
     let valid = unsafe { (webp.WebPGetInfo)(bytes.as_ptr(), bytes.len(), &mut width, &mut height) };
     if valid == 0 {
         return Err(CodecError::Invalid);
     }
     let (width, height, count) = checked_size(width, height, limit)?;
     let (mut decoded_width, mut decoded_height) = (0, 0);
+    // SAFETY: as above.
     let pointer = unsafe {
         (webp.WebPDecodeRGBA)(
             bytes.as_ptr(),
@@ -57,6 +62,8 @@ pub(crate) fn decode(bytes: &[u8], limit: usize) -> Result<Raster, CodecError> {
     if checked_size(decoded_width, decoded_height, limit)? != (width, height, count) {
         return Err(CodecError::Invalid);
     }
+    // SAFETY: libwebp returns `width * height` RGBA pixels without row
+    // padding, and they live until `decoded` drops.
     let pixels = unsafe { std::slice::from_raw_parts(decoded.pointer, count * 4) }.to_vec();
     Ok(Raster {
         width,

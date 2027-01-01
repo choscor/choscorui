@@ -62,11 +62,11 @@ jobs:
       - name: No comments or stray documents
         run: cargo run -p choscorui-tidy --locked
       - name: Lint for Apple silicon
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Lint for Intel
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Minimum supported Rust version
-        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked --target aarch64-apple-darwin
+        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin
       - name: Portable app layer
         run: |
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
@@ -117,6 +117,42 @@ jobs:
             --disable-collector duplicates \
             --disable-collector complexity
 
+  luau:
+    name: Luau runtime (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup toolchain install 1.88 --profile minimal
+      - name: Lint
+        run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test -p choscorui-luau --locked
+      - name: Minimum supported Rust version
+        if: runner.os == 'Linux'
+        run: cargo +1.88 check -p choscorui-luau --locked
+      - name: Luau types
+        if: runner.os == 'Linux'
+        env:
+          LUAU_RELEASE: https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip
+          LUAU_SHA256: 5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9
+        run: |
+          curl -sSfL "$LUAU_RELEASE" -o "$RUNNER_TEMP/luau.zip"
+          echo "$LUAU_SHA256  $RUNNER_TEMP/luau.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
+          LUAU_ANALYZE="$RUNNER_TEMP/luau/luau-analyze" scripts/check-luau.sh
+
   macos:
     name: macOS (${{ matrix.os }})
     needs: scope
@@ -145,6 +181,7 @@ jobs:
           cargo test -p choscorui-macos --test menu_smoke --locked
           NSDeallocateZombies=YES cargo test -p choscorui-macos --test lifetime_smoke --locked
           cargo test -p choscorui --test app_smoke --locked
+          cargo test -p choscorui --test journey_smoke --locked
           CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
       - name: Gallery first frame
         env:
@@ -200,7 +237,7 @@ jobs:
 
   passed:
     name: ci passed
-    needs: [scope, lint, analysis, macos, linux-check, linux-native]
+    needs: [scope, lint, analysis, luau, macos, linux-check, linux-native]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

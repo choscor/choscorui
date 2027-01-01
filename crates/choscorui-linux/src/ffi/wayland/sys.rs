@@ -115,16 +115,20 @@ impl std::fmt::Debug for Interface {
     }
 }
 
+// SAFETY: the tables are immutable statics. Their pointers point to other
+// immutable statics and string literals, so all threads may read them.
 unsafe impl Sync for Interface {}
 
 #[repr(transparent)]
 pub(crate) struct TypeRef(pub(crate) *const WlInterface);
 
+// SAFETY: as for `Interface`: the pointer is to an immutable static.
 unsafe impl Sync for TypeRef {}
 
 #[repr(transparent)]
 pub(crate) struct Message(pub(crate) WlMessage);
 
+// SAFETY: as for `Interface`.
 unsafe impl Sync for Message {}
 
 macro_rules! wl_interfaces {

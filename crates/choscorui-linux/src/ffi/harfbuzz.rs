@@ -115,21 +115,25 @@ impl HbFont {
         if !face.set_pixel_size(PARENT_PIXELS) {
             return None;
         }
+        // SAFETY: the face is live; HarfBuzz takes its own reference.
         let raw = unsafe { (lib.hb_ft_font_create_referenced)(face.as_raw()) };
         if raw.is_null() {
             return None;
         }
+        // SAFETY: `raw` is a live FreeType-backed font.
         unsafe { (lib.hb_ft_font_set_load_flags)(raw, FT_LOAD_NO_HINTING) };
         Some(Self { raw })
     }
 
     pub(crate) fn sized(&self, size: f64) -> Option<Self> {
         let lib = HarfBuzz::get().ok()?;
+        // SAFETY: `self.raw` is live; the sub-font takes a reference.
         let raw = unsafe { (lib.hb_font_create_sub_font)(self.raw) };
         if raw.is_null() {
             return None;
         }
         let scale = (size * UNITS).round().clamp(1.0, f64::from(i32::MAX)) as CInt;
+        // SAFETY: `raw` is a live font.
         unsafe { (lib.hb_font_set_scale)(raw, scale, scale) };
         Some(Self { raw })
     }
@@ -150,6 +154,7 @@ impl HbFont {
             reserved2: 0,
             reserved1: 0,
         };
+        // SAFETY: the font is live and the out-pointer is valid.
         let ok = unsafe { (lib.hb_font_get_h_extents)(self.raw, &raw mut extents) };
         (ok != 0).then(|| {
             (
@@ -167,6 +172,7 @@ impl Drop for HbFont {
             return;
         };
         let _guard = super::freetype::lock();
+        // SAFETY: `self` owns one reference to the live font.
         unsafe { (lib.hb_font_destroy)(self.raw) };
     }
 }
@@ -194,6 +200,8 @@ pub(crate) struct HbBuffer {
 impl HbBuffer {
     pub(crate) fn new() -> Option<Self> {
         let lib = HarfBuzz::get().ok()?;
+        // SAFETY: plain constructor; a failed allocation gives the inert
+        // empty buffer, which is safe to use and destroy.
         let raw = unsafe { (lib.hb_buffer_create)() };
         (!raw.is_null()).then_some(Self { raw })
     }
@@ -209,7 +217,10 @@ impl HbBuffer {
         ) else {
             return Vec::new();
         };
+        // SAFETY: the buffer is live.
         unsafe { (lib.hb_buffer_clear_contents)(self.raw) };
+        // SAFETY: the text is valid UTF-8 of `length` bytes, and the item
+        // lies inside it on character boundaries. HarfBuzz copies it.
         unsafe {
             (lib.hb_buffer_add_utf8)(
                 self.raw,
@@ -224,7 +235,9 @@ impl HbBuffer {
         } else {
             HbDirection::HB_DIRECTION_LTR
         };
+        // SAFETY: the buffer is live.
         unsafe { (lib.hb_buffer_set_direction)(self.raw, direction) };
+        // SAFETY: the buffer is live.
         unsafe {
             (lib.hb_buffer_set_cluster_level)(
                 self.raw,
@@ -234,27 +247,37 @@ impl HbBuffer {
         if let Some(tag) = request.language
             && let Ok(tag_length) = CInt::try_from(tag.len())
         {
+            // SAFETY: the tag is `tag_length` bytes; HarfBuzz interns it
+            // and returns a pointer that lives for the process.
             let language =
                 unsafe { (lib.hb_language_from_string)(tag.as_ptr().cast(), tag_length) };
             if !language.is_null() {
+                // SAFETY: the buffer is live and the language is interned.
                 unsafe { (lib.hb_buffer_set_language)(self.raw, language) };
             }
         }
+        // SAFETY: the buffer is live; it fills the unset script.
         unsafe { (lib.hb_buffer_guess_segment_properties)(self.raw) };
+        // SAFETY: the font and the buffer are live; no features.
         unsafe { (lib.hb_shape)(font.raw, self.raw, std::ptr::null(), 0) };
         self.glyphs(lib)
     }
 
     fn glyphs(&self, lib: &HarfBuzz) -> Vec<ShapedGlyph> {
         let mut count: CUint = 0;
+        // SAFETY: the buffer is live and the out-pointer is valid.
         let infos = unsafe { (lib.hb_buffer_get_glyph_infos)(self.raw, &raw mut count) };
         let mut position_count: CUint = 0;
+        // SAFETY: as above.
         let positions =
             unsafe { (lib.hb_buffer_get_glyph_positions)(self.raw, &raw mut position_count) };
         if infos.is_null() || positions.is_null() || count != position_count {
             return Vec::new();
         }
+        // SAFETY: HarfBuzz returns `count` infos, which live until the
+        // buffer changes; they are copied before that.
         let infos = unsafe { std::slice::from_raw_parts(infos, count as usize) };
+        // SAFETY: as above, for the positions.
         let positions = unsafe { std::slice::from_raw_parts(positions, count as usize) };
         infos
             .iter()
@@ -273,6 +296,7 @@ impl HbBuffer {
 impl Drop for HbBuffer {
     fn drop(&mut self) {
         if let Ok(lib) = HarfBuzz::get() {
+            // SAFETY: `self` owns the live buffer.
             unsafe { (lib.hb_buffer_destroy)(self.raw) };
         }
     }

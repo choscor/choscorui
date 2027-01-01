@@ -929,9 +929,13 @@ fn take_reply<T>(reply: *mut T) -> Option<Bytes> {
         return None;
     }
     let pointer = reply.cast::<u8>().cast_const();
+    // SAFETY: a reply has at least 32 bytes.
     let header = unsafe { table(pointer, 32) };
     let length = 32 + word(header, 4) * 4;
+    // SAFETY: libxcb allocated the reply with `length` bytes.
     let bytes = unsafe { table(pointer, length) }.to_vec();
+    // SAFETY: libxcb allocated the reply with `malloc`; it is not used
+    // again.
     unsafe { free_malloc(reply.cast::<c_void>()) };
     Some(Bytes(bytes))
 }
@@ -948,6 +952,7 @@ pub(crate) struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         if self.display.is_none() {
+            // SAFETY: the connection is owned and not used after this.
             unsafe { (self.xcb.xcb_disconnect)(self.raw) }
         }
     }
@@ -957,10 +962,13 @@ impl Connection {
     pub(crate) fn connect() -> Result<Self, ConnectError> {
         let xcb = Xcb::get().map_err(ConnectError::Library)?;
         let mut number: CInt = 0;
+        // SAFETY: null selects `DISPLAY`; the out-pointer is valid.
         let raw = unsafe { (xcb.xcb_connect)(std::ptr::null(), &raw mut number) };
         if raw.is_null() {
             return Err(ConnectError::Refused);
         }
+        // SAFETY: `xcb_connect` returns a connection or an error object,
+        // which both take this call.
         let failed = unsafe { (xcb.xcb_connection_has_error)(raw) } != 0;
         let screen_pointer = if failed {
             std::ptr::null_mut()
@@ -968,9 +976,12 @@ impl Connection {
             Self::screen_of(xcb, raw, number)
         };
         if screen_pointer.is_null() {
+            // SAFETY: the connection or error object is owned.
             unsafe { (xcb.xcb_disconnect)(raw) };
             return Err(ConnectError::Refused);
         }
+        // SAFETY: the screen is in the setup data, which lives as long as
+        // the connection.
         let screen = unsafe { *screen_pointer };
         Ok(Self {
             xcb,
@@ -990,6 +1001,8 @@ impl Connection {
         if screen_pointer.is_null() {
             return Err(ConnectError::Refused);
         }
+        // SAFETY: the screen is in the setup data, which lives as long as
+        // the connection.
         let screen = unsafe { *screen_pointer };
         Ok(Self {
             xcb,
@@ -1002,12 +1015,15 @@ impl Connection {
     }
 
     fn screen_of(xcb: &Xcb, raw: *mut XcbConnection, number: CInt) -> *mut XcbScreen {
+        // SAFETY: the connection is open; the setup lives as long.
         let setup = unsafe { (xcb.xcb_get_setup)(raw) };
+        // SAFETY: the setup is valid.
         let mut iterator = unsafe { (xcb.xcb_setup_roots_iterator)(setup) };
         for _ in 0..number {
             if iterator.rem <= 1 {
                 return std::ptr::null_mut();
             }
+            // SAFETY: the iterator has another screen.
             unsafe { (xcb.xcb_screen_next)(&raw mut iterator) };
         }
         if iterator.rem < 1 {
@@ -1033,19 +1049,24 @@ impl Connection {
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
+        // SAFETY: the connection is owned.
         let fd = unsafe { (self.xcb.xcb_get_file_descriptor)(self.raw) };
+        // SAFETY: the descriptor stays open as long as the connection.
         unsafe { BorrowedFd::borrow_raw(fd) }
     }
 
     pub(crate) fn generate_id(&self) -> u32 {
+        // SAFETY: the connection is owned.
         unsafe { (self.xcb.xcb_generate_id)(self.raw) }
     }
 
     pub(crate) fn flush(&self) -> bool {
+        // SAFETY: the connection is owned.
         unsafe { (self.xcb.xcb_flush)(self.raw) > 0 }
     }
 
     pub(crate) fn maximum_request_bytes(&self) -> usize {
+        // SAFETY: the connection is owned.
         let units = unsafe { (self.xcb.xcb_get_maximum_request_length)(self.raw) };
         units as usize * 4
     }
@@ -1055,12 +1076,14 @@ impl Connection {
             .iter()
             .map(|name| {
                 let length = u16::try_from(name.len()).unwrap_or(0);
+                // SAFETY: `name` is valid for `length` bytes.
                 unsafe { (self.xcb.xcb_intern_atom)(self.raw, 0, length, name.as_ptr().cast()) }
             })
             .collect();
         cookies
             .into_iter()
             .map(|cookie| {
+                // SAFETY: the cookie is of this connection.
                 let reply = unsafe {
                     (self.xcb.xcb_intern_atom_reply)(self.raw, cookie, std::ptr::null_mut())
                 };
@@ -1071,8 +1094,10 @@ impl Connection {
 
     pub(crate) fn query_extension(&self, name: &str) -> Option<(u8, u8)> {
         let length = u16::try_from(name.len()).ok()?;
+        // SAFETY: `name` is valid for `length` bytes.
         let cookie =
             unsafe { (self.xcb.xcb_query_extension)(self.raw, length, name.as_ptr().cast()) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_query_extension_reply)(self.raw, cookie, std::ptr::null_mut()) };
         let reply = take_reply(reply)?;
@@ -1090,6 +1115,7 @@ impl Connection {
         if values.len() != mask.count_ones() as usize {
             return;
         }
+        // SAFETY: `values` holds one value for each bit of `mask`.
         unsafe {
             (self.xcb.xcb_create_window)(
                 self.raw,
@@ -1110,10 +1136,12 @@ impl Connection {
     }
 
     pub(crate) fn destroy_window(&self, window: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_destroy_window)(self.raw, window) };
     }
 
     pub(crate) fn map_window(&self, window: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_map_window)(self.raw, window) };
     }
 
@@ -1121,6 +1149,7 @@ impl Connection {
         if values.len() != mask.count_ones() as usize {
             return;
         }
+        // SAFETY: `values` holds one value for each bit of `mask`.
         unsafe { (self.xcb.xcb_configure_window)(self.raw, window, mask, values.as_ptr().cast()) };
     }
 
@@ -1128,6 +1157,7 @@ impl Connection {
         if values.len() != mask.count_ones() as usize {
             return;
         }
+        // SAFETY: `values` holds one value for each bit of `mask`.
         unsafe {
             (self.xcb.xcb_change_window_attributes)(self.raw, window, mask, values.as_ptr().cast())
         };
@@ -1137,6 +1167,7 @@ impl Connection {
         let Ok(length) = u32::try_from(data.len()) else {
             return;
         };
+        // SAFETY: `data` holds `length` 8-bit elements.
         unsafe {
             (self.xcb.xcb_change_property)(
                 self.raw,
@@ -1155,6 +1186,7 @@ impl Connection {
         let Ok(length) = u32::try_from(data.len()) else {
             return;
         };
+        // SAFETY: `data` holds `length` 32-bit elements.
         unsafe {
             (self.xcb.xcb_change_property)(
                 self.raw,
@@ -1175,8 +1207,10 @@ impl Connection {
         property: u32,
         kind: u32,
     ) -> Option<(u8, Vec<u8>)> {
+        // SAFETY: the request has no pointers.
         let cookie =
             unsafe { (self.xcb.xcb_get_property)(self.raw, 0, window, property, kind, 0, 1 << 20) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_get_property_reply)(self.raw, cookie, std::ptr::null_mut()) };
         let reply = take_reply(reply)?;
@@ -1189,6 +1223,7 @@ impl Connection {
     }
 
     pub(crate) fn take_property(&self, window: u32, property: u32) -> Option<(u32, u8, Vec<u8>)> {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe {
             (self.xcb.xcb_get_property)(
                 self.raw,
@@ -1200,6 +1235,7 @@ impl Connection {
                 u32::MAX / 4,
             )
         };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_get_property_reply)(self.raw, cookie, std::ptr::null_mut()) };
         let reply = take_reply(reply)?;
@@ -1209,15 +1245,19 @@ impl Connection {
     }
 
     pub(crate) fn delete_property(&self, window: u32, property: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_delete_property)(self.raw, window, property) };
     }
 
     pub(crate) fn set_selection_owner(&self, owner: u32, selection: u32, time: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_set_selection_owner)(self.raw, owner, selection, time) };
     }
 
     pub(crate) fn selection_owner(&self, selection: u32) -> u32 {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (self.xcb.xcb_get_selection_owner)(self.raw, selection) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (self.xcb.xcb_get_selection_owner_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1230,13 +1270,16 @@ impl Connection {
         (selection, target, property): (u32, u32, u32),
         time: u32,
     ) {
+        // SAFETY: the request has no pointers.
         unsafe {
             (self.xcb.xcb_convert_selection)(self.raw, requestor, selection, target, property, time)
         };
     }
 
     pub(crate) fn atom_name(&self, atom: u32) -> Option<String> {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (self.xcb.xcb_get_atom_name)(self.raw, atom) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_get_atom_name_reply)(self.raw, cookie, std::ptr::null_mut()) };
         let reply = take_reply(reply)?;
@@ -1245,6 +1288,7 @@ impl Connection {
     }
 
     pub(crate) fn grab_pointer(&self, window: u32, mask: u16, time: u32) -> bool {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe {
             (self.xcb.xcb_grab_pointer)(
                 self.raw,
@@ -1258,6 +1302,7 @@ impl Connection {
                 time,
             )
         };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_grab_pointer_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply).is_some_and(|reply| reply.u8(1) == XCB_GRAB_STATUS_SUCCESS)
@@ -1270,6 +1315,7 @@ impl Connection {
         (x, y): (i16, i16),
     ) -> Result<(), super::dl::LoadError> {
         let xtest = XcbTest::get()?;
+        // SAFETY: the request has no pointers.
         unsafe {
             (xtest.xcb_test_fake_input)(self.raw, kind, detail, 0, self.screen.root, x, y, 0)
         };
@@ -1289,6 +1335,7 @@ impl Connection {
     }
 
     pub(crate) fn send_event(&self, destination: u32, mask: u32, event: &[u8; 32]) {
+        // SAFETY: the server reads the 32 bytes of `event`.
         unsafe { (self.xcb.xcb_send_event)(self.raw, 0, destination, mask, event.as_ptr().cast()) };
     }
 
@@ -1296,10 +1343,12 @@ impl Connection {
         if values.len() != mask.count_ones() as usize {
             return;
         }
+        // SAFETY: `values` holds one value for each bit of `mask`.
         unsafe { (self.xcb.xcb_create_gc)(self.raw, gc, drawable, mask, values.as_ptr().cast()) };
     }
 
     pub(crate) fn free_gc(&self, gc: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_free_gc)(self.raw, gc) };
     }
 
@@ -1315,6 +1364,8 @@ impl Connection {
             return;
         };
         let (drawable, gc) = target;
+        // SAFETY: `data` is valid for `length` bytes during the call,
+        // which copies it into the request buffer.
         unsafe {
             (self.xcb.xcb_put_image)(
                 self.raw,
@@ -1334,7 +1385,9 @@ impl Connection {
     }
 
     pub(crate) fn get_size(&self, drawable: u32) -> Option<(u16, u16)> {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (self.xcb.xcb_get_geometry)(self.raw, drawable) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_get_geometry_reply)(self.raw, cookie, std::ptr::null_mut()) };
         let reply = take_reply(reply)?;
@@ -1352,8 +1405,10 @@ impl Connection {
         target: u32,
         (x, y): (i16, i16),
     ) -> Option<(i16, i16, u32)> {
+        // SAFETY: the request has no pointers.
         let cookie =
             unsafe { (self.xcb.xcb_translate_coordinates)(self.raw, source, target, x, y) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (self.xcb.xcb_translate_coordinates_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1362,10 +1417,12 @@ impl Connection {
     }
 
     pub(crate) fn set_input_focus(&self, window: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_set_input_focus)(self.raw, XCB_INPUT_FOCUS_PARENT, window, 0) };
     }
 
     pub(crate) fn grab_keyboard(&self, window: u32, time: u32) -> bool {
+        // SAFETY: the request has no pointers.
         let cookie = unsafe {
             (self.xcb.xcb_grab_keyboard)(
                 self.raw,
@@ -1376,24 +1433,29 @@ impl Connection {
                 XCB_GRAB_MODE_ASYNC,
             )
         };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (self.xcb.xcb_grab_keyboard_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply).is_some_and(|reply| reply.u8(1) == XCB_GRAB_STATUS_SUCCESS)
     }
 
     pub(crate) fn ungrab_keyboard(&self) {
+        // SAFETY: the request has no pointers; 0 is `CurrentTime`.
         unsafe { (self.xcb.xcb_ungrab_keyboard)(self.raw, 0) };
     }
 
     pub(crate) fn ungrab_pointer(&self) {
+        // SAFETY: the request has no pointers; 0 is `CurrentTime`.
         unsafe { (self.xcb.xcb_ungrab_pointer)(self.raw, 0) };
     }
 
     pub(crate) fn glyph_cursor(&self, glyph: u16) -> u32 {
         let font = self.generate_id();
         let name = "cursor";
+        // SAFETY: `name` is valid for its 6 bytes.
         unsafe { (self.xcb.xcb_open_font)(self.raw, font, 6, name.as_ptr().cast()) };
         let cursor = self.generate_id();
+        // SAFETY: the request has no pointers.
         unsafe {
             (self.xcb.xcb_create_glyph_cursor)(
                 self.raw,
@@ -1410,21 +1472,25 @@ impl Connection {
                 0xffff,
             )
         };
+        // SAFETY: the cursor keeps its glyphs.
         unsafe { (self.xcb.xcb_close_font)(self.raw, font) };
         cursor
     }
 
     pub(crate) fn free_cursor(&self, cursor: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_free_cursor)(self.raw, cursor) };
     }
 
     pub(crate) fn create_pixmap(&self, depth: u8, pixmap: u32, size: (u16, u16)) {
+        // SAFETY: the request has no pointers.
         unsafe {
             (self.xcb.xcb_create_pixmap)(self.raw, depth, pixmap, self.screen.root, size.0, size.1)
         };
     }
 
     pub(crate) fn free_pixmap(&self, pixmap: u32) {
+        // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_free_pixmap)(self.raw, pixmap) };
     }
 
@@ -1443,6 +1509,8 @@ impl Connection {
             | XCB_XKB_MAP_PART_KEY_BEHAVIORS
             | XCB_XKB_MAP_PART_VIRTUAL_MODS
             | XCB_XKB_MAP_PART_VIRTUAL_MOD_MAP;
+        // SAFETY: each event is in `select_all`, so the request has no
+        // details and null is valid.
         unsafe {
             (xkb.xcb_xkb_select_events)(
                 self.raw,
@@ -1462,6 +1530,7 @@ impl Connection {
         let Ok(xkb) = XcbXkb::get() else {
             return false;
         };
+        // SAFETY: the request has no pointers.
         unsafe {
             (xkb.xcb_xkb_bell)(
                 self.raw,
@@ -1485,9 +1554,11 @@ impl Connection {
             return false;
         };
         let flag = XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT;
+        // SAFETY: the request has no pointers.
         let cookie = unsafe {
             (xkb.xcb_xkb_per_client_flags)(self.raw, XCB_XKB_ID_USE_CORE_KBD, flag, flag, 0, 0, 0)
         };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (xkb.xcb_xkb_per_client_flags_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply).is_some_and(|reply| reply.u32(12) & flag != 0)
@@ -1496,6 +1567,7 @@ impl Connection {
     pub(crate) fn xkb_setup(&self) -> Option<u8> {
         let x11 = XkbCommonX11::get().ok()?;
         let (mut major, mut minor, mut event, mut error) = (0u16, 0u16, 0u8, 0u8);
+        // SAFETY: the out-pointers are valid for the call.
         let ok = unsafe {
             (x11.xkb_x11_setup_xkb_extension)(
                 self.raw,
@@ -1513,10 +1585,12 @@ impl Connection {
 
     pub(crate) fn xkb_state(&self, context: &Context) -> Option<State> {
         let x11 = XkbCommonX11::get().ok()?;
+        // SAFETY: the connection is owned and XKB is set up.
         let device = unsafe { (x11.xkb_x11_get_core_keyboard_device_id)(self.raw) };
         if device < 0 {
             return None;
         }
+        // SAFETY: the context and the connection are live.
         let keymap = unsafe {
             (x11.xkb_x11_keymap_new_from_device)(
                 context.raw(),
@@ -1525,8 +1599,12 @@ impl Connection {
                 KeymapCompileFlags::XKB_KEYMAP_COMPILE_NO_FLAGS,
             )
         };
+        // SAFETY: the call returned a new reference or null.
         let keymap = unsafe { Keymap::adopt(keymap) }?;
+        // SAFETY: the keymap and the connection are live.
         let state = unsafe { (x11.xkb_x11_state_new_from_device)(keymap.raw(), self.raw, device) };
+        // SAFETY: the call returned a new reference to a state of
+        // `keymap`, or null.
         unsafe { State::adopt(state, keymap) }
     }
 
@@ -1534,7 +1612,9 @@ impl Connection {
         let Ok(xi) = XcbInput::get() else {
             return false;
         };
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (xi.xcb_input_xi_query_version)(self.raw, 2, 2) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (xi.xcb_input_xi_query_version_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1557,12 +1637,15 @@ impl Connection {
             },
             bits: mask,
         };
+        // SAFETY: the header is followed by its `mask_len` word.
         unsafe { (xi.xcb_input_xi_select_events)(self.raw, window, 1, &raw const mask.header) };
     }
 
     pub(crate) fn xi_query_devices(&self) -> Option<Bytes> {
         let xi = XcbInput::get().ok()?;
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (xi.xcb_input_xi_query_device)(self.raw, XCB_INPUT_DEVICE_ALL) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (xi.xcb_input_xi_query_device_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply)
@@ -1572,7 +1655,9 @@ impl Connection {
         let Ok(shm) = XcbShm::get() else {
             return false;
         };
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (shm.xcb_shm_query_version)(self.raw) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (shm.xcb_shm_query_version_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply).is_some()
@@ -1580,12 +1665,14 @@ impl Connection {
 
     pub(crate) fn shm_attach(&self, segment: u32, shmid: u32) {
         if let Ok(shm) = XcbShm::get() {
+            // SAFETY: the request has no pointers.
             unsafe { (shm.xcb_shm_attach)(self.raw, segment, shmid, 1) };
         }
     }
 
     pub(crate) fn shm_detach(&self, segment: u32) {
         if let Ok(shm) = XcbShm::get() {
+            // SAFETY: the request has no pointers.
             unsafe { (shm.xcb_shm_detach)(self.raw, segment) };
         }
     }
@@ -1603,6 +1690,7 @@ impl Connection {
         };
         let (drawable, gc) = target;
         let (x, y, width, height) = region;
+        // SAFETY: the request has no pointers; the segment is attached.
         unsafe {
             (shm.xcb_shm_put_image)(
                 self.raw,
@@ -1629,7 +1717,9 @@ impl Connection {
         let Ok(present) = XcbPresent::get() else {
             return false;
         };
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (present.xcb_present_query_version)(self.raw, 1, 0) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (present.xcb_present_query_version_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1638,6 +1728,7 @@ impl Connection {
 
     pub(crate) fn present_select_complete(&self, event: u32, window: u32) {
         if let Ok(present) = XcbPresent::get() {
+            // SAFETY: the request has no pointers.
             unsafe {
                 (present.xcb_present_select_input)(
                     self.raw,
@@ -1651,13 +1742,16 @@ impl Connection {
 
     pub(crate) fn present_notify_msc(&self, window: u32, serial: u32, target_msc: u64) {
         if let Ok(present) = XcbPresent::get() {
+            // SAFETY: the request has no pointers.
             unsafe { (present.xcb_present_notify_msc)(self.raw, window, serial, target_msc, 0, 0) };
         }
     }
 
     pub(crate) fn randr_monitors(&self) -> Option<Bytes> {
         let randr = XcbRandr::get().ok()?;
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (randr.xcb_randr_get_monitors)(self.raw, self.screen.root, 1) };
+        // SAFETY: the cookie is of this connection.
         let reply =
             unsafe { (randr.xcb_randr_get_monitors_reply)(self.raw, cookie, std::ptr::null_mut()) };
         take_reply(reply)
@@ -1667,7 +1761,9 @@ impl Connection {
         let Ok(randr) = XcbRandr::get() else {
             return false;
         };
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (randr.xcb_randr_query_version)(self.raw, 1, 5) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (randr.xcb_randr_query_version_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1677,13 +1773,16 @@ impl Connection {
         let mask = XCB_RANDR_NOTIFY_MASK_SCREEN_CHANGE
             | XCB_RANDR_NOTIFY_MASK_CRTC_CHANGE
             | XCB_RANDR_NOTIFY_MASK_OUTPUT_CHANGE;
+        // SAFETY: the request has no pointers.
         unsafe { (randr.xcb_randr_select_input)(self.raw, self.screen.root, mask) };
         true
     }
 
     pub(crate) fn render_pict_formats(&self) -> Option<Bytes> {
         let render = XcbRender::get().ok()?;
+        // SAFETY: the request has no pointers.
         let cookie = unsafe { (render.xcb_render_query_pict_formats)(self.raw) };
+        // SAFETY: the cookie is of this connection.
         let reply = unsafe {
             (render.xcb_render_query_pict_formats_reply)(self.raw, cookie, std::ptr::null_mut())
         };
@@ -1698,6 +1797,7 @@ impl Connection {
     ) -> Option<u32> {
         let render = XcbRender::get().ok()?;
         let picture = self.generate_id();
+        // SAFETY: the mask is 0, so the request reads no values.
         unsafe {
             (render.xcb_render_create_picture)(
                 self.raw,
@@ -1709,9 +1809,11 @@ impl Connection {
             )
         };
         let cursor = self.generate_id();
+        // SAFETY: the request has no pointers.
         unsafe {
             (render.xcb_render_create_cursor)(self.raw, cursor, picture, hotspot.0, hotspot.1)
         };
+        // SAFETY: the cursor keeps its image.
         unsafe { (render.xcb_render_free_picture)(self.raw, picture) };
         Some(cursor)
     }
@@ -1720,13 +1822,17 @@ impl Connection {
         let library = XcbCursor::get().ok()?;
         let name = CString::new(name).ok()?;
         let mut context: *mut XcbCursorContext = std::ptr::null_mut();
+        // SAFETY: the screen is in the setup data of this connection; the
+        // out-pointer is valid.
         let created = unsafe {
             (library.xcb_cursor_context_new)(self.raw, self.screen_pointer, &raw mut context)
         };
         if created < 0 || context.is_null() {
             return None;
         }
+        // SAFETY: the context is live; `name` ends with NUL.
         let cursor = unsafe { (library.xcb_cursor_load_cursor)(context, name.as_ptr().cast()) };
+        // SAFETY: the context is owned; the cursor outlives it.
         unsafe { (library.xcb_cursor_context_free)(context) };
         (cursor != 0).then_some(cursor)
     }

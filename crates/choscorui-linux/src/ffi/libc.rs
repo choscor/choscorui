@@ -73,7 +73,12 @@ super::macros::opaque_types! {
     pub(crate) ShmidDs = "struct shmid_ds";
 }
 
+/// # Safety
+///
+/// `pointer` is null or came from `malloc`, and nothing uses it after the
+/// call.
 pub(crate) unsafe fn free_malloc(pointer: *mut c_void) {
+    // SAFETY: the caller guarantees a `malloc` pointer or null.
     unsafe { free(pointer) }
 }
 
@@ -87,6 +92,7 @@ fn check(result: CInt) -> io::Result<CInt> {
 
 fn owned(result: CInt) -> io::Result<OwnedFd> {
     let fd = check(result)?;
+    // SAFETY: the call returned a new descriptor that nothing else owns.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
@@ -117,6 +123,7 @@ pub(crate) fn wait(watches: &[Watch<'_>], timeout: Option<Duration>) -> io::Resu
         let millis = timeout.as_micros().div_ceil(1000);
         CInt::try_from(millis).unwrap_or(CInt::MAX)
     });
+    // SAFETY: `fds` holds `fds.len()` initialized entries for the call.
     let result = unsafe { poll(fds.as_mut_ptr(), fds.len() as u64, timeout) };
     if result < 0 {
         let error = io::Error::last_os_error();
@@ -137,6 +144,7 @@ pub(crate) fn wait(watches: &[Watch<'_>], timeout: Option<Duration>) -> io::Resu
 
 pub(crate) fn read_fd(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize> {
     loop {
+        // SAFETY: `buffer` is valid for writes of its length.
         let result = unsafe { read(fd.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len()) };
         if result >= 0 {
             return Ok(result.unsigned_abs());
@@ -150,6 +158,7 @@ pub(crate) fn read_fd(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize
 
 pub(crate) fn write_fd(fd: BorrowedFd<'_>, data: &[u8]) -> io::Result<usize> {
     loop {
+        // SAFETY: `data` is valid for reads of its length.
         let result = unsafe { write(fd.as_raw_fd(), data.as_ptr().cast(), data.len()) };
         if result >= 0 {
             return Ok(result.unsigned_abs());
@@ -163,18 +172,24 @@ pub(crate) fn write_fd(fd: BorrowedFd<'_>, data: &[u8]) -> io::Result<usize> {
 
 pub(crate) fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut fds: [CInt; 2] = [-1, -1];
+    // SAFETY: `fds` has room for the two descriptors of the call.
     check(unsafe { pipe2(fds.as_mut_ptr(), O_CLOEXEC) })?;
+    // SAFETY: the call returned a new read end that nothing else owns.
     let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+    // SAFETY: the call returned a new write end that nothing else owns.
     let write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
     Ok((read, write))
 }
 
 fn ctype_locale(locale: Option<&std::ffi::CStr>) -> Option<std::ffi::CString> {
     let locale = locale.map_or(std::ptr::null(), |locale| locale.as_ptr().cast::<CChar>());
+    // SAFETY: `locale` is null, which only queries, or a C string.
     let name = unsafe { setlocale(LC_CTYPE, locale) };
     if name.is_null() {
         return None;
     }
+    // SAFETY: the C library returns a C string that stays valid until the
+    // next call, and the copy happens before it.
     Some(unsafe { std::ffi::CStr::from_ptr(name.cast()) }.to_owned())
 }
 
@@ -207,6 +222,7 @@ pub(crate) struct EventFd {
 
 impl EventFd {
     pub(crate) fn new() -> io::Result<Self> {
+        // SAFETY: plain call with flag arguments.
         let fd = owned(unsafe { eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK) })?;
         Ok(Self { fd })
     }
@@ -241,6 +257,7 @@ fn timespec(duration: Duration) -> Timespec {
 
 impl TimerFd {
     pub(crate) fn new() -> io::Result<Self> {
+        // SAFETY: plain call with flag arguments.
         let fd = owned(unsafe { timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK) })?;
         Ok(Self { fd })
     }
@@ -254,6 +271,7 @@ impl TimerFd {
             it_interval: timespec(Duration::ZERO),
             it_value: value,
         };
+        // SAFETY: `spec` is valid for the call; the old value is not read.
         check(unsafe {
             timerfd_settime(
                 self.fd.as_raw_fd(),
@@ -293,6 +311,8 @@ impl Mapping {
         } else {
             (PROT_READ, MAP_PRIVATE)
         };
+        // SAFETY: a new mapping of a descriptor that stays open
+        // for the call; the kernel picks the address.
         let address = unsafe {
             mmap(
                 std::ptr::null_mut(),
@@ -318,6 +338,9 @@ impl Mapping {
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
+        // SAFETY: the mapping is valid for `length` bytes until `drop`.
+        // Another process may write to the memory; the bytes are plain
+        // data, so a concurrent write only changes the values read.
         unsafe { std::slice::from_raw_parts(self.address.cast::<u8>(), self.length) }
     }
 
@@ -325,12 +348,16 @@ impl Mapping {
         if !self.writable {
             return None;
         }
+        // SAFETY: the mapping is valid and writable for `length` bytes
+        // until `drop`, and `&mut self` excludes other borrows.
         Some(unsafe { std::slice::from_raw_parts_mut(self.address.cast::<u8>(), self.length) })
     }
 }
 
 impl Drop for Mapping {
     fn drop(&mut self) {
+        // SAFETY: the address and length came from `mmap`, and no borrow
+        // of the bytes outlives `self`.
         unsafe {
             munmap(self.address, self.length);
         }
@@ -344,10 +371,12 @@ pub(crate) struct SharedMemory {
 
 impl SharedMemory {
     pub(crate) fn new(name: &std::ffi::CStr, length: usize) -> io::Result<Self> {
+        // SAFETY: `name` is NUL-terminated for the call.
         let fd =
             owned(unsafe { memfd_create(name.as_ptr().cast(), MFD_CLOEXEC | MFD_ALLOW_SEALING) })?;
         let size =
             i64::try_from(length).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        // SAFETY: plain call on an owned descriptor.
         check(unsafe { ftruncate(fd.as_raw_fd(), size) })?;
         let mapping = Mapping::map(fd.as_fd(), length, true)?;
         Ok(Self { fd, mapping })
@@ -374,10 +403,14 @@ pub(crate) struct SysvSegment {
 
 impl SysvSegment {
     pub(crate) fn new(length: usize) -> io::Result<Self> {
+        // SAFETY: plain call that creates a private segment.
         let id = check(unsafe { shmget(IPC_PRIVATE, length, IPC_CREAT | 0o600) })?;
+        // SAFETY: attaches the new segment at an address the kernel picks.
         let address = unsafe { shmat(id, std::ptr::null(), 0) };
         let attached = address as isize != -1;
         let error = io::Error::last_os_error();
+        // SAFETY: marks the segment for removal after the last detach; the
+        // buffer argument is unused for IPC_RMID.
         unsafe {
             shmctl(id, IPC_RMID, std::ptr::null_mut());
         }
@@ -396,12 +429,16 @@ impl SysvSegment {
     }
 
     pub(crate) fn bytes_mut(&mut self) -> &mut [u8] {
+        // SAFETY: the segment is attached for `length` bytes until drop,
+        // and `&mut self` excludes other borrows.
         unsafe { std::slice::from_raw_parts_mut(self.address.cast::<u8>(), self.length) }
     }
 }
 
 impl Drop for SysvSegment {
     fn drop(&mut self) {
+        // SAFETY: the address came from `shmat`, and no borrow outlives
+        // `self`.
         unsafe {
             shmdt(self.address);
         }

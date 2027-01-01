@@ -21,12 +21,15 @@ pub struct Message {
 
 impl Drop for Message {
     fn drop(&mut self) {
+        // SAFETY: the message holds one reference, which it gives back.
         unsafe { (self.lib.dbus_message_unref)(self.raw.as_ptr()) }
     }
 }
 
 impl Clone for Message {
     fn clone(&self) -> Self {
+        // SAFETY: the message is live; the new reference belongs to the
+        // clone.
         unsafe { (self.lib.dbus_message_ref)(self.raw.as_ptr()) };
         Self {
             lib: self.lib,
@@ -61,10 +64,15 @@ fn check(valid: bool, what: &str, text: &str) -> Result<(), Error> {
     }
 }
 
+/// # Safety
+///
+/// `pointer` is null or a NUL-terminated string that stays valid for the
+/// call.
 unsafe fn copy_text(pointer: *const CChar) -> Option<String> {
     if pointer.is_null() {
         return None;
     }
+    // SAFETY: the caller guarantees a live NUL-terminated string.
     let text = unsafe { CStr::from_ptr(pointer.cast()) };
     Some(text.to_string_lossy().into_owned())
 }
@@ -74,8 +82,13 @@ impl Message {
         NonNull::new(raw).map(|raw| Self { lib, raw })
     }
 
+    /// # Safety
+    ///
+    /// `raw` is a live message.
     pub(super) unsafe fn borrowed(lib: &'static DBusLib, raw: *mut DBusMessage) -> Option<Self> {
         let raw = NonNull::new(raw)?;
+        // SAFETY: the caller guarantees a live message; the new reference
+        // belongs to the result.
         unsafe { (lib.dbus_message_ref)(raw.as_ptr()) };
         Some(Self { lib, raw })
     }
@@ -109,6 +122,8 @@ impl Message {
         let member = c_text(member, "member")?;
         let pointer =
             |text: &Option<CString>| text.as_deref().map_or(std::ptr::null(), CStr::as_ptr);
+        // SAFETY: each argument is null where allowed, or a valid
+        // NUL-terminated name for the call.
         let raw = unsafe {
             (lib.dbus_message_new_method_call)(
                 pointer(&destination).cast(),
@@ -128,6 +143,7 @@ impl Message {
         let path = c_text(path, "path")?;
         let interface = c_text(interface, "interface")?;
         let member = c_text(member, "member")?;
+        // SAFETY: the names are valid NUL-terminated strings for the call.
         let raw = unsafe {
             (lib.dbus_message_new_signal)(
                 path.as_ptr().cast(),
@@ -150,6 +166,7 @@ impl Message {
 
     pub fn method_return(&self) -> Result<Self, Error> {
         self.require_call()?;
+        // SAFETY: the message is a live method call.
         let raw = unsafe { (self.lib.dbus_message_new_method_return)(self.raw()) };
         Self::new(self.lib, raw)
     }
@@ -159,6 +176,8 @@ impl Message {
         check(names::is_error_name(name), "error name", name)?;
         let name = c_text(name, "error name")?;
         let text = c_text(text, "error text")?;
+        // SAFETY: the message is a live method call, and the strings are
+        // NUL-terminated for the call.
         let raw = unsafe {
             (self.lib.dbus_message_new_error)(
                 self.raw(),
@@ -176,6 +195,7 @@ impl Message {
                 .map_err(|error| Error::InvalidArgument(error.0))?;
         }
         let mut iter = DBusMessageIter::zeroed();
+        // SAFETY: the message is live and `iter` is storage for the call.
         unsafe { (self.lib.dbus_message_iter_init_append)(self.raw(), &raw mut iter) };
         values
             .iter()
@@ -189,6 +209,7 @@ impl Message {
 
     pub fn args(&self) -> Result<Vec<Value>, Error> {
         let mut iter = DBusMessageIter::zeroed();
+        // SAFETY: the message is live and `iter` is storage for the call.
         let has_args = unsafe { (self.lib.dbus_message_iter_init)(self.raw(), &raw mut iter) };
         if has_args == 0 {
             return Ok(Vec::new());
@@ -197,6 +218,7 @@ impl Message {
     }
 
     pub fn kind(&self) -> Option<MessageKind> {
+        // SAFETY: the message is live.
         match unsafe { (self.lib.dbus_message_get_type)(self.raw()) } {
             sys::DBUS_MESSAGE_TYPE_METHOD_CALL => Some(MessageKind::MethodCall),
             sys::DBUS_MESSAGE_TYPE_METHOD_RETURN => Some(MessageKind::MethodReturn),
@@ -210,7 +232,10 @@ impl Message {
         &self,
         get: unsafe extern "C" fn(*mut DBusMessage) -> *const CChar,
     ) -> Option<String> {
+        // SAFETY: the message is live; `get` is a libdbus header getter.
         let pointer = unsafe { get(self.raw()) };
+        // SAFETY: the string belongs to the message, which outlives the
+        // copy.
         unsafe { copy_text(pointer) }
     }
 
@@ -244,14 +269,17 @@ impl Message {
     }
 
     pub fn serial(&self) -> u32 {
+        // SAFETY: the message is live.
         unsafe { (self.lib.dbus_message_get_serial)(self.raw()) }
     }
 
     pub fn reply_serial(&self) -> u32 {
+        // SAFETY: the message is live.
         unsafe { (self.lib.dbus_message_get_reply_serial)(self.raw()) }
     }
 
     pub fn no_reply(&self) -> bool {
+        // SAFETY: the message is live.
         unsafe { (self.lib.dbus_message_get_no_reply)(self.raw()) != 0 }
     }
 
@@ -276,6 +304,8 @@ fn append_basic(
     kind: CInt,
     value: *const c_void,
 ) -> Result<(), Error> {
+    // SAFETY: `iter` appends to a live message, and `value` points to a
+    // value of the C type of `kind` for the call; libdbus copies it.
     let appended = unsafe { (lib.dbus_message_iter_append_basic)(iter, kind, value) };
     if appended == 0 {
         Err(Error::NoMemory)
@@ -307,6 +337,8 @@ fn container(
         .transpose()?;
     let pointer = signature.as_deref().map_or(std::ptr::null(), CStr::as_ptr);
     let mut sub = DBusMessageIter::zeroed();
+    // SAFETY: `iter` appends to a live message; the signature is null or
+    // a checked signature, and `sub` is storage for the new iterator.
     let opened =
         unsafe { (lib.dbus_message_iter_open_container)(iter, kind, pointer.cast(), &raw mut sub) };
     if opened == 0 {
@@ -314,6 +346,7 @@ fn container(
     }
     match fill(&mut sub) {
         Ok(()) => {
+            // SAFETY: `sub` was opened on `iter` and is not closed.
             let closed = unsafe { (lib.dbus_message_iter_close_container)(iter, &raw mut sub) };
             if closed == 0 {
                 Err(Error::NoMemory)
@@ -322,6 +355,7 @@ fn container(
             }
         }
         Err(error) => {
+            // SAFETY: `sub` was opened on `iter` and is not closed.
             unsafe { (lib.dbus_message_iter_abandon_container)(iter, &raw mut sub) };
             Err(error)
         }
@@ -336,6 +370,8 @@ fn append_bytes(
     let count = CInt::try_from(bytes.len())
         .map_err(|_| Error::InvalidArgument("the byte array is too long".to_owned()))?;
     let pointer = bytes.as_ptr();
+    // SAFETY: `iter` is an open array of bytes; libdbus copies `count`
+    // bytes from the address that `pointer` holds.
     let appended = unsafe {
         (lib.dbus_message_iter_append_fixed_array)(
             iter,
@@ -448,36 +484,45 @@ fn append_value(
 
 fn get_basic<T: Copy>(lib: &'static DBusLib, iter: &mut DBusMessageIter, zero: T) -> T {
     let mut value = zero;
+    // SAFETY: the caller checked that the argument at `iter` has the C
+    // type of `T`, so libdbus writes one `T`.
     unsafe { (lib.dbus_message_iter_get_basic)(iter, (&raw mut value).cast()) };
     value
 }
 
 fn get_text(lib: &'static DBusLib, iter: &mut DBusMessageIter) -> String {
     let pointer: *const CChar = get_basic(lib, iter, std::ptr::null());
+    // SAFETY: libdbus returns a string that the message owns.
     unsafe { copy_text(pointer) }.unwrap_or_default()
 }
 
 fn iter_signature(lib: &'static DBusLib, iter: &mut DBusMessageIter) -> Result<String, Error> {
+    // SAFETY: `iter` reads a live message.
     let pointer = unsafe { (lib.dbus_message_iter_get_signature)(iter) };
     if pointer.is_null() {
         return Err(Error::NoMemory);
     }
+    // SAFETY: libdbus returns a new NUL-terminated string.
     let text = unsafe { copy_text(pointer) }.unwrap_or_default();
+    // SAFETY: the string came from libdbus and is freed one time.
     unsafe { (lib.dbus_free)(pointer.cast()) };
     Ok(text)
 }
 
 fn recurse(lib: &'static DBusLib, iter: &mut DBusMessageIter) -> DBusMessageIter {
     let mut sub = DBusMessageIter::zeroed();
+    // SAFETY: the caller checked that `iter` is at a container.
     unsafe { (lib.dbus_message_iter_recurse)(iter, &raw mut sub) };
     sub
 }
 
 fn arg_type(lib: &'static DBusLib, iter: &mut DBusMessageIter) -> CInt {
+    // SAFETY: `iter` reads a live message.
     unsafe { (lib.dbus_message_iter_get_arg_type)(iter) }
 }
 
 fn next(lib: &'static DBusLib, iter: &mut DBusMessageIter) {
+    // SAFETY: `iter` reads a live message.
     unsafe { (lib.dbus_message_iter_next)(iter) };
 }
 
@@ -514,6 +559,7 @@ fn read_value(
         sys::DBUS_TYPE_UNIX_FD => {
             let fd = get_basic(lib, iter, -1 as CInt);
             if fd >= 0 {
+                // SAFETY: libdbus gave the caller this new descriptor.
                 drop(unsafe { OwnedFd::from_raw_fd(fd) });
             }
             return Err(Error::InvalidArgument(

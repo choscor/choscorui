@@ -64,6 +64,8 @@ pub(crate) fn lib() -> Result<&'static DBusLib, Error> {
     static THREADS: std::sync::Once = std::sync::Once::new();
     let lib = DBusLib::get().map_err(Error::Library)?;
     THREADS.call_once(|| {
+        // SAFETY: plain call; libdbus allows it before any other use and
+        // makes repeated calls a no-op.
         unsafe { (lib.dbus_threads_init_default)() };
     });
     Ok(lib)
@@ -80,6 +82,8 @@ impl ErrorSlot {
             lib,
             raw: DBusError::zeroed(),
         });
+        // SAFETY: the storage is valid and stays at one address in the
+        // box.
         unsafe { (lib.dbus_error_init)(&raw mut slot.raw) };
         slot
     }
@@ -89,6 +93,7 @@ impl ErrorSlot {
     }
 
     fn take(&mut self) -> Option<(String, String)> {
+        // SAFETY: the error was initialized.
         if unsafe { (self.lib.dbus_error_is_set)(&raw const self.raw) } == 0 {
             return None;
         }
@@ -96,6 +101,8 @@ impl ErrorSlot {
             if pointer.is_null() {
                 String::new()
             } else {
+                // SAFETY: a set error holds NUL-terminated strings until
+                // `dbus_error_free`.
                 unsafe { CStr::from_ptr(pointer.cast()) }
                     .to_string_lossy()
                     .into_owned()
@@ -115,6 +122,8 @@ impl ErrorSlot {
 
 impl Drop for ErrorSlot {
     fn drop(&mut self) {
+        // SAFETY: the error was initialized; freeing an unset error is a
+        // no-op.
         unsafe { (self.lib.dbus_error_free)(&raw mut self.raw) }
     }
 }
@@ -258,28 +267,45 @@ fn state_data(state: &Rc<State>) -> *mut c_void {
     Rc::into_raw(Rc::clone(state)).cast_mut().cast()
 }
 
+/// # Safety
+///
+/// `data` came from `state_data`, and libdbus has not freed it.
 unsafe fn state_ref<'a>(data: *mut c_void) -> &'a State {
+    // SAFETY: the caller guarantees that libdbus still holds the count.
     unsafe { &*data.cast_const().cast::<State>() }
 }
 
 callback! {
+    /// # Safety
+    ///
+    /// libdbus calls it one time with data from `state_data`.
     fn free_state(data: *mut c_void) [boundary "D-Bus free function", fallback ()] {
+        // SAFETY: the count came from `Rc::into_raw` and is given back
+        // one time.
         drop(unsafe { Rc::from_raw(data.cast_const().cast::<State>()) });
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live watch and the state data.
     fn add_watch(watch: *mut DBusWatch, data: *mut c_void) -> u32
         [boundary "D-Bus add watch", fallback 0]
     {
+        // SAFETY: libdbus passes the data of `set_watch_functions`.
         let state = unsafe { state_ref(data) };
+        // SAFETY: the watch is live.
         let raw_fd = unsafe { (state.lib.dbus_watch_get_unix_fd)(watch) };
         if raw_fd < 0 {
             return 0;
         }
+        // SAFETY: libdbus keeps the descriptor open for the call.
         let borrowed = unsafe { BorrowedFd::borrow_raw(raw_fd) };
         let Ok(fd) = borrowed.try_clone_to_owned() else {
             return 0;
         };
+        // SAFETY: the watch is live.
         let flags = unsafe { (state.lib.dbus_watch_get_flags)(watch) };
+        // SAFETY: the watch is live.
         let enabled = unsafe { (state.lib.dbus_watch_get_enabled)(watch) } != 0;
         let id = state.id();
         state.watches.borrow_mut().push(WatchEntry {
@@ -292,18 +318,28 @@ callback! {
         1
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a watch and the state data.
     fn remove_watch(watch: *mut DBusWatch, data: *mut c_void)
         [boundary "D-Bus remove watch", fallback ()]
     {
+        // SAFETY: libdbus passes the data of `set_watch_functions`.
         let state = unsafe { state_ref(data) };
         state.watches.borrow_mut().retain(|entry| entry.raw != watch);
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live watch and the state data.
     fn toggle_watch(watch: *mut DBusWatch, data: *mut c_void)
         [boundary "D-Bus toggle watch", fallback ()]
     {
+        // SAFETY: libdbus passes the data of `set_watch_functions`.
         let state = unsafe { state_ref(data) };
+        // SAFETY: the watch is live.
         let enabled = unsafe { (state.lib.dbus_watch_get_enabled)(watch) } != 0;
+        // SAFETY: the watch is live.
         let flags = unsafe { (state.lib.dbus_watch_get_flags)(watch) };
         for entry in state.watches.borrow_mut().iter_mut() {
             if entry.raw == watch {
@@ -313,11 +349,17 @@ callback! {
         }
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live timeout and the state data.
     fn add_timeout(timeout: *mut DBusTimeout, data: *mut c_void) -> u32
         [boundary "D-Bus add timeout", fallback 0]
     {
+        // SAFETY: libdbus passes the data of `set_timeout_functions`.
         let state = unsafe { state_ref(data) };
+        // SAFETY: the timeout is live.
         let interval = unsafe { (state.lib.dbus_timeout_get_interval)(timeout) };
+        // SAFETY: the timeout is live.
         let enabled = unsafe { (state.lib.dbus_timeout_get_enabled)(timeout) } != 0;
         let interval = Duration::from_millis(u64::try_from(interval).unwrap_or(0));
         state.timeouts.borrow_mut().push(TimeoutEntry {
@@ -329,18 +371,28 @@ callback! {
         1
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a timeout and the state data.
     fn remove_timeout(timeout: *mut DBusTimeout, data: *mut c_void)
         [boundary "D-Bus remove timeout", fallback ()]
     {
+        // SAFETY: libdbus passes the data of `set_timeout_functions`.
         let state = unsafe { state_ref(data) };
         state.timeouts.borrow_mut().retain(|entry| entry.raw != timeout);
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live timeout and the state data.
     fn toggle_timeout(timeout: *mut DBusTimeout, data: *mut c_void)
         [boundary "D-Bus toggle timeout", fallback ()]
     {
+        // SAFETY: libdbus passes the data of `set_timeout_functions`.
         let state = unsafe { state_ref(data) };
+        // SAFETY: the timeout is live.
         let enabled = unsafe { (state.lib.dbus_timeout_get_enabled)(timeout) } != 0;
+        // SAFETY: the timeout is live.
         let interval = unsafe { (state.lib.dbus_timeout_get_interval)(timeout) };
         let interval = Duration::from_millis(u64::try_from(interval).unwrap_or(0));
         for entry in state.timeouts.borrow_mut().iter_mut() {
@@ -352,6 +404,9 @@ callback! {
         }
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live message and the state data.
     fn filter(
         _connection: *mut DBusConnection,
         message: *mut DBusMessage,
@@ -360,7 +415,9 @@ callback! {
         boundary "D-Bus filter",
         fallback DBusHandlerResult::DBUS_HANDLER_RESULT_NOT_YET_HANDLED
     ] {
+        // SAFETY: libdbus passes the data of `add_filter`.
         let state = unsafe { state_ref(data) };
+        // SAFETY: the message is live for the call.
         if let Some(message) = unsafe { Message::borrowed(state.lib, message) }
             && message.kind() == Some(MessageKind::Signal)
         {
@@ -369,6 +426,9 @@ callback! {
         DBusHandlerResult::DBUS_HANDLER_RESULT_NOT_YET_HANDLED
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with a live message and the data of the export.
     fn object_message(
         _connection: *mut DBusConnection,
         message: *mut DBusMessage,
@@ -377,7 +437,10 @@ callback! {
         boundary "D-Bus object path handler",
         fallback DBusHandlerResult::DBUS_HANDLER_RESULT_NOT_YET_HANDLED
     ] {
+        // SAFETY: libdbus passes the data of the registration, which it
+        // frees only in `object_unregister`.
         let export = unsafe { &*data.cast_const().cast::<ExportData>() };
+        // SAFETY: the message is live for the call.
         let Some(message) = (unsafe { Message::borrowed(export.state.lib, message) }) else {
             return DBusHandlerResult::DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
         };
@@ -388,23 +451,38 @@ callback! {
         DBusHandlerResult::DBUS_HANDLER_RESULT_HANDLED
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it one time with the data of the export.
     fn object_unregister(_connection: *mut DBusConnection, data: *mut c_void)
         [boundary "D-Bus object path unregister", fallback ()]
     {
+        // SAFETY: the data came from `Box::into_raw` and is freed one time.
         drop(unsafe { Box::from_raw(data.cast::<ExportData>()) });
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it with the completed call and its data.
     fn pending_notify(pending: *mut DBusPendingCall, data: *mut c_void)
         [boundary "D-Bus pending call notify", fallback ()]
     {
+        // SAFETY: libdbus passes the data of `set_notify`, which it frees
+        // only in `free_pending`.
         let call = unsafe { &*data.cast_const().cast::<PendingData>() };
+        // SAFETY: the call is complete; the reply reference moves to the
+        // caller.
         let reply = unsafe { (call.state.lib.dbus_pending_call_steal_reply)(pending) };
         if let Some(reply) = Message::adopt(call.state.lib, reply) {
             call.state.replies.borrow_mut().push_back((call.id, reply));
         }
     }
 
+    /// # Safety
+    ///
+    /// libdbus calls it one time with the data of `set_notify`.
     fn free_pending(data: *mut c_void) [boundary "D-Bus free function", fallback ()] {
+        // SAFETY: the data came from `Box::into_raw` and is freed one time.
         drop(unsafe { Box::from_raw(data.cast::<PendingData>()) });
     }
 }
@@ -426,7 +504,11 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        // SAFETY: the connection is private and open or closed; closing
+        // it again is allowed.
         unsafe { (self.lib.dbus_connection_close)(self.raw.as_ptr()) };
+        // SAFETY: the connection holds the reference of its creation,
+        // which it gives back. libdbus then frees the callback data.
         unsafe { (self.lib.dbus_connection_unref)(self.raw.as_ptr()) };
     }
 }
@@ -463,6 +545,7 @@ impl Connection {
     pub fn session() -> Result<Self, Error> {
         let lib = lib()?;
         let mut error = ErrorSlot::new(lib);
+        // SAFETY: the error is initialized storage for the call.
         let raw =
             unsafe { (lib.dbus_bus_get_private)(DBusBusType::DBUS_BUS_SESSION, error.pointer()) };
         let Some(raw) = NonNull::new(raw) else {
@@ -475,12 +558,15 @@ impl Connection {
         let lib = lib()?;
         let address = c_text(address)?;
         let mut error = ErrorSlot::new(lib);
+        // SAFETY: the address is NUL-terminated and the error is
+        // initialized storage for the call.
         let raw =
             unsafe { (lib.dbus_connection_open_private)(address.as_ptr().cast(), error.pointer()) };
         let Some(raw) = NonNull::new(raw) else {
             return Err(connect_error(&mut error));
         };
         let connection = Self::wrap(lib, raw)?;
+        // SAFETY: the connection is open and the error is initialized.
         let registered = unsafe { (lib.dbus_bus_register)(raw.as_ptr(), error.pointer()) };
         if registered == 0 {
             return Err(connect_error(&mut error));
@@ -506,8 +592,12 @@ impl Connection {
                 state: Rc::clone(&state),
             }),
         };
+        // SAFETY: the connection is open; a closed bus must not end the
+        // process.
         unsafe { (lib.dbus_connection_set_exit_on_disconnect)(raw.as_ptr(), 0) };
         let data = state_data(&state);
+        // SAFETY: the callbacks match the libdbus types, and libdbus
+        // frees `data` with `free_state`.
         let watching = unsafe {
             (lib.dbus_connection_set_watch_functions)(
                 raw.as_ptr(),
@@ -519,10 +609,12 @@ impl Connection {
             )
         };
         if watching == 0 {
+            // SAFETY: libdbus did not keep the data, so it is freed here.
             unsafe { free_state(data) };
             return Err(Error::NoMemory);
         }
         let data = state_data(&state);
+        // SAFETY: as above.
         let timing = unsafe {
             (lib.dbus_connection_set_timeout_functions)(
                 raw.as_ptr(),
@@ -534,14 +626,17 @@ impl Connection {
             )
         };
         if timing == 0 {
+            // SAFETY: libdbus did not keep the data, so it is freed here.
             unsafe { free_state(data) };
             return Err(Error::NoMemory);
         }
         let data = state_data(&state);
+        // SAFETY: as above.
         let filtering = unsafe {
             (lib.dbus_connection_add_filter)(raw.as_ptr(), Some(filter), data, Some(free_state))
         };
         if filtering == 0 {
+            // SAFETY: libdbus did not keep the data, so it is freed here.
             unsafe { free_state(data) };
             return Err(Error::NoMemory);
         }
@@ -561,15 +656,19 @@ impl Connection {
     }
 
     pub fn unique_name(&self) -> Option<String> {
+        // SAFETY: the connection is live.
         let pointer = unsafe { (self.lib().dbus_bus_get_unique_name)(self.raw()) };
         if pointer.is_null() {
             return None;
         }
+        // SAFETY: the name belongs to the connection, which outlives the
+        // copy.
         let name = unsafe { CStr::from_ptr(pointer.cast()) };
         Some(name.to_string_lossy().into_owned())
     }
 
     pub fn is_connected(&self) -> bool {
+        // SAFETY: the connection is live.
         unsafe { (self.lib().dbus_connection_get_is_connected)(self.raw()) != 0 }
     }
 
@@ -594,6 +693,7 @@ impl Connection {
             0
         });
         let mut error = ErrorSlot::new(self.lib());
+        // SAFETY: the name is NUL-terminated and the error initialized.
         let reply = unsafe {
             (self.lib().dbus_bus_request_name)(
                 self.raw(),
@@ -619,6 +719,7 @@ impl Connection {
         }
         let text = c_text(name)?;
         let mut error = ErrorSlot::new(self.lib());
+        // SAFETY: the name is NUL-terminated and the error initialized.
         let reply = unsafe {
             (self.lib().dbus_bus_release_name)(self.raw(), text.as_ptr().cast(), error.pointer())
         };
@@ -637,6 +738,7 @@ impl Connection {
         }
         let text = c_text(name)?;
         let mut error = ErrorSlot::new(self.lib());
+        // SAFETY: the name is NUL-terminated and the error initialized.
         let owned = unsafe {
             (self.lib().dbus_bus_name_has_owner)(self.raw(), text.as_ptr().cast(), error.pointer())
         };
@@ -651,6 +753,8 @@ impl Connection {
             return Err(Error::Disconnected);
         }
         let mut serial = 0u32;
+        // SAFETY: the connection and the message are live; libdbus takes
+        // its own reference to the message.
         let sent = unsafe {
             (self.lib().dbus_connection_send)(self.raw(), message.raw(), &raw mut serial)
         };
@@ -662,6 +766,7 @@ impl Connection {
     }
 
     pub fn flush(&self) {
+        // SAFETY: the connection is live.
         unsafe { (self.lib().dbus_connection_flush)(self.raw()) }
     }
 
@@ -670,6 +775,8 @@ impl Connection {
             return Err(Error::Disconnected);
         }
         let mut error = ErrorSlot::new(self.lib());
+        // SAFETY: the connection and the message are live, and the error
+        // is initialized; the reply reference moves to the caller.
         let reply = unsafe {
             (self.lib().dbus_connection_send_with_reply_and_block)(
                 self.raw(),
@@ -683,6 +790,8 @@ impl Connection {
 
     pub fn call_async(&self, message: Message, timeout: Duration) -> Result<CallId, Error> {
         let mut pending: *mut DBusPendingCall = std::ptr::null_mut();
+        // SAFETY: the connection and the message are live; `pending` is
+        // storage for the new call reference.
         let sent = unsafe {
             (self.lib().dbus_connection_send_with_reply)(
                 self.raw(),
@@ -702,6 +811,8 @@ impl Connection {
             state: Rc::clone(&self.inner.state),
             id,
         }));
+        // SAFETY: the call is live, and libdbus frees `data` with
+        // `free_pending`.
         let noted = unsafe {
             (self.lib().dbus_pending_call_set_notify)(
                 pending,
@@ -711,8 +822,11 @@ impl Connection {
             )
         };
         if noted == 0 {
+            // SAFETY: libdbus did not keep the data, so it is freed here.
             unsafe { free_pending(data.cast()) };
         }
+        // SAFETY: the connection keeps its own reference until the call
+        // completes; this gives back the reference of the caller.
         unsafe { (self.lib().dbus_pending_call_unref)(pending) };
         if noted == 0 {
             Err(Error::NoMemory)
@@ -748,6 +862,7 @@ impl Connection {
     pub fn subscribe(&self, rule: MatchRule) -> Result<Subscription, Error> {
         let text = c_text(&rule.to_rule()?)?;
         let mut error = ErrorSlot::new(self.lib());
+        // SAFETY: the rule is NUL-terminated and the error initialized.
         unsafe {
             (self.lib().dbus_bus_add_match)(self.raw(), text.as_ptr().cast(), error.pointer())
         };
@@ -802,6 +917,8 @@ impl Connection {
         } else {
             self.lib().dbus_connection_register_object_path
         };
+        // SAFETY: the path is NUL-terminated, the table is static, and
+        // libdbus frees `data` with `object_unregister`.
         let registered = unsafe {
             register(
                 self.raw(),
@@ -811,6 +928,7 @@ impl Connection {
             )
         };
         if registered == 0 {
+            // SAFETY: libdbus did not keep the data, so it is freed here.
             drop(unsafe { Box::from_raw(data) });
             return Err(Error::InvalidArgument(format!(
                 "{path} is already exported"
@@ -843,6 +961,7 @@ impl Connection {
         if !self.state().calls.borrow().is_empty() {
             return Some(Duration::ZERO);
         }
+        // SAFETY: the connection is live.
         let status = unsafe { (self.lib().dbus_connection_get_dispatch_status)(self.raw()) };
         if status != DBusDispatchStatus::DBUS_DISPATCH_COMPLETE {
             return Some(Duration::ZERO);
@@ -879,6 +998,8 @@ impl Connection {
             .find(|entry| entry.id == watch.id && entry.enabled)
             .map(|entry| entry.raw);
         if let Some(raw) = raw {
+            // SAFETY: the watch is still in the list, so it is live; no
+            // borrow of the list is held while libdbus changes it.
             unsafe { (self.lib().dbus_watch_handle)(raw, flags) };
         }
     }
@@ -903,6 +1024,8 @@ impl Connection {
                 .map(|entry| entry.deadline = now + entry.interval)
                 .is_some();
             if live {
+                // SAFETY: the timeout is in the list, so it is live; no
+                // borrow of the list is held.
                 unsafe { (self.lib().dbus_timeout_handle)(raw) };
             }
         }
@@ -911,6 +1034,7 @@ impl Connection {
     pub fn dispatch(&self) -> Result<(), Error> {
         self.fire_timeouts();
         loop {
+            // SAFETY: the connection is live; the callbacks only queue.
             let status = unsafe { (self.lib().dbus_connection_dispatch)(self.raw()) };
             if status != DBusDispatchStatus::DBUS_DISPATCH_DATA_REMAINS {
                 break;
@@ -1073,6 +1197,8 @@ impl Drop for Subscription {
             .subscriptions
             .borrow_mut()
             .retain(|entry| entry.id != self.id);
+        // SAFETY: the connection is live and the rule NUL-terminated; a
+        // null error makes the call send without a wait.
         unsafe {
             (inner.lib.dbus_bus_remove_match)(
                 inner.raw.as_ptr(),
@@ -1103,6 +1229,8 @@ impl Drop for Export {
             return;
         };
         inner.state.exports.borrow_mut().remove(&self.id);
+        // SAFETY: the connection is live and the path NUL-terminated;
+        // libdbus calls `object_unregister`, which frees the data.
         unsafe {
             (inner.lib.dbus_connection_unregister_object_path)(
                 inner.raw.as_ptr(),

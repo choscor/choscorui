@@ -303,11 +303,19 @@ pub(crate) fn run_in_background(work: fn()) -> bool {
     if queue.is_null() {
         return false;
     }
+    // SAFETY: `queue` is a global queue, which is never released. The
+    // context is a function pointer, which is valid for the whole
+    // process, and `run_work` reads it back as that type.
     unsafe { dispatch_async_f(queue, work as *mut c_void, run_work) };
     true
 }
 
+/// # Safety
+///
+/// `context` is the `fn()` that `run_in_background` passed.
 unsafe extern "C" fn run_work(context: *mut c_void) {
+    // SAFETY: `context` is a `fn()`, as the caller guarantees, and a
+    // function pointer has the size of a data pointer.
     let work = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
     let _ = std::panic::catch_unwind(work);
 }
@@ -320,7 +328,10 @@ impl MetalThreadSafe for MTLCommandQueue {}
 impl MetalThreadSafe for MTLRenderPipelineState {}
 impl MetalThreadSafe for MTLSamplerState {}
 
+// SAFETY: the protocols of `MetalThreadSafe` are thread-safe, and
+// `release` may run on any thread.
 unsafe impl<C: MetalThreadSafe> Send for ThreadSafe<C> {}
+// SAFETY: as above, every message to these objects is thread-safe.
 unsafe impl<C: MetalThreadSafe> Sync for ThreadSafe<C> {}
 
 impl<C: MetalThreadSafe> ThreadSafe<C> {
@@ -337,6 +348,9 @@ impl<C: MetalThreadSafe> std::ops::Deref for ThreadSafe<C> {
 }
 
 pub(crate) fn new_library(device: &Obj<MTLDevice>, bytes: &[u8]) -> Option<Retained<MTLLibrary>> {
+    // SAFETY: the pointer and the size describe `bytes`. With a null
+    // destructor, `dispatch_data_create` copies the bytes before it
+    // returns, so the data does not borrow them.
     let data = unsafe {
         dispatch_data_create(
             bytes.as_ptr().cast(),
@@ -446,6 +460,10 @@ pub(crate) fn write_buffer(buffer: &Obj<MTLBuffer>, parts: &[&[u32]]) -> Option<
     let mut start = 0;
     for part in parts {
         let to = contents.wrapping_add(start);
+        // SAFETY: a shared buffer of more than `words` words starts at
+        // `contents`, and `part` goes from `to` to at most its end. No
+        // GPU work reads the buffer, and `part` is Rust memory apart
+        // from it.
         unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), to, part.len()) };
         start += part.len();
     }
@@ -460,6 +478,9 @@ pub(crate) fn read_buffer(buffer: &Obj<MTLBuffer>, length: usize) -> Option<Vec<
     if contents.is_null() {
         return None;
     }
+    // SAFETY: a shared buffer of at least `length` bytes starts at
+    // `contents`. The GPU work that wrote it has completed, and nothing
+    // writes it while the bytes are copied.
     let bytes = unsafe { std::slice::from_raw_parts(contents, length) };
     Some(bytes.to_vec())
 }

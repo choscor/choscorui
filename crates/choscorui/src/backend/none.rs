@@ -3,9 +3,9 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, ViewHost};
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CursorShape, Feedback, MenuBarModel, MenuCommandId,
-    MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry, Services, Size, Support,
-    WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, CursorShape, DisplayList, Feedback, MenuBarModel,
+    MenuCommandId, MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry, Services,
+    Size, Support, WindowGeometry, WindowOptions,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -108,15 +108,23 @@ impl NativeWindow {
         title.clone_into(&mut self.title);
     }
 
-    pub(crate) fn present(&self, host: &mut ViewHost) {
-        host.paint();
+    pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
+        host.paint()
     }
+
+    pub(crate) fn present(&self, _list: DisplayList) {}
 
     pub(crate) fn set_cursor(&mut self, shape: CursorShape) {
         self.cursor = shape;
     }
 
-    pub(crate) fn announce(&self, _text: &str, _priority: AnnouncementPriority) {}
+    pub(crate) fn announce(
+        &self,
+        _text: &str,
+        _priority: AnnouncementPriority,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 
     pub(crate) fn publish(
         &self,
