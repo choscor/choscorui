@@ -334,21 +334,20 @@ fn each_page_of_a_job_keeps_its_size_and_its_text_in_the_pdf() {
     let pdf = services.pdf(&letter("Thư")).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
     let text = String::from_utf8_lossy(&pdf);
-    let dump: String = pdf.iter().map(|byte| format!("{byte:02x}")).collect();
-    std::io::Write::write_all(
-        &mut std::io::stderr(),
-        format!("PDFDUMP {dump}\n").as_bytes(),
-    )
-    .unwrap();
-    let boxes: Vec<&str> = text.split("/MediaBox").skip(1).collect();
-    assert_eq!(boxes.len(), 2);
-    for page in boxes {
-        assert!(
-            page.trim_start().starts_with("[0 0 300 200]"),
-            "{}",
-            &page[..40]
-        );
-    }
+    let sizes: Vec<[f64; 4]> = text
+        .split("/MediaBox [")
+        .skip(1)
+        .map(|rest| {
+            let sides = rest.split(']').next().unwrap();
+            let sides: Vec<f64> = sides
+                .split_whitespace()
+                .map(|side| side.parse::<f64>().unwrap().round())
+                .collect();
+            sides.try_into().unwrap()
+        })
+        .collect();
+    assert_eq!(sizes, [[0.0, 0.0, 300.0, 200.0]; 2]);
+    assert!(text.contains("/FontFile2"), "the PDF has no embedded font");
 }
 
 #[test]
