@@ -169,6 +169,7 @@ impl Platform {
             Self::text_measure(),
         ));
         services.set_file_dialog_fallback(Some(modal::file_dialog_fallback(&modal)));
+        services.set_portal_session(Some(modal::portal_session(&application)));
         Ok(Self {
             application,
             services: Rc::new(services),

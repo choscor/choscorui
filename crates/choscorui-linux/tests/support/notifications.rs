@@ -11,6 +11,11 @@ pub struct FakeNotifications {
 
 impl FakeNotifications {
     pub fn start(address: &str) -> Self {
+        Self::with_capabilities(address, &["body", "actions"])
+    }
+
+    pub fn with_capabilities(address: &str, capabilities: &[&'static str]) -> Self {
+        let capabilities = capabilities.to_vec();
         let next = AtomicU32::new(1);
         let service = FakeService::start(
             address,
@@ -37,7 +42,7 @@ impl FakeNotifications {
                         ));
                         Reply::Return(Vec::new())
                     }
-                    "GetCapabilities" => Reply::Return(vec![Value::strings(["body", "actions"])]),
+                    "GetCapabilities" => Reply::Return(vec![Value::strings(capabilities.clone())]),
                     "GetServerInformation" => Reply::Return(vec![
                         Value::from("fake"),
                         Value::from("choscorui"),

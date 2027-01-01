@@ -10,6 +10,7 @@ const NOTIFICATION: &str = "org.freedesktop.portal.Notification";
 pub struct PortalScript {
     pub file_chooser: Option<(u32, Vec<String>)>,
     pub settings: Option<Vec<(String, String, Value)>>,
+    pub hold_response: bool,
 }
 
 impl Default for PortalScript {
@@ -17,6 +18,7 @@ impl Default for PortalScript {
         Self {
             file_chooser: Some((1, Vec::new())),
             settings: None,
+            hold_response: false,
         }
     }
 }
@@ -52,7 +54,9 @@ fn behavior(script: PortalScript) -> Behavior {
                 };
                 let path = request_path(call);
                 let results = Value::vardict([("uris", Value::strings(uris.clone()))]);
-                emits.push(response(&path, *code, results));
+                if !script.hold_response {
+                    emits.push(response(&path, *code, results));
+                }
                 Reply::Return(vec![Value::object_path(path)])
             }
             ("org.freedesktop.portal.OpenURI", "OpenURI") => {
@@ -127,6 +131,11 @@ impl FakePortal {
                 vec![Object::new(PATH, behavior(script))],
             ),
         }
+    }
+
+    pub fn choose(&self, call: &Call, uri: &str) {
+        let results = Value::vardict([("uris", Value::strings([uri]))]);
+        self.service.emit(response(&request_path(call), 0, results));
     }
 
     pub fn change_setting(&self, namespace: &str, key: &str, value: Value) {

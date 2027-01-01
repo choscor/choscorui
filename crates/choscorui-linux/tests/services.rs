@@ -13,7 +13,9 @@ use choscorui_linux::dbus::{Connection, Error, Message, Value};
 use choscorui_linux::services::{
     FileDialogResponse, NativeServices, NotificationRoute, ServiceOptions,
 };
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 use support::bus::TestBus;
 use support::notifications::FakeNotifications;
@@ -182,6 +184,26 @@ fn server_notifications_replace_by_identifier_and_report_clicks() {
             identifier: "build".to_owned(),
             action: "default".to_owned(),
         }]
+    );
+}
+
+#[test]
+fn a_notification_body_is_plain_text_on_a_server_with_markup() {
+    let bus = TestBus::start();
+    let server = FakeNotifications::with_capabilities(bus.address(), &["body", "body-markup"]);
+    let services = services(&bus, false);
+    services
+        .post_notification(&SystemNotification::new(
+            "a",
+            "1 < 2 & 3",
+            "<b>1 < 2 & 3</b>",
+        ))
+        .unwrap();
+    let notify = server.service.wait_for("Notify");
+    assert_eq!(notify.arg(3).as_str(), Some("1 < 2 & 3"));
+    assert_eq!(
+        notify.arg(4).as_str(),
+        Some("&lt;b&gt;1 &lt; 2 &amp; 3&lt;/b&gt;")
     );
 }
 
@@ -431,6 +453,42 @@ fn the_file_chooser_returns_the_chosen_paths() {
         call.arg(2).get("multiple").and_then(Value::as_bool),
         Some(true)
     );
+}
+
+#[test]
+fn an_open_file_chooser_turns_the_event_loop_of_the_application() {
+    let bus = TestBus::start();
+    let portal = Rc::new(FakePortal::start(
+        bus.address(),
+        PortalScript {
+            hold_response: true,
+            ..PortalScript::default()
+        },
+    ));
+    let services = services(&bus, false);
+    let connection = services.connection().unwrap().clone();
+    let turns = Rc::new(Cell::new(0));
+    let session = Rc::new(());
+    let (held, counted, chooser) = (session.clone(), turns.clone(), portal.clone());
+    services.set_portal_session(Some(Box::new(move || {
+        let (held, turns) = (held.clone(), counted.clone());
+        let (portal, connection) = (chooser.clone(), connection.clone());
+        Box::new(move || {
+            let _ = &held;
+            turns.set(turns.get() + 1);
+            if turns.get() == 2 {
+                portal.choose(&portal.service.wait_for("OpenFile"), "file:///tmp/a");
+            }
+            connection.turn(Some(Duration::from_millis(20)))
+        })
+    })));
+    let request = FileDialogRequest::new(FileDialogKind::Open);
+    assert_eq!(
+        services.choose_files(&request).unwrap(),
+        [PathBuf::from("/tmp/a")]
+    );
+    assert!(turns.get() >= 2);
+    assert_eq!(Rc::strong_count(&session), 2, "the session ended");
 }
 
 #[test]

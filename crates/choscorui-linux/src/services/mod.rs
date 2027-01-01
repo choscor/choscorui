@@ -72,6 +72,10 @@ impl ServiceOptions {
 pub type FileDialogFallback =
     Box<dyn Fn(&FileChooserRequest) -> Result<FileDialogResponse, ServiceError>>;
 
+pub type PortalSession = Box<dyn Fn() -> Result<(), dbus::Error>>;
+
+pub type PortalSessionFactory = Box<dyn Fn() -> PortalSession>;
+
 pub trait TextClipboard {
     fn text(&self) -> Result<Option<String>, ServiceError>;
     fn set_text(&self, text: &str) -> Result<(), ServiceError>;
@@ -95,6 +99,7 @@ pub struct NativeServices {
     active: Cell<bool>,
     parent_window: RefCell<String>,
     file_dialog_fallback: RefCell<Option<FileDialogFallback>>,
+    portal_session: RefCell<Option<PortalSessionFactory>>,
     clipboard: RefCell<Option<Box<dyn TextClipboard>>>,
 }
 
@@ -137,6 +142,7 @@ impl NativeServices {
             active: Cell::new(false),
             parent_window: RefCell::default(),
             file_dialog_fallback: RefCell::default(),
+            portal_session: RefCell::default(),
             clipboard: RefCell::default(),
             options,
         };
@@ -183,6 +189,10 @@ impl NativeServices {
 
     pub fn set_file_dialog_fallback(&self, fallback: Option<FileDialogFallback>) {
         *self.file_dialog_fallback.borrow_mut() = fallback;
+    }
+
+    pub fn set_portal_session(&self, session: Option<PortalSessionFactory>) {
+        *self.portal_session.borrow_mut() = session;
     }
 
     pub fn set_clipboard(&self, clipboard: Option<Box<dyn TextClipboard>>) {
@@ -295,7 +305,8 @@ impl NativeServices {
                 .clone_from(&self.parent_window.borrow());
         }
         let portal = if self.portal {
-            choose_files(self.connection.as_ref(), &request)
+            let session = self.portal_session.borrow().as_ref().map(|begin| begin());
+            choose_files(self.connection.as_ref(), &request, session.as_deref())
         } else {
             Err(FileChooserError::NoPortal)
         };

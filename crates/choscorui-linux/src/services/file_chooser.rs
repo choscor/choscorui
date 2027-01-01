@@ -1,6 +1,6 @@
 use super::portal::{self, RequestError};
 use super::urls;
-use crate::dbus::{Connection, Value};
+use crate::dbus::{Connection, Error, Value};
 use choscorui_core::{FileDialogKind, FileDialogRequest};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -144,6 +144,7 @@ impl FileChooserRequest {
 pub fn choose_files(
     connection: Option<&Connection>,
     request: &FileChooserRequest,
+    turn: Option<&dyn Fn() -> Result<(), Error>>,
 ) -> Result<FileDialogResponse, FileChooserError> {
     let connection = connection.ok_or(FileChooserError::NoPortal)?;
     match connection.name_available(portal::DESKTOP) {
@@ -157,11 +158,18 @@ pub fn choose_files(
         Value::from(title),
         options,
     ];
-    let response =
-        portal::request(connection, INTERFACE, method, args).map_err(|error| match error {
-            RequestError::NoPortal => FileChooserError::NoPortal,
-            RequestError::Failed(reason) => FileChooserError::Failed(reason),
-        })?;
+    let bus_turn = || connection.turn(None);
+    let response = portal::request(
+        connection,
+        INTERFACE,
+        method,
+        args,
+        turn.unwrap_or(&bus_turn),
+    )
+    .map_err(|error| match error {
+        RequestError::NoPortal => FileChooserError::NoPortal,
+        RequestError::Failed(reason) => FileChooserError::Failed(reason),
+    })?;
     match response.code {
         0 => {
             let uris = response

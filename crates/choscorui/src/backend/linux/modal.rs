@@ -310,3 +310,20 @@ pub(crate) fn file_dialog_fallback(
         None => Err(ServiceError::Failed(choscorui_core::Service::FileDialogs)),
     })
 }
+
+pub(crate) fn portal_session(
+    application: &Rc<Application>,
+) -> choscorui_linux::services::PortalSessionFactory {
+    let application = Rc::clone(application);
+    Box::new(move || {
+        let application = Rc::clone(&application);
+        let blocked = application.block_windows();
+        Box::new(move || {
+            let _ = &blocked;
+            application
+                .dispatch_next_event(IDLE_WAIT)
+                .map(drop)
+                .map_err(|error| choscorui_linux::dbus::Error::Io(error.to_string()))
+        })
+    })
+}

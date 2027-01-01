@@ -19,9 +19,24 @@ pub enum NotificationRoute {
 pub struct Notifier {
     route: NotificationRoute,
     app_id: String,
+    markup: bool,
     ids: RefCell<HashMap<String, u32>>,
     actions: Subscription,
     closed: Option<Subscription>,
+}
+
+fn body_has_markup(connection: &Connection) -> bool {
+    connection
+        .call_method(SERVER, SERVER_PATH, SERVER, "GetCapabilities", &[])
+        .ok()
+        .and_then(|reply| reply.first().and_then(Value::as_strings))
+        .is_some_and(|names| names.iter().any(|name| name == "body-markup"))
+}
+
+fn escape_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 impl Notifier {
@@ -59,9 +74,11 @@ impl Notifier {
                 None,
             ),
         };
+        let markup = route == NotificationRoute::Server && body_has_markup(connection);
         Ok(Some(Self {
             route,
             app_id: app_id.to_owned(),
+            markup,
             ids: RefCell::default(),
             actions,
             closed,
@@ -85,6 +102,11 @@ impl Notifier {
                     .get(&notification.identifier)
                     .copied()
                     .unwrap_or(0);
+                let body = if self.markup {
+                    escape_markup(&notification.body)
+                } else {
+                    notification.body.clone()
+                };
                 let hints = Value::vardict([("desktop-entry", Value::from(self.app_id.as_str()))]);
                 let reply = connection.call_method(
                     SERVER,
@@ -96,7 +118,7 @@ impl Notifier {
                         Value::from(replaces),
                         Value::from(""),
                         Value::from(notification.title.as_str()),
-                        Value::from(notification.body.as_str()),
+                        Value::from(body),
                         Value::strings([DEFAULT_ACTION, ""]),
                         hints,
                         Value::from(-1i32),

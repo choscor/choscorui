@@ -305,13 +305,8 @@ impl Application {
     }
 
     pub fn begin_modal(&self, window: &Window) -> ModalSession {
-        let others: Vec<Rc<WindowShared>> = self
-            .windows
-            .borrow()
-            .iter()
-            .filter_map(std::rc::Weak::upgrade)
-            .filter(|other| !Rc::ptr_eq(other, &window.shared) && !other.closed.get())
-            .collect();
+        let mut others = self.open_windows();
+        others.retain(|other| !Rc::ptr_eq(other, &window.shared));
         if !window.shared.has_parent.get() {
             let parent = others
                 .iter()
@@ -322,11 +317,20 @@ impl Application {
                 window.shared.has_parent.set(true);
             }
         }
-        let blocked = others
+        ModalSession::block(&others)
+    }
+
+    pub fn block_windows(&self) -> ModalSession {
+        ModalSession::block(&self.open_windows())
+    }
+
+    fn open_windows(&self) -> Vec<Rc<WindowShared>> {
+        self.windows
+            .borrow()
             .iter()
-            .map(|other| (Rc::downgrade(other), other.blocked.replace(true)))
-            .collect();
-        ModalSession { blocked }
+            .filter_map(std::rc::Weak::upgrade)
+            .filter(|window| !window.closed.get())
+            .collect()
     }
 
     pub fn attach_bus(&self, connection: crate::dbus::Connection) {
@@ -450,6 +454,16 @@ impl Application {
 #[must_use = "the other windows take input again when the session drops"]
 pub struct ModalSession {
     blocked: Vec<(std::rc::Weak<WindowShared>, bool)>,
+}
+
+impl ModalSession {
+    fn block(windows: &[Rc<WindowShared>]) -> Self {
+        let blocked = windows
+            .iter()
+            .map(|window| (Rc::downgrade(window), window.blocked.replace(true)))
+            .collect();
+        Self { blocked }
+    }
 }
 
 impl Drop for ModalSession {

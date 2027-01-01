@@ -71,6 +71,7 @@ pub fn request(
     interface: &str,
     method: &str,
     mut args: Vec<Value>,
+    wait: &dyn Fn() -> Result<(), Error>,
 ) -> Result<Response, RequestError> {
     let token = token();
     if let Some(Value::Dict { entries, .. }) = args.last_mut() {
@@ -96,9 +97,9 @@ pub fn request(
     if handle != expected && !handle.is_empty() {
         response = connection.subscribe(response_rule(&handle))?;
     }
-    let signal = connection.run_until(None, |_| {
+    let signal = loop {
         if let Some(signal) = response.next() {
-            return Some(Ok(signal));
+            break signal;
         }
         let gone = owner.take().iter().any(|changed| {
             changed
@@ -107,7 +108,13 @@ pub fn request(
                 .and_then(|args| args.get(2).and_then(Value::as_str).map(str::is_empty))
                 .unwrap_or(false)
         });
-        gone.then(|| Err(RequestError::Failed("the portal left the bus".to_owned())))
-    })??;
+        if gone {
+            return Err(RequestError::Failed("the portal left the bus".to_owned()));
+        }
+        if !connection.is_connected() {
+            return Err(Error::Disconnected.into());
+        }
+        wait()?;
+    };
     parse_response(&signal)
 }
