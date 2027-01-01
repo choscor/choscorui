@@ -1,16 +1,20 @@
 use crate::harness::run;
 
-const SLACK: usize = 64 * 1024;
+const SPARE: usize = 32;
 
-fn memory(app: &crate::harness::Running) -> usize {
+fn live_objects(app: &crate::harness::Running) -> usize {
     let lua = app.ui.app().runtime().lua();
     lua.gc_collect().expect("a collection");
     lua.gc_collect().expect("a collection");
-    lua.used_memory()
+    let heap = lua.heap_dump().expect("a list of the objects");
+    heap.size_by_type(None)
+        .values()
+        .map(|(count, _)| count)
+        .sum()
 }
 
 #[test]
-fn building_and_removing_views_keeps_memory_flat() {
+fn building_and_removing_views_leaves_no_objects() {
     let mut app = run(r#"
 return App(function()
 	local shown = ui.state(true)
@@ -67,14 +71,15 @@ end)"#);
     for _ in 0..20 {
         app.press("Switch");
     }
-    let before = memory(&app);
+    let before = live_objects(&app);
     for _ in 0..400 {
         app.press("Switch");
     }
-    let after = memory(&app);
+    let after = live_objects(&app);
+    assert!(before > SPARE, "the count sees {before} objects");
     assert!(
-        after <= before + SLACK,
-        "400 switches grew Luau memory from {before} to {after} bytes"
+        after <= before + SPARE,
+        "400 switches left {after} Luau objects of {before}"
     );
     app.assert_clean();
 }
