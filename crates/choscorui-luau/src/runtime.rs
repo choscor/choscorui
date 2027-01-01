@@ -1,8 +1,9 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Faults, Kind};
-use crate::libraries;
+use crate::libraries::{self, AppFolders};
 use crate::mailbox::{Completion, Mailbox, Wake};
 use crate::modules::{Module, Modules, load_file};
+use crate::permissions::Permissions;
 use crate::scheduler::{Scheduler, Task};
 use crate::watchdog::Watchdog;
 use mlua::luau::InterruptHandle;
@@ -24,6 +25,7 @@ const WORKERS: usize = 2;
 pub enum RuntimeError {
     AppRoot(PathBuf, std::io::Error),
     DuplicateModule(&'static str),
+    Identifier(String),
     Load(Failure),
     Luau(Error),
     Thread(std::io::Error),
@@ -36,6 +38,9 @@ impl fmt::Display for RuntimeError {
                 write!(f, "cannot open the app folder {}: {error}", path.display())
             }
             Self::DuplicateModule(name) => write!(f, "two modules are named {name}"),
+            Self::Identifier(identifier) => {
+                write!(f, "{identifier:?} is not a valid app identifier")
+            }
             Self::Load(failure) => write!(f, "cannot load the app: {failure}"),
             Self::Luau(error) => write!(f, "cannot start Luau: {error}"),
             Self::Thread(error) => write!(f, "cannot start a background thread: {error}"),
@@ -55,6 +60,8 @@ pub(crate) struct Inner {
     pub(crate) scheduler: Scheduler,
     pub(crate) mailbox: Arc<Mailbox>,
     pub(crate) modules: Vec<Module>,
+    permissions: Arc<Permissions>,
+    app_folders: Option<AppFolders>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
     pub(crate) run: Function,
     immediate: Function,
@@ -136,6 +143,8 @@ impl Runtime {
         RuntimeBuilder {
             app_root: None,
             modules: libraries::all(),
+            permissions: Permissions::none(),
+            identifier: None,
             task_limit: TASK_LIMIT,
             wake: Box::new(|| {}),
             on_error: Box::new(|failure| eprintln!("{failure}\n{}", failure.traceback)),
@@ -275,6 +284,14 @@ impl Runtime {
         self.inner.waitable.call(native)
     }
 
+    pub(crate) fn permissions(&self) -> Arc<Permissions> {
+        self.inner.permissions.clone()
+    }
+
+    pub(crate) fn app_folders(&self) -> Option<AppFolders> {
+        self.inner.app_folders.clone()
+    }
+
     pub(crate) fn faults(&self) -> Faults {
         self.inner.faults.clone()
     }
@@ -314,6 +331,8 @@ impl TaskHandle {
 pub struct RuntimeBuilder {
     app_root: Option<PathBuf>,
     modules: Vec<Module>,
+    permissions: Permissions,
+    identifier: Option<String>,
     task_limit: Duration,
     wake: Wake,
     on_error: Box<dyn Fn(&Failure)>,
@@ -327,6 +346,16 @@ impl RuntimeBuilder {
 
     pub fn module(mut self, module: Module) -> Self {
         self.modules.push(module);
+        self
+    }
+
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = permissions;
+        self
+    }
+
+    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
+        self.identifier = Some(identifier.into());
         self
     }
 
@@ -361,10 +390,23 @@ impl RuntimeBuilder {
                     .map_err(|error| RuntimeError::AppRoot(root, error))
             })
             .transpose()?;
+        let app_folders = match self.identifier {
+            Some(identifier) if !is_identifier(&identifier) => {
+                return Err(RuntimeError::Identifier(identifier));
+            }
+            Some(identifier) => AppFolders::of(&identifier),
+            None => None,
+        };
+        let permissions = app_folders
+            .iter()
+            .flat_map(|folders| [&folders.data, &folders.cache])
+            .fold(self.permissions, |permissions, folder| {
+                permissions.allow_read(folder).allow_write(folder)
+            });
         let background = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(WORKERS)
             .thread_name("choscorui-luau")
-            .enable_time()
+            .enable_all()
             .build()
             .map_err(RuntimeError::Thread)?;
         let lua = Lua::new_with(StdLib::ALL_SAFE, LuaOptions::new())?;
@@ -377,6 +419,8 @@ impl RuntimeBuilder {
             scheduler: Scheduler::default(),
             mailbox: Arc::new(Mailbox::new(self.wake)),
             modules: self.modules,
+            permissions: Arc::new(permissions),
+            app_folders,
             on_error: self.on_error,
             run,
             immediate,
@@ -395,6 +439,16 @@ impl RuntimeBuilder {
         inner.lua.sandbox(true)?;
         Ok(Runtime { inner })
     }
+}
+
+fn is_identifier(text: &str) -> bool {
+    text.split('.').count() >= 2
+        && text.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
 }
 
 type Recorded = Rc<RefCell<Option<Thrown>>>;

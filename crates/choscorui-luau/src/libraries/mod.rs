@@ -2,8 +2,11 @@ mod crypto;
 mod datetime;
 mod encoding;
 mod errors;
+mod fs;
 mod json;
+mod os;
 mod path;
+mod process;
 mod regex;
 mod task;
 mod url;
@@ -19,13 +22,19 @@ pub(crate) fn all() -> Vec<Module> {
         datetime::module(),
         encoding::module(),
         errors::module(),
+        fs::module(),
         json::module(),
+        os::module(),
         path::module(),
+        process::module(),
         regex::module(),
         task::module(),
         url::module(),
     ]
 }
+
+pub(crate) use os::AppFolders;
+pub(crate) use path::normalize;
 
 struct Natives<'a> {
     runtime: &'a Runtime,
@@ -96,6 +105,20 @@ impl FromLua for Bytes {
             ))),
         }
     }
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Fault> + Send + 'static,
+) -> Result<T, Fault> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Fault::new(Kind::System, error.to_string()))?
+}
+
+fn random_name() -> std::io::Result<String> {
+    let mut bytes = [0; 8];
+    getrandom::fill(&mut bytes).map_err(std::io::Error::other)?;
+    Ok(format!(".{}.tmp", encoding::hex(&bytes)))
 }
 
 fn invalid(problem: impl std::fmt::Display) -> Fault {
