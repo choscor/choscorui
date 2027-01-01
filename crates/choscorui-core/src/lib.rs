@@ -25,6 +25,8 @@ pub use display::{
     TextRun, damage,
 };
 mod icons;
+mod printing;
+pub use printing::{PageRules, PageSetup, PrintJob};
 mod oklch;
 mod svg;
 pub use icons::Icon;

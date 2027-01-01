@@ -1,6 +1,6 @@
 use crate::{
     AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, Image, ImageDecoder,
-    MenuCommandId, MenuSpec, Point, Rect, Screen, Support, SystemNotification,
+    MenuCommandId, MenuSpec, Point, PrintJob, Rect, Screen, Support, SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -18,6 +18,7 @@ pub enum Service {
     SystemAppearance,
     AppIcon,
     Spelling,
+    Printing,
 }
 
 impl Service {
@@ -31,6 +32,7 @@ impl Service {
             Self::SystemAppearance => "the system appearance",
             Self::AppIcon => "the app icon",
             Self::Spelling => "the spelling checker",
+            Self::Printing => "printing",
         }
     }
 
@@ -44,6 +46,7 @@ impl Service {
             Self::SystemAppearance => capabilities.system_appearance,
             Self::AppIcon => capabilities.app_icon,
             Self::Spelling => capabilities.spelling,
+            Self::Printing => capabilities.printing,
         }
     }
 }
@@ -346,6 +349,16 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::Spelling))
     }
 
+    fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        let _ = job;
+        Err(ServiceError::Unsupported(Service::Printing))
+    }
+
+    fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        let _ = job;
+        Err(ServiceError::Unsupported(Service::Printing))
+    }
+
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
@@ -622,6 +635,14 @@ impl Services {
 
     pub fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
         self.check(Service::Spelling)?.learn_spelling(word)
+    }
+
+    pub fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        self.check(Service::Printing)?.pdf(job)
+    }
+
+    pub fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        self.check(Service::Printing)?.print(job)
     }
 
     pub fn screens(&self) -> Vec<Screen> {

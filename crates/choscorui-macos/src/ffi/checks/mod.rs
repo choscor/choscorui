@@ -28,6 +28,7 @@ fn all_messages() -> Vec<&'static MsgInfo> {
         super::window::MESSAGES,
         super::metal::MESSAGES,
         super::quartz::MESSAGES,
+        super::pdf::MESSAGES,
     ]
     .into_iter()
     .flatten()
@@ -50,6 +51,7 @@ fn all_c_items() -> Vec<CItem> {
         super::thread::c_items(),
         super::metal::c_items(),
         super::quartz::c_items(),
+        super::pdf::c_items(),
     ]
     .into_iter()
     .flatten()
@@ -321,6 +323,7 @@ fn sdk_headers_compile() {
         super::user_notifications::SDK_CONSTS,
         super::window::SDK_CONSTS,
         super::metal::SDK_CONSTS,
+        super::pdf::SDK_CONSTS,
     ]
     .concat();
     let structs = [

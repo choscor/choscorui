@@ -1,5 +1,5 @@
 use super::host::Cx;
-use super::image_load::{ImageLoad, ImageSource, load};
+use super::image_load::{ImageLoad, ImageSource, decode, load};
 use super::state::{IntoLive, Live};
 use super::text::TextContent;
 use super::{Env, View};
@@ -269,6 +269,7 @@ impl View for ImageView {
             env: env.clone(),
         }));
         let decoder = env.services().image_decoder();
+        let (printing, log) = (env.is_printing(), env.log().clone());
         let current = shared.clone();
         cx.bind(self.source, move |inner, source| {
             let mut shared = current.borrow_mut();
@@ -277,6 +278,16 @@ impl View for ImageView {
             }
             shared.state = match &source {
                 ImageSource::Image(image) => State::Ready(image.clone()),
+                _ if printing => match decode(&source, decoder) {
+                    Ok(image) => State::Ready(image),
+                    Err(error) => {
+                        log.warn(
+                            "choscorui.image",
+                            &format!("an image did not load: {error}"),
+                        );
+                        State::Failed
+                    }
+                },
                 _ => State::Loading(load(&source, decoder)),
             };
             shared.source = Some(source);

@@ -353,6 +353,7 @@ pub fn capabilities() -> choscorui_core::BackendCapabilities {
     };
     capabilities.app_icon = Supported;
     capabilities.spelling = Supported;
+    capabilities.printing = Supported;
     capabilities.window_styles = Supported;
     capabilities.open_urls = Supported;
     capabilities.system_appearance = Supported;

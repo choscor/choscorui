@@ -41,6 +41,8 @@ mod window_style;
 pub use dock::{
     badge, request_attention, set_badge, set_dock_menu, set_dock_visible, set_progress,
 };
+mod printing;
+pub use printing::{pdf, print};
 mod spelling;
 pub use spelling::{learn_spelling, misspelled, spelling_suggestions};
 mod status_item;

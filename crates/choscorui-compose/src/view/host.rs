@@ -178,6 +178,7 @@ pub(crate) struct NodeData {
     pub effects: Vec<Rc<Cell<Effect>>>,
     pub presence: Option<Rc<Presence>>,
     pub content: Option<NodeId>,
+    pub page: super::printing::PageRule,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

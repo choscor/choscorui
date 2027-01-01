@@ -232,6 +232,7 @@ pub(crate) enum Modifier {
     Gesture(Gesture),
     Cursor(Live<CursorShape>),
     WindowDrag,
+    KeepTogether,
     ScrollId(u64),
     Visible(f64, Rc<dyn Fn(bool)>),
     OnMessage(Handler),
@@ -389,6 +390,7 @@ modifiers! {
     fn on_visible(action: impl Fn(bool) + 'static) => Modifier::Visible(0.0, Rc::new(action));
     fn on_visible_part(part: f64, action: impl Fn(bool) + 'static) => Modifier::Visible(part.clamp(0.0, 1.0), Rc::new(action));
     fn window_drag_area() => Modifier::WindowDrag;
+    fn keep_together() => Modifier::KeepTogether;
     fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
     fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
     fn on_long_press(after: Duration, action: impl Fn(Point) + 'static) => Modifier::Gesture(Gesture::LongPress(after, Rc::new(action)));
@@ -1078,6 +1080,9 @@ fn apply(
                 inner.data(node).decor.opacity = opacity.clamp(0.0, 1.0);
                 inner.touch(node, Dirty::PAINT);
             });
+        }
+        Modifier::KeepTogether => {
+            cx.inner.data(target.node).page = super::printing::PageRule::Whole;
         }
         Modifier::Clip => {
             target.painted = true;

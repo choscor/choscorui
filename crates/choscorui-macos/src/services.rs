@@ -1,8 +1,8 @@
 use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
 use choscorui_core::{
     Attention, BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind,
-    FileDialogRequest, MenuSpec, NotificationPermission, Point, Screen, Service, ServiceBackend,
-    ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
+    FileDialogRequest, MenuSpec, NotificationPermission, Point, PrintJob, Screen, Service,
+    ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -123,6 +123,14 @@ impl ServiceBackend for NativeServices {
 
     fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
         crate::learn_spelling(word).map_err(desktop(Service::Spelling))
+    }
+
+    fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        crate::pdf(job).map_err(desktop(Service::Printing))
+    }
+
+    fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        crate::print(job).map_err(desktop(Service::Printing))
     }
 
     fn screens(&self) -> Vec<Screen> {

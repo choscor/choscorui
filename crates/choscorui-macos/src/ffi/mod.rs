@@ -17,6 +17,7 @@ pub(crate) mod image_io;
 pub(crate) mod keys;
 pub(crate) mod metal;
 pub(crate) mod msg;
+pub(crate) mod pdf;
 pub(crate) mod process;
 pub(crate) mod quartz;
 pub(crate) mod retained;

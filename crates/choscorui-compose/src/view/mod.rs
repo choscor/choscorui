@@ -43,6 +43,8 @@ mod navigation;
 pub use navigation::{NavigationStack, Navigator, Screen};
 mod paint;
 mod present;
+mod printing;
+pub use printing::{PageBreak, PrintError, Printer};
 mod resizable;
 mod rich_text;
 pub use rich_text::{Markdown, RichText};

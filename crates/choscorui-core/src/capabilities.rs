@@ -70,6 +70,7 @@ pub struct BackendCapabilities {
     pub keyboard: KeyConvention,
     pub app_icon: Support,
     pub spelling: Support,
+    pub printing: Support,
     pub window_styles: Support,
 }
 
@@ -95,6 +96,7 @@ impl BackendCapabilities {
             keyboard: KeyConvention::Pc,
             app_icon: Support::Unsupported,
             spelling: Support::Unsupported,
+            printing: Support::Unsupported,
             window_styles: Support::Unsupported,
         }
     }
