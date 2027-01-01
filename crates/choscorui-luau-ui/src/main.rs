@@ -3,58 +3,58 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::time::Duration;
 
-const USAGE: &str = "usage: choscorui-run [--check] <main.luau>";
+const USAGE: &str = "usage: choscorui-run [--check | --quit-after <milliseconds>] <main.luau>";
 
-struct Arguments {
-    file: PathBuf,
-    check: bool,
+enum Mode {
+    Window,
+    Check,
+    Timed(Duration),
 }
 
-fn arguments(given: impl Iterator<Item = String>) -> Option<Arguments> {
-    let (flags, files): (Vec<String>, Vec<String>) =
-        given.partition(|argument| argument.starts_with("--"));
-    let [file] = files.as_slice() else {
-        return None;
+fn arguments(given: &[String]) -> Option<(Mode, PathBuf)> {
+    let given: Vec<&str> = given.iter().map(String::as_str).collect();
+    let (mode, file) = match given.as_slice() {
+        ["--check", file] => (Mode::Check, file),
+        ["--quit-after", time, file] => {
+            let time = Duration::from_millis(time.parse().ok()?);
+            (Mode::Timed(time), file)
+        }
+        [file] => (Mode::Window, file),
+        _ => return None,
     };
-    flags
-        .iter()
-        .all(|flag| flag == "--check")
-        .then(|| Arguments {
-            file: file.into(),
-            check: !flags.is_empty(),
-        })
+    (!file.starts_with("--")).then(|| (mode, file.into()))
 }
 
-fn check(file: PathBuf) -> Result<bool, LuauAppError> {
+fn start(mode: &Mode, file: PathBuf) -> Result<bool, LuauAppError> {
     let failed = Rc::new(Cell::new(false));
     let seen = failed.clone();
     let app = LuauApp::builder()
+        .watch_themes(matches!(mode, Mode::Window))
         .on_problem(move |problem: &Problem| {
             seen.set(seen.get() || problem.severity == Severity::Error);
             print_problem(problem);
         })
         .open(file)?;
-    app.headless().update();
+    match mode {
+        Mode::Window => {
+            app.run()?;
+            return Ok(true);
+        }
+        Mode::Check => app.headless().update(),
+        Mode::Timed(time) => app.run_for(*time)?,
+    }
     Ok(!failed.get())
 }
 
-fn run(file: PathBuf) -> Result<bool, LuauAppError> {
-    LuauApp::builder().watch_themes(true).open(file)?.run()?;
-    Ok(true)
-}
-
 fn main() -> ExitCode {
-    let Some(arguments) = arguments(std::env::args().skip(1)) else {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    let Some((mode, file)) = arguments(&given) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    let result = if arguments.check {
-        check(arguments.file)
-    } else {
-        run(arguments.file)
-    };
-    match result {
+    match start(&mode, file) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {

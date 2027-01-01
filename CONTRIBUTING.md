@@ -125,8 +125,7 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `headless`: tests that need no window system, on Linux | yes | yes |
 | `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
-
-| `luau`: lints, tests, and types of `choscorui-luau`, on Linux and Windows | yes | yes |
+| `luau`: lints, tests, and types of the Luau crates, on Linux and Windows | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
 | `macos` on Intel | no | yes |
 

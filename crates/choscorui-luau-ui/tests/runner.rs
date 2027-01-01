@@ -53,7 +53,12 @@ fn a_file_that_cannot_open_and_wrong_arguments_fail() {
     let missing = runner(&["--check", "/nowhere/main.luau"]);
     assert_eq!(missing.status.code(), Some(1));
     assert!(!missing.stderr.is_empty());
-    for arguments in [&[][..], &["a", "b"], &["--chekc", "a"]] {
+    for arguments in [
+        &[][..],
+        &["a", "b"],
+        &["--chekc", "a"],
+        &["--quit-after", "soon", "a"],
+    ] {
         assert_eq!(runner(arguments).status.code(), Some(2));
     }
 }

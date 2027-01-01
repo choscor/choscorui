@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 const WIDTH: f64 = 800.0;
 const HEIGHT: f64 = 600.0;
@@ -353,6 +354,14 @@ impl LuauApp {
     }
 
     pub fn run(self) -> Result<(), LuauAppError> {
+        self.drive(None)
+    }
+
+    pub fn run_for(self, time: Duration) -> Result<(), LuauAppError> {
+        self.drive(Some(time))
+    }
+
+    fn drive(self, limit: Option<Duration>) -> Result<(), LuauAppError> {
         let app = Rc::new(self);
         let script = &app.script;
         let options = &app.options;
@@ -385,7 +394,12 @@ impl LuauApp {
         let mut context = shell.start()?;
         let _ = app.waker.set(context.waker());
         context.waker().wake();
-        while context.pump() {}
+        let started = Instant::now();
+        while context.pump() {
+            if limit.is_some_and(|limit| started.elapsed() >= limit) {
+                context.quit();
+            }
+        }
         Ok(())
     }
 }
