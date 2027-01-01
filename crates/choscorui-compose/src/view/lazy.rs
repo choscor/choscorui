@@ -5,7 +5,6 @@ use super::host::{Cx, Inner, ScopeId, ViewError};
 use super::layout::{DEFAULT_SPACING, HorizontalAlignment, VerticalAlignment, parent_tokens};
 use super::state::{IntoLive, Live};
 use super::{AnyView, View};
-use crate::reactive::Runtime;
 use choscorui_core::{
     Axis, EngineError, ItemAlign, LayoutDirection, LayoutKind, LayoutStyle, Length, MainAlign,
     NodeId, Rect, UniformStack,
@@ -249,11 +248,11 @@ fn update(inner: &mut Inner, mounter: &Mounter, state: &RefCell<Window>) -> bool
             continue;
         }
         let fragment = inner.fragments.child(mounter.fragment);
-        let cell = Cell {
+        let cell = || Cell {
             axis: mounter.axis,
             extent: stack.extent(),
             cross: mounter.cross,
-            view: Runtime::untracked(|| (mounter.view)(index)),
+            view: (mounter.view)(index),
         };
         let scope = mount_in(
             inner,

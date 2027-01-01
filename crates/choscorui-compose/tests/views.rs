@@ -1,6 +1,6 @@
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
-    Binding, Branch, Button, ControlView, Cx, Dynamic, Either, Env, ForEach, HStack,
+    Binding, Branch, Button, Checkbox, ControlView, Cx, Dynamic, Either, Env, ForEach, HStack,
     HorizontalAlignment, ScrollView, Spacer, Text, VStack, View, ViewExt, ViewHost,
 };
 use choscorui_controls::{
@@ -1452,4 +1452,53 @@ fn a_live_theme_change_restyles_and_lays_out_a_mounted_view() {
     assert_eq!(dark, expected);
     assert!(bounds(&mut host, "Save").size.height > compact.size.height);
     assert_eq!(host.find("Save"), Some(node), "the view stays mounted");
+}
+
+fn held_binding(held: &Rc<()>) -> Binding<bool> {
+    let held = held.clone();
+    Binding::new(
+        move || {
+            let _ = &held;
+            true
+        },
+        |_| {},
+    )
+}
+
+#[test]
+fn bindings_made_while_a_subtree_is_built_leave_with_it() {
+    let runtime = Runtime::new();
+    let shown = runtime.property(true);
+    let held = Rc::new(());
+    let (reads, kept) = (shown.clone(), held.clone());
+    let mut host = ViewHost::new(
+        Size::new(200.0, 400.0),
+        DesignTokens::new(BaseColor::Neutral, ColorScheme::Light),
+        Env::default(),
+        runtime,
+        Rc::new(EstimatedText),
+    );
+    let on = move || reads.get();
+    let (branch, each, dynamic) = (kept.clone(), kept.clone(), kept);
+    let (on_branch, on_each, on_dynamic) = (on.clone(), on.clone(), on);
+    host.mount(VStack::new((
+        Branch::new(on_branch, move |on| {
+            on.then(|| Checkbox::new("branch", held_binding(&branch)))
+        }),
+        ForEach::new(
+            move || if on_each() { vec![1, 2] } else { Vec::new() },
+            |item: &i32| *item,
+            move |_| Checkbox::new("each", held_binding(&each)),
+        ),
+        Dynamic::new(move || on_dynamic().then(|| Checkbox::new("live", held_binding(&dynamic)))),
+    )));
+    host.layout();
+    let bound = Rc::strong_count(&held);
+    assert!(bound >= 8, "every binding holds the value");
+    shown.set(false);
+    host.flush();
+    assert_eq!(Rc::strong_count(&held), 4, "only the view functions remain");
+    shown.set(true);
+    host.flush();
+    assert_eq!(Rc::strong_count(&held), bound);
 }

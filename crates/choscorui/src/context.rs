@@ -5,13 +5,14 @@ use crate::scene::{Openings, Parent};
 use crate::{CloseReply, Scene, WindowId};
 use choscorui_compose::view::{AnyView, Env, Live, Storage, ViewError, ViewHost, WindowActions};
 use choscorui_compose::{Property, Runtime, Subscription};
-use choscorui_controls::TextMeasure;
+use choscorui_controls::{ControlKind, Recipe, TextMeasure};
 use choscorui_core::{
     ColorScheme, DesignTokens, DesktopEvent, DesktopListener, Log, LogLevel, LogRecord, Services,
     SystemAppearance, WindowState,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const IDLE_WAIT: Duration = Duration::from_millis(250);
@@ -35,6 +36,27 @@ pub(crate) struct Hooks {
     pub(crate) on_desktop_event: Option<DesktopHook>,
     pub(crate) on_error: ErrorHandler,
     pub(crate) reopen: Option<Scene>,
+}
+
+pub(crate) type Recipes = Vec<(ControlKind, Rc<dyn Recipe>)>;
+
+#[derive(Clone)]
+pub struct Waker(Arc<dyn Fn() + Send + Sync>);
+
+impl Waker {
+    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+
+    pub fn wake(&self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for Waker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Waker")
+    }
 }
 
 pub(crate) struct AppWindow {
@@ -96,6 +118,7 @@ pub struct AppContext {
     pub(crate) commands: Option<Commands>,
     pub(crate) hooks: Hooks,
     pub(crate) quit: bool,
+    pub(crate) recipes: Recipes,
     slow: SlowWork,
     events: Rc<RefCell<Vec<DesktopEvent>>>,
     _desktop: DesktopListener,
@@ -151,6 +174,7 @@ impl AppContext {
             stay_open: false,
             commands: None,
             hooks,
+            recipes: Recipes::new(),
             quit: false,
             slow: SlowWork::new("slow update", SLOW_UPDATE),
             events,
@@ -173,6 +197,10 @@ impl AppContext {
 
     pub fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    pub fn waker(&self) -> Waker {
+        self.platform.waker()
     }
 
     pub fn activate(&self) {

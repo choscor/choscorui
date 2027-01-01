@@ -81,9 +81,9 @@ scripts/verify.sh
 
 The script checks the TLA+ models, the Lean proofs, and the Kani proofs. It also replays the traces of the models against the Rust code. It needs Java, Lean, and Kani, and it shows how to install a missing tool. The [verify-models skill](.claude/skills/verify-models/SKILL.md) describes each property and its limits.
 
-### Luau runtime
+### Luau crates
 
-The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+The crates `choscorui-luau` and `choscorui-luau-ui` build on macOS, Linux, and Windows. The CI `luau` job tests them on Linux and Windows, and the `macos` job tests them after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
 
 To check the types, run this command with the path of your `luau-analyze`:
 
@@ -91,13 +91,18 @@ To check the types, run this command with the path of your `luau-analyze`:
 LUAU_ANALYZE=/path/to/luau-analyze scripts/check-luau.sh
 ```
 
-The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. Each library obeys these rules:
+The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. The `ui` library gets its native part from `choscorui-luau-ui`. Each other library obeys these rules:
 
 - A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
 - A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
 - A cancelled call throws an error of the kind `cancelled`, and its background work stops.
 
-An accepted use goes in `tests/types/accepted.luau`. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+An accepted use goes in `tests/types/accepted.luau` of the crate. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+
+The `choscorui-luau-ui` tests run each control without a window. Obey these rules when you add a control or a modifier:
+
+- A script error never stops the app. It reports a problem with the file, the line, and the correction.
+- Each Luau function stays in the scope of its view, so it leaves memory with the view. Add the control to the memory test in `tests/ui/lifetime.rs`.
 
 ### Metal shaders
 
@@ -120,8 +125,7 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `headless`: tests that need no window system, on Linux | yes | yes |
 | `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
-
-| `luau`: lints, tests, and types of `choscorui-luau`, on Linux and Windows | yes | yes |
+| `luau`: lints, tests, and types of the Luau crates, on Linux and Windows | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
 | `macos` on Intel | no | yes |
 
@@ -155,7 +159,7 @@ The `publish` job reads the secret `CARGO_REGISTRY_TOKEN` of the `crates-io` env
 
 The code has no comments except safety notes, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
 
-The tool reports each comment in Rust, shader, shell, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
+The tool reports each comment in Rust, shader, shell, Luau, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
 
 - a `// SAFETY:` comment in Rust that tells why the `unsafe` code below it is correct
 - a `/// # Safety` section on an `unsafe` function, with only the conditions that the caller must keep
