@@ -1,6 +1,6 @@
 use crate::{
-    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, MenuCommandId, MenuSpec,
-    Support,
+    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, Image, ImageDecoder,
+    MenuCommandId, MenuSpec, Point, Rect, Screen, Support, SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ pub enum Service {
     OpenUrls,
     FileDialogs,
     SystemAppearance,
+    AppIcon,
 }
 
 impl Service {
@@ -26,6 +27,7 @@ impl Service {
             Self::OpenUrls => "URL handlers",
             Self::FileDialogs => "file dialogs",
             Self::SystemAppearance => "the system appearance",
+            Self::AppIcon => "the app icon",
         }
     }
 
@@ -37,6 +39,7 @@ impl Service {
             Self::OpenUrls => capabilities.open_urls,
             Self::FileDialogs => capabilities.native_dialogs,
             Self::SystemAppearance => capabilities.system_appearance,
+            Self::AppIcon => capabilities.app_icon,
         }
     }
 }
@@ -83,25 +86,10 @@ pub enum NotificationPermission {
     Denied,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SystemNotification {
-    pub identifier: String,
-    pub title: String,
-    pub body: String,
-}
-
-impl SystemNotification {
-    pub fn new(
-        identifier: impl Into<String>,
-        title: impl Into<String>,
-        body: impl Into<String>,
-    ) -> Self {
-        Self {
-            identifier: identifier.into(),
-            title: title.into(),
-            body: body.into(),
-        }
-    }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Attention {
+    Once,
+    UntilActive,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,7 +98,7 @@ pub enum NotificationDelivery {
     AwaitingPermission,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum DesktopEvent {
     Activated,
@@ -124,28 +112,58 @@ pub enum DesktopEvent {
     NotificationActivated {
         identifier: String,
         action: String,
+        reply: Option<String>,
     },
     NotificationPosted {
         identifier: String,
         result: Result<(), ServiceError>,
     },
     StatusMenu(MenuCommandId),
+    StatusClicked {
+        identifier: String,
+        frame: Rect,
+    },
+    DockMenu(MenuCommandId),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StatusItemSpec {
+    pub identifier: String,
     pub title: String,
     pub tooltip: Option<String>,
     pub menu: Option<MenuSpec>,
+    pub image: Option<Image>,
+    pub template: bool,
 }
 
 impl StatusItemSpec {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
+            identifier: String::new(),
             title: title.into(),
             tooltip: None,
             menu: None,
+            image: None,
+            template: false,
         }
+    }
+
+    #[must_use]
+    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
+        self.identifier = identifier.into();
+        self
+    }
+
+    #[must_use]
+    pub fn image(mut self, image: Image) -> Self {
+        self.image = Some(image);
+        self
+    }
+
+    #[must_use]
+    pub fn template_image(mut self, image: Image) -> Self {
+        self.template = true;
+        self.image(image)
     }
 
     #[must_use]
@@ -270,9 +288,51 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::SystemAppearance))
     }
 
-    fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
-        let _ = item;
+    fn image_decoder(&self) -> Option<ImageDecoder> {
+        None
+    }
+
+    fn set_status_items(&self, items: &[StatusItemSpec]) -> Result<(), ServiceError> {
+        let _ = items;
         Err(ServiceError::Unsupported(Service::StatusItem))
+    }
+
+    fn remove_notification(&self, identifier: &str) -> Result<(), ServiceError> {
+        let _ = identifier;
+        Err(ServiceError::Unsupported(Service::Notifications))
+    }
+
+    fn set_badge(&self, text: Option<&str>) -> Result<(), ServiceError> {
+        let _ = text;
+        Err(ServiceError::Unsupported(Service::AppIcon))
+    }
+
+    fn set_progress(&self, fraction: Option<f64>) -> Result<(), ServiceError> {
+        let _ = fraction;
+        Err(ServiceError::Unsupported(Service::AppIcon))
+    }
+
+    fn request_attention(&self, attention: Attention) -> Result<(), ServiceError> {
+        let _ = attention;
+        Err(ServiceError::Unsupported(Service::AppIcon))
+    }
+
+    fn set_dock_menu(&self, menu: Option<&MenuSpec>) -> Result<(), ServiceError> {
+        let _ = menu;
+        Err(ServiceError::Unsupported(Service::AppIcon))
+    }
+
+    fn set_dock_visible(&self, visible: bool) -> Result<(), ServiceError> {
+        let _ = visible;
+        Err(ServiceError::Unsupported(Service::AppIcon))
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        Vec::new()
+    }
+
+    fn pointer_position(&self) -> Option<Point> {
+        None
     }
 
     fn choose_files(&self, request: &FileDialogRequest) -> Result<Vec<PathBuf>, ServiceError> {
@@ -301,7 +361,7 @@ impl ServiceBackend for Headless {
 pub struct Services {
     backend: Rc<dyn ServiceBackend>,
     capabilities: BackendCapabilities,
-    status_item: Rc<RefCell<Option<StatusItemSpec>>>,
+    status_items: Rc<RefCell<Vec<StatusItemSpec>>>,
     waiting: Rc<RefCell<Vec<SystemNotification>>>,
     listeners: Rc<RefCell<Vec<WeakListener>>>,
     dialog_time: Rc<Cell<Duration>>,
@@ -326,7 +386,7 @@ impl Services {
         Self {
             capabilities: backend.capabilities(),
             backend,
-            status_item: Rc::default(),
+            status_items: Rc::default(),
             waiting: Rc::default(),
             listeners: Rc::default(),
             dialog_time: Rc::default(),
@@ -443,6 +503,10 @@ impl Services {
         self.check(Service::OpenUrls)?.url_handler(url)
     }
 
+    pub fn image_decoder(&self) -> Option<ImageDecoder> {
+        self.backend.image_decoder()
+    }
+
     pub fn open_url(&self, url: &str) -> Result<(), ServiceError> {
         self.check(Service::OpenUrls)?.open_url(url)
     }
@@ -460,14 +524,81 @@ impl Services {
     }
 
     pub fn set_status_item(&self, item: Option<StatusItemSpec>) -> Result<(), ServiceError> {
-        self.check(Service::StatusItem)?
-            .set_status_item(item.as_ref())?;
-        *self.status_item.borrow_mut() = item;
+        let mut items = self.status_items.borrow().clone();
+        match item {
+            None => items.clear(),
+            Some(item) => match items
+                .iter_mut()
+                .find(|shown| shown.identifier == item.identifier)
+            {
+                Some(shown) => *shown = item,
+                None => items.push(item),
+            },
+        }
+        self.show_status_items(items)
+    }
+
+    pub fn remove_status_item(&self, identifier: &str) -> Result<(), ServiceError> {
+        let mut items = self.status_items.borrow().clone();
+        items.retain(|item| item.identifier != identifier);
+        self.show_status_items(items)
+    }
+
+    fn show_status_items(&self, items: Vec<StatusItemSpec>) -> Result<(), ServiceError> {
+        self.check(Service::StatusItem)?.set_status_items(&items)?;
+        *self.status_items.borrow_mut() = items;
         Ok(())
     }
 
     pub fn status_item(&self) -> Option<StatusItemSpec> {
-        self.status_item.borrow().clone()
+        self.status_items.borrow().first().cloned()
+    }
+
+    pub fn status_items(&self) -> Vec<StatusItemSpec> {
+        self.status_items.borrow().clone()
+    }
+
+    pub fn remove_notification(&self, identifier: &str) -> Result<(), ServiceError> {
+        let backend = self.check(Service::Notifications)?;
+        self.waiting
+            .borrow_mut()
+            .retain(|waiting| waiting.identifier != identifier);
+        backend.remove_notification(identifier)
+    }
+
+    pub fn set_badge(&self, text: Option<&str>) -> Result<(), ServiceError> {
+        self.check(Service::AppIcon)?.set_badge(text)
+    }
+
+    pub fn set_progress(&self, fraction: Option<f64>) -> Result<(), ServiceError> {
+        let fraction = fraction.map(|value| {
+            if value.is_nan() {
+                0.0
+            } else {
+                value.clamp(0.0, 1.0)
+            }
+        });
+        self.check(Service::AppIcon)?.set_progress(fraction)
+    }
+
+    pub fn request_attention(&self, attention: Attention) -> Result<(), ServiceError> {
+        self.check(Service::AppIcon)?.request_attention(attention)
+    }
+
+    pub fn set_dock_menu(&self, menu: Option<&MenuSpec>) -> Result<(), ServiceError> {
+        self.check(Service::AppIcon)?.set_dock_menu(menu)
+    }
+
+    pub fn set_dock_visible(&self, visible: bool) -> Result<(), ServiceError> {
+        self.check(Service::AppIcon)?.set_dock_visible(visible)
+    }
+
+    pub fn screens(&self) -> Vec<Screen> {
+        self.backend.screens()
+    }
+
+    pub fn pointer_position(&self) -> Option<Point> {
+        self.backend.pointer_position()
     }
 
     pub fn choose_files(&self, request: &FileDialogRequest) -> Result<Vec<PathBuf>, ServiceError> {

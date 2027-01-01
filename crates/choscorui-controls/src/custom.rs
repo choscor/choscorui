@@ -278,6 +278,10 @@ pub trait CustomControl {
         true
     }
 
+    fn tab_stop(&self) -> bool {
+        true
+    }
+
     fn window_shortcuts(&self) -> &[Shortcut] {
         &[]
     }
@@ -383,6 +387,7 @@ impl ControlHost {
     ) -> Result<NodeId, TreeError> {
         let node = tree.attach(parent, Rect::default())?;
         tree.set_focusable(node, control.focusable())?;
+        tree.set_tab_stop(node, control.tab_stop())?;
         tree.invalidate(node, Dirty::LAYOUT)?;
         tree.invalidate(node, Dirty::SEMANTICS)?;
         self.controls.insert(node, control);
@@ -413,6 +418,7 @@ impl ControlHost {
         let enabled = !self.disabled.contains(&node);
         control.set_enabled(enabled);
         tree.set_focusable(node, enabled && control.focusable())?;
+        tree.set_tab_stop(node, control.tab_stop())?;
         self.controls.insert(node, control);
         self.unarranged.insert(node);
         Self::mark(tree, node);
@@ -684,7 +690,10 @@ impl ControlHost {
             .overlay_at(tree, point)
             .or_else(|| tree.hit_test(point));
         while let Some(node) = target
-            && self.controls.get(&node).is_some_and(|c| !c.hit(point))
+            && self
+                .controls
+                .get(&node)
+                .is_some_and(|c| !c.hit(tree.local_point(node, point)))
         {
             target = tree.parent(node);
         }
@@ -768,11 +777,12 @@ impl ControlHost {
         tree: &mut Tree,
         event: PointerEvent,
         details: PointerDetails,
-    ) {
+    ) -> bool {
         self.pointer = details;
         self.pointer_at = Some(event.position());
-        self.route_pointer(tree, event);
+        let used = self.route_pointer(tree, event);
         self.sync_modal(tree);
+        used
     }
 
     pub fn cancel_pointer(&mut self, tree: &mut Tree) {
@@ -793,7 +803,7 @@ impl ControlHost {
         self.deliver(tree, node, EventPhase::Target, &event);
     }
 
-    fn route_pointer(&mut self, tree: &mut Tree, event: PointerEvent) {
+    fn route_pointer(&mut self, tree: &mut Tree, event: PointerEvent) -> bool {
         let target = self.route(tree, event.position());
         if matches!(event, PointerEvent::Move { .. } | PointerEvent::Down { .. }) {
             self.update_hover(tree, target);
@@ -801,7 +811,7 @@ impl ControlHost {
         if let PointerEvent::Down { .. } = event {
             tree.set_input_modality(choscorui_core::InputModality::Pointer);
             if self.dismiss_overlays(tree, target).1 {
-                return;
+                return true;
             }
             if let Some(target) = target
                 && tree.contains(target)
@@ -812,7 +822,7 @@ impl ControlHost {
             }
         }
         let Some(target) = target.filter(|target| tree.contains(*target)) else {
-            return;
+            return false;
         };
         let overlay = self
             .controls
@@ -820,17 +830,26 @@ impl ControlHost {
             .and_then(|control| control.overlay())
             .is_some_and(|rect| rect.contains(event.position()));
         if overlay || tree.pointer_capture() == Some(target) {
-            self.deliver(
+            let reply = self.deliver(
                 tree,
                 target,
                 EventPhase::Target,
-                &ControlEvent::Pointer(event),
+                &ControlEvent::Pointer(if overlay {
+                    event
+                } else {
+                    event.at(tree.local_point(target, event.position()))
+                }),
             );
-            return;
+            return reply == EventReply::Stop;
         }
+        let mut used = false;
         tree.dispatch_pointer_to(target, event, |tree, node, phase, event| {
-            self.deliver(tree, node, phase, &ControlEvent::Pointer(event))
+            let event = event.at(tree.local_point(node, event.position()));
+            let reply = self.deliver(tree, node, phase, &ControlEvent::Pointer(event));
+            used |= reply == EventReply::Stop;
+            reply
         });
+        used
     }
 
     pub fn dispatch_gesture(&mut self, tree: &mut Tree, event: GestureEvent) -> bool {
@@ -958,7 +977,9 @@ impl ControlHost {
         if self.disabled.contains(&focus) {
             return None;
         }
-        self.controls.get(&focus)?.text_input()
+        let mut info = self.controls.get(&focus)?.text_input()?;
+        info.caret = tree.window_transform(focus).apply_rect(info.caret);
+        Some(info)
     }
 
     pub fn captures_keys(&self, tree: &Tree) -> bool {
@@ -1164,7 +1185,9 @@ impl ControlHost {
 
     fn hover_pointer(&self, tree: &Tree, node: NodeId) -> Option<Point> {
         let hovered = self.hovered.first() == Some(&node) || tree.pointer_capture() == Some(node);
-        self.pointer_at.filter(|_| hovered)
+        self.pointer_at
+            .filter(|_| hovered)
+            .map(|point| tree.local_point(node, point))
     }
 
     pub fn cursor(&self) -> Cursor {

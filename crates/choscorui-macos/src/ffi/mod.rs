@@ -26,6 +26,7 @@ pub(crate) mod sdk;
 pub(crate) mod text;
 mod thread;
 pub(crate) mod user_notifications;
+pub(crate) mod window;
 
 pub(crate) use class::Obj;
 pub(crate) use retained::Pool;

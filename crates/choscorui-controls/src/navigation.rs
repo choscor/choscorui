@@ -310,7 +310,11 @@ impl ScrollArea {
                 delta,
                 unit,
             } if Self::contains_node(tree, owner, tree.pointer_capture())
-                || Self::contains_node(tree, owner, tree.hit_test(position)) =>
+                || Self::contains_node(
+                    tree,
+                    owner,
+                    tree.hit_test(tree.window_transform(owner).apply(position)),
+                ) =>
             {
                 self.viewport.scroll_by(tree, delta, unit)?;
             }

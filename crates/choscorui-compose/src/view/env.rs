@@ -3,9 +3,9 @@ use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
 use choscorui_core::{
-    AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight, LayoutDirection,
-    Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers, ShadowScale, Space,
-    SystemAppearance, TextPreset, Tracking,
+    Animation, AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight,
+    LayoutDirection, Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers,
+    ShadowScale, Space, SystemAppearance, TextPreset, Tracking,
 };
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -145,6 +145,7 @@ pub struct TextEnv {
     pub weight: Option<Live<FontWeight>>,
     pub tracking: Option<Live<Tracking>>,
     pub foreground: Option<Live<Fill>>,
+    pub selectable: bool,
 }
 
 #[derive(Clone)]
@@ -156,6 +157,7 @@ pub struct Env {
     pub(crate) button_variant: Option<Live<ButtonVariant>>,
     pub(crate) control_size: Option<Live<ControlSize>>,
     pub(crate) text: TextEnv,
+    pub(crate) animation: Option<Animation>,
     services: Services,
     storage: Option<Storage>,
     announcer: Announcer,
@@ -176,6 +178,7 @@ impl Default for Env {
             button_variant: None,
             control_size: None,
             text: TextEnv::default(),
+            animation: None,
             services: Services::none(),
             storage: None,
             announcer: Announcer::default(),

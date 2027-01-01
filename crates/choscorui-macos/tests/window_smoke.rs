@@ -15,6 +15,9 @@ use std::{cell::Cell, rc::Rc};
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/native.rs"]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "window_smoke/window_control.rs"]
+mod window_control;
 
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/scroll.rs"]
@@ -540,6 +543,7 @@ fn main() {
     check_drop_target(&mut window);
     check_geometry_and_context_menu(&mut window);
     check_desktop_integration(&app);
+    window_control::check(&app);
     send_native_window_close();
     assert!(!window.is_visible());
     assert!(window.take_events().contains(&WindowEvent::Closing));
@@ -741,6 +745,21 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         window.simulate_external_drag(Phase::Enter, &board, at, DragOperations::ALL),
         DragOperation::None
     );
+    board.write_text("dropped").unwrap();
+    window.set_drop_regions(vec![Rect::new(at, Size::new(20.0, 20.0))]);
+    let inside = Point::new(at.x + 5.0, at.y + 5.0);
+    for (point, operation) in [
+        (inside, DragOperation::Copy),
+        (Point::new(5.0, 5.0), DragOperation::None),
+    ] {
+        assert_eq!(
+            window.simulate_external_drag(Phase::Enter, &board, point, DragOperations::ALL),
+            operation
+        );
+    }
+    let region = Rect::new(at, Size::new(20.0, 10.0));
+    let preview = window.capture_region(region).unwrap();
+    assert_eq!(preview.width(), 2 * preview.height());
     window.accept_drops(&[], DragOperations::NONE).unwrap();
     assert!(matches!(
         window.begin_drag(&[], DragOperations::ALL, at, None),
@@ -844,6 +863,7 @@ fn check_accessibility_collections_and_announcements(
 
 #[cfg(target_os = "macos")]
 fn check_desktop_integration(app: &Application) {
+    use choscorui_core::SystemNotification;
     use choscorui_macos::{
         AppEvent, ContextMenu, DesktopError, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
         NotificationPermission, StatusItem, has_bundle_identifier, notification_permission,
@@ -896,7 +916,7 @@ fn check_desktop_integration(app: &Application) {
 
     if !has_bundle_identifier() {
         assert_eq!(
-            post_notification("build", "Done", "Build finished"),
+            post_notification(&SystemNotification::new("build", "Done", "Build finished")),
             Err(DesktopError::RequiresAppBundle)
         );
         assert_eq!(
