@@ -1,14 +1,16 @@
 #![cfg(windows)]
 
 use choscorui_core::{
-    Awake, DesktopEvent, FileDialogKind, FileDialogRequest, ServiceBackend, ServiceError,
-    WindowOptions,
+    Attention, Awake, Color, DesktopEvent, DisplayList, FileDialogKind, FileDialogRequest,
+    NotificationAction, NotificationPermission, Point, PrintJob, Rect, ServiceBackend,
+    ServiceError, Size, SystemNotification, WindowOptions,
 };
 use choscorui_windows::services::{NativeServices, ServiceOptions, capabilities};
 use choscorui_windows::{Application, Window};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const SCHEME: &str = "x-choscorui-test";
@@ -53,12 +55,11 @@ fn enabled() -> bool {
     std::env::var("CHOSCORUI_RUN_WINDOWS_SMOKE").is_ok_and(|value| value == "1")
 }
 
-fn services(application: &Application) -> NativeServices {
+fn services(application: &Rc<Application>) -> NativeServices {
     NativeServices::new(ServiceOptions {
         app_id: "com.choscor.services-smoke".into(),
+        application: Rc::clone(application),
         capabilities: capabilities(choscorui_windows::capabilities()),
-        clipboard: application.clipboard(),
-        screens: Box::new(application.screen_source()),
         alerts: Box::new(|_| Ok(0)),
     })
 }
@@ -89,7 +90,7 @@ fn a_file_dialog_returns_the_chosen_path_or_nothing() {
     if !enabled() {
         return;
     }
-    let application = Application::new().unwrap();
+    let application = Rc::new(Application::new().unwrap());
     let _window = open_window(&application);
     let services = services(&application);
     let folder = folder("dialogs");
@@ -141,7 +142,7 @@ fn a_file_in_the_trash_leaves_its_folder() {
     if !enabled() {
         return;
     }
-    let application = Application::new().unwrap();
+    let application = Rc::new(Application::new().unwrap());
     let services = services(&application);
     let folder = folder("trash");
     let file = folder.join("bỏ.txt");
@@ -157,7 +158,7 @@ fn the_app_claims_the_links_of_its_own_scheme() {
     if !enabled() {
         return;
     }
-    let application = Application::new().unwrap();
+    let application = Rc::new(Application::new().unwrap());
     let services = services(&application);
     let link = format!("{SCHEME}:open");
     assert_eq!(services.claims_links(SCHEME), Ok(false));
@@ -195,7 +196,7 @@ fn power_requests_and_activation_reach_the_system_and_the_app() {
     if !enabled() {
         return;
     }
-    let application = Application::new().unwrap();
+    let application = Rc::new(Application::new().unwrap());
     let services = services(&application);
     let power = services.power().unwrap();
     assert!(
@@ -220,4 +221,144 @@ fn power_requests_and_activation_reach_the_system_and_the_app() {
         ]
     );
     assert!(services.take_events().is_empty());
+}
+
+#[test]
+fn a_wrong_word_is_marked_and_gets_its_correction() {
+    if !enabled() {
+        return;
+    }
+    let application = Rc::new(Application::new().unwrap());
+    let services = services(&application);
+    let text = "Good é 👩 wrnog words";
+    let wrong = services.misspelled(text).unwrap();
+    let words: Vec<&str> = wrong.into_iter().map(|range| &text[range]).collect();
+    assert_eq!(words, ["wrnog"]);
+    let suggestions = services.spelling_suggestions("wrnog").unwrap();
+    assert!(
+        suggestions.iter().any(|word| word == "wrong"),
+        "{suggestions:?}"
+    );
+}
+
+#[test]
+fn the_taskbar_button_shows_a_badge_and_the_progress() {
+    if !enabled() {
+        return;
+    }
+    let application = Rc::new(Application::new().unwrap());
+    let services = services(&application);
+    services.set_badge(Some("12")).unwrap();
+    let _window = open_window(&application);
+    for fraction in [Some(0.5), None] {
+        services.set_progress(fraction).unwrap();
+    }
+    for badge in [Some("1234"), None] {
+        services.set_badge(badge).unwrap();
+    }
+    services.request_attention(Attention::Once).unwrap();
+}
+
+#[test]
+fn a_notification_shows_waits_and_leaves() {
+    if !enabled() {
+        return;
+    }
+    let application = Rc::new(Application::new().unwrap());
+    let services = services(&application);
+    assert_eq!(
+        services.notification_permission(),
+        Ok(NotificationPermission::Granted)
+    );
+    let mut notification = SystemNotification::new("mail", "Thư mới", "<Xin chào> & hẹn gặp");
+    notification.actions = vec![
+        NotificationAction::new("reply", "Trả lời").reply("Viết…"),
+        NotificationAction::new("delete", "Xóa").destructive(),
+    ];
+    services.post_notification(&notification).unwrap();
+    services.remove_notification("mail").unwrap();
+    notification.after = Some(Duration::from_millis(50));
+    services.post_notification(&notification).unwrap();
+    for _ in 0..40 {
+        application
+            .dispatch_next_event(Duration::from_millis(10))
+            .unwrap();
+    }
+    assert!(services.take_events().is_empty());
+    services.remove_notification("mail").unwrap();
+}
+
+fn letter(title: &str) -> PrintJob {
+    let size = Size::new(300.0, 200.0);
+    let pages = ["First Ag", "Tiếng Việt"].map(|text| {
+        let mut page = DisplayList::new();
+        page.fill_rect(
+            Rect::from_xywh(0.0, 0.0, 60.0, 40.0),
+            Color::rgb8(200, 0, 0),
+        );
+        page.push_opacity(0.5).unwrap();
+        page.fill_rect(
+            Rect::from_xywh(240.0, 160.0, 60.0, 40.0),
+            Color::rgb8(0, 0, 200),
+        );
+        page.pop_opacity().unwrap();
+        page.draw_text(
+            Point::new(20.0, 100.0),
+            text,
+            "sans-serif",
+            24.0,
+            Color::BLACK,
+        )
+        .unwrap();
+        page
+    });
+    PrintJob {
+        title: title.into(),
+        size,
+        pages: pages.into(),
+    }
+}
+
+#[test]
+fn each_page_of_a_job_keeps_its_size_and_its_text_in_the_pdf() {
+    if !enabled() {
+        return;
+    }
+    let application = Rc::new(Application::new().unwrap());
+    let _window = open_window(&application);
+    let services = services(&application);
+    assert_eq!(
+        services.pdf(&letter("a\0b")),
+        Err(ServiceError::InvalidText)
+    );
+    let pdf = services.pdf(&letter("Thư")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let text = String::from_utf8_lossy(&pdf);
+    let sizes: Vec<[f64; 4]> = text
+        .split("/MediaBox [")
+        .skip(1)
+        .map(|rest| {
+            let sides = rest.split(']').next().unwrap();
+            let sides: Vec<f64> = sides
+                .split_whitespace()
+                .map(|side| side.parse::<f64>().unwrap().round())
+                .collect();
+            sides.try_into().unwrap()
+        })
+        .collect();
+    assert_eq!(sizes, [[0.0, 0.0, 300.0, 200.0]; 2]);
+    assert!(text.contains("/FontFile2"), "the PDF has no embedded font");
+}
+
+#[test]
+fn a_cancelled_print_dialog_prints_nothing() {
+    if !enabled() {
+        return;
+    }
+    let application = Rc::new(Application::new().unwrap());
+    let _window = open_window(&application);
+    let services = services(&application);
+    let helper = answer_dialog("Print", Answer::Cancel);
+    assert_eq!(services.print(&letter("Report")), Ok(false));
+    helper.join().unwrap();
 }

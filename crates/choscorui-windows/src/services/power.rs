@@ -1,10 +1,11 @@
+use super::notifications::{Events, push};
 use crate::ffi::power::{
     PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, SYSTEM_POWER_STATUS, SleepNotices, WM_POWERBROADCAST,
 };
 use crate::ffi::window::{Handler, Hwnd, Message, create_message_window};
 use choscorui_core::{DesktopEvent, PowerState};
-use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 const ON_BATTERY: u8 = 0;
 const CHARGING: u8 = 8;
@@ -23,8 +24,6 @@ pub(super) fn state(status: &SYSTEM_POWER_STATUS) -> PowerState {
     }
 }
 
-type Events = Rc<RefCell<Vec<DesktopEvent>>>;
-
 struct Receiver(Events);
 
 impl Handler for Receiver {
@@ -33,8 +32,8 @@ impl Handler for Receiver {
             return None;
         }
         match message.wparam {
-            PBT_APMSUSPEND => self.0.borrow_mut().push(DesktopEvent::Sleeping),
-            PBT_APMRESUMEAUTOMATIC => self.0.borrow_mut().push(DesktopEvent::Woke),
+            PBT_APMSUSPEND => push(&self.0, DesktopEvent::Sleeping),
+            PBT_APMRESUMEAUTOMATIC => push(&self.0, DesktopEvent::Woke),
             _ => {}
         }
         Some(1)
@@ -48,7 +47,7 @@ pub(super) struct SleepWatch {
 
 impl SleepWatch {
     pub(super) fn new(events: &Events) -> Option<Self> {
-        let window = create_message_window(Rc::new(Receiver(Rc::clone(events))))?;
+        let window = create_message_window(Rc::new(Receiver(Arc::clone(events))))?;
         Some(Self {
             window,
             notices: SleepNotices::new(window),
@@ -105,7 +104,7 @@ mod tests {
         }
         while dispatch_waiting_message() {}
         assert_eq!(
-            *events.borrow(),
+            *events.lock().unwrap(),
             [DesktopEvent::Sleeping, DesktopEvent::Woke]
         );
     }

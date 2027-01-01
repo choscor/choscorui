@@ -13,10 +13,15 @@ pub(crate) mod graphics;
 pub(crate) mod imaging;
 pub(crate) mod ime;
 pub(crate) mod input;
+mod object;
 pub(crate) mod power;
+pub(crate) mod printing;
 pub(crate) mod shell;
+pub(crate) mod spelling;
 pub(crate) mod system;
+pub(crate) mod taskbar;
 mod text_source;
+pub(crate) mod toast;
 pub(crate) mod window;
 
 pub(crate) fn report_callback_panic(boundary: &str) {
@@ -45,10 +50,17 @@ fn declarations() -> checks::Declarations {
             "wincodec.h",
             "shlobj.h",
             "shlwapi.h",
+            "spellcheck.h",
+            "roapi.h",
+            "winstring.h",
+            "commdlg.h",
+            "documenttarget.h",
+            "ocidl.h",
+            "prntvpt.h",
         ],
-        functions: gather!(functions from com, clipboard, drag, power, shell, imaging, fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
-        structs: gather!(structs from drag, power, shell, display, ime, input, system, window, graphics, direct2d, direct_write),
-        constants: gather!(constants from clipboard, drag, power, shell, imaging, display, ime, input, system, window, graphics, direct2d, direct_write),
-        interfaces: gather!(interfaces from drag, shell, imaging, graphics, direct2d, direct_write),
+        functions: gather!(functions from printing, com, clipboard, drag, power, shell, spelling, taskbar, toast, imaging, fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
+        structs: gather!(structs from printing, imaging, drag, power, shell, taskbar, display, ime, input, system, window, graphics, direct2d, direct_write),
+        constants: gather!(constants from printing, clipboard, drag, power, shell, spelling, taskbar, imaging, display, ime, input, system, window, graphics, direct2d, direct_write),
+        interfaces: gather!(interfaces from printing, drag, shell, spelling, taskbar, imaging, graphics, direct2d, direct_write),
     }
 }

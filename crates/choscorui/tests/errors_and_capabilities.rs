@@ -128,10 +128,14 @@ fn windows_session(capabilities: &choscorui::BackendCapabilities) {
         ("open_urls", capabilities.open_urls),
         ("image_codecs", capabilities.image_codecs),
         ("trash", capabilities.trash),
+        ("spelling", capabilities.spelling),
+        ("app_icon", capabilities.app_icon),
+        ("status_items", capabilities.status_items),
+        ("notifications", capabilities.notifications),
+        ("printing", capabilities.printing),
     ] {
         assert_eq!(support, Support::Supported, "{name}");
     }
-    assert_eq!(capabilities.printing, Support::Unsupported);
 }
 
 fn linux_session(capabilities: &choscorui::BackendCapabilities) {

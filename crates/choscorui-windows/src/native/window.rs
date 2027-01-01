@@ -159,6 +159,10 @@ impl Handler for WindowShared {
             self.pump.breathe();
             return Some(0);
         }
+        if self.pump.taskbar.is_created(message.id) {
+            self.pump.taskbar.apply(window);
+            return None;
+        }
         match message.id {
             WM_SIZE => {
                 self.resized(window, message.wparam as u32 == SIZE_MINIMIZED);

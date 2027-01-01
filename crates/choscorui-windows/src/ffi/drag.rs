@@ -1,13 +1,11 @@
 use super::clipboard::{Global, global_bytes};
-use super::com::{
-    E_FAIL, E_NOINTERFACE, Guid, HResult, Interface, S_OK, Unknown, borrowed, created, enter,
-};
+use super::com::{E_FAIL, Guid, HResult, Interface, S_OK, Unknown, borrowed, created, enter};
 use super::imaging::create_instance;
 use super::input::drag_bitmap;
 use super::macros::{constants, functions, interfaces, structs};
+use super::object::{Base, Object, object};
 use super::report_callback_panic;
 use super::window::{Hwnd, POINT};
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -241,29 +239,34 @@ pub(crate) trait DropHandler {
 
 #[repr(C)]
 struct TargetTable {
-    query: unsafe extern "system" fn(*mut Target, *const Guid, *mut *mut c_void) -> HResult,
-    add: unsafe extern "system" fn(*mut Target) -> u32,
-    release: unsafe extern "system" fn(*mut Target) -> u32,
-    enter: unsafe extern "system" fn(*mut Target, *mut c_void, u32, POINT, *mut u32) -> HResult,
-    over: unsafe extern "system" fn(*mut Target, u32, POINT, *mut u32) -> HResult,
-    leave: unsafe extern "system" fn(*mut Target) -> HResult,
-    dropped: unsafe extern "system" fn(*mut Target, *mut c_void, u32, POINT, *mut u32) -> HResult,
+    base: Base<Target>,
+    enter: unsafe extern "system" fn(
+        *mut Object<Target>,
+        *mut c_void,
+        u32,
+        POINT,
+        *mut u32,
+    ) -> HResult,
+    over: unsafe extern "system" fn(*mut Object<Target>, u32, POINT, *mut u32) -> HResult,
+    leave: unsafe extern "system" fn(*mut Object<Target>) -> HResult,
+    dropped: unsafe extern "system" fn(
+        *mut Object<Target>,
+        *mut c_void,
+        u32,
+        POINT,
+        *mut u32,
+    ) -> HResult,
 }
 
 static TARGET_TABLE: TargetTable = TargetTable {
-    query,
-    add,
-    release,
+    base: Base::new(),
     enter: entered,
     over,
     leave,
     dropped,
 };
 
-#[repr(C)]
 struct Target {
-    table: *const TargetTable,
-    count: Cell<u32>,
     window: Hwnd,
     helper: Option<IDropTargetHelper>,
     handler: Rc<dyn DropHandler>,
@@ -273,18 +276,16 @@ pub(crate) fn accept_drops(window: Hwnd, handler: Rc<dyn DropHandler>) -> Result
     enter();
     // SAFETY: the helper of the shell runs in this process.
     let helper = unsafe { create_instance(&HELPER) }.ok();
-    let target = Box::into_raw(Box::new(Target {
-        table: &raw const TARGET_TABLE,
-        count: Cell::new(1),
+    let target = Target {
         window,
         helper,
         handler,
-    }));
-    // SAFETY: the window and the target are live.
-    let registered = unsafe { RegisterDragDrop(window.raw(), target.cast()) };
-    // SAFETY: this releases the first reference. The registration has its own.
-    unsafe { release(target) };
-    registered.ok()
+    };
+    // SAFETY: a drop target has four methods after the base.
+    let target = unsafe { object(&TARGET_TABLE, &[TARGET], target) }.ok_or(E_FAIL)?;
+    // SAFETY: the window and the target are live, and the registration keeps
+    // its own reference.
+    unsafe { RegisterDragDrop(window.raw(), target.as_raw()) }.ok()
 }
 
 pub(crate) fn refuse_drops(window: Hwnd) {
@@ -292,59 +293,17 @@ pub(crate) fn refuse_drops(window: Hwnd) {
     unsafe { RevokeDragDrop(window.raw()) };
 }
 
-unsafe extern "system" fn query(
-    this: *mut Target,
-    iid: *const Guid,
-    result: *mut *mut c_void,
-) -> HResult {
-    // SAFETY: the caller passes a valid identifier.
-    let iid = unsafe { *iid };
-    let known = iid == TARGET || iid == Unknown::IID;
-    let value = if known {
-        this.cast()
-    } else {
-        std::ptr::null_mut()
-    };
-    // SAFETY: the caller passes valid storage.
-    unsafe { result.write(value) };
-    if !known {
-        return E_NOINTERFACE;
-    }
-    // SAFETY: the target is live.
-    unsafe { add(this) };
-    S_OK
-}
-
-unsafe extern "system" fn add(this: *mut Target) -> u32 {
-    // SAFETY: the caller has a reference, so the target is live.
-    let target = unsafe { &*this };
-    target.count.set(target.count.get() + 1);
-    target.count.get()
-}
-
-unsafe extern "system" fn release(this: *mut Target) -> u32 {
-    // SAFETY: the caller has a reference, so the target is live.
-    let target = unsafe { &*this };
-    let left = target.count.get() - 1;
-    target.count.set(left);
-    if left == 0 {
-        // SAFETY: this was the last reference to the box.
-        drop(unsafe { Box::from_raw(this) });
-    }
-    left
-}
-
 /// # Safety
 ///
 /// `this` must be a live target, and `effect` must be valid storage.
 unsafe fn answer(
-    this: *mut Target,
+    this: *mut Object<Target>,
     effect: *mut u32,
     (keys, at): (u32, POINT),
     act: impl FnOnce(&Target, &Hover) -> u32,
 ) -> HResult {
     // SAFETY: the caller promises a live target.
-    let target = unsafe { &*this };
+    let target = &unsafe { &*this }.value;
     // SAFETY: the caller promises valid storage.
     let allowed = unsafe { *effect };
     let hover = Hover { at, keys, allowed };
@@ -358,7 +317,7 @@ unsafe fn answer(
 }
 
 unsafe extern "system" fn entered(
-    this: *mut Target,
+    this: *mut Object<Target>,
     data: *mut c_void,
     keys: u32,
     at: POINT,
@@ -383,7 +342,7 @@ unsafe extern "system" fn entered(
 }
 
 unsafe extern "system" fn over(
-    this: *mut Target,
+    this: *mut Object<Target>,
     keys: u32,
     at: POINT,
     effect: *mut u32,
@@ -401,7 +360,7 @@ unsafe extern "system" fn over(
     unsafe { answer(this, effect, (keys, at), act) }
 }
 
-unsafe extern "system" fn leave(this: *mut Target) -> HResult {
+unsafe extern "system" fn leave(this: *mut Object<Target>) -> HResult {
     let act = |target: &Target, _: &Hover| {
         target.handler.leave();
         if let Some(helper) = &target.helper {
@@ -416,7 +375,7 @@ unsafe extern "system" fn leave(this: *mut Target) -> HResult {
 }
 
 unsafe extern "system" fn dropped(
-    this: *mut Target,
+    this: *mut Object<Target>,
     data: *mut c_void,
     keys: u32,
     at: POINT,

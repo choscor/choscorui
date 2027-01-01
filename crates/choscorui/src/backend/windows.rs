@@ -73,9 +73,8 @@ impl Platform {
         let modal = Rc::new(Modal::new(application.clone(), None, Self::text_measure()));
         let services = NativeServices::new(ServiceOptions {
             app_id: id.unwrap_or_default().to_owned(),
+            application: application.clone(),
             capabilities: capabilities(),
-            clipboard: application.clipboard(),
-            screens: Box::new(application.screen_source()),
             alerts: Box::new(modal::alerts(&modal)),
         });
         services.open_launch_arguments(std::env::args_os().skip(1));
