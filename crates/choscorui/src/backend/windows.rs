@@ -6,11 +6,11 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, Env, Live};
 use choscorui_controls::{EstimatedText, ShapedText, TextMeasure};
 use choscorui_core::{
-    BackendCapabilities, DesignTokens, Feedback, MenuBarModel, MenuError, MenuRole, Services,
-    Support, WindowOptions,
+    BackendCapabilities, ColorScheme, DesignTokens, Feedback, MenuBarModel, MenuError, MenuRole,
+    Services, Support, WindowOptions,
 };
 use choscorui_windows::services::{self, NativeServices};
-use choscorui_windows::{Application, Error, WindowsTextShaper};
+use choscorui_windows::{Application, Error, Window, WindowsTextShaper};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -51,6 +51,10 @@ impl Feedback for Bell {
             application.beep();
         }
     }
+}
+
+pub(super) fn set_title_bar_scheme(window: &Window, scheme: ColorScheme) {
+    window.set_color_scheme(scheme);
 }
 
 pub(crate) struct Platform {

@@ -307,7 +307,9 @@ impl NativeWindow {
         let _ = self.window.set_title(title);
     }
 
-    pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
+    pub(crate) fn set_color_scheme(&self, scheme: ColorScheme) {
+        super::set_title_bar_scheme(&self.window, scheme);
+    }
 
     pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         let mut list = DisplayList::new();

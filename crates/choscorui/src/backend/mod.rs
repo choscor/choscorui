@@ -17,12 +17,16 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::platform;
 #[cfg(target_os = "linux")]
+use linux::set_title_bar_scheme;
+#[cfg(target_os = "linux")]
 pub(crate) use linux::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::platform;
+#[cfg(windows)]
+use windows::set_title_bar_scheme;
 #[cfg(windows)]
 pub(crate) use windows::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 

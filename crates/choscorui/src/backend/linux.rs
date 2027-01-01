@@ -9,14 +9,14 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, TextMeasure};
 use choscorui_core::{
-    AlertResponse, AlertSpec, AnnouncementPriority, BackendCapabilities, DesignTokens, DragFormat,
-    DragItem, Feedback, MenuBarModel, MenuError, MenuRole, SemanticEntry, Service, ServiceError,
-    Services, Support, WindowOptions,
+    AlertResponse, AlertSpec, AnnouncementPriority, BackendCapabilities, ColorScheme, DesignTokens,
+    DragFormat, DragItem, Feedback, MenuBarModel, MenuError, MenuRole, SemanticEntry, Service,
+    ServiceError, Services, Support, WindowOptions,
 };
 use choscorui_linux::atspi::{AccessibleWindow, Bridge};
 use choscorui_linux::dbus::Connection;
 use choscorui_linux::services::{DesktopClipboard, NativeServices, ServiceOptions};
-use choscorui_linux::{Application, Error, LinuxTextShaper, SystemClipboard};
+use choscorui_linux::{Application, Error, LinuxTextShaper, SystemClipboard, Window};
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
@@ -73,6 +73,8 @@ fn app_error(error: Error) -> AppError {
         _ => AppError::Unavailable,
     }
 }
+
+pub(super) fn set_title_bar_scheme(_window: &Window, _scheme: ColorScheme) {}
 
 pub(crate) struct Platform {
     pub(super) application: Rc<Application>,
