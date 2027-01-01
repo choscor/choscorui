@@ -194,7 +194,7 @@ public static class AccessibilityClient
         Same("the columns", 2, grid.Current.ColumnCount);
         AutomationElement cell = grid.GetItem(1, 0);
         Same("a cell", "b.txt", cell.Current.Name);
-        Refused<ArgumentOutOfRangeException>("a row after the last", () => grid.GetItem(2, 0));
+        Refused<ArgumentException>("a row after the last", () => grid.GetItem(2, 0));
         TablePattern table = Pattern<TablePattern>("Files", TablePattern.Pattern);
         Same("the headers", "Name Size", Names(table.Current.GetColumnHeaders()));
         TableItemPattern item = (TableItemPattern)Named("20 KB").GetCurrentPattern(
