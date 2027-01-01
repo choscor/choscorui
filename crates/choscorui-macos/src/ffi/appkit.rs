@@ -45,6 +45,7 @@ objc_protocol!(NSWindowDelegate);
 objc_protocol!(NSTextInputClient);
 objc_protocol!(NSAccessibility);
 objc_class!(NSAccessibilityElement: NSObject);
+objc_class!(NSAccessibilityCustomAction: NSObject);
 objc_class!(
     ChoscoruiV2AccessibilityElement: NSAccessibilityElement: NSObject
 );
@@ -337,6 +338,15 @@ messages! {
         c"setAccessibilityTitleUIElement:", (Option<&Obj<NSObject>>) -> ();
     pub(crate) SET_ACCESSIBILITY_LINKED_UI_ELEMENTS: instance NSAccessibility,
         c"setAccessibilityLinkedUIElements:", (Option<&Obj<NSArray>>) -> ();
+    pub(crate) SET_ACCESSIBILITY_CUSTOM_ACTIONS: instance NSAccessibility,
+        c"setAccessibilityCustomActions:", (Option<&Obj<NSArray>>) -> ();
+    pub(crate) INIT_CUSTOM_ACTION: instance NSAccessibilityCustomAction,
+        c"initWithName:target:selector:",
+        (&Obj<NSString>, &Obj<NSObject>, Sel) -> Init<NSAccessibilityCustomAction>;
+    pub(crate) CUSTOM_ACTION_NAME: instance NSAccessibilityCustomAction, c"name",
+        () -> Autoreleased<NSString>;
+    pub(crate) PERFORM_CUSTOM_ACTION: instance ChoscoruiV2AccessibilityElement,
+        c"choscoruiPerformAction:", (Option<&Obj<NSAccessibilityCustomAction>>) -> bool;
     pub(crate) SET_ACCESSIBILITY_CHILDREN: instance NSAccessibility,
         c"setAccessibilityChildren:", (Option<&Obj<NSArray>>) -> ();
     pub(crate) ATTRIBUTED_STRING_STRING: instance NSAttributedString, c"string",

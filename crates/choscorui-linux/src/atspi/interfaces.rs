@@ -91,12 +91,19 @@ pub fn answer(
     }
 }
 
-fn actions(node: &Node) -> Vec<(SemanticAction, &'static str)> {
+fn actions(node: &Node) -> Vec<(SemanticAction, &str)> {
+    let custom = &node.entry.custom_actions;
     node.entry
         .node
         .actions
         .iter()
-        .filter_map(|&action| roles::action_name(action).map(|name| (action, name)))
+        .filter_map(|&action| {
+            let name = match action {
+                SemanticAction::Custom(index) => custom.get(index).map(String::as_str),
+                _ => roles::action_name(action),
+            };
+            name.map(|name| (action, name))
+        })
         .collect()
 }
 
@@ -109,6 +116,7 @@ fn action(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &str)
         .ok()
         .and_then(|index| list.get(index).copied());
     let name = chosen.map_or("", |(_, name)| name);
+    let chosen = chosen.map(|(action, _)| action);
     let values = match member {
         "GetName" | "GetLocalizedName" => vec![Value::from(name)],
         "GetDescription" => vec![Value::from(roles::action_description(name))],
@@ -126,9 +134,9 @@ fn action(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &str)
                 .collect(),
         )],
         "DoAction" => {
-            vec![Value::from(chosen.is_some_and(|(action, _)| {
-                window.request(node_id, action, None)
-            }))]
+            vec![Value::from(
+                chosen.is_some_and(|action| window.request(node_id, action, None)),
+            )]
         }
         _ => return Reply::unknown_method(call.message),
     };

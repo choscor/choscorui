@@ -150,6 +150,12 @@ impl Access {
     }
 }
 
+impl NodeData {
+    fn is_described(&self) -> bool {
+        self.access.is_set() || self.show_menu.is_some() || !self.actions.is_empty()
+    }
+}
+
 const MESSAGE_ROUNDS: usize = 4;
 
 pub(crate) type Handler = Rc<dyn Fn(&ControlMessage)>;
@@ -179,6 +185,7 @@ pub(crate) struct NodeData {
     pub bubble: Option<NodeId>,
     pub describes: Option<(NodeId, NodeId)>,
     pub show_menu: Option<MenuOpener>,
+    pub actions: Vec<(String, Rc<dyn Fn()>)>,
     pub card: Option<Rc<super::hover_card::Card>>,
     pub motion: Option<Rc<super::motion::Motion>>,
     pub effects: Vec<Rc<Cell<Effect>>>,
@@ -1597,6 +1604,8 @@ impl ViewHost {
         {
             open(&self.inner);
             true
+        } else if let SemanticAction::Custom(index) = action {
+            self.perform_custom(node, index)
         } else {
             self.inner
                 .controls
@@ -1605,6 +1614,31 @@ impl ViewHost {
         self.inner.needs_paint = true;
         self.after_input();
         handled
+    }
+
+    fn perform_custom(&self, node: NodeId, index: usize) -> bool {
+        let data = self.inner.nodes.get(&node);
+        let action = data
+            .filter(|_| self.acts(node))
+            .and_then(|data| data.actions.get(index))
+            .map(|(_, action)| action.clone());
+        if let Some(action) = &action {
+            action();
+        }
+        action.is_some()
+    }
+
+    fn acts(&self, node: NodeId) -> bool {
+        !self.inner.controls.contains(node) || self.inner.controls.is_enabled(node)
+    }
+
+    fn custom_actions(&self, node: NodeId) -> Vec<String> {
+        match self.inner.nodes.get(&node) {
+            Some(data) if self.acts(node) => {
+                data.actions.iter().map(|(name, _)| name.clone()).collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub fn perform_part(&mut self, node: NodeId, part: u64, action: SemanticAction) -> bool {
@@ -1665,6 +1699,12 @@ impl ViewHost {
             match self.semantic_node(node) {
                 Some(semantic) => {
                     match self.inner.semantics.set(node, semantic, &self.inner.tree) {
+                        Ok(SemanticChange::None) => {}
+                        Ok(change) => changes.push(change),
+                        Err(error) => self.inner.report(ViewError::Semantics(error)),
+                    }
+                    let actions = self.custom_actions(node);
+                    match self.inner.semantics.set_custom_actions(node, actions) {
                         Ok(SemanticChange::None) => {}
                         Ok(change) => changes.push(change),
                         Err(error) => self.inner.report(ViewError::Semantics(error)),
@@ -1772,7 +1812,7 @@ impl ViewHost {
                 }
                 semantic
             }
-            None if data.access.is_set() || data.show_menu.is_some() => SemanticNode {
+            None if data.is_described() => SemanticNode {
                 role: SemanticRole::Group,
                 name: String::new(),
                 description: String::new(),

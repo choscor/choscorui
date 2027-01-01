@@ -1,29 +1,30 @@
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
-    CONTENT_VIEW, CONVERT_RECT_TO_SCREEN, CONVERT_RECT_TO_VIEW, ChoscoruiV2AccessibilityElement,
-    ELEMENT_SET_EXPANDED, ELEMENT_SET_FOCUSED, ELEMENT_SET_VALUE, ELEMENT_WITH_ROLE,
-    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityCellRole,
-    NSAccessibilityCheckBoxRole, NSAccessibilityComboBoxRole,
-    NSAccessibilityFocusedUIElementChangedNotification, NSAccessibilityGroupRole,
-    NSAccessibilityHelpTagRole, NSAccessibilityImageRole, NSAccessibilityIncrementorRole,
-    NSAccessibilityLayoutChangedNotification, NSAccessibilityLinkRole, NSAccessibilityListRole,
-    NSAccessibilityMenuBarItemRole, NSAccessibilityMenuBarRole, NSAccessibilityMenuItemRole,
-    NSAccessibilityMenuRole, NSAccessibilityOutlineRole, NSAccessibilityPopUpButtonRole,
-    NSAccessibilityPostNotification, NSAccessibilityProgressIndicatorRole,
-    NSAccessibilityRadioButtonRole, NSAccessibilityRowRole, NSAccessibilityScrollAreaRole,
-    NSAccessibilityScrollBarRole, NSAccessibilitySearchFieldSubrole,
+    CONTENT_VIEW, CONVERT_RECT_TO_SCREEN, CONVERT_RECT_TO_VIEW, CUSTOM_ACTION_NAME,
+    ChoscoruiV2AccessibilityElement, ELEMENT_SET_EXPANDED, ELEMENT_SET_FOCUSED, ELEMENT_SET_VALUE,
+    ELEMENT_WITH_ROLE, INIT_CUSTOM_ACTION, NSAccessibility, NSAccessibilityButtonRole,
+    NSAccessibilityCellRole, NSAccessibilityCheckBoxRole, NSAccessibilityComboBoxRole,
+    NSAccessibilityCustomAction, NSAccessibilityFocusedUIElementChangedNotification,
+    NSAccessibilityGroupRole, NSAccessibilityHelpTagRole, NSAccessibilityImageRole,
+    NSAccessibilityIncrementorRole, NSAccessibilityLayoutChangedNotification,
+    NSAccessibilityLinkRole, NSAccessibilityListRole, NSAccessibilityMenuBarItemRole,
+    NSAccessibilityMenuBarRole, NSAccessibilityMenuItemRole, NSAccessibilityMenuRole,
+    NSAccessibilityOutlineRole, NSAccessibilityPopUpButtonRole, NSAccessibilityPostNotification,
+    NSAccessibilityProgressIndicatorRole, NSAccessibilityRadioButtonRole, NSAccessibilityRowRole,
+    NSAccessibilityScrollAreaRole, NSAccessibilityScrollBarRole, NSAccessibilitySearchFieldSubrole,
     NSAccessibilitySecureTextFieldSubrole, NSAccessibilitySelectedTextChangedNotification,
     NSAccessibilitySliderRole, NSAccessibilityStaticTextRole, NSAccessibilitySwitchSubrole,
     NSAccessibilityTableRole, NSAccessibilityTextAreaRole, NSAccessibilityTextFieldRole,
     NSAccessibilityTitleChangedNotification, NSAccessibilityToolbarRole,
     NSAccessibilityValueChangedNotification, NSAccessibilityWindowRole, NSView, NSWindow,
-    SET_ACCESSIBILITY_CHILDREN, SET_ACCESSIBILITY_COLUMN_COUNT, SET_ACCESSIBILITY_ENABLED,
-    SET_ACCESSIBILITY_EXPANDED, SET_ACCESSIBILITY_FOCUSED, SET_ACCESSIBILITY_FRAME,
-    SET_ACCESSIBILITY_HELP, SET_ACCESSIBILITY_INDEX, SET_ACCESSIBILITY_LABEL,
-    SET_ACCESSIBILITY_LINKED_UI_ELEMENTS, SET_ACCESSIBILITY_MAX_VALUE, SET_ACCESSIBILITY_MIN_VALUE,
-    SET_ACCESSIBILITY_MODAL, SET_ACCESSIBILITY_ROLE, SET_ACCESSIBILITY_ROW_COUNT,
-    SET_ACCESSIBILITY_SELECTED, SET_ACCESSIBILITY_SELECTED_TEXT_RANGE, SET_ACCESSIBILITY_SUBROLE,
+    PERFORM_CUSTOM_ACTION, SET_ACCESSIBILITY_CHILDREN, SET_ACCESSIBILITY_COLUMN_COUNT,
+    SET_ACCESSIBILITY_CUSTOM_ACTIONS, SET_ACCESSIBILITY_ENABLED, SET_ACCESSIBILITY_EXPANDED,
+    SET_ACCESSIBILITY_FOCUSED, SET_ACCESSIBILITY_FRAME, SET_ACCESSIBILITY_HELP,
+    SET_ACCESSIBILITY_INDEX, SET_ACCESSIBILITY_LABEL, SET_ACCESSIBILITY_LINKED_UI_ELEMENTS,
+    SET_ACCESSIBILITY_MAX_VALUE, SET_ACCESSIBILITY_MIN_VALUE, SET_ACCESSIBILITY_MODAL,
+    SET_ACCESSIBILITY_ROLE, SET_ACCESSIBILITY_ROW_COUNT, SET_ACCESSIBILITY_SELECTED,
+    SET_ACCESSIBILITY_SELECTED_TEXT_RANGE, SET_ACCESSIBILITY_SUBROLE,
     SET_ACCESSIBILITY_TITLE_UI_ELEMENT, SET_ACCESSIBILITY_VALUE,
 };
 use crate::ffi::encode::Bool;
@@ -31,7 +32,7 @@ use crate::ffi::foundation::{
     DESCRIPTION, NSObject, NSString, NUMBER_WITH_BOOL, NUMBER_WITH_DOUBLE, ns_array, ns_string,
     string,
 };
-use crate::ffi::retained::Retained;
+use crate::ffi::retained::{Retained, alloc};
 
 pub(crate) struct NativeAccessibilityState {
     pub(crate) projection: AccessibilityProjection,
@@ -57,6 +58,7 @@ struct NativeAccessibilityBinding {
     part: Option<u64>,
     actions: Vec<SemanticAction>,
     queue: AccessibilityActionQueue,
+    custom_actions: Vec<String>,
     updating: bool,
     text: Option<SemanticText>,
 }
@@ -124,6 +126,47 @@ pub(crate) fn perform_show_menu(element: &Obj<ChoscoruiV2AccessibilityElement>) 
 
 pub(crate) fn perform_cancel(element: &Obj<ChoscoruiV2AccessibilityElement>) -> bool {
     queue_accessibility_action(element, SemanticAction::Dismiss)
+}
+
+pub(crate) fn perform_custom(
+    element: &Obj<ChoscoruiV2AccessibilityElement>,
+    action: Option<&Obj<NSAccessibilityCustomAction>>,
+) -> bool {
+    let name = action
+        .and_then(|action| CUSTOM_ACTION_NAME.send(action, ()))
+        .and_then(|name| string(&name));
+    let index = binding(element).and_then(|binding| {
+        let mut names = binding.custom_actions.iter();
+        names.position(|each| Some(each) == name.as_ref())
+    });
+    index.is_some_and(|index| queue_accessibility_action(element, SemanticAction::Custom(index)))
+}
+
+fn set_custom_actions(
+    element: &Obj<ChoscoruiV2AccessibilityElement>,
+    names: &[String],
+) -> Result<(), Error> {
+    let actions = names
+        .iter()
+        .map(|name| {
+            INIT_CUSTOM_ACTION
+                .init(
+                    alloc::<NSAccessibilityCustomAction>()?,
+                    (
+                        &*ns_string(name)?,
+                        element.upcast(),
+                        PERFORM_CUSTOM_ACTION.selector(),
+                    ),
+                )
+                .ok_or(Error::AppKitUnavailable)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let objects: Vec<&Obj<NSObject>> = actions.iter().map(|action| action.upcast()).collect();
+    SET_ACCESSIBILITY_CUSTOM_ACTIONS.send(
+        accessibility(element.upcast())?,
+        (Some(&*ns_array(&objects)?),),
+    );
+    Ok(())
 }
 
 pub(crate) fn set_expanded(element: &Obj<ChoscoruiV2AccessibilityElement>, expanded: Bool) {
@@ -264,6 +307,7 @@ impl Window {
                     part: element.part,
                     actions: element.semantic.actions.clone(),
                     queue: Arc::clone(&self.accessibility_actions),
+                    custom_actions: Vec::new(),
                     updating: true,
                     text: element.semantic.text.clone(),
                 },
@@ -272,16 +316,22 @@ impl Window {
         }
         for element in &update.elements {
             let native = &state.elements[&element.identity];
+            let mut renamed = false;
             if let Some(binding) = accessibility_bindings()
                 .lock()
                 .unwrap()
                 .get_mut(&native.addr())
             {
+                renamed = binding.custom_actions != element.custom_actions;
+                binding.custom_actions.clone_from(&element.custom_actions);
                 binding.actions.clone_from(&element.semantic.actions);
                 binding.updating = true;
                 binding.text.clone_from(&element.semantic.text);
             }
             apply_attributes(accessibility(native.upcast())?, element, view, window)?;
+            if renamed {
+                set_custom_actions(native, &element.custom_actions)?;
+            }
             if let Some(binding) = accessibility_bindings()
                 .lock()
                 .unwrap()

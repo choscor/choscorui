@@ -139,6 +139,11 @@ impl Model {
                 _ => {}
             }
             semantics.set(id, semantic, &tree).unwrap();
+            if role == SemanticRole::Button {
+                semantics
+                    .set_custom_actions(id, vec!["Archive".to_owned()])
+                    .unwrap();
+            }
             ids.insert(format!("{role:?}"), id);
         }
         tree.set_focus(Some(ids["Button"])).unwrap();
@@ -272,6 +277,15 @@ fn client(paths: Paths, steps: Sender<Step>) {
         .call_method(app, &paths.button, action, "DoAction", &[Value::from(0i32)])
         .unwrap();
     assert_eq!(done[0].as_bool(), Some(true));
+    let custom = [Value::from(1i32)];
+    let name = bus
+        .call_method(app, &paths.button, action, "GetName", &custom)
+        .unwrap();
+    assert_eq!(name[0].as_str(), Some("Archive"));
+    let done = bus
+        .call_method(app, &paths.button, action, "DoAction", &custom)
+        .unwrap();
+    assert_eq!(done[0].as_bool(), Some(true));
     let label = found
         .iter()
         .find(|(_, _, name)| name == "StaticText")
@@ -388,9 +402,19 @@ fn a_client_walks_invokes_and_listens() {
         match steps.try_recv() {
             Ok(Step::Invoked) => {
                 let actions = accessible.take_actions();
-                assert_eq!(actions.len(), 1, "only the declared action queues");
-                assert_eq!(actions[0].node, model.ids["Button"]);
-                assert_eq!(actions[0].action, SemanticAction::Activate);
+                let queued: Vec<_> = actions
+                    .iter()
+                    .map(|each| (each.node, each.action))
+                    .collect();
+                let button = model.ids["Button"];
+                assert_eq!(
+                    queued,
+                    [
+                        (button, SemanticAction::Activate),
+                        (button, SemanticAction::Custom(0))
+                    ],
+                    "only the declared actions queue"
+                );
             }
             Ok(Step::Listening) => {
                 accessible.announce("Saved", AnnouncementPriority::Medium);

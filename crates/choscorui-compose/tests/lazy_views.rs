@@ -5,8 +5,8 @@ use choscorui_compose::view::{
 use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
-    Axis, Catalog, DesignTokens, DisplayCommand, ItemModel, Key, KeyEvent, Locale, Point,
-    PointerEvent, Rect, SemanticAction, Size, StringListModel, Tree, WheelUnit,
+    Axis, Catalog, ColorRole, DesignTokens, DisplayCommand, ItemModel, Key, KeyEvent, Locale,
+    Paint, Point, PointerEvent, Rect, SemanticAction, Size, StringListModel, Tree, WheelUnit,
 };
 use std::rc::Rc;
 
@@ -84,6 +84,59 @@ fn rows(count: &Property<usize>) -> impl View + use<> {
 
 fn names(range: std::ops::Range<usize>) -> Vec<String> {
     range.map(|index| format!("Row {index}")).collect()
+}
+
+fn fades(host: &mut ViewHost) -> Vec<(Rect, Vec<u8>)> {
+    host.paint()
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            DisplayCommand::FillPath {
+                path,
+                paint: Paint::LinearGradient { stops, .. },
+                ..
+            } => {
+                let alphas = stops.iter().map(|stop| stop.color.alpha).collect();
+                Some((path.bounds(), alphas))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_edges_fade_only_where_content_is_hidden() {
+    let rows = LazyVStack::new(100_usize, ROW, |index| Text::new(format!("Row {index}")));
+    let view = ScrollView::new(rows.spacing(0.0)).edge_fade(40.0, ColorRole::Background);
+    let mut host = host_with(view, env("en"), Runtime::new());
+    let bottom = Rect::from_xywh(0.0, 260.0, 400.0, 40.0);
+    let top = Rect::from_xywh(0.0, 0.0, 400.0, 40.0);
+    assert_eq!(fades(&mut host), [(bottom, vec![255, 0])]);
+    wheel(&mut host, 10.0);
+    assert_eq!(
+        fades(&mut host),
+        [(top, vec![64, 0]), (bottom, vec![255, 0])]
+    );
+    wheel(&mut host, 10_000.0);
+    assert_eq!(fades(&mut host), [(top, vec![255, 0])]);
+}
+
+#[test]
+fn a_horizontal_fade_follows_the_reading_direction() {
+    for (tag, left) in [("en", 340.0), ("ar", 0.0)] {
+        let row = LazyHStack::new(100_usize, 50.0, |index| Text::new(format!("Row {index}")));
+        let view = ScrollView::new(row)
+            .axis(Axis::Horizontal)
+            .edge_fade(60.0, ColorRole::Background);
+        let mut host = host_with(view, env(tag), Runtime::new());
+        let found = fades(&mut host);
+        assert_eq!(found.len(), 1, "{tag}");
+        assert_eq!(
+            (found[0].0.min_x(), found[0].0.size.width),
+            (left, 60.0),
+            "{tag}"
+        );
+    }
 }
 
 #[test]

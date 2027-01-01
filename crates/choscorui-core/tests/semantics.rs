@@ -375,6 +375,45 @@ fn parts_publish_child_entries_and_the_focused_part() {
 }
 
 #[test]
+fn custom_actions_stay_listed_when_the_value_of_their_node_changes() {
+    let mut tree = Tree::new(rect(0.0, 0.0, 240.0, 50.0));
+    let slider = tree
+        .attach(tree.root(), rect(0.0, 0.0, 60.0, 30.0))
+        .unwrap();
+    let mut semantics = SemanticTree::new();
+    let mut level = node(SemanticRole::Slider, "Level");
+    level.actions = vec![SemanticAction::Increment];
+    semantics.set(slider, level.clone(), &tree).unwrap();
+    let names = || vec!["Mute".to_owned(), "Solo".to_owned()];
+    assert_eq!(
+        semantics.set_custom_actions(slider, names()).unwrap(),
+        SemanticChange::Tree
+    );
+    level.value = Some("4".to_owned());
+    assert_eq!(
+        semantics.set(slider, level, &tree).unwrap(),
+        SemanticChange::Value(slider)
+    );
+    assert_eq!(
+        semantics.set_custom_actions(slider, names()).unwrap(),
+        SemanticChange::None
+    );
+    let entry = semantics.snapshot(&tree).remove(0);
+    assert_eq!(entry.custom_actions, names());
+    assert_eq!(
+        entry.node.actions,
+        [
+            SemanticAction::Increment,
+            SemanticAction::Custom(0),
+            SemanticAction::Custom(1)
+        ]
+    );
+    semantics.set_custom_actions(slider, Vec::new()).unwrap();
+    let entry = semantics.snapshot(&tree).remove(0);
+    assert_eq!(entry.node.actions, [SemanticAction::Increment]);
+}
+
+#[test]
 fn collection_parts_keep_their_key_when_the_visible_range_moves() {
     let mut parts = SemanticParts::new();
     parts

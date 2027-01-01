@@ -17,6 +17,7 @@ pub struct AccessibilityElement {
     pub semantic: SemanticNode,
     pub collection: Option<SemanticCollection>,
     pub item_index: Option<usize>,
+    pub custom_actions: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -125,6 +126,7 @@ impl AccessibilityProjection {
                 semantic: entry.node.clone(),
                 collection: entry.collection,
                 item_index: entry.item_index,
+                custom_actions: entry.custom_actions.clone(),
             };
             self.elements.insert(identity, element.clone());
             elements.push(element);

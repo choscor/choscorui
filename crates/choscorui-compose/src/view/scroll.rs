@@ -1,7 +1,8 @@
 use super::View;
 use super::animate::{Driver, Next, Ticker, Transaction};
+use super::env::Fill;
 use super::host::{Cx, Flex, Inner};
-use super::scroll_control::{ScrollControl, ScrollShared};
+use super::scroll_control::{EdgeFade, ScrollControl, ScrollShared};
 use super::state::State;
 use super::transition::hashed;
 use choscorui_controls::{ControlMessage, ControlValue};
@@ -192,6 +193,7 @@ pub struct ScrollView<C> {
     options: Options,
     indicators: bool,
     bounces: bool,
+    fade: Option<EdgeFade>,
 }
 
 impl<C: View> ScrollView<C> {
@@ -208,6 +210,7 @@ impl<C: View> ScrollView<C> {
             },
             indicators: true,
             bounces: false,
+            fade: None,
         }
     }
 
@@ -258,13 +261,23 @@ impl<C: View> ScrollView<C> {
         self.bounces = bounces;
         self
     }
+
+    #[must_use]
+    pub fn edge_fade(mut self, length: f64, into: impl Into<Fill>) -> Self {
+        self.fade = (length > 0.0).then(|| EdgeFade {
+            length,
+            fill: into.into(),
+        });
+        self
+    }
 }
 
 impl<C: View> View for ScrollView<C> {
     fn mount(self, cx: &mut Cx) {
         let shared = Rc::new(ScrollShared::default());
         shared.stretchy.set(self.bounces);
-        let control = ScrollControl::new(shared.clone(), self.options.axis, self.indicators);
+        let control = ScrollControl::new(shared.clone(), self.options.axis, self.indicators)
+            .with_fade(self.fade);
         let node = cx.control(Box::new(control));
         let content = scroll_nodes(cx, node, shared, self.options);
         let env = cx.env.clone();

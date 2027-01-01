@@ -14,6 +14,7 @@ pub(crate) fn known(kind: &str) -> &'static [&'static str] {
             "followEnd",
             "indicators",
             "bounces",
+            "fade",
         ],
         "Image" => &[
             "source",
