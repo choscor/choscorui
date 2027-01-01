@@ -5,6 +5,7 @@ use crate::permissions::{Access, Links};
 use mlua::{UserData, UserDataRef};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -38,6 +39,7 @@ pub(super) fn module() -> Module {
         Ok(Natives::new(runtime, "watch")?
             .files("open", |allowed, (path, recursive): (String, bool)| {
                 let resolved = allowed.path(&path, Access::Read, Links::Follow)?;
+                fs::metadata(&resolved).map_err(|error| Fault::io(&error, &path))?;
                 let watched = Arc::new(Watched {
                     root: path,
                     resolved,
@@ -135,9 +137,6 @@ fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 fn problem(error: notify::Error, path: &str) -> Fault {
     match error.kind {
         notify::ErrorKind::Io(error) => Fault::io(&error, path),
-        notify::ErrorKind::PathNotFound => {
-            Fault::new(Kind::NotFound, format!("{path} does not exist"))
-        }
         _ => Fault::new(Kind::System, format!("{path}: {error}")),
     }
 }
