@@ -11,6 +11,10 @@ pub enum Error {
     Closed,
     Window(&'static str),
     Capture(PaintError),
+    InvalidClipboardText,
+    UnsupportedFormat,
+    ClipboardBusy,
+    NoDragEvent,
     Unsupported(&'static str),
 }
 
@@ -24,6 +28,12 @@ impl fmt::Display for Error {
             Self::Closed => f.write_str("the window is closed"),
             Self::Window(what) => write!(f, "Windows could not create {what}"),
             Self::Capture(error) => write!(f, "the capture failed: {error}"),
+            Self::InvalidClipboardText => {
+                f.write_str("the text has a NUL character or the path is not absolute")
+            }
+            Self::UnsupportedFormat => f.write_str("the data format is not supported"),
+            Self::NoDragEvent => f.write_str("a drag needs a pressed left button"),
+            Self::ClipboardBusy => f.write_str("another program uses the clipboard"),
             Self::Unsupported(what) => write!(f, "Windows does not support {what}"),
         }
     }

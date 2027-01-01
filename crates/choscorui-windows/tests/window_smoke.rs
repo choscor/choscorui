@@ -1,13 +1,17 @@
 #![cfg(windows)]
 
+mod support;
+
 use choscorui_core::{
-    Color, CursorShape, DisplayList, Image, Key, KeyEvent, Point, PointerButton, PointerEvent,
-    Rect, Size, TextInputState, WindowCommand, WindowGeometry, WindowOptions, WindowStyle,
+    Color, CursorShape, DisplayList, DragEvent, DragFormat, DragItem, DragOperation,
+    DragOperations, Image, Key, KeyEvent, Point, PointerButton, PointerEvent, Rect, Size,
+    TextInputState, WindowCommand, WindowGeometry, WindowOptions, WindowStyle,
 };
 use choscorui_windows::{Application, Error, ImeEvent, Window, WindowEvent, capabilities};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use support::{Hand, center};
 
 const LETTER_A: u32 = 0x41;
 
@@ -385,4 +389,73 @@ fn cursors_take_system_shapes_and_images() {
     };
     window.set_cursor(custom(8.0)).unwrap();
     assert_eq!(window.set_cursor(custom(90.0)), Err(Error::InvalidCursor));
+}
+
+#[test]
+fn a_drag_between_two_windows_drops_its_items() {
+    if !enabled() {
+        return;
+    }
+    let application = Application::new().unwrap();
+    let [source, target] = ["Source", "Target"].map(|title| shown(&application, title));
+    for (window, x) in [(&source, 40.0), (&target, 440.0)] {
+        let frame = Rect::from_xywh(x, 40.0, 340.0, 240.0);
+        window.run(&WindowCommand::SetFrame(frame)).unwrap();
+    }
+    target
+        .accept_drops(&[DragFormat::Text], DragOperations::ALL)
+        .unwrap();
+    let hand = Hand;
+    hand.press_at(center(&source));
+    let pressed = |event: &WindowEvent| {
+        matches!(
+            event,
+            WindowEvent::Pointer {
+                event: PointerEvent::Down { .. },
+                ..
+            }
+        )
+    };
+    assert!(pump_until(&application, || source
+        .take_events()
+        .iter()
+        .any(pressed)));
+    let items = [DragItem::Text("Xin chào".into())];
+    let preview = source
+        .capture_region(Rect::from_xywh(0.0, 0.0, 40.0, 40.0))
+        .unwrap();
+    source
+        .begin_drag(&items, DragOperations::ALL, Some(&preview))
+        .unwrap();
+    let (mut entered, mut dropped, mut ended) = (false, None, None);
+    let mut step = 0;
+    let arrived = pump_until(&application, || {
+        step += 1;
+        hand.move_to(Point::new(
+            center(&target).x + f64::from(step % 8),
+            center(&target).y,
+        ));
+        for event in target.take_events() {
+            match event {
+                WindowEvent::Drag(DragEvent::Enter { formats, .. }) => {
+                    assert_eq!(formats, [DragFormat::Text]);
+                    entered = true;
+                    hand.release();
+                }
+                WindowEvent::Drag(DragEvent::Drop {
+                    items, operation, ..
+                }) => dropped = Some((items, operation)),
+                _ => {}
+            }
+        }
+        ended = ended.or(source.take_events().iter().find_map(|event| match event {
+            WindowEvent::DragEnded(operation) => Some(*operation),
+            _ => None,
+        }));
+        ended.is_some()
+    });
+    hand.release();
+    assert!(entered && arrived, "entered: {entered}, ended: {arrived}");
+    assert_eq!(dropped, Some((items.to_vec(), DragOperation::Move)));
+    assert_eq!(ended, Some(DragOperation::Move));
 }

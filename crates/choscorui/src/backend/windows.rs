@@ -1,5 +1,5 @@
 use super::desktop::menus::Menus;
-use super::desktop::modal::Modal;
+use super::desktop::modal::{self, Modal};
 pub(crate) use super::desktop::{NativeMenu, NativeWindow};
 use crate::{AppError, Waker};
 use choscorui_compose::Runtime;
@@ -9,7 +9,7 @@ use choscorui_core::{
     BackendCapabilities, ColorScheme, DesignTokens, Feedback, MenuBarModel, MenuError, MenuRole,
     Services, Support, WindowOptions,
 };
-use choscorui_windows::services::{self, NativeServices};
+use choscorui_windows::services::{self, NativeServices, ServiceOptions};
 use choscorui_windows::{Application, Error, Window, WindowsTextShaper};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -70,11 +70,18 @@ impl Platform {
         if let Some(id) = id {
             application.set_app_id(id);
         }
-        let services = NativeServices::new(capabilities(), application.screen_source());
-        let modal = Modal::new(application.clone(), None, Self::text_measure());
+        let modal = Rc::new(Modal::new(application.clone(), None, Self::text_measure()));
+        let services = NativeServices::new(ServiceOptions {
+            app_id: id.unwrap_or_default().to_owned(),
+            capabilities: capabilities(),
+            clipboard: application.clipboard(),
+            screens: Box::new(application.screen_source()),
+            alerts: Box::new(modal::alerts(&modal)),
+        });
+        services.open_launch_arguments(std::env::args_os().skip(1));
         Ok(Self {
             application,
-            modal: Rc::new(modal),
+            modal,
             services: Rc::new(services),
             menus: Menus::default(),
         })
@@ -131,8 +138,9 @@ impl Platform {
     pub(crate) fn wait(&self, timeout: Duration) -> Result<(), AppError> {
         self.application
             .dispatch_next_event(timeout)
-            .map(drop)
-            .map_err(app_error)
+            .map_err(app_error)?;
+        self.services.set_active(self.application.is_active());
+        Ok(())
     }
 
     pub(crate) fn waker(&self) -> Waker {

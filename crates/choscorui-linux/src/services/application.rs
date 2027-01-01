@@ -1,13 +1,11 @@
 use super::introspect;
-use super::urls;
 use crate::dbus::{
     Connection, Error, Export, Message, MethodHandler, NameFlags, NameReply, Reply, Value, names,
 };
-use choscorui_core::DesktopEvent;
+use choscorui_core::{DesktopEvent, open_events};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 pub const INTERFACE: &str = "org.freedesktop.Application";
@@ -15,58 +13,6 @@ pub const INTERFACE: &str = "org.freedesktop.Application";
 pub fn object_path(app_id: &str) -> Option<String> {
     let path = format!("/{}", app_id.replace('.', "/").replace('-', "_"));
     names::is_object_path(&path).then_some(path)
-}
-
-fn open_events(
-    items: impl IntoIterator<Item = OsString>,
-    current: Option<PathBuf>,
-) -> Vec<DesktopEvent> {
-    let mut files = Vec::new();
-    let mut links = Vec::new();
-    for item in items {
-        if let Some(text) = item.to_str() {
-            if let Some(path) = urls::file_uri_path(text) {
-                files.push(path);
-                continue;
-            }
-            if urls::scheme(text).is_ok_and(|scheme| scheme.len() > 1) {
-                links.push(text.to_owned());
-                continue;
-            }
-        }
-        let path = PathBuf::from(item);
-        files.push(match &current {
-            Some(current) if path.is_relative() => current.join(path),
-            _ => path,
-        });
-    }
-    let mut events = Vec::new();
-    if !files.is_empty() {
-        events.push(DesktopEvent::OpenFiles(files));
-    }
-    if !links.is_empty() {
-        events.push(DesktopEvent::OpenUrls(links));
-    }
-    events
-}
-
-pub fn launch_events(args: impl IntoIterator<Item = OsString>) -> Vec<DesktopEvent> {
-    let mut items = Vec::new();
-    let mut options = true;
-    for arg in args {
-        if options && arg == "--" {
-            options = false;
-        } else if options
-            && arg
-                .to_str()
-                .is_some_and(|text| text.starts_with('-') && text.len() > 1)
-        {
-            continue;
-        } else {
-            items.push(arg);
-        }
-    }
-    open_events(items, std::env::current_dir().ok())
 }
 
 const INTROSPECTION: &str = r#"<interface name="org.freedesktop.Application">
@@ -157,31 +103,5 @@ mod tests {
             Some("/org/example/My_App")
         );
         assert_eq!(object_path("bad..id"), None);
-    }
-
-    #[test]
-    fn arguments_become_files_and_urls() {
-        let args = [
-            "--verbose",
-            "/tmp/a.txt",
-            "https://example.com/x",
-            "file:///tmp/b%20c",
-            "--",
-            "-dash",
-        ];
-        let events = launch_events(args.into_iter().map(OsString::from));
-        let current = std::env::current_dir().unwrap();
-        assert_eq!(
-            events,
-            vec![
-                DesktopEvent::OpenFiles(vec![
-                    PathBuf::from("/tmp/a.txt"),
-                    PathBuf::from("/tmp/b c"),
-                    current.join("-dash"),
-                ]),
-                DesktopEvent::OpenUrls(vec!["https://example.com/x".to_owned()]),
-            ]
-        );
-        assert!(launch_events(Vec::<OsString>::new()).is_empty());
     }
 }

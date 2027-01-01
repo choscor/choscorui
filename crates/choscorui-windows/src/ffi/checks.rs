@@ -114,6 +114,7 @@ const PRELUDE: &str = r#"
 #include <utility>
 
 extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void);
+extern "C" HRESULT WINAPI SHDoDragDrop(HWND, IDataObject *, IDropSource *, DWORD, DWORD *);
 
 template <class T, class = void> struct pointee { static constexpr size_t size = 0; };
 template <class T> struct pointee<T, std::void_t<decltype(sizeof(T))>> {

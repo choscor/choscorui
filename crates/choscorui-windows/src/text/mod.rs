@@ -6,6 +6,7 @@ use choscorui_core::{
     LineMetrics, ShapeRequest, ShapedGlyph, ShapingFonts, Support, TextLayout, TextLayoutError,
     TextShaper, TextStyle, shape_text,
 };
+pub use fonts::add_font_file;
 use fonts::{Face, FontChain};
 use std::ops::Range;
 use std::rc::Rc;
@@ -148,11 +149,16 @@ pub fn text_shaping_support() -> Support {
     }
 }
 
+pub fn font_files_support() -> Support {
+    if fonts::can_add_files() {
+        Support::Supported
+    } else {
+        Support::Unsupported
+    }
+}
+
 pub fn available_font_families() -> Vec<String> {
-    let mut families = fonts::writer()
-        .and_then(|writer| writer.fonts())
-        .map(|fonts| fonts.families())
-        .unwrap_or_default();
+    let mut families = fonts::families();
     families.sort_unstable();
     families.dedup();
     families

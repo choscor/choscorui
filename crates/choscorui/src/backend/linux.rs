@@ -9,9 +9,9 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, Env, Live, ViewHost};
 use choscorui_controls::{EstimatedText, ShapedText, TextMeasure};
 use choscorui_core::{
-    AlertResponse, AlertSpec, AnnouncementPriority, BackendCapabilities, ColorScheme, DesignTokens,
-    DragFormat, DragItem, Feedback, MenuBarModel, MenuError, MenuRole, SemanticEntry, Service,
-    ServiceError, Services, Support, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, DesignTokens, DragFormat, DragItem,
+    Feedback, MenuBarModel, MenuError, MenuRole, SemanticEntry, Service, ServiceError, Services,
+    Support, WindowOptions,
 };
 use choscorui_linux::atspi::{AccessibleWindow, Bridge};
 use choscorui_linux::dbus::Connection;
@@ -150,7 +150,7 @@ impl Platform {
             Self::text_measure(),
         ));
         services.set_file_dialog_fallback(Some(file_dialog::fallback(&modal)));
-        services.set_alert_presenter(Some(alert_presenter(&modal)));
+        services.set_alert_presenter(Some(Box::new(modal::alerts(&modal))));
         services.set_portal_session(Some(portal_session(&application)));
         Ok(Self {
             application,
@@ -266,19 +266,6 @@ impl Accessible for AccessibleWindow {
     fn publish(&self, snapshot: &[SemanticEntry]) {
         self.publish(snapshot);
     }
-}
-
-fn alert_presenter(modal: &Rc<modal::Modal>) -> choscorui_linux::services::AlertPresenter {
-    let modal = Rc::downgrade(modal);
-    Box::new(move |request| {
-        let failed = ServiceError::Failed(choscorui_core::Service::Alerts);
-        let modal = modal.upgrade().ok_or(failed.clone())?;
-        let spec = AlertSpec::try_from(request).map_err(|_| ServiceError::InvalidText)?;
-        match modal.alert(&spec, None) {
-            Ok(AlertResponse::Button(index)) => Ok(index),
-            _ => Err(failed),
-        }
-    })
 }
 
 fn portal_session(

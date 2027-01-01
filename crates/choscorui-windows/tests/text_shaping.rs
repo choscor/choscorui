@@ -5,8 +5,10 @@ use choscorui_core::{
     TextLayoutCache, TextRun, TextShaper, TextStyle,
 };
 use choscorui_windows::{
-    WindowsTextShaper, available_font_families, render_offscreen, text_shaping_support,
+    WindowsTextShaper, add_font_file, available_font_families, render_offscreen,
+    text_shaping_support,
 };
+use std::path::{Path, PathBuf};
 
 static SHAPER: WindowsTextShaper = WindowsTextShaper;
 const FAMILY: &str = "Arial";
@@ -29,6 +31,39 @@ fn the_installed_families_come_in_order_without_repeats() {
     let families = available_font_families();
     assert!(!families.is_empty());
     assert!(families.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+fn consolas_named(name: &str) -> PathBuf {
+    let wide = |name: &str| -> Vec<u8> { name.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let (from, to) = (wide("Consolas"), wide(name));
+    assert_eq!(from.len(), to.len());
+    let windows = std::env::var_os("SystemRoot").unwrap();
+    let mut bytes = std::fs::read(Path::new(&windows).join("Fonts\\consola.ttf")).unwrap();
+    while let Some(at) = bytes.windows(from.len()).position(|part| part == from) {
+        bytes[at..at + to.len()].copy_from_slice(&to);
+    }
+    let path = std::env::temp_dir().join(format!("choscorui-font-{}.ttf", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_font_file_gives_its_family_to_the_app() {
+    let path = consolas_named("Choscory");
+    let style = TextStyle::new("Choscory", 20.0);
+    let width = |text| shape(text, &style, None).lines()[0].width;
+    assert!(
+        (width("iiii") - width("mmmm")).abs() > 1.0,
+        "a fallback font"
+    );
+    assert_eq!(add_font_file(&path), ["Choscory"]);
+    assert_eq!(add_font_file(&path), ["Choscory"]);
+    assert!(
+        (width("iiii") - width("mmmm")).abs() < 0.01,
+        "the added font"
+    );
+    assert!(available_font_families().contains(&"Choscory".to_owned()));
+    assert!(add_font_file(Path::new("C:\\nowhere.ttf")).is_empty());
 }
 
 #[test]

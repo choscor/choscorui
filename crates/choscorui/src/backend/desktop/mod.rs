@@ -12,9 +12,9 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, DragRequest, Frame, VStack, ViewExt, ViewHost};
 use choscorui_controls::ShortcutModifiers;
 use choscorui_core::{
-    AnnouncementPriority, ColorScheme, CompositionEvent, CursorShape, DisplayList, DragOperation,
-    DragOperations, MenuCommandId, NativeFrame, Point, PointerEvent, SemanticChange, SemanticEntry,
-    Size, WindowCommand, WindowGeometry, WindowState,
+    AnnouncementPriority, ColorScheme, CompositionEvent, CursorShape, DisplayList, DragFormat,
+    DragOperation, DragOperations, MenuCommandId, NativeFrame, Point, PointerEvent, SemanticChange,
+    SemanticEntry, Size, WindowCommand, WindowGeometry, WindowState,
 };
 use menus::{MenuBar, Menus};
 use std::rc::Rc;
@@ -137,8 +137,7 @@ pub(crate) struct NativeWindow {
     chrome: Option<Box<dyn WindowChrome>>,
     menu_bar: Option<MenuBar>,
     waiting: Vec<WindowEvent>,
-    #[cfg(target_os = "linux")]
-    drop_formats: Vec<choscorui_core::DragFormat>,
+    drop_formats: Vec<DragFormat>,
 }
 
 impl NativeWindow {
@@ -150,7 +149,6 @@ impl NativeWindow {
             chrome: None,
             menu_bar: None,
             waiting: Vec::new(),
-            #[cfg(target_os = "linux")]
             drop_formats: Vec::new(),
         }
     }
@@ -247,7 +245,6 @@ impl NativeWindow {
                 WindowEvent::ScaleChanged { .. } => {}
             }
         }
-        #[cfg(target_os = "linux")]
         self.sync_drops(host);
         delivery.drag_failed = self.start_drag(host);
         if let Some(accessible) = &self.accessible {
@@ -271,7 +268,6 @@ impl NativeWindow {
         delivery
     }
 
-    #[cfg(target_os = "linux")]
     fn sync_drops(&mut self, host: &ViewHost) {
         let formats = host.drop_formats();
         if formats != self.drop_formats {

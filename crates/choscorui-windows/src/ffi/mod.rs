@@ -2,14 +2,19 @@ mod macros;
 
 #[cfg(test)]
 mod checks;
+pub(crate) mod clipboard;
 pub(crate) mod com;
 pub(crate) mod direct2d;
 pub(crate) mod direct_write;
 pub(crate) mod display;
+pub(crate) mod drag;
 pub(crate) mod fiber;
 pub(crate) mod graphics;
+pub(crate) mod imaging;
 pub(crate) mod ime;
 pub(crate) mod input;
+pub(crate) mod power;
+pub(crate) mod shell;
 pub(crate) mod system;
 mod text_source;
 pub(crate) mod window;
@@ -36,11 +41,14 @@ fn declarations() -> checks::Declarations {
             "dxgi1_2.h",
             "d2d1_1.h",
             "d2d1effects.h",
-            "dwrite_2.h",
+            "dwrite_3.h",
+            "wincodec.h",
+            "shlobj.h",
+            "shlwapi.h",
         ],
-        functions: gather!(functions from fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
-        structs: gather!(structs from display, ime, input, system, window, graphics, direct2d, direct_write),
-        constants: gather!(constants from display, ime, input, system, window, graphics, direct2d, direct_write),
-        interfaces: gather!(interfaces from graphics, direct2d, direct_write),
+        functions: gather!(functions from com, clipboard, drag, power, shell, imaging, fiber, display, ime, input, system, window, graphics, direct2d, direct_write),
+        structs: gather!(structs from drag, power, shell, display, ime, input, system, window, graphics, direct2d, direct_write),
+        constants: gather!(constants from clipboard, drag, power, shell, imaging, display, ime, input, system, window, graphics, direct2d, direct_write),
+        interfaces: gather!(interfaces from drag, shell, imaging, graphics, direct2d, direct_write),
     }
 }

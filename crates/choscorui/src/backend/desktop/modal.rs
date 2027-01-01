@@ -4,7 +4,10 @@ use crate::{AppContext, WindowId};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AlertDialog, Env, Live, ViewHost};
 use choscorui_controls::{DialogButton, DialogButtonRole, Styles, TextMeasure};
-use choscorui_core::{AlertResponse, AlertSpec, DesignTokens, DialogError, Size, WindowOptions};
+use choscorui_core::{
+    AlertRequest, AlertResponse, AlertSpec, DesignTokens, DialogError, Service, ServiceError, Size,
+    WindowOptions,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -48,6 +51,21 @@ impl AppContext {
             .iter()
             .find(|entry| entry.id == id)
             .map(|entry| &entry.native)
+    }
+}
+
+pub(crate) fn alerts(
+    modal: &Rc<Modal>,
+) -> impl Fn(&AlertRequest) -> Result<usize, ServiceError> + use<> {
+    let modal = Rc::downgrade(modal);
+    move |request| {
+        let failed = ServiceError::Failed(Service::Alerts);
+        let modal = modal.upgrade().ok_or(failed.clone())?;
+        let spec = AlertSpec::try_from(request).map_err(|_| ServiceError::InvalidText)?;
+        match modal.alert(&spec, None) {
+            Ok(AlertResponse::Button(index)) => Ok(index),
+            _ => Err(failed),
+        }
     }
 }
 

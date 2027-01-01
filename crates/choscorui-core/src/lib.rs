@@ -1,5 +1,9 @@
+mod exif;
 mod files;
+pub use exif::{exif_orientation, orient};
 pub use files::replace_file;
+mod launch;
+pub use launch::{file_uri_path, launch_events, open_events, url_scheme};
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
 mod pose;
@@ -15,7 +19,7 @@ pub use clicks::{ClickCounter, PinchScale, touch_details};
 mod touch;
 pub use touch::TouchPointer;
 mod window_events;
-pub use window_events::{ImeEvent, Modifiers, TextInputState, WindowEvent};
+pub use window_events::{DropTarget, ImeEvent, Modifiers, TextInputState, WindowEvent};
 mod window_paint;
 pub use window_paint::{PaintTiming, WindowPaint};
 mod tasks;

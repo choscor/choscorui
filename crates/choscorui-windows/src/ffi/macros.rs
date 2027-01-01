@@ -84,7 +84,10 @@ macro_rules! structs {
 
 macro_rules! constants {
     ($($name:ident: $ty:ty = $value:expr;)*) => {
-        $(pub(crate) const $name: $ty = $value;)*
+        $(
+            #[allow(non_upper_case_globals, reason = "the names of the headers")]
+            pub(crate) const $name: $ty = $value;
+        )*
 
         #[cfg(test)]
         #[allow(clippy::unnecessary_cast, reason = "the constants have different types")]

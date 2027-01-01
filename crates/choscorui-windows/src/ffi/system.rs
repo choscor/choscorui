@@ -69,6 +69,14 @@ functions! {
             pvData: *mut c_void,
             pcbData: *mut u32,
         ) -> i32;
+        fn RegSetKeyValueW(
+            hKey: *mut c_void,
+            lpSubKey: *const u16,
+            lpValueName: *const u16,
+            dwType: u32,
+            lpData: *const c_void,
+            cbData: u32,
+        ) -> i32;
     }
 }
 
@@ -142,6 +150,7 @@ constants! {
     TIMER_ALL_ACCESS: u32 = 0x1F_0003;
     QS_ALLINPUT: u32 = 0x1CFF;
     MWMO_INPUTAVAILABLE: u32 = 4;
+    REG_SZ: u32 = 1;
     RRF_RT_REG_DWORD: u32 = 0x10;
 }
 
@@ -216,6 +225,27 @@ pub(super) fn module() -> *mut c_void {
     unsafe { GetModuleHandleW(std::ptr::null()) }
 }
 
+fn current_user() -> *mut c_void {
+    CURRENT_USER as i32 as isize as *mut c_void
+}
+
+pub(crate) fn set_user_text(key: &str, name: &str, value: &str) -> bool {
+    let (key, name, value) = (wide(key), wide(name), wide(value));
+    // SAFETY: the names and the value end with a zero, and the value has the
+    // stated size.
+    let status = unsafe {
+        RegSetKeyValueW(
+            current_user(),
+            key.as_ptr(),
+            name.as_ptr(),
+            REG_SZ,
+            value.as_ptr().cast(),
+            size_of_val(value.as_slice()) as u32,
+        )
+    };
+    status == 0
+}
+
 pub(crate) fn user_setting(key: &str, name: &str) -> Option<u32> {
     let (key, name) = (wide(key), wide(name));
     let mut value = 0_u32;
@@ -223,7 +253,7 @@ pub(crate) fn user_setting(key: &str, name: &str) -> Option<u32> {
     // SAFETY: the names end with a zero, and the value has the stated size.
     let status = unsafe {
         RegGetValueW(
-            CURRENT_USER as i32 as isize as *mut c_void,
+            current_user(),
             key.as_ptr(),
             name.as_ptr(),
             RRF_RT_REG_DWORD,

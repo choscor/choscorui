@@ -89,7 +89,7 @@ fn pen_details(info: &POINTER_PEN_INFO, click_count: u32) -> PointerDetails {
 }
 
 impl WindowShared {
-    fn position(&self, point: POINT) -> Point {
+    pub(super) fn position(&self, point: POINT) -> Point {
         let scale = self.scale.get();
         Point::new(f64::from(point.x) / scale, f64::from(point.y) / scale)
     }

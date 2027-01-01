@@ -1,5 +1,4 @@
 use super::portal::{self, RequestError};
-use super::urls;
 use crate::dbus::{Connection, Error, Value};
 use choscorui_core::{FileDialogKind, FileDialogRequest};
 use std::os::unix::ffi::OsStrExt;
@@ -180,7 +179,7 @@ pub fn choose_files(
             let paths = uris
                 .iter()
                 .map(|uri| {
-                    urls::file_uri_path(uri).ok_or_else(|| {
+                    choscorui_core::file_uri_path(uri).ok_or_else(|| {
                         FileChooserError::Failed(format!("{uri} is not a local file"))
                     })
                 })
