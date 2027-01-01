@@ -140,7 +140,13 @@ impl Painter<'_, '_> {
                 .radius
                 .map_or(0.0, |corner| corner.resolve(&tokens, bounds));
             for layer in &decor.layers {
-                self.layer(*layer, bounds, radius, &tokens);
+                self.layer(layer, bounds, radius, &tokens);
+            }
+            if let Some(shape) = &decor.shape {
+                clip = clip.intersection(bounds).unwrap_or_default();
+                if self.list.push_clip_path(shape.outline(bounds)).is_ok() {
+                    pushed.push(Pop::Clip);
+                }
             }
             if decor.clip {
                 clip = clip.intersection(bounds).unwrap_or_default();
@@ -175,7 +181,10 @@ impl Painter<'_, '_> {
             pushed.push(Pop::Clip);
         }
         if let Some(children) = inner.tree.children(node) {
-            for child in visible_children(inner, node, children, clip) {
+            let ordered = inner
+                .tree
+                .ordered(visible_children(inner, node, children, clip));
+            for child in ordered.iter() {
                 self.node(*child, &raw, &tokens, clip);
             }
         }
@@ -269,9 +278,9 @@ impl Painter<'_, '_> {
         false
     }
 
-    fn layer(&mut self, layer: Layer, bounds: Rect, radius: f64, tokens: &DesignTokens) {
+    fn layer(&mut self, layer: &Layer, bounds: Rect, radius: f64, tokens: &DesignTokens) {
         let list = &mut *self.list;
-        let _ = match layer {
+        let _ = match *layer {
             Layer::Background(fill) => {
                 let color = fill.resolve(tokens);
                 if radius > 0.0 {
@@ -297,6 +306,15 @@ impl Painter<'_, '_> {
                 tokens.ring_color(fill.resolve(tokens)),
             ),
             Layer::Ring(..) => Ok(()),
+            Layer::Gradient(ref gradient) => {
+                let path = if radius > 0.0 {
+                    Path::rounded_rect(bounds, radius)
+                } else {
+                    Path::rect(bounds)
+                };
+                gradient.draw(list, path, bounds, tokens)
+            }
+            Layer::Blur(blur) => list.backdrop_blur(bounds, radius, blur),
         };
     }
 }

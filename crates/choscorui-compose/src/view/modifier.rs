@@ -1,5 +1,6 @@
 use super::View;
 use super::drag::Dropped;
+use super::effects::{self, Gradient, Shape};
 use super::env::{Corner, Elevation, Env, Fill, Metric, TextEnv};
 use super::file_dialog::{self, DialogResult};
 use super::find::TextFind;
@@ -17,8 +18,8 @@ use super::widgets::Items;
 use super::{hover_card, tooltip};
 use choscorui_controls::{
     ButtonVariant, ControlKind, ControlMessage, ControlSize, Corners, CustomControl, DefaultRecipe,
-    Recipe, ResolvedStyle, SheetSide, ShortcutModifiers, Slot, StyleQuery, Toast, ToastPosition,
-    Variant,
+    EditCommand, Recipe, ResolvedStyle, SheetSide, ShortcutModifiers, Slot, StyleQuery, Toast,
+    ToastPosition, Variant,
 };
 use choscorui_core::{
     Animation, Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
@@ -233,6 +234,8 @@ pub(crate) enum Modifier {
     Cursor(Live<CursorShape>),
     WindowDrag,
     KeepTogether,
+    Attach(super::effects::Attach),
+    Decorate(super::effects::Attach),
     ScrollId(u64),
     Visible(f64, Rc<dyn Fn(bool)>),
     OnMessage(Handler),
@@ -391,6 +394,19 @@ modifiers! {
     fn on_visible_part(part: f64, action: impl Fn(bool) + 'static) => Modifier::Visible(part.clamp(0.0, 1.0), Rc::new(action));
     fn window_drag_area() => Modifier::WindowDrag;
     fn keep_together() => Modifier::KeepTogether;
+    fn background_gradient(gradient: Gradient) => Modifier::Decorate(effects::layer(Layer::Gradient(gradient)));
+    fn backdrop_blur(radius: f64) => Modifier::Decorate(effects::layer(Layer::Blur(radius.max(0.0))));
+    fn clip_to(shape: Shape) => Modifier::Decorate(effects::clip(shape));
+    fn z_index(order: i32) => Modifier::Attach(effects::order(order));
+    fn grid_span(columns: usize, rows: usize) => Modifier::Attach(effects::span(columns, rows));
+    fn allows_hit_testing<M>(enabled: impl IntoLive<bool, M>) => Modifier::Attach(effects::hit_testing(enabled.into_live()));
+    fn on_appear(action: impl Fn() + 'static) => Modifier::Attach(effects::appear(Rc::new(action)));
+    fn on_disappear(action: impl Fn() + 'static) => Modifier::Attach(effects::disappear(Rc::new(action)));
+    fn on_size(action: impl Fn(Size) + 'static) => Modifier::Attach(super::adapt::watch_size(action));
+    fn on_copy(text: impl Fn() -> Option<String> + 'static) => Modifier::Attach(effects::copies(EditCommand::Copy, text));
+    fn on_cut(text: impl Fn() -> Option<String> + 'static) => Modifier::Attach(effects::copies(EditCommand::Cut, text));
+    fn on_paste(action: impl Fn(String) + 'static) => Modifier::Attach(effects::pastes(action));
+    fn accessibility_combine() => Modifier::Attach(effects::combine());
     fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
     fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
     fn on_long_press(after: Duration, action: impl Fn(Point) + 'static) => Modifier::Gesture(Gesture::LongPress(after, Rc::new(action)));
@@ -1026,7 +1042,7 @@ fn apply(
                 let data = inner.data(node);
                 data.decor.opacity = if hidden { 0.0 } else { 1.0 };
                 data.access.hidden = hidden;
-                let _ = inner.tree.set_visible(node, !hidden);
+                let _ = inner.tree.set_concealed(node, hidden);
                 inner.touch(node, Dirty::PAINT.with(Dirty::SEMANTICS));
             });
         }
@@ -1083,6 +1099,11 @@ fn apply(
         }
         Modifier::KeepTogether => {
             cx.inner.data(target.node).page = super::printing::PageRule::Whole;
+        }
+        Modifier::Attach(attach) => attach(cx, target.node),
+        Modifier::Decorate(attach) => {
+            target.painted = true;
+            attach(cx, target.node);
         }
         Modifier::Clip => {
             target.painted = true;

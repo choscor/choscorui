@@ -85,12 +85,14 @@ struct ScopeData {
     cleanups: Vec<Cleanup>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Layer {
     Background(Fill),
     Border(Fill, f64),
     Shadow(Elevation),
     Ring(Fill, f64),
+    Gradient(super::effects::Gradient),
+    Blur(f64),
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +102,7 @@ pub(crate) struct Decor {
     pub corners: Option<choscorui_controls::Corners>,
     pub opacity: f64,
     pub clip: bool,
+    pub shape: Option<super::effects::Shape>,
 }
 
 impl Default for Decor {
@@ -110,6 +113,7 @@ impl Default for Decor {
             corners: None,
             opacity: 1.0,
             clip: false,
+            shape: None,
         }
     }
 }
@@ -127,6 +131,7 @@ pub(crate) struct Access {
     pub role: Option<SemanticRole>,
     pub busy: bool,
     pub named_by_text: bool,
+    pub combined: bool,
 }
 
 impl Access {
@@ -141,6 +146,7 @@ impl Access {
             || !self.relations.is_empty()
             || self.role.is_some()
             || self.busy
+            || self.combined
     }
 }
 
@@ -179,6 +185,8 @@ pub(crate) struct NodeData {
     pub presence: Option<Rc<Presence>>,
     pub content: Option<NodeId>,
     pub page: super::printing::PageRule,
+    pub span: Option<(usize, usize)>,
+    pub edits: Vec<(EditCommand, Rc<dyn Fn() -> bool>)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -259,6 +267,7 @@ pub(crate) struct Inner {
     pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
+    pub sizes: BTreeMap<NodeId, super::adapt::SizeWatch>,
     pub natives: BTreeMap<NodeId, choscorui_core::NativeContent>,
     pub covers: BTreeMap<NodeId, super::native::Cover>,
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,
@@ -271,6 +280,34 @@ const INSTANCE_SETS: u32 = 1 << 24;
 const LAYOUT_PASSES: usize = 4;
 
 const MAX_ROUNDS: usize = 1_000;
+
+fn place_cells(spans: &[(usize, usize)], columns: usize) -> Vec<GridPlacement> {
+    let mut taken: HashSet<(usize, usize)> = HashSet::new();
+    let mut next = 0;
+    spans
+        .iter()
+        .map(|(wide, tall)| {
+            let wide = (*wide).min(columns);
+            loop {
+                let (row, column) = (next / columns, next % columns);
+                next += 1;
+                let cells =
+                    || (row..row + tall).flat_map(|r| (column..column + wide).map(move |c| (r, c)));
+                if column + wide <= columns && !cells().any(|cell| taken.contains(&cell)) {
+                    if (*tall, wide) != (1, 1) {
+                        taken.extend(cells());
+                        next = row * columns + column + wide;
+                    }
+                    return GridPlacement {
+                        row_span: *tall,
+                        column_span: wide,
+                        ..GridPlacement::cell(row, column)
+                    };
+                }
+            }
+        })
+        .collect()
+}
 
 impl Inner {
     pub(crate) fn report(&mut self, error: ViewError) {
@@ -323,15 +360,22 @@ impl Inner {
                 }
             }
             if let Some(columns) = columns {
-                let rows = children.len().div_ceil(columns.max(1));
+                let spans: Vec<(usize, usize)> = children
+                    .iter()
+                    .map(|child| self.nodes.get(child).and_then(|data| data.span))
+                    .map(|span| span.unwrap_or((1, 1)))
+                    .collect();
+                let cells = place_cells(&spans, columns.max(1));
+                let rows = cells.iter().map(|cell| cell.row + cell.row_span).max();
+                let rows = rows.unwrap_or_default();
                 let mut style = self.engine.style(parent).cloned().unwrap_or_default();
                 if let LayoutKind::Grid { rows: tracks, .. } = &mut style.kind {
                     *tracks = vec![Track::Auto; rows];
                 }
                 self.set_style(parent, style);
-                for (index, child) in children.iter().enumerate() {
+                for (cell, child) in cells.into_iter().zip(&children) {
                     let mut style = self.engine.style(*child).cloned().unwrap_or_default();
-                    style.grid = GridPlacement::cell(index / columns, index % columns);
+                    style.grid = cell;
                     self.set_style(*child, style);
                 }
             }
@@ -707,6 +751,7 @@ impl Inner {
             self.arrange.remove(node);
             self.anchors.remove(node);
             self.lazies.remove(node);
+            self.sizes.remove(node);
             self.natives.remove(node);
             self.covers.remove(node);
         }
@@ -939,6 +984,7 @@ impl ViewHost {
             reveal: None,
             anchors: HashMap::new(),
             lazies: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             natives: BTreeMap::new(),
             covers: BTreeMap::new(),
             tooltips: Rc::default(),
@@ -1182,11 +1228,16 @@ impl ViewHost {
             return;
         }
         self.settle_layout();
-        if self.inner.tell_scrolls() {
-            self.flush();
-            if self.inner.needs_layout {
-                self.settle_layout();
+        for _ in 0..LAYOUT_PASSES {
+            let told = self.inner.tell_sizes() | self.inner.tell_scrolls();
+            if !told {
+                break;
             }
+            self.flush();
+            if !self.inner.needs_layout {
+                break;
+            }
+            self.settle_layout();
         }
     }
 
@@ -1498,7 +1549,8 @@ impl ViewHost {
         let handled = self
             .inner
             .controls
-            .dispatch_edit(&mut self.inner.tree, command);
+            .dispatch_edit(&mut self.inner.tree, command)
+            || self.inner.run_edit(command);
         self.inner.needs_paint = true;
         self.after_input();
         handled
@@ -1631,7 +1683,7 @@ impl ViewHost {
         let inner = &self.inner;
         let named = |id: &NodeId| {
             let data = inner.nodes.get(id);
-            data.is_some_and(|data| data.access.named_by_text)
+            data.is_some_and(|data| data.access.named_by_text || data.access.combined)
         };
         let owners: Vec<NodeId> = changed
             .iter()
@@ -1649,6 +1701,10 @@ impl ViewHost {
 
     fn text_inside(&self, node: NodeId) -> String {
         let inner = &self.inner;
+        let every = inner
+            .nodes
+            .get(&node)
+            .is_some_and(|data| data.access.combined);
         let mut texts = Vec::new();
         let mut waiting = vec![node];
         while let Some(node) = waiting.pop() {
@@ -1656,8 +1712,8 @@ impl ViewHost {
             if data.is_some_and(|data| data.access.hidden) {
                 continue;
             }
-            if data.is_some_and(|data| data.text)
-                && let Some(text) = self.semantic_node(node)
+            if (data.is_some_and(|data| data.text) || (every && inner.controls.contains(node)))
+                && let Some(text) = self.own_semantics(node)
                 && !text.name.is_empty()
             {
                 texts.push(text.name);
@@ -1684,8 +1740,15 @@ impl ViewHost {
     }
 
     fn semantic_node(&self, node: NodeId) -> Option<SemanticNode> {
+        if self.hidden_by_ancestor(node) {
+            return None;
+        }
+        self.own_semantics(node)
+    }
+
+    fn own_semantics(&self, node: NodeId) -> Option<SemanticNode> {
         let data = self.inner.nodes.get(&node)?;
-        if data.silent || data.access.hidden || self.hidden_by_ancestor(node) {
+        if data.silent || data.access.hidden {
             return None;
         }
         if let Some((wrapper, view)) = data.describes {
@@ -1714,7 +1777,7 @@ impl ViewHost {
         };
         if let Some(label) = &data.access.label {
             semantic.name.clone_from(label);
-        } else if data.access.named_by_text {
+        } else if data.access.named_by_text || data.access.combined {
             semantic.name = self.text_inside(node);
         }
         if let Some(role) = data.access.role {
@@ -1755,7 +1818,7 @@ impl ViewHost {
                 .inner
                 .nodes
                 .get(&id)
-                .is_some_and(|data| data.access.hidden)
+                .is_some_and(|data| data.access.hidden || data.access.combined)
             {
                 return true;
             }
