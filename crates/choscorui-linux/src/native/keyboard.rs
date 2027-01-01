@@ -1,6 +1,5 @@
-use super::types::{ImeEvent, Modifiers, WindowEvent};
 use crate::ffi::xkb::{self, Compose, ComposeStatus, Context, Keymap, State};
-use choscorui_core::{Key, KeyEvent};
+use choscorui_core::{ImeEvent, Key, KeyEvent, Modifiers, WindowEvent};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

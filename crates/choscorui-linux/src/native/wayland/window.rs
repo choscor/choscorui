@@ -3,10 +3,10 @@ use super::{Client, Role};
 use crate::ffi::wayland::{Arg, ObjectId, Proxy};
 use crate::gles::{self, GlesError, GlesWindow};
 use crate::native::paint::{self, Pixels};
-use crate::native::types::{Error, Painter, ResizeEdge, WindowEvent};
+use crate::native::types::{Error, Painter, ResizeEdge};
 use crate::native::window::{Surface, WindowShared};
 use crate::{FrameScheduler, FrameToken, WaylandSurface};
-use choscorui_core::{CursorShape, Insets, Point, Rect, Size, WindowGeometry};
+use choscorui_core::{CursorShape, Insets, Point, Rect, Size, WindowEvent, WindowGeometry};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
@@ -622,11 +622,11 @@ impl WaylandWindow {
         if self.shared.closed.get() {
             return false;
         }
-        let device = match self.shared.paint.borrow().painter {
+        let device = match self.shared.painter.get() {
             Painter::Gles => client.gles(),
             Painter::Cairo => None,
         };
-        if device.is_none() && self.shared.paint.borrow().painter == Painter::Gles {
+        if device.is_none() && self.shared.painter.get() == Painter::Gles {
             self.use_cairo();
         }
         {
@@ -677,7 +677,7 @@ impl WaylandWindow {
 
     fn use_cairo(&self) {
         self.gles.borrow_mut().take();
-        self.shared.paint.borrow_mut().painter = Painter::Cairo;
+        self.shared.painter.set(Painter::Cairo);
         let mut inner = self.inner.borrow_mut();
         if let Some((_, token)) = inner.frame.take() {
             let _ = inner.frames.presented(token);
@@ -730,7 +730,7 @@ impl WaylandWindow {
             }
         }
         self.appeared(client);
-        self.shared.painted(start);
+        self.shared.paint.borrow_mut().painted(start);
         true
     }
 
@@ -846,7 +846,7 @@ impl WaylandWindow {
         drop(globals);
         let _ = self.surface.request(SURFACE_COMMIT, &[]);
         self.appeared(client);
-        self.shared.painted(start);
+        self.shared.paint.borrow_mut().painted(start);
         true
     }
 

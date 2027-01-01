@@ -8,6 +8,8 @@
 - Linux backend, facade, or controls change: also run
   `scripts/linux/run-in-container.sh check|native`,
   see [CONTRIBUTING.md](CONTRIBUTING.md#linux-checks).
+- Windows backend, facade, or controls change: the CI `windows` job must pass,
+  see [CONTRIBUTING.md](CONTRIBUTING.md#windows-checks).
 - Before a commit or a pull request: use the
   [verify](.claude/skills/verify/SKILL.md) skill. It selects the checks.
 - Undo, reactive, frame pacing, ordering, date, or geometry change: run
@@ -23,7 +25,7 @@
   names one lint at the narrowest scope, with its `reason = "..."`.
 - Report exact commands and outcomes, and name relevant checks not run and why.
 - Automation never verifies real input methods, VoiceOver, Orca, a notarized
-  clean install, Intel hardware, real Linux GPU drivers, GNOME or KDE,
+  clean install, Intel hardware, real GPU drivers, GNOME or KDE,
   HiDPI monitors, or budgets off the reference machine. Do not claim it.
 
 ## Architecture
@@ -37,8 +39,8 @@ Read the layer rules in [bylaw.toml](bylaw.toml) before a cross-crate change.
 
 ## FFI
 
-- `unsafe` lives only in platform crates. In `choscorui-macos` it lives only
-  in `src/ffi/`: each block is one raw call with a `SAFETY` comment.
+- `unsafe` lives only in platform crates. In `choscorui-macos` and
+  `choscorui-windows` it lives only in `src/ffi/`: each block is one raw call with a `SAFETY` comment.
 - Outside `ffi` the code is safe. Send messages through a registered `Msg`,
   hold objects in `Retained`/`CfRetained`, and declare C functions, SDK
   constants, structs, and callbacks through the `ffi` macros.

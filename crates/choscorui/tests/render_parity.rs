@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod parity;
 
@@ -14,16 +14,21 @@ fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
         .unwrap()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
+    #[cfg(target_os = "linux")]
+    use choscorui_linux::render_offscreen;
+    #[cfg(windows)]
+    use choscorui_windows::render_offscreen;
     let size = choscorui_core::Size::new(f64::from(width) / scale, f64::from(height) / scale);
-    let image = choscorui_linux::render_offscreen(list, size, scale).unwrap();
+    let image = render_offscreen(list, size, scale).unwrap();
     assert_eq!((image.width(), image.height()), (width, height));
     image
 }
 
 #[test]
 fn software_and_native_painters_agree_at_one_and_two_times_scale() {
+    let mut different = Vec::new();
     for (name, list) in fixtures() {
         for scale in [1.0, 2.0] {
             let width = (WIDTH * scale) as u32;
@@ -31,14 +36,13 @@ fn software_and_native_painters_agree_at_one_and_two_times_scale() {
             let software = Raster::render(&list, width, height, scale).unwrap();
             let native = native(&list, width, height, scale);
             let (worst, share) = compare(software.pixels(), native.pixels(), 24).unwrap();
-            println!("{name} @{scale}x: worst {worst}, share {share:.4}");
-            assert!(
-                share < 0.005,
-                "{name} at {scale}x: {:.2}% of pixels differ (worst {worst})",
-                share * 100.0
-            );
+            if share >= 0.005 {
+                let share = share * 100.0;
+                different.push(format!("{name} at {scale}x: {share:.2}%, worst {worst}"));
+            }
         }
     }
+    assert!(different.is_empty(), "{different:#?}");
 }
 
 #[test]

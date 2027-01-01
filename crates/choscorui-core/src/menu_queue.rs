@@ -1,4 +1,4 @@
-use choscorui_core::{
+use crate::{
     MenuBarModel, MenuCommandId, MenuError, MenuItemState, MenuShortcut, MenuShortcutModifiers,
     MenuSpec,
 };
@@ -29,7 +29,7 @@ pub struct MainMenu {
 }
 
 impl MainMenu {
-    pub(super) fn new(model: MenuBarModel) -> Self {
+    pub fn new(model: MenuBarModel) -> Self {
         Self {
             menus: Rc::new(RefCell::new(Menus {
                 model,
@@ -119,7 +119,7 @@ impl ContextMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use choscorui_core::MenuEntry;
+    use crate::MenuEntry;
 
     fn spec() -> MenuSpec {
         MenuSpec::new(

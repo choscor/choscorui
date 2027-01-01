@@ -1,18 +1,54 @@
-use super::bidi;
-use super::breaks::{self, is_space};
-use super::fonts::{Face, FontChain, SizedFont};
-use crate::ffi::harfbuzz::{HbBuffer, ShapeRequest, ShapedGlyph};
-use choscorui_core::{
+mod bidi;
+mod breaks;
+
+use crate::{
     CaretStop, GlyphRun, LayoutLine, Point, Rect, Size, TextLayout, TextLayoutError, TextStyle,
     grapheme_boundaries,
 };
+use breaks::is_space;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 const UNAVAILABLE: TextLayoutError = TextLayoutError::Unavailable;
 
-pub(crate) fn shape_text(
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LineMetrics {
+    pub ascent: f64,
+    pub descent: f64,
+    pub leading: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapedGlyph {
+    pub glyph: u32,
+    pub cluster: usize,
+    pub x_advance: f64,
+    pub x_offset: f64,
+    pub y_offset: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeRequest<'a> {
+    pub text: &'a str,
+    pub item: Range<usize>,
+    pub right_to_left: bool,
+    pub language: Option<&'a str>,
+}
+
+pub trait ShapingFonts {
+    type Font;
+
+    fn primary(&self) -> Rc<Self::Font>;
+    fn font_for(&self, grapheme: &str) -> Rc<Self::Font>;
+    fn covers(&self, font: &Self::Font, grapheme: &str) -> bool;
+    fn name<'a>(&self, font: &'a Self::Font) -> &'a str;
+    fn metrics(&self, font: &Self::Font) -> Option<LineMetrics>;
+    fn shape(&mut self, font: &Self::Font, request: &ShapeRequest<'_>) -> Option<Vec<ShapedGlyph>>;
+}
+
+pub fn shape_text<F: ShapingFonts>(
+    fonts: &mut F,
     text: &str,
     style: &TextStyle,
     max_width: Option<f64>,
@@ -21,8 +57,6 @@ pub(crate) fn shape_text(
     if max_width.is_some_and(|w| !w.is_finite() || w <= 0.0) {
         return Err(TextLayoutError::InvalidWidth);
     }
-    let chain = super::fonts::chain(style).ok_or(UNAVAILABLE)?;
-    let mut buffer = HbBuffer::new().ok_or(UNAVAILABLE)?;
     let source = grapheme_boundaries(text);
     let mut lines = Vec::new();
     let mut top = 0.0;
@@ -36,24 +70,23 @@ pub(crate) fn shape_text(
             text: paragraph,
             byte_start: start,
             grapheme_start: first,
-            chain: &chain,
+            fonts,
             style,
-            buffer: &mut buffer,
         };
         shaper.shape(max_width, &mut top, &mut lines)?;
     }
     TextLayout::from_lines(text, style.clone(), max_width, lines)
 }
 
-struct Item {
-    font: Rc<SizedFont>,
-    face: Rc<Face>,
+struct Item<T> {
+    font: Rc<T>,
+    metrics: LineMetrics,
     level: u8,
     graphemes: Range<usize>,
     glyphs: Vec<ShapedGlyph>,
 }
 
-impl Item {
+impl<T> Item<T> {
     fn right_to_left(&self) -> bool {
         self.level % 2 == 1
     }
@@ -64,16 +97,15 @@ struct Cluster {
     graphemes: Range<usize>,
 }
 
-struct Paragraph<'a> {
+struct Paragraph<'a, F> {
     text: &'a str,
     byte_start: usize,
     grapheme_start: usize,
-    chain: &'a FontChain,
+    fonts: &'a mut F,
     style: &'a TextStyle,
-    buffer: &'a mut HbBuffer,
 }
 
-impl Paragraph<'_> {
+impl<F: ShapingFonts> Paragraph<'_, F> {
     fn shape(
         &mut self,
         max_width: Option<f64>,
@@ -81,13 +113,10 @@ impl Paragraph<'_> {
         lines: &mut Vec<LayoutLine>,
     ) -> Result<(), TextLayoutError> {
         let rtl = self.style.direction.is_rtl_for(self.text);
-        let primary = self
-            .chain
-            .primary
-            .sized(self.style.size)
-            .ok_or(UNAVAILABLE)?;
+        let primary = self.fonts.primary();
+        let primary = self.fonts.metrics(&primary).ok_or(UNAVAILABLE)?;
         if self.text.is_empty() {
-            let line = self.empty_line(&primary, rtl, max_width, *top);
+            let line = self.empty_line(primary, rtl, max_width, *top);
             *top += line.height() * self.style.line_height;
             lines.push(line);
             return Ok(());
@@ -125,7 +154,7 @@ impl Paragraph<'_> {
                 &bounds,
                 &graphemes,
                 start..end,
-                &primary,
+                primary,
                 rtl,
                 max_width,
                 *top,
@@ -139,7 +168,7 @@ impl Paragraph<'_> {
 
     fn empty_line(
         &self,
-        primary: &SizedFont,
+        primary: LineMetrics,
         rtl: bool,
         max_width: Option<f64>,
         top: f64,
@@ -164,13 +193,15 @@ impl Paragraph<'_> {
         }
     }
 
-    fn faces(&self, graphemes: &[&str]) -> Vec<Rc<Face>> {
-        let mut faces: Vec<Rc<Face>> = Vec::with_capacity(graphemes.len());
+    fn faces(&self, graphemes: &[&str]) -> Vec<Rc<F::Font>> {
+        let mut faces: Vec<Rc<F::Font>> = Vec::with_capacity(graphemes.len());
         for grapheme in graphemes {
-            let neutral = choscorui_core::first_strong_is_rtl(grapheme).is_none();
+            let neutral = crate::first_strong_is_rtl(grapheme).is_none();
             let face = match faces.last() {
-                Some(previous) if neutral && previous.covers(grapheme) => Rc::clone(previous),
-                _ => self.chain.face_for(grapheme),
+                Some(previous) if neutral && self.fonts.covers(previous, grapheme) => {
+                    Rc::clone(previous)
+                }
+                _ => self.fonts.font_for(grapheme),
             };
             faces.push(face);
         }
@@ -181,10 +212,10 @@ impl Paragraph<'_> {
         &mut self,
         bounds: &[usize],
         range: Range<usize>,
-        faces: &[Rc<Face>],
+        faces: &[Rc<F::Font>],
         levels: &[u8],
         context: Option<Range<usize>>,
-    ) -> Result<Vec<Item>, TextLayoutError> {
+    ) -> Result<Vec<Item<F::Font>>, TextLayoutError> {
         let context = context.unwrap_or(0..self.text.len());
         let mut items = Vec::new();
         let mut start = range.start;
@@ -196,21 +227,21 @@ impl Paragraph<'_> {
             {
                 end += 1;
             }
-            let face = Rc::clone(&faces[start]);
-            let font = face.sized(self.style.size).ok_or(UNAVAILABLE)?;
+            let font = Rc::clone(&faces[start]);
+            let metrics = self.fonts.metrics(&font).ok_or(UNAVAILABLE)?;
             let request = ShapeRequest {
                 text: &self.text[context.clone()],
                 item: bounds[start] - context.start..bounds[end] - context.start,
                 right_to_left: levels[start] % 2 == 1,
                 language: self.style.locale.as_deref(),
             };
-            let mut glyphs = self.buffer.shape(&font.hb, &request);
+            let mut glyphs = self.fonts.shape(&font, &request).ok_or(UNAVAILABLE)?;
             for glyph in &mut glyphs {
                 glyph.cluster += context.start;
             }
             items.push(Item {
                 font,
-                face,
+                metrics,
                 level: levels[start],
                 graphemes: start..end,
                 glyphs,
@@ -220,7 +251,7 @@ impl Paragraph<'_> {
         Ok(items)
     }
 
-    fn advances(&self, items: &[Item], count: usize, bounds: &[usize]) -> Vec<f64> {
+    fn advances(&self, items: &[Item<F::Font>], count: usize, bounds: &[usize]) -> Vec<f64> {
         let mut advances = vec![0.0; count];
         for item in items {
             for cluster in clusters(item, bounds) {
@@ -240,18 +271,18 @@ impl Paragraph<'_> {
     #[allow(clippy::too_many_arguments, reason = "the parts of one line, all read")]
     fn build_line(
         &self,
-        items: &[Item],
+        items: &[Item<F::Font>],
         bounds: &[usize],
         graphemes: &[&str],
         range: Range<usize>,
-        primary: &SizedFont,
+        primary: LineMetrics,
         rtl: bool,
         max_width: Option<f64>,
         top: f64,
     ) -> LayoutLine {
         let (mut ascent, mut descent, mut leading) =
             (primary.ascent, primary.descent, primary.leading);
-        let line_items: Vec<&Item> = items
+        let line_items: Vec<&Item<F::Font>> = items
             .iter()
             .filter(|item| item.graphemes.start < range.end && item.graphemes.end > range.start)
             .collect();
@@ -262,9 +293,9 @@ impl Paragraph<'_> {
         let mut pen = 0.0;
         for index in bidi::visual_order(&levels) {
             let item = line_items[index];
-            ascent = f64::max(ascent, item.font.ascent);
-            descent = f64::max(descent, item.font.descent);
-            leading = f64::max(leading, item.font.leading);
+            ascent = f64::max(ascent, item.metrics.ascent);
+            descent = f64::max(descent, item.metrics.descent);
+            leading = f64::max(leading, item.metrics.leading);
             for grapheme in item.graphemes.clone() {
                 if range.contains(&grapheme) {
                     directions[grapheme - range.start] = item.right_to_left();
@@ -318,7 +349,7 @@ impl Paragraph<'_> {
 
     fn place(
         &self,
-        item: &Item,
+        item: &Item<F::Font>,
         bounds: &[usize],
         range: &Range<usize>,
         pen: &mut f64,
@@ -363,15 +394,15 @@ impl Paragraph<'_> {
         }
         let last = last.min(range.end);
         Some(GlyphRun {
-            font: item.face.name.clone(),
+            font: self.fonts.name(&item.font).to_owned(),
             size: self.style.size,
             glyphs,
             positions,
             text: self.byte_start + bounds[first]..self.byte_start + bounds[last],
             right_to_left: item.right_to_left(),
             bounds: Rect::new(
-                Point::new(left, -item.font.ascent),
-                Size::new(*pen - left, item.font.ascent + item.font.descent),
+                Point::new(left, -item.metrics.ascent),
+                Size::new(*pen - left, item.metrics.ascent + item.metrics.descent),
             ),
         })
     }
@@ -385,7 +416,7 @@ fn grapheme_at(bounds: &[usize], byte: usize) -> usize {
     }
 }
 
-fn clusters(item: &Item, bounds: &[usize]) -> Vec<Cluster> {
+fn clusters<T>(item: &Item<T>, bounds: &[usize]) -> Vec<Cluster> {
     let mut clusters: Vec<Cluster> = Vec::new();
     for (index, glyph) in item.glyphs.iter().enumerate() {
         let grapheme = grapheme_at(bounds, glyph.cluster);

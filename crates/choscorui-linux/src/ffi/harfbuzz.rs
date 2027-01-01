@@ -1,7 +1,7 @@
 use super::ctypes::{CChar, CInt, CUint};
 use super::freetype::{FT_LOAD_NO_HINTING, FtFace, FtFaceRec};
 use super::macros::{ffi_enum, ffi_struct, libraries, opaque_types};
-use std::ops::Range;
+use choscorui_core::{ShapeRequest, ShapedGlyph};
 
 opaque_types! {
     pub(crate) HbFontRaw = "hb_font_t";
@@ -175,22 +175,6 @@ impl Drop for HbFont {
         // SAFETY: `self` owns one reference to the live font.
         unsafe { (lib.hb_font_destroy)(self.raw) };
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ShapedGlyph {
-    pub(crate) glyph: u32,
-    pub(crate) cluster: usize,
-    pub(crate) x_advance: f64,
-    pub(crate) x_offset: f64,
-    pub(crate) y_offset: f64,
-}
-
-pub(crate) struct ShapeRequest<'a> {
-    pub(crate) text: &'a str,
-    pub(crate) item: Range<usize>,
-    pub(crate) right_to_left: bool,
-    pub(crate) language: Option<&'a str>,
 }
 
 pub(crate) struct HbBuffer {

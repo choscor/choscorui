@@ -1,6 +1,4 @@
-use choscorui_core::{GestureEvent, KeyEvent, PointerDetails, PointerEvent, Rect, Size};
 use std::fmt;
-use std::ops::Range;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -54,84 +52,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Modifiers {
-    pub shift: bool,
-    pub control: bool,
-    pub option: bool,
-    pub command: bool,
-    pub caps_lock: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ImeEvent {
-    SetMarkedText {
-        text: String,
-        selected_utf16: Range<usize>,
-        replacement_utf16: Option<Range<usize>>,
-    },
-    CommitText {
-        text: String,
-        replacement_utf16: Option<Range<usize>>,
-    },
-    Unmark,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TextInputState {
-    pub active: bool,
-    pub text: String,
-    pub selected_utf16: Range<usize>,
-    pub marked_utf16: Option<Range<usize>>,
-    pub caret: Rect,
-    pub secure: bool,
-    pub captures_keys: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum WindowEvent {
-    Resized {
-        size: Size,
-        scale: f64,
-    },
-    ScaleChanged {
-        scale: f64,
-    },
-    Focused(bool),
-    CloseRequested,
-    Closing,
-    Pointer {
-        event: PointerEvent,
-        modifiers: Modifiers,
-        details: PointerDetails,
-    },
-    Key {
-        event: KeyEvent,
-        modifiers: Modifiers,
-    },
-    Gesture {
-        event: GestureEvent,
-        modifiers: Modifiers,
-    },
-    Text {
-        text: String,
-    },
-    Ime(ImeEvent),
-    Occluded(bool),
-    Drag(choscorui_core::DragEvent),
-    DragEnded(choscorui_core::DragOperation),
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Painter {
     Gles,
     Cairo,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PaintTiming {
-    pub finished: std::time::Instant,
-    pub duration: std::time::Duration,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

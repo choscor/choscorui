@@ -1,7 +1,7 @@
 use super::{Client, X11Surface};
 use crate::ffi::xlib::{self, ImEvent, InputContext, InputMethod, Opened, PreeditChange, XimWatch};
 use crate::ffi::xlib_xcb::{SharedDisplay, XlibEvent};
-use crate::native::types::{ImeEvent, WindowEvent};
+use choscorui_core::{ImeEvent, WindowEvent};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;

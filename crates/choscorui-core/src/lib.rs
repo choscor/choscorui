@@ -10,6 +10,16 @@ pub use input::{
     GestureEvent, HoverChange, HoverTracker, InputCapabilities, PointerDetails, PointerKind,
     TextInputInfo, negotiate_drag,
 };
+mod clicks;
+pub use clicks::{ClickCounter, PinchScale, touch_details};
+mod touch;
+pub use touch::TouchPointer;
+mod window_events;
+pub use window_events::{ImeEvent, Modifiers, TextInputState, WindowEvent};
+mod window_paint;
+pub use window_paint::{PaintTiming, WindowPaint};
+mod tasks;
+pub use tasks::{PostError, Poster, TaskQueue, Timer, Timers};
 mod path;
 pub use path::{
     FillRule, GradientStop, Image, ImageDecoder, ImageError, ImageSampling, LineCap, LineJoin,
@@ -67,7 +77,7 @@ pub use app_model::{
 mod window;
 pub use window::{
     Screen, TitleBar, WindowBackdrop, WindowCommand, WindowLevel, WindowMaterial, WindowOptions,
-    WindowPlacement, WindowState, WindowStyle,
+    WindowPlacement, WindowState, WindowStyle, place_popup_window,
 };
 mod system_notification;
 pub use system_notification::{NotificationAction, NotificationSound, SystemNotification};
@@ -147,6 +157,12 @@ pub use log::{
     CrashReport, Log, LogBuffer, LogFile, LogFileOptions, LogLevel, LogRecord, LogSink, LogValue,
     StderrLog, user_log_path,
 };
+mod shaping;
+pub use shaping::{LineMetrics, ShapeRequest, ShapedGlyph, ShapingFonts, shape_text};
+
+mod menu_queue;
+pub use menu_queue::{ContextMenu, MainMenu};
+
 mod settings;
 pub use settings::{
     LoadReport, SettingValue, Settings, SettingsError, SettingsMigration, SettingsSchema,

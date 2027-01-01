@@ -1,13 +1,13 @@
 use super::transfer::{self, Payload};
-use super::types::{Error, PaintTiming, Painter, ResizeEdge, TextInputState, WindowEvent};
+use super::types::{Error, Painter, ResizeEdge};
 use choscorui_core::{
-    CursorShape, DisplayList, DragFormat, DragItem, DragOperations, DrawRegions, Image, Insets,
-    Point, Rect, Size, WindowCommand, WindowGeometry, WindowState, WindowStyle,
+    CursorShape, DisplayList, DragFormat, DragItem, DragOperations, Image, Insets, PaintTiming,
+    Point, Rect, Size, TextInputState, WindowCommand, WindowEvent, WindowGeometry, WindowPaint,
+    WindowState, WindowStyle,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::time::Instant;
 
 pub(crate) trait Surface {
     fn show(&self);
@@ -68,17 +68,6 @@ impl DropTarget {
     }
 }
 
-pub(crate) struct PaintState {
-    pub(crate) list: Rc<DisplayList>,
-    regions: Option<DrawRegions>,
-    pub(crate) pending: Option<Rect>,
-    pub(crate) last_damage: Option<Rect>,
-    pub(crate) painter: Painter,
-    pub(crate) paint_count: usize,
-    pub(crate) first_paint: Option<PaintTiming>,
-    pub(crate) last_paint: Option<PaintTiming>,
-}
-
 pub(crate) struct WindowShared {
     pub(crate) title: RefCell<String>,
     pub(crate) size: Cell<Size>,
@@ -91,7 +80,8 @@ pub(crate) struct WindowShared {
     pub(crate) cursor: RefCell<CursorShape>,
     pub(crate) text_input: RefCell<TextInputState>,
     pub(crate) events: RefCell<VecDeque<WindowEvent>>,
-    pub(crate) paint: RefCell<PaintState>,
+    pub(crate) paint: RefCell<WindowPaint>,
+    pub(crate) painter: Cell<Painter>,
     pub(crate) drop_target: RefCell<DropTarget>,
     pub(crate) parent_handle: RefCell<Option<String>>,
     pub(crate) blocked: Cell<bool>,
@@ -112,16 +102,8 @@ impl WindowShared {
             cursor: RefCell::new(CursorShape::Arrow),
             text_input: RefCell::new(TextInputState::default()),
             events: RefCell::new(VecDeque::new()),
-            paint: RefCell::new(PaintState {
-                list: Rc::new(DisplayList::new()),
-                regions: None,
-                pending: None,
-                last_damage: None,
-                painter,
-                paint_count: 0,
-                first_paint: None,
-                last_paint: None,
-            }),
+            paint: RefCell::default(),
+            painter: Cell::new(painter),
             drop_target: RefCell::new(DropTarget::default()),
             parent_handle: RefCell::new(None),
             blocked: Cell::new(false),
@@ -182,30 +164,6 @@ impl WindowShared {
     pub(crate) fn take_pending(&self) -> Option<Rect> {
         self.paint.borrow_mut().pending.take()
     }
-
-    pub(crate) fn painted(&self, start: Instant) {
-        let finished = Instant::now();
-        let timing = PaintTiming {
-            finished,
-            duration: finished.saturating_duration_since(start),
-        };
-        let mut paint = self.paint.borrow_mut();
-        paint.paint_count += 1;
-        paint.first_paint.get_or_insert(timing);
-        paint.last_paint = Some(timing);
-    }
-}
-
-pub(crate) fn padded(region: Rect) -> Rect {
-    let x = region.origin.x.floor() - 1.0;
-    let y = region.origin.y.floor() - 1.0;
-    Rect::new(
-        Point::new(x, y),
-        Size::new(
-            (region.origin.x + region.size.width).ceil() + 1.0 - x,
-            (region.origin.y + region.size.height).ceil() + 1.0 - y,
-        ),
-    )
 }
 
 pub struct Window {
@@ -223,19 +181,19 @@ impl Window {
     }
 
     pub fn painter(&self) -> Painter {
-        self.shared.paint.borrow().painter
+        self.shared.painter.get()
     }
 
     pub fn paint_count(&self) -> usize {
-        self.shared.paint.borrow().paint_count
+        self.shared.paint.borrow().count()
     }
 
     pub fn first_paint(&self) -> Option<PaintTiming> {
-        self.shared.paint.borrow().first_paint
+        self.shared.paint.borrow().first()
     }
 
     pub fn last_paint(&self) -> Option<PaintTiming> {
-        self.shared.paint.borrow().last_paint
+        self.shared.paint.borrow().last()
     }
 
     pub fn take_events(&self) -> Vec<WindowEvent> {
@@ -386,29 +344,9 @@ impl Window {
     }
 
     pub fn set_display_list(&self, list: DisplayList) {
-        let mut paint = self.shared.paint.borrow_mut();
-        if *paint.list == list {
-            return;
+        if self.shared.paint.borrow_mut().set_list(list) {
+            self.surface.request_paint();
         }
-        let regions = list.sorted_draw_regions();
-        let previous = paint
-            .regions
-            .take()
-            .unwrap_or_else(|| paint.list.sorted_draw_regions());
-        let damage = previous.damage(&regions);
-        paint.list = Rc::new(list);
-        paint.regions = Some(regions);
-        let Some(region) = damage else {
-            return;
-        };
-        paint.last_damage = Some(region);
-        let region = padded(region);
-        paint.pending = Some(match paint.pending {
-            Some(pending) => pending.union(region),
-            None => region,
-        });
-        drop(paint);
-        self.surface.request_paint();
     }
 
     pub fn capture(&self) -> Result<Image, Error> {
@@ -421,7 +359,7 @@ impl Window {
     }
 
     pub fn last_damage(&self) -> Option<Rect> {
-        self.shared.paint.borrow().last_damage
+        self.shared.paint.borrow().last_damage()
     }
 
     pub fn set_cursor(&self, shape: CursorShape) -> Result<(), Error> {
@@ -514,7 +452,7 @@ impl Window {
         if self.shared.closed.get() {
             return Err(Error::Closed);
         }
-        let painter = self.shared.paint.borrow().painter;
+        let painter = self.shared.painter.get();
         let shared = WindowShared::new("", size, WindowStyle::default(), painter);
         shared.scale.set(self.shared.scale.get());
         let surface = self.surface.open_popup(Rc::clone(&shared), anchor)?;

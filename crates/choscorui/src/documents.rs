@@ -773,6 +773,7 @@ mod tests {
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         let file = fs::File::options().write(true).open(&one).unwrap();
         file.set_modified(later).unwrap();
+        drop(file);
         notes.save();
         app.pump();
         assert_eq!(fs::read(&one).unwrap(), b"theirs");

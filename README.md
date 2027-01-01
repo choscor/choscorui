@@ -4,7 +4,7 @@ ChoscorUI is a desktop UI toolkit for Rust. It uses only the standard library, h
 
 ## Requirements
 
-macOS and Linux are the supported platforms. The application API is portable: it compiles on every target, and on a target without a backend `App::run` returns `AppError::Unsupported`.
+macOS, Linux, and Windows are the supported platforms. The application API is portable: it compiles on every target, and on a target without a backend `App::run` returns `AppError::Unsupported`.
 
 On macOS you need:
 
@@ -18,7 +18,12 @@ On Linux you need:
 - Rust 1.88 or later: `rustup toolchain install 1.88`
 - the system libraries that the [Linux backend](crates/choscorui-linux/README.md#system-libraries) lists. The backend loads them at run time, so a build needs no system library packages.
 
-There are no other dependencies.
+On Windows you need:
+
+- Windows 10 version 1903 or later
+- Rust 1.88 or later: `rustup toolchain install 1.88`
+
+The [Windows backend](crates/choscorui-windows/README.md) lists the features that it supports. There are no other dependencies.
 
 ## Run the gallery
 
@@ -37,6 +42,7 @@ An application that sets `App::id` writes its own log file. Each line is one JSO
 | --- | --- |
 | macOS | `~/Library/Logs/<app id>/app.log` |
 | Linux | `~/.local/state/<app id>/app.log` |
+| Windows | `%LOCALAPPDATA%\<app id>\Logs\app.log` |
 
 - The log records starts, stops, windows, view errors, panics, slow frames, and slow updates.
 - It does not record typed text, file paths, or URLs that the user opens.

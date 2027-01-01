@@ -4,7 +4,17 @@ version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+description = "Windows backend of the ChoscorUI desktop UI toolkit"
 
 [dependencies]
-choscorui-core = { path = "../choscorui-core" }
+choscorui-core = { path = "../choscorui-core", version = "0.2.0" }
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+missing_safety_doc = "deny"

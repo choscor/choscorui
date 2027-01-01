@@ -1,7 +1,5 @@
 mod clipboard;
-mod event_loop;
 mod keyboard;
-mod menu;
 mod paint;
 mod pointer;
 mod transfer;
@@ -10,27 +8,26 @@ mod wayland;
 mod window;
 pub(crate) mod x11;
 
-pub use clipboard::SystemClipboard;
-pub use event_loop::{PostError, Poster, Timer};
-pub use menu::{ContextMenu, MainMenu};
-pub(crate) use transfer::file_uri;
-pub use types::{
-    Error, ImeEvent, Modifiers, PaintTiming, Painter, ResizeEdge, TextInputState, WindowEvent,
+pub use choscorui_core::{
+    ContextMenu, ImeEvent, MainMenu, Modifiers, PaintTiming, PostError, Poster, TextInputState,
+    Timer, WindowEvent,
 };
+pub use clipboard::SystemClipboard;
+pub(crate) use transfer::file_uri;
+pub use types::{Error, Painter, ResizeEdge};
 pub use window::Window;
 pub(crate) use window::{Surface, WindowShared};
 
-use crate::ffi::libc::Watch;
+use crate::ffi::libc::{EventFd, TimerFd, Watch};
 use crate::{BackendKind, BackendSelectionError, select_backend};
 use choscorui_core::{
     BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Screen, Size, Support,
-    WindowGeometry, WindowOptions,
+    TaskQueue, Timers, WindowGeometry, WindowOptions,
 };
-use event_loop::{Posted, Timers};
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 fn requested_backend() -> Option<BackendKind> {
@@ -185,8 +182,10 @@ struct OpenWindow {
 
 pub struct Application {
     display: Display,
-    posted: Posted,
+    posted: TaskQueue,
+    wake: Arc<EventFd>,
     timers: Timers,
+    timer_fd: TimerFd,
     windows: RefCell<Vec<OpenWindow>>,
     app_id: RefCell<String>,
     stopped: Cell<bool>,
@@ -199,10 +198,16 @@ impl Application {
     pub fn new() -> Result<Self, Error> {
         let display = Display::connect()?;
         let io = |error: std::io::Error| Error::Connection(error.to_string());
+        let wake = Arc::new(EventFd::new().map_err(io)?);
+        let signal = Arc::clone(&wake);
         Ok(Self {
             display,
-            posted: Posted::new().map_err(io)?,
-            timers: Timers::new().map_err(io)?,
+            posted: TaskQueue::new(move || {
+                let _ = signal.signal();
+            }),
+            wake,
+            timers: Timers::default(),
+            timer_fd: TimerFd::new().map_err(io)?,
             windows: RefCell::new(Vec::new()),
             app_id: RefCell::new(String::new()),
             stopped: Cell::new(false),
@@ -386,10 +391,12 @@ impl Application {
 
     pub fn dispatch_next_event(&self, timeout: Duration) -> Result<bool, Error> {
         let now = Instant::now();
-        let mut timeout = match self.timers.next_deadline() {
-            Some(deadline) => timeout.min(deadline.saturating_duration_since(now)),
-            None => timeout,
-        };
+        let due = self
+            .timers
+            .next_deadline()
+            .map(|deadline| deadline.saturating_duration_since(now));
+        let _ = self.timer_fd.arm(due);
+        let mut timeout = due.map_or(timeout, |due| timeout.min(due));
         let mut buses = self.buses.borrow().clone();
         buses.extend(self.item_buses.borrow().iter().cloned());
         let bus_watches: Vec<Vec<crate::dbus::WatchFd>> =
@@ -402,12 +409,12 @@ impl Application {
         }
         let mut extra = vec![
             Watch {
-                fd: std::os::fd::AsFd::as_fd(self.posted.wake()),
+                fd: std::os::fd::AsFd::as_fd(&*self.wake),
                 read: true,
                 write: false,
             },
             Watch {
-                fd: std::os::fd::AsFd::as_fd(self.timers.fd()),
+                fd: std::os::fd::AsFd::as_fd(&self.timer_fd),
                 read: true,
                 write: false,
             },
@@ -448,6 +455,7 @@ impl Application {
                 keep
             });
         }
+        self.wake.clear();
         handled |= self.posted.run();
         if self
             .timers
@@ -455,6 +463,7 @@ impl Application {
             .is_some_and(|deadline| deadline <= Instant::now())
             || ready.get(1).is_some_and(|ready| ready.read)
         {
+            self.timer_fd.clear();
             handled |= self.timers.run_due();
         }
         if self.posted.take_stop() {

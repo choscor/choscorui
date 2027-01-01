@@ -9,8 +9,7 @@ pub(crate) use selection::Contents;
 pub(crate) use window::X11Surface;
 
 use super::keyboard::{Keyboard, RepeatInfo};
-use super::pointer::ClickCounter;
-use super::types::{Error, WindowEvent};
+use super::types::Error;
 use super::window::WindowShared;
 use crate::ffi::libc::{self, Ready, Watch};
 use crate::ffi::x11::{
@@ -32,11 +31,12 @@ use crate::ffi::x11::{
 use crate::ffi::xlib::XlibError;
 use crate::ffi::xlib_xcb::{Event, OpenError, SharedDisplay, XlibEvent};
 use crate::gles;
-use crate::touch::TouchPointer;
 use crate::x11_scale::{self, Monitor};
 use crate::{InputEvent, LinuxInput};
+use choscorui_core::TouchPointer;
 use choscorui_core::{
-    CursorShape, Image, Point, PointerDetails, PointerEvent, Rect, Screen, Size, WheelUnit,
+    ClickCounter, CursorShape, Image, Point, PointerDetails, PointerEvent, Rect, Screen, Size,
+    WheelUnit, WindowEvent,
 };
 use protocol::{Button, POINTS_PER_SCROLL_INCREMENT, Scrolling};
 use std::cell::{Cell, OnceCell, RefCell};

@@ -99,6 +99,8 @@ fn capabilities_describe_the_running_backend() {
             capabilities.notifications,
             choscorui::Support::Conditional(_) | choscorui::Support::Supported
         ));
+    } else if cfg!(windows) {
+        windows_session(&capabilities);
     } else if cfg!(target_os = "linux") && std::env::var_os("CHOSCORUI_RUN_LINUX_SMOKE").is_some() {
         linux_session(&capabilities);
     } else {
@@ -107,6 +109,23 @@ fn capabilities_describe_the_running_backend() {
             choscorui::BackendCapabilities::none("headless")
         );
     }
+}
+
+fn windows_session(capabilities: &choscorui::BackendCapabilities) {
+    use choscorui::{KeyConvention, Support};
+    assert_eq!(capabilities.backend, "windows");
+    assert_eq!(capabilities.keyboard, KeyConvention::Pc);
+    for (name, support) in [
+        ("multiple_windows", capabilities.multiple_windows),
+        ("native_menus", capabilities.native_menus),
+        ("context_menus", capabilities.context_menus),
+        ("input_methods", capabilities.input_methods),
+        ("text_shaping", capabilities.text_shaping),
+        ("system_appearance", capabilities.system_appearance),
+    ] {
+        assert_eq!(support, Support::Supported, "{name}");
+    }
+    assert_eq!(capabilities.clipboard, Support::Unsupported);
 }
 
 fn linux_session(capabilities: &choscorui::BackendCapabilities) {

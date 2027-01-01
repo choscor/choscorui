@@ -52,45 +52,6 @@ pub(crate) fn monitors(reply: &Bytes) -> Vec<Monitor> {
     monitors
 }
 
-pub(crate) fn place_popup(anchor: Rect, size: Size, monitors: &[Rect]) -> Point {
-    let center = anchor.center();
-    let monitor = monitors
-        .iter()
-        .find(|monitor| {
-            (monitor.min_x()..monitor.max_x()).contains(&center.x)
-                && (monitor.min_y()..monitor.max_y()).contains(&center.y)
-        })
-        .or_else(|| monitors.first())
-        .copied();
-    let x = anchor.min_x();
-    let y = anchor.max_y();
-    let Some(monitor) = monitor else {
-        return Point::new(x, y);
-    };
-    let axis = |start: f64, flipped: f64, length: f64, (low, high): (f64, f64)| {
-        let start = if start + length > high && flipped >= low {
-            flipped
-        } else {
-            start
-        };
-        start.min(high - length).max(low)
-    };
-    Point::new(
-        axis(
-            x,
-            anchor.max_x() - size.width,
-            size.width,
-            (monitor.min_x(), monitor.max_x()),
-        ),
-        axis(
-            y,
-            anchor.min_y() - size.height,
-            size.height,
-            (monitor.min_y(), monitor.max_y()),
-        ),
-    )
-}
-
 pub(crate) fn argb32_format(reply: &Bytes) -> Option<u32> {
     let count = reply.u32(8) as usize;
     (0..count).map(|index| 32 + index * 28).find_map(|at| {
@@ -321,40 +282,6 @@ mod tests {
                     primary: false,
                 },
             ]
-        );
-    }
-
-    #[test]
-    fn popups_open_below_the_anchor_then_flip_and_slide() {
-        let screens = [
-            Rect::from_xywh(0.0, 0.0, 1280.0, 800.0),
-            Rect::from_xywh(1280.0, 0.0, 640.0, 480.0),
-        ];
-        let size = Size::new(200.0, 300.0);
-        let anchor = |x, y| Rect::from_xywh(x, y, 1.0, 1.0);
-        assert_eq!(
-            place_popup(anchor(100.0, 50.0), size, &screens),
-            Point::new(100.0, 51.0)
-        );
-        assert_eq!(
-            place_popup(anchor(100.0, 700.0), size, &screens),
-            Point::new(100.0, 400.0)
-        );
-        assert_eq!(
-            place_popup(anchor(1200.0, 50.0), size, &screens),
-            Point::new(1001.0, 51.0)
-        );
-        assert_eq!(
-            place_popup(anchor(1300.0, 250.0), size, &screens),
-            Point::new(1300.0, 180.0)
-        );
-        assert_eq!(
-            place_popup(anchor(50.0, 50.0), Size::new(1300.0, 10.0), &screens),
-            Point::new(0.0, 51.0)
-        );
-        assert_eq!(
-            place_popup(anchor(5.0, 6.0), size, &[]),
-            Point::new(5.0, 7.0)
         );
     }
 

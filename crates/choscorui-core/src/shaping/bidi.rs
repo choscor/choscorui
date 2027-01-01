@@ -6,7 +6,7 @@ enum Class {
 }
 
 fn class(grapheme: &str) -> Class {
-    match choscorui_core::first_strong_is_rtl(grapheme) {
+    match crate::first_strong_is_rtl(grapheme) {
         Some(true) => Class::Right,
         Some(false) => Class::Left,
         None if grapheme.chars().any(char::is_numeric) => Class::Left,
@@ -14,7 +14,7 @@ fn class(grapheme: &str) -> Class {
     }
 }
 
-pub(crate) fn levels(graphemes: &[&str], rtl: bool) -> Vec<u8> {
+pub(super) fn levels(graphemes: &[&str], rtl: bool) -> Vec<u8> {
     let classes: Vec<Class> = graphemes.iter().map(|g| class(g)).collect();
     let paragraph = if rtl { Class::Right } else { Class::Left };
     let mut resolved = classes.clone();
@@ -46,7 +46,7 @@ pub(crate) fn levels(graphemes: &[&str], rtl: bool) -> Vec<u8> {
         .collect()
 }
 
-pub(crate) fn reset_trailing_whitespace(levels: &mut [u8], graphemes: &[&str], rtl: bool) {
+pub(super) fn reset_trailing_whitespace(levels: &mut [u8], graphemes: &[&str], rtl: bool) {
     let base = u8::from(rtl);
     for (level, grapheme) in levels.iter_mut().zip(graphemes).rev() {
         if !grapheme.chars().all(char::is_whitespace) {
@@ -56,7 +56,7 @@ pub(crate) fn reset_trailing_whitespace(levels: &mut [u8], graphemes: &[&str], r
     }
 }
 
-pub(crate) fn visual_order(levels: &[u8]) -> Vec<usize> {
+pub(super) fn visual_order(levels: &[u8]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..levels.len()).collect();
     let Some(&highest) = levels.iter().max() else {
         return order;
