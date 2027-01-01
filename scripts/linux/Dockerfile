@@ -57,4 +57,6 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile min
     && rustup toolchain install 1.88 --profile minimal \
     && chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME"
 
+RUN git config --system --add safe.directory /work
+
 WORKDIR /work

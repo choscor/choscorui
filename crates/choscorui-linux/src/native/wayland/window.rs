@@ -735,6 +735,12 @@ impl WaylandWindow {
     /// The buffer size in pixels: the logical size times the scale.
     fn pixel_size(&self) -> (u32, u32) {
         let (scale, size) = (self.scale(), self.shared.bounds().size);
+        if self.viewport.borrow().is_none() {
+            return (
+                (size.width.round().max(1.0) * scale) as u32,
+                (size.height.round().max(1.0) * scale) as u32,
+            );
+        }
         (
             (size.width * scale).round().max(1.0) as u32,
             (size.height * scale).round().max(1.0) as u32,

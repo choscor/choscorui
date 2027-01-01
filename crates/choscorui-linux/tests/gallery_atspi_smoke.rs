@@ -335,21 +335,18 @@ impl Object {
     }
 }
 
-/// The gallery executable of the same build profile: test executables
-/// are in `deps/` under the profile directory, and binaries are in it.
 fn gallery_binary() -> PathBuf {
     let test = std::env::current_exe().expect("the test knows its path");
-    let binary = test
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("the test runs from the deps directory of a profile")
-        .join("choscorui-gallery");
-    assert!(
-        binary.is_file(),
-        "build the gallery first: cargo build -p choscorui-gallery ({})",
-        binary.display()
-    );
-    binary
+    test.ancestors()
+        .skip(1)
+        .map(|directory| directory.join("choscorui-gallery"))
+        .find(|binary| binary.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "build the gallery first: cargo build -p choscorui-gallery ({})",
+                test.display()
+            )
+        })
 }
 
 /// The gallery process. A drop stops it, also when an assertion fails.
