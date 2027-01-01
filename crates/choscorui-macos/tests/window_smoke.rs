@@ -15,6 +15,9 @@ use std::{cell::Cell, rc::Rc};
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/native.rs"]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "window_smoke/window_control.rs"]
+mod window_control;
 
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/scroll.rs"]
@@ -540,6 +543,7 @@ fn main() {
     check_drop_target(&mut window);
     check_geometry_and_context_menu(&mut window);
     check_desktop_integration(&app);
+    window_control::check(&app);
     send_native_window_close();
     assert!(!window.is_visible());
     assert!(window.take_events().contains(&WindowEvent::Closing));
@@ -859,6 +863,7 @@ fn check_accessibility_collections_and_announcements(
 
 #[cfg(target_os = "macos")]
 fn check_desktop_integration(app: &Application) {
+    use choscorui_core::SystemNotification;
     use choscorui_macos::{
         AppEvent, ContextMenu, DesktopError, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
         NotificationPermission, StatusItem, has_bundle_identifier, notification_permission,
@@ -911,7 +916,7 @@ fn check_desktop_integration(app: &Application) {
 
     if !has_bundle_identifier() {
         assert_eq!(
-            post_notification("build", "Done", "Build finished"),
+            post_notification(&SystemNotification::new("build", "Done", "Build finished")),
             Err(DesktopError::RequiresAppBundle)
         );
         assert_eq!(

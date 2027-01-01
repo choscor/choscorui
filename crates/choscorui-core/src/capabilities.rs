@@ -57,6 +57,8 @@ pub struct BackendCapabilities {
     pub text_shaping: Support,
     pub image_codecs: Support,
     pub gpu_painting: Support,
+    pub app_icon: Support,
+    pub window_styles: Support,
 }
 
 impl BackendCapabilities {
@@ -78,6 +80,8 @@ impl BackendCapabilities {
             text_shaping: Support::Unsupported,
             image_codecs: Support::Unsupported,
             gpu_painting: Support::Unsupported,
+            app_icon: Support::Unsupported,
+            window_styles: Support::Unsupported,
         }
     }
 }

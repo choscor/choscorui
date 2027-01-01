@@ -3,7 +3,7 @@ use super::drag::Dropped;
 use super::env::{Corner, Elevation, Env, Fill, Metric};
 use super::file_dialog::{self, DialogResult};
 use super::fragment::FragmentId;
-use super::gesture::{Drag, Gesture, Tap, Wheel};
+use super::gesture::{Drag, DragPhase, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
 use super::layout::{Alignment, parent_tokens};
 use super::menus::{self, MenuChoice};
@@ -228,6 +228,7 @@ pub(crate) enum Modifier {
     Press(Rc<dyn Fn(Point)>),
     Gesture(Gesture),
     Cursor(Live<CursorShape>),
+    WindowDrag,
     OnMessage(Handler),
     Focused(Binding<bool>),
     Focusable(bool),
@@ -372,6 +373,7 @@ modifiers! {
     fn on_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::Hover(Rc::new(action)));
     fn on_pointer_move(action: impl Fn(Option<Point>) + 'static) => Modifier::Gesture(Gesture::PointerMove(Rc::new(action)));
     fn cursor<M>(shape: impl IntoLive<CursorShape, M>) => Modifier::Cursor(shape.into_live());
+    fn window_drag_area() => Modifier::WindowDrag;
     fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
     fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
     fn on_long_press(after: Duration, action: impl Fn(Point) + 'static) => Modifier::Gesture(Gesture::LongPress(after, Rc::new(action)));
@@ -1128,6 +1130,20 @@ fn apply(
             let live = enabled.clone();
             cx.bind(env.disabled.clone(), move |_, disabled| live.set(!disabled));
             cx.inner.gestures.add(target.node, enabled, gesture);
+        }
+        Modifier::WindowDrag => {
+            let (window, zoomed) = (env.window().clone(), env.window().clone());
+            let drag = Gesture::Drag(Rc::new(move |drag: Drag| {
+                if drag.phase == DragPhase::Began {
+                    window.begin_drag();
+                }
+            }));
+            let zoom = Gesture::Tap(2, Rc::new(move |_| zoomed.zoom()));
+            for gesture in [drag, zoom] {
+                cx.inner
+                    .gestures
+                    .add(target.node, Rc::new(Cell::new(true)), gesture);
+            }
         }
         Modifier::Cursor(shape) => {
             let current: Rc<RefCell<CursorShape>> = Rc::default();

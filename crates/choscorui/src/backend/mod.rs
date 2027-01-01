@@ -17,5 +17,6 @@ pub(crate) struct Delivery {
     pub(crate) focused: bool,
     pub(crate) close_requested: bool,
     pub(crate) closed: bool,
+    pub(crate) blocked: bool,
     pub(crate) drag_failed: Option<String>,
 }

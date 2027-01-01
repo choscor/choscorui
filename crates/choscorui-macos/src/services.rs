@@ -1,15 +1,15 @@
 use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
 use choscorui_core::{
-    BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest,
-    NotificationPermission, Service, ServiceBackend, ServiceError, StatusItemSpec,
-    SystemAppearance, SystemNotification,
+    Attention, BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind,
+    FileDialogRequest, MenuSpec, NotificationPermission, Point, Screen, Service, ServiceBackend,
+    ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct NativeServices {
-    status_item: RefCell<Option<StatusItem>>,
+    status_items: RefCell<Vec<(String, StatusItem)>>,
 }
 
 fn failed(service: Service) -> impl Fn(Error) -> ServiceError {
@@ -31,6 +31,21 @@ fn desktop(service: Service) -> impl Fn(DesktopError) -> ServiceError {
         DesktopError::NoHandler => ServiceError::NoHandler,
         DesktopError::AppKitUnavailable => ServiceError::Failed(service),
     }
+}
+
+fn update_status_item(item: &mut StatusItem, spec: &StatusItemSpec) -> Result<(), ServiceError> {
+    let failed = failed(Service::StatusItem);
+    item.set_title(&spec.title).map_err(&failed)?;
+    item.set_identifier(&spec.identifier).map_err(&failed)?;
+    item.set_tooltip(spec.tooltip.as_deref().unwrap_or(""))
+        .map_err(&failed)?;
+    item.set_image(spec.image.as_ref(), spec.template)
+        .map_err(&failed)?;
+    if item.menu().map(ContextMenu::spec) != spec.menu.as_ref() {
+        let menu = spec.menu.clone().map(ContextMenu::new).transpose();
+        item.set_menu(menu.map_err(|_| ServiceError::Failed(Service::StatusItem))?);
+    }
+    Ok(())
 }
 
 impl ServiceBackend for NativeServices {
@@ -64,12 +79,41 @@ impl ServiceBackend for NativeServices {
     }
 
     fn post_notification(&self, notification: &SystemNotification) -> Result<(), ServiceError> {
-        crate::post_notification(
-            &notification.identifier,
-            &notification.title,
-            &notification.body,
-        )
-        .map_err(desktop(Service::Notifications))
+        crate::post_notification(notification).map_err(desktop(Service::Notifications))
+    }
+
+    fn remove_notification(&self, identifier: &str) -> Result<(), ServiceError> {
+        crate::remove_notification(identifier).map_err(desktop(Service::Notifications))
+    }
+
+    fn set_badge(&self, text: Option<&str>) -> Result<(), ServiceError> {
+        crate::set_badge(text).map_err(desktop(Service::AppIcon))
+    }
+
+    fn set_progress(&self, fraction: Option<f64>) -> Result<(), ServiceError> {
+        crate::set_progress(fraction).map_err(desktop(Service::AppIcon))
+    }
+
+    fn request_attention(&self, attention: Attention) -> Result<(), ServiceError> {
+        crate::request_attention(attention).map_err(desktop(Service::AppIcon))
+    }
+
+    fn set_dock_menu(&self, menu: Option<&MenuSpec>) -> Result<(), ServiceError> {
+        let menu = menu.cloned().map(ContextMenu::new).transpose();
+        let menu = menu.map_err(|_| ServiceError::Failed(Service::AppIcon))?;
+        crate::set_dock_menu(menu).map_err(failed(Service::AppIcon))
+    }
+
+    fn set_dock_visible(&self, visible: bool) -> Result<(), ServiceError> {
+        crate::set_dock_visible(visible).map_err(desktop(Service::AppIcon))
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        crate::screens()
+    }
+
+    fn pointer_position(&self) -> Option<Point> {
+        crate::pointer_position()
     }
 
     fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
@@ -106,27 +150,20 @@ impl ServiceBackend for NativeServices {
         })
     }
 
-    fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
-        let mut slot = self.status_item.borrow_mut();
-        let Some(spec) = item else {
-            *slot = None;
-            return Ok(());
-        };
-        let mut status = match slot.take() {
-            Some(status) => status,
-            None => StatusItem::new(&spec.title).map_err(failed(Service::StatusItem))?,
-        };
-        status
-            .set_title(&spec.title)
-            .map_err(failed(Service::StatusItem))?;
-        status
-            .set_tooltip(spec.tooltip.as_deref().unwrap_or(""))
-            .map_err(failed(Service::StatusItem))?;
-        if status.menu().map(ContextMenu::spec) != spec.menu.as_ref() {
-            let menu = spec.menu.clone().map(ContextMenu::new).transpose();
-            status.set_menu(menu.map_err(|_| ServiceError::Failed(Service::StatusItem))?);
+    fn set_status_items(&self, items: &[StatusItemSpec]) -> Result<(), ServiceError> {
+        let mut shown = self.status_items.borrow_mut();
+        shown.retain(|(name, _)| items.iter().any(|item| item.identifier == *name));
+        for spec in items {
+            let index = match shown.iter().position(|(name, _)| *name == spec.identifier) {
+                Some(index) => index,
+                None => {
+                    let item = StatusItem::new(&spec.title).map_err(failed(Service::StatusItem))?;
+                    shown.push((spec.identifier.clone(), item));
+                    shown.len() - 1
+                }
+            };
+            update_status_item(&mut shown[index].1, spec)?;
         }
-        *slot = Some(status);
         Ok(())
     }
 
@@ -148,20 +185,26 @@ impl ServiceBackend for NativeServices {
                 },
                 AppEvent::OpenFiles(files) => DesktopEvent::OpenFiles(files),
                 AppEvent::OpenUrls(urls) => DesktopEvent::OpenUrls(urls),
-                AppEvent::NotificationActivated { identifier, action } => {
-                    DesktopEvent::NotificationActivated { identifier, action }
+                AppEvent::NotificationActivated {
+                    identifier,
+                    action,
+                    reply,
+                } => DesktopEvent::NotificationActivated {
+                    identifier,
+                    action,
+                    reply,
+                },
+                AppEvent::StatusClicked { identifier, frame } => {
+                    DesktopEvent::StatusClicked { identifier, frame }
                 }
             })
             .collect();
-        if let Some(menu) = self
-            .status_item
-            .borrow()
-            .as_ref()
-            .and_then(StatusItem::menu)
-        {
-            let chosen = menu.take_activations().into_iter();
-            events.extend(chosen.map(DesktopEvent::StatusMenu));
+        for (_, item) in self.status_items.borrow().iter() {
+            let chosen = item.menu().map(ContextMenu::take_activations);
+            events.extend(chosen.into_iter().flatten().map(DesktopEvent::StatusMenu));
         }
+        let chosen = crate::dock::take_menu_choices();
+        events.extend(chosen.into_iter().map(DesktopEvent::DockMenu));
         events
     }
 

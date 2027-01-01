@@ -100,6 +100,8 @@ pub use widgets_hosted::{
     ToolButton,
 };
 pub use widgets_shell::{Dock, SizeGrip, StatusBar, Toolbar};
+mod window_bar;
+pub use window_bar::WindowBar;
 
 pub trait View: 'static {
     fn body(&self, cx: &mut Cx) -> impl View {

@@ -25,6 +25,7 @@ fn all_messages() -> Vec<&'static MsgInfo> {
         super::foundation::MESSAGES,
         super::appkit::MESSAGES,
         super::user_notifications::MESSAGES,
+        super::window::MESSAGES,
         super::metal::MESSAGES,
         super::quartz::MESSAGES,
     ]
@@ -36,6 +37,7 @@ fn all_messages() -> Vec<&'static MsgInfo> {
 fn all_c_items() -> Vec<CItem> {
     [
         super::appkit::c_items(),
+        super::window::c_items(),
         super::block::c_items(),
         super::cf::c_items(),
         super::foundation::c_items(),
@@ -317,6 +319,7 @@ fn sdk_headers_compile() {
         super::thread::SDK_CONSTS,
         super::text::SDK_CONSTS,
         super::user_notifications::SDK_CONSTS,
+        super::window::SDK_CONSTS,
         super::metal::SDK_CONSTS,
     ]
     .concat();

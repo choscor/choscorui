@@ -112,6 +112,7 @@ pub const PAGES: &[PageInfo] = &[
     page!("button-recipes", "Button recipes", Recipes),
     page!("custom-control", "Custom control", Recipes),
     page!("motion", "Motion", Recipes),
+    page!("window", "Window and Dock", Recipes),
     page!("desktop", "Desktop integration", System),
 ];
 

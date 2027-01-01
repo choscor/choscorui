@@ -5,8 +5,8 @@ use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
     DisplayList, DragFormat, DragOperation, DragOperations, Feedback, MenuBarModel, MenuCommandId,
-    MenuError, MenuRole, Rect, SemanticChange, SemanticEntry, Services, Size, Support,
-    WindowGeometry, WindowOptions,
+    MenuError, MenuRole, PointerEvent, SemanticChange, SemanticEntry, Services, Size, Support,
+    WindowCommand, WindowGeometry, WindowOptions, WindowState,
 };
 use choscorui_macos::{
     Application, CoreTextShaper, Error, ImeEvent, MainMenu, Modifiers, NativeServices,
@@ -113,10 +113,6 @@ impl Platform {
     pub(crate) fn perform_role(&self, role: MenuRole) {
         self.application.perform_role(role);
     }
-
-    pub(crate) fn screens(&self) -> Vec<Rect> {
-        choscorui_macos::screen_visible_frames().unwrap_or_default()
-    }
 }
 
 fn shortcut_modifiers(modifiers: Modifiers) -> ShortcutModifiers {
@@ -126,6 +122,31 @@ fn shortcut_modifiers(modifiers: Modifiers) -> ShortcutModifiers {
         option: modifiers.option,
         command: modifiers.command,
     }
+}
+
+fn is_press(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::CloseRequested
+            | WindowEvent::Pointer {
+                event: PointerEvent::Down { .. },
+                ..
+            }
+    )
+}
+
+fn waits_for_modal(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::CloseRequested
+            | WindowEvent::Menu(_)
+            | WindowEvent::Pointer { .. }
+            | WindowEvent::Key { .. }
+            | WindowEvent::Gesture { .. }
+            | WindowEvent::Text { .. }
+            | WindowEvent::Ime(_)
+            | WindowEvent::Drag(_)
+    )
 }
 
 fn composition(event: ImeEvent) -> CompositionEvent {
@@ -164,9 +185,13 @@ impl NativeWindow {
         self.window.show();
     }
 
-    pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> Delivery {
+    pub(crate) fn deliver(&mut self, host: &mut ViewHost, blocked: bool) -> Delivery {
         let mut delivery = Delivery::default();
         for event in self.window.take_events() {
+            if blocked && waits_for_modal(&event) {
+                delivery.blocked |= is_press(&event);
+                continue;
+            }
             match event {
                 WindowEvent::CloseRequested => delivery.close_requested = true,
                 WindowEvent::Closing => delivery.closed = true,
@@ -305,6 +330,18 @@ impl NativeWindow {
 
     pub(crate) fn set_geometry(&mut self, geometry: &WindowGeometry) {
         let _ = self.window.set_geometry(geometry);
+    }
+
+    pub(crate) fn state(&self) -> WindowState {
+        self.window.state()
+    }
+
+    pub(crate) fn attach(&self, child: &Self) {
+        self.window.attach(&child.window);
+    }
+
+    pub(crate) fn run(&mut self, command: &WindowCommand) -> Result<(), String> {
+        self.window.run(command).map_err(|error| error.to_string())
     }
 
     pub(crate) fn close(&mut self) {

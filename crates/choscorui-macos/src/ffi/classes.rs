@@ -2,7 +2,7 @@ use super::appkit::{
     ChoscorMenuTarget, ChoscoruiV2AccessibilityElement, ChoscoruiV2AppDelegate,
     ChoscoruiV2ContentView, ChoscoruiV2SimulatedDraggingInfo, ChoscoruiV2WindowDelegate,
     NSAccessibilityElement, NSApplication, NSAttributedString, NSDraggingInfo, NSDraggingSession,
-    NSEvent, NSPasteboard, NSView, NSWindow,
+    NSEvent, NSMenu, NSPasteboard, NSView, NSWindow,
 };
 #[cfg(test)]
 use super::appkit::{
@@ -20,7 +20,10 @@ use super::retained::Retained;
 #[cfg(test)]
 use super::user_notifications::UNUserNotificationCenterDelegate;
 use super::user_notifications::{UNNotification, UNNotificationResponse, UNUserNotificationCenter};
-use crate::{accessibility_bridge, desktop, dnd, ime, menu_native, menu_role, surface};
+use crate::{
+    accessibility_bridge, desktop, dnd, dock, ime, menu_native, menu_role, notifications,
+    status_item, surface, window_events,
+};
 
 define_classes! {
     ChoscoruiV2ContentView: NSView, adopts [] {
@@ -122,17 +125,27 @@ define_classes! {
 
     ChoscoruiV2WindowDelegate: NSObject, adopts [] {
         Protocol(NSWindowDelegate) c"windowDidResize:"
-            (notification: Option<&Obj<NSNotification>>) => crate::window_did_resize;
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_resize;
+        Protocol(NSWindowDelegate) c"windowDidMove:"
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_move;
+        Protocol(NSWindowDelegate) c"windowDidMiniaturize:"
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_minimize;
+        Protocol(NSWindowDelegate) c"windowDidDeminiaturize:"
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_restore;
+        Protocol(NSWindowDelegate) c"windowDidEnterFullScreen:"
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_enter_full_screen;
+        Protocol(NSWindowDelegate) c"windowDidExitFullScreen:"
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_exit_full_screen;
         Protocol(NSWindowDelegate) c"windowDidChangeBackingProperties:"
-            (notification: Option<&Obj<NSNotification>>) => crate::window_did_change_scale;
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_change_scale;
         Protocol(NSWindowDelegate) c"windowDidBecomeKey:"
-            (notification: Option<&Obj<NSNotification>>) => crate::window_did_focus;
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_focus;
         Protocol(NSWindowDelegate) c"windowDidResignKey:"
-            (notification: Option<&Obj<NSNotification>>) => crate::window_did_blur;
+            (notification: Option<&Obj<NSNotification>>) => window_events::did_blur;
         Protocol(NSWindowDelegate) c"windowShouldClose:" (window: Option<&Obj<NSWindow>>) -> bool = true
             => menu_role::window_should_close;
         Protocol(NSWindowDelegate) c"windowWillClose:"
-            (notification: Option<&Obj<NSNotification>>) => crate::window_will_close;
+            (notification: Option<&Obj<NSNotification>>) => window_events::will_close;
         Protocol(NSWindowDelegate) c"windowDidChangeOcclusionState:"
             (notification: Option<&Obj<NSNotification>>)
             => surface::window_did_change_occlusion;
@@ -166,6 +179,11 @@ define_classes! {
         Own c"choscoruiQuitEvent:withReply:"
             (event: Option<&Obj<NSAppleEventDescriptor>>, reply: Option<&Obj<NSAppleEventDescriptor>>)
             => desktop::app_quit_event;
+        Own c"choscoruiStatusItemClicked:" (sender: Option<&Obj<NSObject>>)
+            => status_item::clicked;
+        Protocol(NSApplicationDelegate) c"applicationDockMenu:"
+            (application: Option<&Obj<NSApplication>>) -> Option<Retained<NSMenu>> = None
+            => dock::menu;
         Protocol(NSApplicationDelegate) c"applicationDidBecomeActive:"
             (notification: Option<&Obj<NSNotification>>) => desktop::app_did_become_active;
         Protocol(NSApplicationDelegate) c"applicationDidResignActive:"
@@ -183,7 +201,7 @@ define_classes! {
                 response: Option<&Obj<UNNotificationResponse>>,
                 handler: Option<&Block<()>>,
             )
-            => desktop::notification_did_receive;
+            => notifications::notification_did_receive;
         Protocol(UNUserNotificationCenterDelegate)
             c"userNotificationCenter:willPresentNotification:withCompletionHandler:"
             (
@@ -191,7 +209,7 @@ define_classes! {
                 notification: Option<&Obj<UNNotification>>,
                 handler: Option<&Block<(usize,)>>,
             )
-            => desktop::notification_will_present;
+            => notifications::notification_will_present;
     }
 
     ChoscoruiV2SimulatedDraggingInfo: NSObject, adopts [NSDraggingInfo] {

@@ -54,15 +54,22 @@ pub use capabilities::{BackendCapabilities, Condition, Support};
 mod app_model;
 pub use app_model::{
     MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
-    MenuShortcutModifiers, MenuSpec, WindowOptions,
+    MenuShortcutModifiers, MenuSpec,
 };
+mod window;
+pub use window::{
+    Screen, TitleBar, WindowBackdrop, WindowCommand, WindowLevel, WindowMaterial, WindowOptions,
+    WindowPlacement, WindowState, WindowStyle,
+};
+mod system_notification;
+pub use system_notification::{NotificationAction, NotificationSound, SystemNotification};
 mod menu_role;
 pub use menu_role::MenuRole;
 mod services;
 pub use services::{
-    DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationDelivery,
-    NotificationPermission, Service, ServiceBackend, ServiceError, Services, StatusItemSpec,
-    SystemAppearance, SystemNotification,
+    Attention, DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest,
+    NotificationDelivery, NotificationPermission, Service, ServiceBackend, ServiceError, Services,
+    StatusItemSpec, SystemAppearance,
 };
 mod text;
 pub use text::{TextBuffer, TextError, TextMotion, UNDO_LIMIT, grapheme_boundaries};

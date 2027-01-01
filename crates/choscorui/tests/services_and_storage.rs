@@ -61,6 +61,12 @@ fn every_service_reports_its_error_when_the_backend_lacks_it() {
         unsupported(Service::StatusItem)
     );
     assert_eq!(services.status_item(), None);
+    let icon = unsupported(Service::AppIcon);
+    assert_eq!(services.set_badge(Some("1")), icon);
+    assert_eq!(services.set_progress(Some(0.5)), icon);
+    assert_eq!(services.request_attention(Attention::Once), icon);
+    assert_eq!(services.set_dock_menu(None), icon);
+    assert_eq!(services.set_dock_visible(false), icon);
     let request = FileDialogRequest::new(FileDialogKind::Open);
     assert_eq!(
         services.choose_files(&request),
@@ -95,6 +101,8 @@ fn a_conditional_service_names_its_condition() {
 
 #[derive(Default)]
 struct Desk {
+    progress: RefCell<Vec<Option<f64>>>,
+    removed: RefCell<Vec<String>>,
     permission: RefCell<Option<NotificationPermission>>,
     posted: RefCell<Vec<String>>,
     events: RefCell<Vec<DesktopEvent>>,
@@ -105,7 +113,18 @@ impl ServiceBackend for Desk {
         let mut capabilities = BackendCapabilities::none("test");
         capabilities.notifications = Support::Supported;
         capabilities.status_items = Support::Supported;
+        capabilities.app_icon = Support::Supported;
         capabilities
+    }
+
+    fn set_progress(&self, fraction: Option<f64>) -> Result<(), ServiceError> {
+        self.progress.borrow_mut().push(fraction);
+        Ok(())
+    }
+
+    fn remove_notification(&self, identifier: &str) -> Result<(), ServiceError> {
+        self.removed.borrow_mut().push(identifier.to_owned());
+        Ok(())
     }
 
     fn notification_permission(&self) -> Result<NotificationPermission, ServiceError> {
@@ -127,7 +146,7 @@ impl ServiceBackend for Desk {
         Ok(())
     }
 
-    fn set_status_item(&self, _: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
+    fn set_status_items(&self, _: &[StatusItemSpec]) -> Result<(), ServiceError> {
         Ok(())
     }
 
@@ -415,4 +434,48 @@ fn a_link_opens_its_url_and_logs_a_refusal() {
             .message
             .contains("no application opens this item")
     );
+}
+
+#[test]
+fn several_status_items_live_side_by_side() {
+    let services = Services::new(Rc::new(Desk::default()));
+    let item = |id: &str, title: &str| StatusItemSpec::new(title).identifier(id);
+    for spec in [item("a", "A"), item("b", "B"), item("a", "A2")] {
+        services.set_status_item(Some(spec)).unwrap();
+    }
+    let titles = || {
+        let items = services.status_items().into_iter();
+        items.map(|item| item.title).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["A2", "B"]);
+    services.remove_status_item("a").unwrap();
+    assert_eq!(titles(), ["B"]);
+    services.set_status_item(None).unwrap();
+    assert!(titles().is_empty());
+}
+
+#[test]
+fn progress_stays_between_empty_and_full() {
+    let desk = Rc::new(Desk::default());
+    let services = Services::new(desk.clone());
+    for value in [Some(-1.0), Some(f64::NAN), Some(0.4), Some(9.0), None] {
+        services.set_progress(value).unwrap();
+    }
+    assert_eq!(
+        *desk.progress.borrow(),
+        [Some(0.0), Some(0.0), Some(0.4), Some(1.0), None]
+    );
+}
+
+#[test]
+fn a_removed_notification_does_not_post_after_the_permission() {
+    let desk = Rc::new(Desk::default());
+    let services = Services::new(desk.clone());
+    let notification = SystemNotification::new("late", "Title", "Body");
+    services.post_notification(&notification).unwrap();
+    services.remove_notification("late").unwrap();
+    *desk.permission.borrow_mut() = Some(NotificationPermission::Granted);
+    services.poll();
+    assert!(desk.posted.borrow().is_empty());
+    assert_eq!(*desk.removed.borrow(), ["late"]);
 }
