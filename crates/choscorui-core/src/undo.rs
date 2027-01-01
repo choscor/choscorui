@@ -145,7 +145,11 @@ impl<T> UndoStack<T> {
     }
 
     pub fn set_clean(&mut self) {
-        self.clean = Some(self.applied);
+        let inside_group = self
+            .open
+            .as_ref()
+            .is_some_and(|(group, _)| !group.entries.is_empty());
+        self.clean = (!inside_group).then_some(self.applied);
         self.mergeable = false;
     }
     pub fn is_clean(&self) -> bool {
