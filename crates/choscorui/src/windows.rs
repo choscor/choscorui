@@ -176,7 +176,7 @@ impl AppContext {
                     "a window command failed",
                 )
                 .field("window", id.0)
-                .field("command", format!("{command:?}"))
+                .field("command", command.name())
                 .field("error", error),
             );
         } else if *command == WindowCommand::BeginDrag {

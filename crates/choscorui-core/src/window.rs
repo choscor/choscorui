@@ -277,6 +277,27 @@ pub enum WindowCommand {
     BeginDrag,
 }
 
+impl WindowCommand {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Restyle(_) => "restyle",
+            Self::SetFrame(_) => "set_frame",
+            Self::SetContentSize(_) => "set_content_size",
+            Self::Center => "center",
+            Self::Show => "show",
+            Self::Hide => "hide",
+            Self::Focus => "focus",
+            Self::Minimize => "minimize",
+            Self::Restore => "restore",
+            Self::Zoom => "zoom",
+            Self::SetFullScreen(_) => "set_full_screen",
+            Self::SetEdited(_) => "set_edited",
+            Self::SetDocument(_) => "set_document",
+            Self::BeginDrag => "begin_drag",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
     pub name: String,
