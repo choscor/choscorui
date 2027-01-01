@@ -14,9 +14,9 @@ use super::types::{Error, WindowEvent};
 use super::window::WindowShared;
 use crate::ffi::libc::{self, Ready, Watch};
 use crate::ffi::x11::{
-    Bytes, ConnectError, Connection, XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, XCB_ATOM_WINDOW,
-    XCB_BUTTON_PRESS, XCB_BUTTON_RELEASE, XCB_CLIENT_MESSAGE, XCB_CONFIGURE_NOTIFY,
-    XCB_CW_EVENT_MASK, XCB_ENTER_NOTIFY, XCB_EVENT_MASK_BUTTON_PRESS,
+    Bytes, ConnectError, Connection, XCB_ATOM_CARDINAL, XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING,
+    XCB_ATOM_WINDOW, XCB_BUTTON_PRESS, XCB_BUTTON_RELEASE, XCB_CLIENT_MESSAGE,
+    XCB_CONFIGURE_NOTIFY, XCB_CW_EVENT_MASK, XCB_ENTER_NOTIFY, XCB_EVENT_MASK_BUTTON_PRESS,
     XCB_EVENT_MASK_BUTTON_RELEASE, XCB_EVENT_MASK_ENTER_WINDOW, XCB_EVENT_MASK_LEAVE_WINDOW,
     XCB_EVENT_MASK_POINTER_MOTION, XCB_EVENT_MASK_PROPERTY_CHANGE,
     XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY, XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT, XCB_EXPOSE,
@@ -36,7 +36,7 @@ use crate::touch::TouchPointer;
 use crate::x11_scale::{self, Monitor};
 use crate::{InputEvent, LinuxInput};
 use choscorui_core::{
-    CursorShape, Image, Point, PointerDetails, PointerEvent, Rect, Size, WheelUnit,
+    CursorShape, Image, Point, PointerDetails, PointerEvent, Rect, Screen, Size, WheelUnit,
 };
 use protocol::{Button, POINTS_PER_SCROLL_INCREMENT, Scrolling};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -55,6 +55,8 @@ pub(crate) struct Atoms {
     pub(crate) net_wm_window_type: u32,
     pub(crate) net_wm_window_type_normal: u32,
     pub(crate) net_wm_window_type_popup_menu: u32,
+    pub(crate) net_wm_state_hidden: u32,
+    net_workarea: u32,
     pub(crate) net_wm_state: u32,
     pub(crate) net_wm_state_maximized_vert: u32,
     pub(crate) net_wm_state_maximized_horz: u32,
@@ -90,6 +92,8 @@ impl Atoms {
             "_GTK_SHOW_WINDOW_MENU",
             "_NET_WM_STATE_MODAL",
             "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+            "_NET_WM_STATE_HIDDEN",
+            "_NET_WORKAREA",
         ];
         let atoms = connection.intern_atoms(&names);
         let atom = |index: usize| atoms.get(index).copied().unwrap_or(0);
@@ -114,6 +118,8 @@ impl Atoms {
             gtk_show_window_menu: atom(17),
             net_wm_state_modal: atom(18),
             net_wm_window_type_popup_menu: atom(19),
+            net_wm_state_hidden: atom(20),
+            net_workarea: atom(21),
         }
     }
 }
@@ -209,6 +215,7 @@ fn read_monitors(connection: &Connection, randr: bool) -> Vec<Monitor> {
     if monitors.is_empty() {
         let screen = connection.screen();
         monitors.push(Monitor {
+            name: 0,
             rect: Rect::new(
                 Point::new(0.0, 0.0),
                 Size::new(
@@ -583,19 +590,51 @@ impl Client {
         cursor
     }
 
-    pub(crate) fn screens(&self) -> Vec<Rect> {
+    pub(crate) fn screens(&self) -> Vec<Screen> {
         let xft = self.xft.get();
-        self.read_monitors()
+        let work = self.work_area();
+        let mut screens: Vec<Screen> = self
+            .read_monitors()
             .iter()
             .map(|monitor| {
                 let scale = x11_scale::monitor_scale(xft, monitor);
-                let rect = monitor.rect;
-                Rect::new(
-                    Point::new(rect.origin.x / scale, rect.origin.y / scale),
-                    Size::new(rect.size.width / scale, rect.size.height / scale),
-                )
+                let points = |rect: Rect| {
+                    Rect::from_xywh(
+                        rect.origin.x / scale,
+                        rect.origin.y / scale,
+                        rect.size.width / scale,
+                        rect.size.height / scale,
+                    )
+                };
+                let usable = work.and_then(|work| work.intersection(monitor.rect));
+                Screen {
+                    name: self.atom_name(monitor.name).unwrap_or_default(),
+                    frame: points(monitor.rect),
+                    usable: points(usable.unwrap_or(monitor.rect)),
+                    scale,
+                    primary: monitor.primary,
+                }
             })
-            .collect()
+            .collect();
+        screens.sort_by_key(|screen| !screen.primary);
+        screens
+    }
+
+    fn work_area(&self) -> Option<Rect> {
+        let values = self.connection.get_property32(
+            self.connection.root(),
+            self.atoms.net_workarea,
+            XCB_ATOM_CARDINAL,
+        );
+        match values[..] {
+            [x, y, width, height, ..] => Some(Rect::from_xywh(
+                f64::from(x),
+                f64::from(y),
+                f64::from(width),
+                f64::from(height),
+            )),
+            _ => None,
+        }
     }
 
     pub(crate) fn monitor_pixels(&self) -> Vec<Rect> {
@@ -807,6 +846,9 @@ impl Client {
                 }
             }
             XCB_PROPERTY_NOTIFY => {
+                if let Some(window) = self.window(event.u32(4)) {
+                    window.forget_state();
+                }
                 if event.u32(4) == self.connection.root()
                     && event.u32(8) == XCB_ATOM_RESOURCE_MANAGER
                 {

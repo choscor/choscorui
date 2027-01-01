@@ -61,6 +61,7 @@ struct State {
     present_event: Option<u32>,
     occluded: bool,
     destroyed: bool,
+    known: Option<(WindowGeometry, bool)>,
 }
 
 pub(crate) struct X11Surface {
@@ -285,6 +286,7 @@ impl X11Surface {
                 present_event: None,
                 occluded: false,
                 destroyed: false,
+                known: None,
             }),
             gles: RefCell::new(None),
             popup,
@@ -344,7 +346,7 @@ impl X11Surface {
             XCB_ATOM_ATOM,
             &[atoms.net_wm_window_type_normal],
         );
-        self.write_hints(client);
+        self.write_hints(client, self.shared.size.get());
     }
 
     fn write_title(&self, client: &Client, title: &str) {
@@ -363,14 +365,14 @@ impl X11Surface {
         );
     }
 
-    fn write_hints(&self, client: &Client) {
-        let minimum = self.shared.minimum;
-        let minimum = if minimum.width > 0.0 && minimum.height > 0.0 {
-            pixel_size(minimum, self.shared.scale.get())
-        } else {
-            (1, 1)
-        };
-        let hints = protocol::size_hints(minimum, self.state.borrow().placed);
+    fn write_hints(&self, client: &Client, size: Size) {
+        let scale = self.shared.scale.get();
+        let (minimum, maximum) = self.shared.limits(size);
+        let hints = protocol::size_hints(
+            pixel_size(minimum, scale),
+            maximum.map(|maximum| pixel_size(maximum, scale)),
+            self.state.borrow().placed,
+        );
         client.connection.set_property32(
             self.id,
             XCB_ATOM_WM_NORMAL_HINTS,
@@ -560,6 +562,10 @@ impl X11Surface {
         }
     }
 
+    pub(crate) fn forget_state(&self) {
+        self.state.borrow_mut().known = None;
+    }
+
     pub(crate) fn completed(&self) {
         self.state.borrow_mut().busy = false;
     }
@@ -621,6 +627,7 @@ impl X11Surface {
         let first = {
             let mut state = self.state.borrow_mut();
             state.mapped = true;
+            state.known = None;
             !std::mem::replace(&mut state.was_mapped, true)
         };
         if first {
@@ -641,7 +648,9 @@ impl X11Surface {
     }
 
     pub(crate) fn unmapped(&self) {
-        self.state.borrow_mut().mapped = false;
+        let mut state = self.state.borrow_mut();
+        state.mapped = false;
+        state.known = None;
         self.shared.visible.set(false);
     }
 
@@ -661,7 +670,11 @@ impl X11Surface {
         else {
             return;
         };
-        self.state.borrow_mut().origin = (i32::from(x), i32::from(y));
+        {
+            let mut state = self.state.borrow_mut();
+            state.origin = (i32::from(x), i32::from(y));
+            state.known = None;
+        }
         self.rescale(client);
     }
 
@@ -695,7 +708,7 @@ impl X11Surface {
             XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
             &[width, height],
         );
-        self.write_hints(client);
+        self.write_hints(client, shared.size.get());
         shared.invalidate();
     }
 
@@ -768,6 +781,66 @@ impl Surface for X11Surface {
         client.connection.map_window(self.id);
     }
 
+    fn hide(&self) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        {
+            let mut state = self.state.borrow_mut();
+            if !std::mem::replace(&mut state.shown, false) {
+                return;
+            }
+            state.mapped = false;
+            state.was_mapped = false;
+            state.known = None;
+        }
+        self.shared.visible.set(false);
+        client.connection.unmap_window(self.id);
+        client.send_to_root(&protocol::unmapped(client.connection.root(), self.id));
+    }
+
+    fn activate(&self) {
+        if !self.state.borrow().shown {
+            self.show();
+        } else if let Some(client) = self.client() {
+            client.connection.map_window(self.id);
+            client.activate(self.id);
+        }
+    }
+
+    fn limits_changed(&self) {
+        if let Some(client) = self.client() {
+            self.write_hints(&client, self.shared.size.get());
+        }
+    }
+
+    fn is_minimized(&self) -> bool {
+        self.geometry();
+        let state = self.state.borrow();
+        state.shown && state.known.is_some_and(|(_, minimized)| minimized)
+    }
+
+    fn center(&self) -> Result<(), Error> {
+        let client = self.client().ok_or(Error::Closed)?;
+        let geometry = self.geometry();
+        let screens = client.screens();
+        let screen = screens
+            .iter()
+            .find(|screen| screen.frame.contains(geometry.frame.center()))
+            .or(screens.first())
+            .ok_or(Error::Unsupported("placing a window"))?;
+        let (area, size) = (screen.usable, geometry.frame.size);
+        let origin = Point::new(
+            area.min_x() + ((area.size.width - size.width) / 2.0).max(0.0),
+            area.min_y() + ((area.size.height - size.height) / 2.0).max(0.0),
+        );
+        self.set_geometry(&WindowGeometry {
+            frame: Rect::new(origin, size),
+            ..geometry
+        });
+        Ok(())
+    }
+
     fn set_title(&self, title: &str) {
         if let Some(client) = self.client() {
             self.write_title(&client, title);
@@ -798,16 +871,15 @@ impl Surface for X11Surface {
             return;
         };
         let shared = &self.shared;
-        let size = Size::new(
-            size.width.max(shared.minimum.width),
-            size.height.max(shared.minimum.height),
-        );
+        let size = shared.clamp(size);
+        self.write_hints(&client, size);
         let (width, height) = pixel_size(size, shared.scale.get());
         client.connection.configure_window(
             self.id,
             XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
             &[width, height],
         );
+        self.forget_state();
     }
 
     fn geometry(&self) -> WindowGeometry {
@@ -818,6 +890,9 @@ impl Surface for X11Surface {
                 full_screen: false,
             };
         };
+        if let Some((geometry, _)) = self.state.borrow().known {
+            return geometry;
+        }
         let connection = &client.connection;
         let scale = self.shared.scale.get();
         let (x, y) = connection
@@ -841,12 +916,15 @@ impl Surface for X11Surface {
         );
         let atoms = &client.atoms;
         let states = connection.get_property32(self.id, atoms.net_wm_state, XCB_ATOM_ATOM);
-        WindowGeometry {
+        let geometry = WindowGeometry {
             frame,
             zoomed: states.contains(&atoms.net_wm_state_maximized_vert)
                 && states.contains(&atoms.net_wm_state_maximized_horz),
             full_screen: states.contains(&atoms.net_wm_state_fullscreen),
-        }
+        };
+        let minimized = states.contains(&atoms.net_wm_state_hidden);
+        self.state.borrow_mut().known = Some((geometry, minimized));
+        geometry
     }
 
     fn set_geometry(&self, geometry: &WindowGeometry) {
@@ -875,10 +953,11 @@ impl Surface for X11Surface {
         let shown = {
             let mut state = self.state.borrow_mut();
             state.placed = true;
+            state.known = None;
             state.shown
         };
         if !shown {
-            self.write_hints(&client);
+            self.write_hints(&client, self.shared.size.get());
         }
         let atoms = &client.atoms;
         let current = self.geometry();
@@ -899,6 +978,7 @@ impl Surface for X11Surface {
                 [atoms.net_wm_state_fullscreen, 0],
             );
         }
+        self.forget_state();
     }
 
     fn text_input_changed(&self) {
@@ -1004,7 +1084,7 @@ impl Surface for X11Surface {
         Some(Point::new(f64::from(x) / scale, f64::from(y) / scale))
     }
 
-    fn set_modal_parent(&self, parent: &Rc<WindowShared>) {
+    fn set_parent(&self, parent: &Rc<WindowShared>, modal: bool) {
         let Some(client) = self.client() else {
             return;
         };
@@ -1022,7 +1102,9 @@ impl Surface for X11Surface {
                 &[parent],
             );
         }
-        self.change_state(&client, true, [client.atoms.net_wm_state_modal, 0]);
+        if modal {
+            self.change_state(&client, true, [client.atoms.net_wm_state_modal, 0]);
+        }
     }
 
     fn begin_drag(

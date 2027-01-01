@@ -245,6 +245,7 @@ impl Modal {
             accessible,
             chrome: None,
             waiting: Vec::new(),
+            drop_formats: Vec::new(),
         };
         let Some(mut host) = self.host(native.content_size()) else {
             native.close();
@@ -282,7 +283,7 @@ impl Modal {
             if let Err(error) = self.application.dispatch_next_event(wait) {
                 break Err(error);
             }
-            let delivery = native.deliver(&mut host);
+            let delivery = native.deliver(&mut host, false);
             if delivery.closed || delivery.close_requested {
                 break Ok(result());
             }

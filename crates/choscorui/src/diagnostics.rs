@@ -153,6 +153,8 @@ pub(crate) fn desktop_record(event: &DesktopEvent) -> LogRecord {
         )
         .field("error", error.to_string()),
         DesktopEvent::StatusMenu(_) => record("status menu chosen"),
+        DesktopEvent::StatusClicked { .. } => record("status item clicked"),
+        DesktopEvent::DockMenu(_) => record("dock menu chosen"),
         _ => record("other desktop event"),
     }
 }

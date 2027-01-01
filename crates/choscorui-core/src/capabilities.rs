@@ -66,6 +66,8 @@ pub struct BackendCapabilities {
     pub image_codecs: Support,
     pub gpu_painting: Support,
     pub keyboard: KeyConvention,
+    pub app_icon: Support,
+    pub window_styles: Support,
 }
 
 impl BackendCapabilities {
@@ -88,6 +90,8 @@ impl BackendCapabilities {
             image_codecs: Support::Unsupported,
             gpu_painting: Support::Unsupported,
             keyboard: KeyConvention::Pc,
+            app_icon: Support::Unsupported,
+            window_styles: Support::Unsupported,
         }
     }
 }

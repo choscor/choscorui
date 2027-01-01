@@ -516,6 +516,7 @@ impl Drop for Inner {
 #[derive(Clone)]
 pub struct Connection {
     inner: Rc<Inner>,
+    address: Option<Rc<str>>,
 }
 
 impl fmt::Debug for Connection {
@@ -554,9 +555,20 @@ impl Connection {
         Self::wrap(lib, raw)
     }
 
-    pub fn open_private(address: &str) -> Result<Self, Error> {
+    pub fn is_same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    pub fn another(&self) -> Result<Self, Error> {
+        match &self.address {
+            Some(address) => Self::open_private(address),
+            None => Self::session(),
+        }
+    }
+
+    pub fn open_private(address_text: &str) -> Result<Self, Error> {
         let lib = lib()?;
-        let address = c_text(address)?;
+        let address = c_text(address_text)?;
         let mut error = ErrorSlot::new(lib);
         // SAFETY: the address is NUL-terminated and the error is
         // initialized storage for the call.
@@ -565,7 +577,8 @@ impl Connection {
         let Some(raw) = NonNull::new(raw) else {
             return Err(connect_error(&mut error));
         };
-        let connection = Self::wrap(lib, raw)?;
+        let mut connection = Self::wrap(lib, raw)?;
+        connection.address = Some(Rc::from(address_text));
         // SAFETY: the connection is open and the error is initialized.
         let registered = unsafe { (lib.dbus_bus_register)(raw.as_ptr(), error.pointer()) };
         if registered == 0 {
@@ -591,6 +604,7 @@ impl Connection {
                 raw,
                 state: Rc::clone(&state),
             }),
+            address: None,
         };
         // SAFETY: the connection is open; a closed bus must not end the
         // process.

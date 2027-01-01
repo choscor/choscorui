@@ -220,11 +220,12 @@ impl SortFilterProxy {
             let Some(key) = source.key(parent, row) else {
                 continue;
             };
-            let descendant = source.has_children(key) && self.collect(source, Some(key), rows);
-            if self.accepts(source, key) || (self.recursive && descendant) {
+            let accepted = self.accepts(source, key);
+            let descendant = (accepted || self.recursive)
+                && source.has_children(key)
+                && self.collect(source, Some(key), rows);
+            if accepted || descendant {
                 kept.push(key);
-            } else {
-                rows.remove(&Some(key));
             }
         }
         if let Some((column, order)) = self.sort {
@@ -232,9 +233,9 @@ impl SortFilterProxy {
                 .map(|key| sort_value(source, *key, column))
                 .collect();
             let sorted = stable_order(kept.len(), &|a, b| {
-                let ordering = match (&values[a], &values[b]) {
-                    (Value::Text(x), Value::Text(y)) => self.collator.compare(x, y),
-                    (x, y) => x.compare(y),
+                let ordering = match (values[a].as_text(), values[b].as_text()) {
+                    (Some(x), Some(y)) => self.collator.compare(x, y),
+                    _ => values[a].compare(&values[b]),
                 };
                 match order {
                     SortOrder::Ascending => ordering,

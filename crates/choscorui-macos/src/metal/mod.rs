@@ -1,6 +1,7 @@
 mod coverage;
 mod encode;
 mod glyphs;
+mod pacing;
 mod plan;
 pub(crate) mod surface;
 

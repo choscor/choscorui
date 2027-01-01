@@ -2,7 +2,7 @@ use super::transfer::{self, Payload};
 use super::types::{Error, PaintTiming, Painter, ResizeEdge, TextInputState, WindowEvent};
 use choscorui_core::{
     CursorShape, DisplayList, DragFormat, DragItem, DragOperations, DrawRegions, Image, Insets,
-    Point, Rect, Size, WindowGeometry,
+    Point, Rect, Size, WindowCommand, WindowGeometry, WindowState, WindowStyle,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -11,6 +11,15 @@ use std::time::Instant;
 
 pub(crate) trait Surface {
     fn show(&self);
+    fn hide(&self);
+    fn activate(&self);
+    fn limits_changed(&self);
+    fn is_minimized(&self) -> bool {
+        false
+    }
+    fn center(&self) -> Result<(), Error> {
+        Err(Error::Unsupported("placing a window"))
+    }
     fn set_title(&self, title: &str);
     fn set_cursor(&self, shape: &CursorShape) -> Result<(), Error>;
     fn request_paint(&self);
@@ -29,7 +38,7 @@ pub(crate) trait Surface {
     fn set_maximized(&self, maximized: bool);
     fn minimize(&self);
     fn server_decorations(&self) -> bool;
-    fn set_modal_parent(&self, parent: &Rc<WindowShared>);
+    fn set_parent(&self, parent: &Rc<WindowShared>, modal: bool);
     fn content_origin(&self) -> Option<Point> {
         None
     }
@@ -48,6 +57,15 @@ pub(crate) trait Surface {
 pub(crate) struct DropTarget {
     pub(crate) formats: Vec<DragFormat>,
     pub(crate) operations: DragOperations,
+    pub(crate) regions: Option<Vec<Rect>>,
+}
+
+impl DropTarget {
+    pub(crate) fn covers(&self, position: Point) -> bool {
+        self.regions
+            .as_ref()
+            .is_none_or(|regions| regions.iter().any(|region| region.contains(position)))
+    }
 }
 
 pub(crate) struct PaintState {
@@ -65,7 +83,7 @@ pub(crate) struct WindowShared {
     pub(crate) title: RefCell<String>,
     pub(crate) size: Cell<Size>,
     pub(crate) margin: Cell<Insets>,
-    pub(crate) minimum: Size,
+    pub(crate) style: RefCell<WindowStyle>,
     pub(crate) scale: Cell<f64>,
     pub(crate) visible: Cell<bool>,
     pub(crate) closed: Cell<bool>,
@@ -81,12 +99,12 @@ pub(crate) struct WindowShared {
 }
 
 impl WindowShared {
-    pub(crate) fn new(title: &str, size: Size, minimum: Size, painter: Painter) -> Rc<Self> {
+    pub(crate) fn new(title: &str, size: Size, style: WindowStyle, painter: Painter) -> Rc<Self> {
         Rc::new(Self {
             title: RefCell::new(title.to_owned()),
             size: Cell::new(size),
             margin: Cell::new(Insets::default()),
-            minimum,
+            style: RefCell::new(style),
             scale: Cell::new(1.0),
             visible: Cell::new(false),
             closed: Cell::new(false),
@@ -109,6 +127,19 @@ impl WindowShared {
             blocked: Cell::new(false),
             has_parent: Cell::new(false),
         })
+    }
+
+    pub(crate) fn clamp(&self, size: Size) -> Size {
+        self.style.borrow().clamp(size)
+    }
+
+    pub(crate) fn limits(&self, size: Size) -> (Size, Option<Size>) {
+        let style = self.style.borrow();
+        if style.resizable {
+            (style.minimum, style.maximum)
+        } else {
+            (size, Some(size))
+        }
     }
 
     pub(crate) fn push(&self, event: WindowEvent) {
@@ -212,10 +243,84 @@ impl Window {
     }
 
     pub fn set_modal_parent(&self, parent: &Window) {
+        self.set_parent(parent, true);
+    }
+
+    pub fn attach(&self, child: &Window) {
+        child.set_parent(self, false);
+    }
+
+    fn set_parent(&self, parent: &Window, modal: bool) {
         if !self.shared.closed.get() && !parent.shared.closed.get() {
-            self.surface.set_modal_parent(&parent.shared);
+            self.surface.set_parent(&parent.shared, modal);
             self.shared.has_parent.set(true);
         }
+    }
+
+    pub fn state(&self) -> WindowState {
+        let geometry = self.geometry();
+        WindowState {
+            frame: geometry.frame,
+            content: self.content_size(),
+            scale: self.backing_scale_factor(),
+            focused: self.is_focused(),
+            visible: self.is_visible(),
+            minimized: self.surface.is_minimized(),
+            zoomed: geometry.zoomed,
+            full_screen: geometry.full_screen,
+            title_bar_height: 0.0,
+            buttons_width: 0.0,
+        }
+    }
+
+    pub fn set_style(&self, style: &WindowStyle) -> Result<(), Error> {
+        if !style.is_valid() {
+            return Err(Error::InvalidSize);
+        }
+        *self.shared.style.borrow_mut() = style.clone();
+        let size = self.content_size();
+        if self.shared.clamp(size) == size {
+            self.surface.limits_changed();
+        } else {
+            self.surface.set_content_size(size);
+        }
+        Ok(())
+    }
+
+    pub fn run(&self, command: &WindowCommand) -> Result<(), Error> {
+        if self.shared.closed.get() {
+            return Err(Error::Closed);
+        }
+        let geometry = || self.geometry();
+        match command {
+            WindowCommand::Restyle(style) => return self.set_style(style),
+            WindowCommand::SetFrame(frame) => {
+                return self.set_geometry(&WindowGeometry {
+                    frame: *frame,
+                    ..geometry()
+                });
+            }
+            WindowCommand::SetContentSize(size) => return self.set_content_size(*size),
+            WindowCommand::Center => return self.surface.center(),
+            WindowCommand::Show => self.show(),
+            WindowCommand::Hide => self.surface.hide(),
+            WindowCommand::Focus | WindowCommand::Restore => self.surface.activate(),
+            WindowCommand::Minimize => self.minimize(),
+            WindowCommand::Zoom => self.set_maximized(!geometry().zoomed),
+            WindowCommand::SetFullScreen(full_screen) => {
+                let geometry = geometry();
+                if geometry.full_screen != *full_screen {
+                    return self.set_geometry(&WindowGeometry {
+                        full_screen: *full_screen,
+                        ..geometry
+                    });
+                }
+            }
+            WindowCommand::BeginDrag => self.begin_move(),
+            WindowCommand::SetEdited(_) => return Err(Error::Unsupported("the edited mark")),
+            WindowCommand::SetDocument(_) => return Err(Error::Unsupported("the document icon")),
+        }
+        Ok(())
     }
 
     pub fn show(&self) {
@@ -365,7 +470,9 @@ impl Window {
     }
 
     pub fn begin_resize(&self, edge: ResizeEdge) {
-        self.surface.begin_resize(edge);
+        if self.shared.style.borrow().resizable {
+            self.surface.begin_resize(edge);
+        }
     }
 
     pub fn set_frame_margin(&self, margin: Insets, input_area: Rect) {
@@ -408,7 +515,7 @@ impl Window {
             return Err(Error::Closed);
         }
         let painter = self.shared.paint.borrow().painter;
-        let shared = WindowShared::new("", size, Size::new(0.0, 0.0), painter);
+        let shared = WindowShared::new("", size, WindowStyle::default(), painter);
         shared.scale.set(self.shared.scale.get());
         let surface = self.surface.open_popup(Rc::clone(&shared), anchor)?;
         Ok(Window { shared, surface })
@@ -425,8 +532,21 @@ impl Window {
         *self.shared.drop_target.borrow_mut() = super::window::DropTarget {
             formats: formats.to_vec(),
             operations,
+            regions: None,
         };
         Ok(())
+    }
+
+    pub fn set_drop_regions(&self, regions: Vec<Rect>) {
+        self.shared.drop_target.borrow_mut().regions = Some(regions);
+    }
+
+    pub fn capture_region(&self, region: Rect) -> Result<Image, Error> {
+        let list = Rc::clone(&self.shared.paint.borrow().list);
+        crate::render_offscreen(&list, self.shared.size.get(), 1.0)
+            .map_err(Error::Capture)?
+            .crop(region, 1.0)
+            .map_err(|_| Error::InvalidSize)
     }
 
     pub fn begin_drag(

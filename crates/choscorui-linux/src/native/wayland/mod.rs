@@ -17,7 +17,7 @@ use crate::gles;
 use crate::touch::TouchPointer;
 use crate::{InputEvent, LinuxInput, WaylandConnection, WaylandGlobal};
 use choscorui_core::{
-    CursorShape, GestureEvent, Point, PointerDetails, PointerEvent, Rect, Size, WheelUnit,
+    CursorShape, GestureEvent, Point, PointerDetails, PointerEvent, Rect, Screen, Size, WheelUnit,
 };
 use shm::Buffers;
 use std::cell::{Cell, RefCell};
@@ -79,6 +79,7 @@ struct Output {
     position: Point,
     pixels: Size,
     logical: Option<Rect>,
+    title: String,
 }
 
 impl Output {
@@ -152,8 +153,10 @@ const SEAT_GET_KEYBOARD: u16 = 1;
 const OUTPUT_GEOMETRY: u16 = 0;
 const OUTPUT_MODE: u16 = 1;
 const OUTPUT_SCALE: u16 = 3;
+const OUTPUT_NAME: u16 = 4;
 const XDG_OUTPUT_LOGICAL_POSITION: u16 = 0;
 const XDG_OUTPUT_LOGICAL_SIZE: u16 = 1;
+const XDG_OUTPUT_NAME: u16 = 3;
 const SURFACE_ENTER: u16 = 0;
 const SURFACE_LEAVE: u16 = 1;
 const SURFACE_PREFERRED_BUFFER_SCALE: u16 = 2;
@@ -392,6 +395,7 @@ impl Client {
                     position: Point::new(0.0, 0.0),
                     pixels: Size::new(0.0, 0.0),
                     logical: None,
+                    title: String::new(),
                 });
             }
             "zxdg_output_manager_v1" => {
@@ -515,8 +519,25 @@ impl Client {
             .map(|output| output.scale)
     }
 
-    pub(crate) fn screens(&self) -> Vec<Rect> {
-        self.outputs.borrow().iter().map(Output::rect).collect()
+    pub(crate) fn screens(&self) -> Vec<Screen> {
+        let outputs = self.outputs.borrow();
+        let screen = |(index, output): (usize, &Output)| {
+            let frame = output.rect();
+            let scale = if frame.size.width > 0.0 && output.pixels.width > 0.0 {
+                output.pixels.width.min(output.pixels.height)
+                    / frame.size.width.min(frame.size.height)
+            } else {
+                f64::from(output.scale)
+            };
+            Screen {
+                name: output.title.clone(),
+                frame,
+                usable: frame,
+                scale,
+                primary: index == 0,
+            }
+        };
+        outputs.iter().enumerate().map(screen).collect()
     }
 
     pub(crate) fn last_press_serial(&self) -> Option<u32> {
@@ -907,6 +928,10 @@ impl Client {
                 else {
                     return;
                 };
+                if event.opcode == XDG_OUTPUT_NAME {
+                    output.title = event.arg(0).str().to_owned();
+                    return;
+                }
                 let mut logical = output.logical.unwrap_or_else(|| output.rect());
                 match event.opcode {
                     XDG_OUTPUT_LOGICAL_POSITION => {
@@ -1104,6 +1129,7 @@ impl Client {
                     Size::new(f64::from(event.arg(1).int()), f64::from(event.arg(2).int()));
             }
             OUTPUT_SCALE => output.scale = event.arg(0).int().max(1),
+            OUTPUT_NAME => output.title = event.arg(0).str().to_owned(),
             _ => {}
         }
     }
@@ -1462,7 +1488,7 @@ mod tests {
         let shared = super::super::window::WindowShared::new(
             "pinch",
             Size::new(200.0, 100.0),
-            Size::new(0.0, 0.0),
+            choscorui_core::WindowStyle::default(),
             super::super::types::Painter::Cairo,
         );
         let window = client

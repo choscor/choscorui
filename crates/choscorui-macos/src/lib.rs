@@ -28,12 +28,26 @@ use ime::{ImeHandle, ime_states};
 pub use menu_native::{ContextMenu, MainMenu};
 mod desktop;
 pub use desktop::{
-    AppEvent, DesktopError, NotificationPermission, StatusItem, capabilities,
-    has_bundle_identifier, notification_permission, open_path, open_url, post_notification,
-    request_notification_permission, reveal_path, url_handler,
+    AppEvent, DesktopError, capabilities, has_bundle_identifier, open_path, open_url, reveal_path,
+    url_handler,
 };
 mod window_state;
-pub use window_state::screen_visible_frames;
+pub use window_state::{pointer_position, screen_visible_frames, screens};
+mod window_events;
+pub use window_events::WindowEvent;
+use window_events::{notification_window, record_window_event};
+mod dock;
+mod window_style;
+pub use dock::{
+    badge, request_attention, set_badge, set_dock_menu, set_dock_visible, set_progress,
+};
+mod status_item;
+pub use status_item::StatusItem;
+mod notifications;
+pub use notifications::{
+    NotificationPermission, notification_permission, post_notification, remove_notification,
+    request_notification_permission,
+};
 mod services;
 pub use services::NativeServices;
 mod accessibility;
@@ -74,12 +88,11 @@ use ffi::appkit::{
     MODIFIER_OPTION, MODIFIER_SHIFT, NEXT_EVENT, NSApplication, NSEvent, NSWindow, RUN,
     SCROLLING_DELTA_X, SCROLLING_DELTA_Y, SEND_EVENT, SET_ACCEPTS_MOUSE_MOVED_EVENTS,
     SET_ACTIVATION_POLICY, SET_CONTENT_SIZE, SET_CONTENT_VIEW, SET_RELEASED_WHEN_CLOSED, SET_TITLE,
-    SET_WINDOW_DELEGATE, SHARED_APPLICATION, VIEW_FRAME, VIEW_WINDOW, WINDOW_STYLE_CLOSABLE,
-    WINDOW_STYLE_MINIATURIZABLE, WINDOW_STYLE_RESIZABLE, WINDOW_STYLE_TITLED, WINDOW_TITLE,
+    SET_WINDOW_DELEGATE, SHARED_APPLICATION, VIEW_FRAME, VIEW_WINDOW, WINDOW_TITLE,
 };
 use ffi::foundation::{
-    COUNT, DATE_WITH_TIME_INTERVAL_SINCE_NOW, NOTIFICATION_OBJECT, NSDefaultRunLoopMode,
-    NSNotification, ns_array, ns_string, string,
+    COUNT, DATE_WITH_TIME_INTERVAL_SINCE_NOW, NSDefaultRunLoopMode, NSNotification, ns_array,
+    ns_string, string,
 };
 use ffi::retained::{Retained, alloc, alloc_init};
 use ffi::runloop::{MainRunLoop, RunLoopSource, RunLoopTimer};
@@ -147,41 +160,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum WindowEvent {
-    Resized {
-        size: Size,
-        scale: f64,
-    },
-    ScaleChanged {
-        scale: f64,
-    },
-    Focused(bool),
-    CloseRequested,
-    Closing,
-    Menu(MenuRole),
-    Pointer {
-        event: PointerEvent,
-        modifiers: Modifiers,
-        details: PointerDetails,
-    },
-    Key {
-        event: KeyEvent,
-        modifiers: Modifiers,
-    },
-    Gesture {
-        event: GestureEvent,
-        modifiers: Modifiers,
-    },
-    Text {
-        text: String,
-    },
-    Ime(ImeEvent),
-    Occluded(bool),
-    Drag(choscorui_core::DragEvent),
-    DragEnded(choscorui_core::DragOperation),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaintTiming {
     pub finished: std::time::Instant,
@@ -221,10 +199,7 @@ struct PaintState {
     regions: Option<choscorui_core::DrawRegions>,
     last_damage: Option<choscorui_core::Rect>,
     cursor: choscorui_core::CursorShape,
-    drop_formats: Vec<choscorui_core::DragFormat>,
-    drop_operations: choscorui_core::DragOperations,
-    drag_inside: bool,
-    source_operations: choscorui_core::DragOperations,
+    drag: dnd::DragState,
 }
 
 impl PaintState {
@@ -281,65 +256,6 @@ fn native_rect(rect: choscorui_core::Rect) -> NSRect {
             height: rect.size.height,
         },
     }
-}
-
-fn notification_window(notification: Option<&Obj<NSNotification>>) -> Option<&Obj<NSWindow>> {
-    notification
-        .and_then(|notification| NOTIFICATION_OBJECT.send(notification, ()))
-        .and_then(|object| object.downcast::<NSWindow>())
-}
-
-fn record_window_event(
-    notification: Option<&Obj<NSNotification>>,
-    make_event: fn(&Obj<NSWindow>) -> WindowEvent,
-) {
-    let Some(window) = notification_window(notification) else {
-        return;
-    };
-    let queue = window_queues().lock().unwrap().get(&window.addr()).cloned();
-    if let Some(queue) = queue {
-        let event = make_event(window);
-        queue.lock().unwrap().push_back(event);
-    }
-}
-
-fn window_did_resize(
-    _: &Obj<ChoscoruiV2WindowDelegate>,
-    notification: Option<&Obj<NSNotification>>,
-) {
-    record_window_event(notification, |window| WindowEvent::Resized {
-        size: read_content_size(window),
-        scale: BACKING_SCALE_FACTOR.send(window, ()),
-    });
-    if let Some(window) = notification_window(notification) {
-        metal::surface::window_changed(window.addr());
-    }
-}
-fn window_did_change_scale(
-    _: &Obj<ChoscoruiV2WindowDelegate>,
-    notification: Option<&Obj<NSNotification>>,
-) {
-    record_window_event(notification, |window| WindowEvent::ScaleChanged {
-        scale: BACKING_SCALE_FACTOR.send(window, ()),
-    });
-    if let Some(window) = notification_window(notification) {
-        metal::surface::window_changed(window.addr());
-    }
-}
-fn window_did_focus(
-    _: &Obj<ChoscoruiV2WindowDelegate>,
-    notification: Option<&Obj<NSNotification>>,
-) {
-    record_window_event(notification, |_| WindowEvent::Focused(true));
-}
-fn window_did_blur(_: &Obj<ChoscoruiV2WindowDelegate>, notification: Option<&Obj<NSNotification>>) {
-    record_window_event(notification, |_| WindowEvent::Focused(false));
-}
-fn window_will_close(
-    _: &Obj<ChoscoruiV2WindowDelegate>,
-    notification: Option<&Obj<NSNotification>>,
-) {
-    record_window_event(notification, |_| WindowEvent::Closing);
 }
 
 fn view_is_flipped(_: &Obj<ChoscoruiV2ContentView>) -> bool {
@@ -628,7 +544,7 @@ impl Application {
 
     pub fn create_window(&self, options: WindowOptions) -> Result<Window, Error> {
         let (width, height) = (options.width(), options.height());
-        if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        if !options.is_valid() {
             return Err(Error::InvalidSize);
         }
         let _pool = Pool::new()?;
@@ -637,10 +553,7 @@ impl Application {
             origin: NSPoint { x: 0.0, y: 0.0 },
             size: NSSize { width, height },
         };
-        let style = WINDOW_STYLE_TITLED
-            | WINDOW_STYLE_CLOSABLE
-            | WINDOW_STYLE_MINIATURIZABLE
-            | WINDOW_STYLE_RESIZABLE;
+        let style = window_style::mask(options.style());
         let window = INIT_WITH_CONTENT_RECT
             .init(
                 alloc::<NSWindow>()?,
@@ -675,10 +588,7 @@ impl Application {
             regions: Some(choscorui_core::DrawRegions::default()),
             last_damage: None,
             cursor: Default::default(),
-            drop_formats: Vec::new(),
-            drop_operations: choscorui_core::DragOperations::NONE,
-            drag_inside: false,
-            source_operations: choscorui_core::DragOperations::NONE,
+            drag: dnd::DragState::default(),
         }));
         let ime = Arc::new(Mutex::new(TextInputState {
             selected_utf16: 0..0,
@@ -700,9 +610,13 @@ impl Application {
             .insert(window.addr(), Arc::clone(&ime));
         SET_WINDOW_DELEGATE.send(&window, (Some(delegate.upcast()),));
         metal::surface::attach(&window, Arc::clone(&paint), self.poster());
+        window_style::join_tabs(&window, options.tabs())?;
+        let backdrop = RefCell::new(None);
+        window_style::apply(&window, options.style(), &backdrop)?;
         Ok(Window {
             _delegate: delegate,
             window,
+            backdrop,
             events,
             paint,
             ime,
@@ -840,6 +754,7 @@ impl Drop for Application {
 pub struct Window {
     _delegate: Retained<ChoscoruiV2WindowDelegate>,
     window: Retained<NSWindow>,
+    backdrop: RefCell<Option<window_style::Backdrop>>,
     events: WindowQueue,
     paint: PaintHandle,
     ime: ImeHandle,
@@ -947,6 +862,7 @@ impl Window {
     pub fn close(&mut self) {
         if !self.closed {
             let _pool = Pool::new();
+            self.leave_parent();
             CLOSE.send(&self.window, ());
             metal::surface::retire(self.window.addr());
             self.closed = true;
@@ -962,6 +878,7 @@ impl Drop for Window {
             accessibility_bridge::unbind(&element);
         }
         SET_WINDOW_DELEGATE.send(&self.window, (None,));
+        window_style::forget(&self.window);
         let window = self.window.addr();
         window_queues().lock().unwrap().remove(&window);
         paint_states().lock().unwrap().remove(&window);

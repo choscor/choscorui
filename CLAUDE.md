@@ -8,6 +8,10 @@
 - Linux backend, facade, or controls change: also run
   `scripts/linux/run-in-container.sh check|native`,
   see [CONTRIBUTING.md](CONTRIBUTING.md#linux-checks).
+- Before a commit or a pull request: use the
+  [verify](.claude/skills/verify/SKILL.md) skill. It selects the checks.
+- Undo, reactive, frame pacing, ordering, date, or geometry change: run
+  `scripts/verify.sh`. Never weaken a model, a limit, or a proof to pass.
 - Merge only when `ci passed` is green. After the merge, watch the full run on
   `main`, which adds Intel and the native Linux checks, and fix a failure
   before other work.

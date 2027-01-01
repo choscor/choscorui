@@ -20,6 +20,7 @@ pub enum Error {
     InvalidClipboardText,
     ClipboardWriteFailed,
     Capture(crate::CairoError),
+    Unsupported(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -45,6 +46,7 @@ impl fmt::Display for Error {
             Self::ClipboardWriteFailed => {
                 f.write_str("the display server refused the clipboard write")
             }
+            Self::Unsupported(what) => write!(f, "the desktop does not support {what}"),
             Self::Capture(error) => write!(f, "the capture failed: {error}"),
         }
     }

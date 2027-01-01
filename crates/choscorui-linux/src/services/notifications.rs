@@ -1,14 +1,17 @@
 use super::portal;
 use crate::dbus::{Connection, Error, MatchRule, Subscription, Value};
-use choscorui_core::{DesktopEvent, SystemNotification};
+use crate::native::file_uri;
+use choscorui_core::{DesktopEvent, NotificationSound, Service, ServiceError, SystemNotification};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Instant;
 
 pub const SERVER: &str = "org.freedesktop.Notifications";
 const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 const PORTAL_INTERFACE: &str = "org.freedesktop.portal.Notification";
 
 pub const DEFAULT_ACTION: &str = "default";
+const CLOSED_BY_USER: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NotificationRoute {
@@ -21,6 +24,7 @@ pub struct Notifier {
     app_id: String,
     markup: bool,
     ids: RefCell<HashMap<String, u32>>,
+    later: RefCell<Vec<(Instant, SystemNotification)>>,
     actions: Subscription,
     closed: Option<Subscription>,
 }
@@ -37,6 +41,14 @@ fn escape_markup(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+fn body(notification: &SystemNotification) -> String {
+    match &notification.subtitle {
+        Some(subtitle) if notification.body.is_empty() => subtitle.clone(),
+        Some(subtitle) => format!("{subtitle}\n{}", notification.body),
+        None => notification.body.clone(),
+    }
 }
 
 impl Notifier {
@@ -80,6 +92,7 @@ impl Notifier {
             app_id: app_id.to_owned(),
             markup,
             ids: RefCell::default(),
+            later: RefCell::default(),
             actions,
             closed,
         }))
@@ -94,6 +107,72 @@ impl Notifier {
         connection: &Connection,
         notification: &SystemNotification,
     ) -> Result<(), Error> {
+        self.forget_later(&notification.identifier);
+        if let Some(delay) = notification.after {
+            let due = Instant::now() + delay;
+            self.later.borrow_mut().push((due, notification.clone()));
+            return Ok(());
+        }
+        self.send(connection, notification)
+    }
+
+    fn forget_later(&self, identifier: &str) {
+        self.later
+            .borrow_mut()
+            .retain(|(_, waiting)| waiting.identifier != identifier);
+    }
+
+    pub fn post_due(&self, connection: &Connection) -> Vec<DesktopEvent> {
+        let now = Instant::now();
+        let due: Vec<_> = self
+            .later
+            .borrow_mut()
+            .extract_if(.., |(at, _)| *at <= now)
+            .collect();
+        due.into_iter()
+            .filter(|(_, notification)| self.send(connection, notification).is_err())
+            .map(|(_, notification)| DesktopEvent::NotificationPosted {
+                identifier: notification.identifier,
+                result: Err(ServiceError::Failed(Service::Notifications)),
+            })
+            .collect()
+    }
+
+    pub fn remove(&self, connection: &Connection, identifier: &str) -> Result<(), Error> {
+        self.forget_later(identifier);
+        match self.route {
+            NotificationRoute::Server => {
+                let Some(id) = self.ids.borrow_mut().remove(identifier) else {
+                    return Ok(());
+                };
+                connection
+                    .call_method(
+                        SERVER,
+                        SERVER_PATH,
+                        SERVER,
+                        "CloseNotification",
+                        &[Value::from(id)],
+                    )
+                    .map(drop)
+            }
+            NotificationRoute::Portal => connection
+                .call_method(
+                    portal::DESKTOP,
+                    portal::PATH,
+                    PORTAL_INTERFACE,
+                    "RemoveNotification",
+                    &[Value::from(identifier)],
+                )
+                .map(drop),
+        }
+    }
+
+    fn send(
+        &self,
+        connection: &Connection,
+        notification: &SystemNotification,
+    ) -> Result<(), Error> {
+        let text = body(notification);
         match self.route {
             NotificationRoute::Server => {
                 let replaces = self
@@ -103,11 +182,25 @@ impl Notifier {
                     .copied()
                     .unwrap_or(0);
                 let body = if self.markup {
-                    escape_markup(&notification.body)
+                    escape_markup(&text)
                 } else {
-                    notification.body.clone()
+                    text
                 };
-                let hints = Value::vardict([("desktop-entry", Value::from(self.app_id.as_str()))]);
+                let mut hints = vec![("desktop-entry", Value::from(self.app_id.as_str()))];
+                match &notification.sound {
+                    NotificationSound::Default => {}
+                    NotificationSound::Silent => hints.push(("suppress-sound", Value::Bool(true))),
+                    NotificationSound::Named(name) => {
+                        hints.push(("sound-name", Value::from(name.as_str())));
+                    }
+                }
+                if let Some(image) = &notification.image {
+                    hints.push(("image-path", Value::from(file_uri(image))));
+                }
+                let mut actions = vec![DEFAULT_ACTION, ""];
+                for action in &notification.actions {
+                    actions.extend([action.id.as_str(), action.title.as_str()]);
+                }
                 let reply = connection.call_method(
                     SERVER,
                     SERVER_PATH,
@@ -119,8 +212,8 @@ impl Notifier {
                         Value::from(""),
                         Value::from(notification.title.as_str()),
                         Value::from(body),
-                        Value::strings([DEFAULT_ACTION, ""]),
-                        hints,
+                        Value::strings(actions),
+                        Value::vardict(hints),
                         Value::from(-1i32),
                     ],
                 )?;
@@ -134,9 +227,16 @@ impl Notifier {
                 Ok(())
             }
             NotificationRoute::Portal => {
+                let buttons = notification.actions.iter().map(|action| {
+                    Value::vardict([
+                        ("label", Value::from(action.title.as_str())),
+                        ("action", Value::from(action.id.as_str())),
+                    ])
+                });
                 let content = Value::vardict([
                     ("title", Value::from(notification.title.as_str())),
-                    ("body", Value::from(notification.body.as_str())),
+                    ("body", Value::from(text)),
+                    ("buttons", Value::array("a{sv}", buttons.collect())),
                     ("default-action", Value::from(DEFAULT_ACTION)),
                 ]);
                 connection
@@ -177,16 +277,32 @@ impl Notifier {
             };
             let action = args.get(1).and_then(Value::as_str);
             if let (Some(identifier), Some(action)) = (identifier, action) {
+                self.ids.borrow_mut().remove(&identifier);
+                let action = match action {
+                    DEFAULT_ACTION => SystemNotification::OPENED,
+                    action => action,
+                };
                 events.push(DesktopEvent::NotificationActivated {
                     identifier,
                     action: action.to_owned(),
+                    reply: None,
                 });
             }
         }
         if let Some(closed) = &self.closed {
             for signal in closed.take() {
-                if let Some(id) = signal.args().ok().and_then(|args| args.first()?.as_u32()) {
-                    self.ids.borrow_mut().retain(|_, known| *known != id);
+                let args = signal.args().unwrap_or_default();
+                let number = |index: usize| args.get(index).and_then(Value::as_u32);
+                let Some(identifier) = number(0).and_then(|id| self.identifier(id)) else {
+                    continue;
+                };
+                self.ids.borrow_mut().remove(&identifier);
+                if number(1) == Some(CLOSED_BY_USER) {
+                    events.push(DesktopEvent::NotificationActivated {
+                        identifier,
+                        action: SystemNotification::DISMISSED.to_owned(),
+                        reply: None,
+                    });
                 }
             }
         }

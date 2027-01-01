@@ -1,19 +1,16 @@
 use crate::backend::{NativeWindow, Platform};
-use crate::diagnostics::{
-    SLOW_FRAME, SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds,
-};
+use crate::diagnostics::{SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds};
 use crate::menus::Commands;
+use crate::scene::{Openings, Parent};
 use crate::{AppError, CloseReply, Scene, WindowId};
-use choscorui_compose::view::{
-    AnyView, AppAction, Env, Live, Storage, ViewError, ViewHost, WindowAction, WindowActions,
-};
+use choscorui_compose::view::{AnyView, Env, Live, Storage, ViewError, ViewHost, WindowActions};
 use choscorui_compose::{Property, Runtime, Subscription};
 use choscorui_controls::TextMeasure;
 use choscorui_core::{
     ColorScheme, DesignTokens, DesktopEvent, DesktopListener, Log, LogLevel, LogRecord, Services,
-    SystemAppearance,
+    SystemAppearance, WindowState,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +21,7 @@ pub(crate) type Root = Rc<dyn Fn() -> AnyView>;
 pub(crate) type Hook = Rc<dyn Fn(&mut AppContext)>;
 pub(crate) type ErrorHandler = Rc<dyn Fn(Option<WindowId>, &ViewError)>;
 
+pub(crate) type DesktopHook = Rc<dyn Fn(&mut AppContext, &DesktopEvent)>;
 pub(crate) type CloseHandler = Rc<dyn Fn() -> CloseReply>;
 
 pub(crate) struct Look {
@@ -34,20 +32,25 @@ pub(crate) struct Look {
 pub(crate) struct Hooks {
     pub(crate) on_tick: Option<Hook>,
     pub(crate) on_quit_request: Option<CloseHandler>,
+    pub(crate) on_desktop_event: Option<DesktopHook>,
     pub(crate) on_error: ErrorHandler,
+    pub(crate) reopen: Option<Scene>,
 }
 
 pub(crate) struct AppWindow {
     pub(crate) id: WindowId,
     pub(crate) native: NativeWindow,
-    host: ViewHost,
-    title: Option<Live<String>>,
-    restore: Option<String>,
-    on_close_request: Option<CloseHandler>,
-    actions: WindowActions,
-    opened: Instant,
-    frames: u64,
-    slow: SlowWork,
+    pub(crate) host: ViewHost,
+    pub(crate) title: Option<Live<String>>,
+    pub(crate) restore: Option<String>,
+    pub(crate) on_close_request: Option<CloseHandler>,
+    pub(crate) actions: WindowActions,
+    pub(crate) state: Property<WindowState>,
+    pub(crate) scene: Option<String>,
+    pub(crate) parent: Option<Parent>,
+    pub(crate) opened: Instant,
+    pub(crate) frames: u64,
+    pub(crate) slow: SlowWork,
 }
 
 impl AppWindow {
@@ -79,20 +82,23 @@ pub struct AppContext {
     pub(crate) runtime: Runtime,
     pub(crate) env: Env,
     storage: Storage,
-    appearance: Property<SystemAppearance>,
+    pub(crate) appearance: Property<SystemAppearance>,
     tokens: Live<DesignTokens>,
     pub(crate) current: DesignTokens,
     retheme: Rc<Cell<bool>>,
     _theme_subscription: Subscription,
     pub(crate) text: Rc<dyn TextMeasure>,
     pub(crate) windows: Vec<AppWindow>,
-    next_window: u64,
-    active: Option<WindowId>,
+    pub(crate) next_window: u64,
+    pub(crate) active: Option<WindowId>,
+    pub(crate) openings: Openings,
+    pub(crate) stay_open: bool,
     pub(crate) commands: Option<Commands>,
-    hooks: Hooks,
-    quit: bool,
+    pub(crate) hooks: Hooks,
+    pub(crate) quit: bool,
     pub(crate) failure: Option<AppError>,
     slow: SlowWork,
+    events: Rc<RefCell<Vec<DesktopEvent>>>,
     _desktop: DesktopListener,
     pub(crate) session: Session,
 }
@@ -102,7 +108,7 @@ impl AppContext {
         session: Session,
         platform: Platform,
         runtime: Runtime,
-        env: Env,
+        mut env: Env,
         storage: Storage,
         Look { appearance, tokens }: Look,
         hooks: Hooks,
@@ -117,11 +123,16 @@ impl AppContext {
         });
         let log = session.log().clone();
         let app = env.app().clone();
+        let events: Rc<RefCell<Vec<DesktopEvent>>> = Rc::default();
+        let heard = events.clone();
+        let openings = Openings::default();
+        env.set_value(openings.clone());
         let desktop: DesktopListener = Rc::new(move |event| {
             log.write(&desktop_record(event));
             if *event == DesktopEvent::QuitRequested {
                 app.request_quit();
             }
+            heard.borrow_mut().push(event.clone());
         });
         env.services().listen(&desktop);
         Self {
@@ -138,11 +149,14 @@ impl AppContext {
             windows: Vec::new(),
             next_window: 0,
             active: None,
+            openings,
+            stay_open: false,
             commands: None,
             hooks,
             quit: false,
             failure: None,
             slow: SlowWork::new("slow update", SLOW_UPDATE),
+            events,
             _desktop: desktop,
             session,
         }
@@ -166,166 +180,6 @@ impl AppContext {
 
     pub fn activate(&self) {
         self.platform.activate();
-    }
-
-    pub fn open(&mut self, scene: Scene) -> Result<WindowId, AppError> {
-        let opened = Instant::now();
-        let Scene {
-            options,
-            title,
-            root,
-            restore,
-            on_close_request,
-        } = scene;
-        let mut native = self.platform.open_window(&options)?;
-        if let Some(key) = &restore {
-            self.place(&mut native, key, options.minimum());
-        }
-        let actions = WindowActions::new();
-        let mut env = self.env.clone();
-        env.set_window(actions.clone());
-        let mut host = ViewHost::new(
-            native.content_size(),
-            self.current,
-            env,
-            self.runtime.clone(),
-            self.text.clone(),
-        );
-        host.set_feedback(self.platform.feedback());
-        host.set_key_convention(crate::capabilities().keyboard);
-        host.set_accessibility(self.appearance.get_untracked().accessibility);
-        native.set_color_scheme(self.current.scheme);
-        host.mount(self.platform.frame(&mut native, root(), &self.runtime));
-        native.show();
-        let id = WindowId(self.next_window);
-        self.next_window += 1;
-        self.windows.push(AppWindow {
-            id,
-            native,
-            host,
-            title,
-            restore,
-            on_close_request,
-            actions,
-            opened,
-            frames: 0,
-            slow: SlowWork::new("slow frame", SLOW_FRAME),
-        });
-        self.active = Some(id);
-        self.draw(id);
-        self.log().write(
-            &LogRecord::new(LogLevel::Info, "choscorui.window", "window opened")
-                .field("window", id.0)
-                .field("first_frame_ms", milliseconds(opened.elapsed())),
-        );
-        Ok(id)
-    }
-
-    fn place(&self, native: &mut NativeWindow, key: &str, minimum: choscorui_core::Size) {
-        let saved = self
-            .storage()
-            .with_settings(|settings| choscorui_core::WindowGeometry::restore(settings, key));
-        if let Some(geometry) = saved {
-            let frame = geometry.fit_to_screens(&self.platform.screens(), minimum);
-            native.set_geometry(&choscorui_core::WindowGeometry { frame, ..geometry });
-        }
-    }
-
-    pub fn close(&mut self, id: WindowId) {
-        let Some(index) = self.index(id) else {
-            return;
-        };
-        self.remember(index);
-        let mut closed = self.windows.remove(index);
-        closed.native.close();
-        self.log().write(
-            &LogRecord::new(LogLevel::Info, "choscorui.window", "window closed")
-                .field("window", id.0)
-                .field("seconds", closed.opened.elapsed().as_secs_f64())
-                .field("frames", closed.frames),
-        );
-        if self.active == Some(id) {
-            self.active = self.windows.last().map(|entry| entry.id);
-        }
-    }
-
-    fn remember(&self, index: usize) {
-        let entry = &self.windows[index];
-        let Some(key) = &entry.restore else {
-            return;
-        };
-        let geometry = entry.native.geometry();
-        if let Err(error) = self
-            .storage()
-            .update(|settings| geometry.store(settings, key))
-        {
-            let error = choscorui_compose::view::StorageError::Save {
-                message: error.to_string(),
-            };
-            self.report(Some(entry.id), &ViewError::Storage(error));
-        }
-    }
-
-    pub fn request_close(&mut self, id: WindowId) -> bool {
-        let Some(index) = self.index(id) else {
-            return false;
-        };
-        let reply = self.windows[index]
-            .on_close_request
-            .as_ref()
-            .map_or(CloseReply::Close, |ask| ask());
-        self.log().write(
-            &LogRecord::new(LogLevel::Info, "choscorui.window", "asked to close")
-                .field("window", id.0)
-                .field("allowed", reply == CloseReply::Close),
-        );
-        if reply == CloseReply::Close {
-            self.close(id);
-        }
-        reply == CloseReply::Close
-    }
-
-    pub fn request_quit(&mut self) -> bool {
-        let app = self.hooks.on_quit_request.iter();
-        let windows = self
-            .windows
-            .iter()
-            .filter_map(|entry| entry.on_close_request.as_ref());
-        let allowed = app.chain(windows).all(|ask| ask() == CloseReply::Close);
-        self.log().write(
-            &LogRecord::new(LogLevel::Info, "choscorui.app", "asked to quit")
-                .field("allowed", allowed),
-        );
-        self.quit |= allowed;
-        allowed
-    }
-
-    fn run_actions(&mut self) {
-        for id in self.windows() {
-            let Some(index) = self.index(id) else {
-                continue;
-            };
-            for action in self.windows[index].actions.take() {
-                match action {
-                    WindowAction::Close => self.close(id),
-                    WindowAction::RequestClose => {
-                        self.request_close(id);
-                    }
-                }
-                if self.index(id).is_none() {
-                    break;
-                }
-            }
-        }
-        for action in self.env.app().clone().take() {
-            match action {
-                AppAction::Quit => self.quit(),
-                AppAction::RequestQuit => {
-                    self.request_quit();
-                }
-                AppAction::Perform(role) => self.perform_role(role),
-            }
-        }
     }
 
     pub fn quit(&mut self) {
@@ -374,7 +228,7 @@ impl AppContext {
         }
     }
 
-    fn report(&self, window: Option<WindowId>, error: &ViewError) {
+    pub(crate) fn report(&self, window: Option<WindowId>, error: &ViewError) {
         let level = match error {
             ViewError::Clamped(_) => LogLevel::Warn,
             _ => LogLevel::Error,
@@ -405,11 +259,13 @@ impl AppContext {
         self.run_commands();
         watch.lap_without("input", self.services().dialog_time());
         self.env.services().poll();
+        self.answer_desktop();
         watch.lap_without("services", self.services().dialog_time());
         if let Some(tick) = self.hooks.on_tick.clone() {
             tick(self);
         }
         self.run_actions();
+        self.track_windows();
         watch.lap_without("tick", self.services().dialog_time());
         if let Some(record) = self.slow.observe(self.session.elapsed(), watch.parts()) {
             self.log().write(&record);
@@ -431,7 +287,8 @@ impl AppContext {
         for id in self.windows() {
             self.draw(id);
         }
-        let running = !self.quit && !self.windows.is_empty() && self.failure.is_none();
+        let running =
+            !self.quit && (self.stay_open || !self.windows.is_empty()) && self.failure.is_none();
         if running {
             self.write_settings();
         } else {
@@ -442,6 +299,18 @@ impl AppContext {
 
     pub fn error(&self) -> Option<&AppError> {
         self.failure.as_ref()
+    }
+
+    fn answer_desktop(&mut self) {
+        let events = self.events.take();
+        for event in &events {
+            if let Some(handler) = self.hooks.on_desktop_event.clone() {
+                handler(self, event);
+            }
+            if matches!(event, DesktopEvent::Reopen { .. }) {
+                self.reopen();
+            }
+        }
     }
 
     fn follow_system(&mut self) {
@@ -484,23 +353,7 @@ impl AppContext {
         wait
     }
 
-    fn deliver(&mut self, id: WindowId) {
-        let Some(index) = self.index(id) else {
-            return;
-        };
-        let entry = &mut self.windows[index];
-        let delivery = entry.native.deliver(&mut entry.host);
-        if delivery.focused {
-            self.active = Some(id);
-        }
-        if delivery.closed {
-            self.close(id);
-        } else if delivery.close_requested {
-            self.request_close(id);
-        }
-    }
-
-    fn draw(&mut self, id: WindowId) {
+    pub(crate) fn draw(&mut self, id: WindowId) {
         let Some(index) = self.index(id) else {
             return;
         };

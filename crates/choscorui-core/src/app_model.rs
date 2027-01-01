@@ -1,46 +1,5 @@
-use crate::{MenuRole, Size};
+use crate::MenuRole;
 use std::collections::HashMap;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct WindowOptions {
-    title: String,
-    width: f64,
-    height: f64,
-    minimum: Size,
-}
-
-impl WindowOptions {
-    pub fn new(title: impl Into<String>, width: f64, height: f64) -> Self {
-        Self {
-            title: title.into(),
-            width,
-            height,
-            minimum: Size::ZERO,
-        }
-    }
-
-    #[must_use]
-    pub fn minimum_size(mut self, minimum: Size) -> Self {
-        self.minimum = minimum;
-        self
-    }
-
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    pub fn width(&self) -> f64 {
-        self.width
-    }
-
-    pub fn height(&self) -> f64 {
-        self.height
-    }
-
-    pub fn minimum(&self) -> Size {
-        self.minimum
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct MenuCommandId(pub u64);

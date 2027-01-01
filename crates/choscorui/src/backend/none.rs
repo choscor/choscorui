@@ -6,7 +6,8 @@ use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CursorShape, DisplayList, Feedback,
     MenuBarModel, MenuCommandId, MenuError, MenuRole, NoFeedback, Point, Rect, SemanticChange,
-    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
+    SemanticEntry, Services, Size, Support, WindowCommand, WindowGeometry, WindowOptions,
+    WindowState,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -49,12 +50,18 @@ impl Platform {
     }
 
     pub(crate) fn open_window(&self, options: &WindowOptions) -> Result<NativeWindow, AppError> {
+        if !options.is_valid() {
+            return Err(AppError::InvalidWindowOptions);
+        }
+        let size = Size::new(options.width(), options.height());
         Ok(NativeWindow {
             title: options.title().to_owned(),
-            frame: Rect::new(
-                Point::new(0.0, 0.0),
-                Size::new(options.width(), options.height()),
-            ),
+            state: WindowState {
+                frame: Rect::new(Point::new(0.0, 0.0), size),
+                content: size,
+                scale: 1.0,
+                ..WindowState::default()
+            },
             cursor: CursorShape::Arrow,
         })
     }
@@ -80,26 +87,24 @@ impl Platform {
     pub(crate) fn activate(&self) {}
 
     pub(crate) fn perform_role(&self, _role: MenuRole) {}
-
-    pub(crate) fn screens(&self) -> Vec<Rect> {
-        Vec::new()
-    }
 }
 
 pub(crate) struct NativeWindow {
     title: String,
-    frame: Rect,
+    state: WindowState,
     cursor: CursorShape,
 }
 
 impl NativeWindow {
     pub(crate) fn content_size(&self) -> Size {
-        self.frame.size
+        self.state.content
     }
 
-    pub(crate) fn show(&mut self) {}
+    pub(crate) fn show(&mut self) {
+        self.state.visible = true;
+    }
 
-    pub(crate) fn deliver(&mut self, _host: &mut ViewHost) -> Delivery {
+    pub(crate) fn deliver(&mut self, _host: &mut ViewHost, _blocked: bool) -> Delivery {
         Delivery::default()
     }
 
@@ -141,14 +146,45 @@ impl NativeWindow {
 
     pub(crate) fn geometry(&self) -> WindowGeometry {
         WindowGeometry {
-            frame: self.frame,
-            zoomed: false,
-            full_screen: false,
+            frame: self.state.frame,
+            zoomed: self.state.zoomed,
+            full_screen: self.state.full_screen,
         }
     }
 
     pub(crate) fn set_geometry(&mut self, geometry: &WindowGeometry) {
-        self.frame = geometry.frame;
+        self.state.frame = geometry.frame;
+        self.state.content = geometry.frame.size;
+        self.state.zoomed = geometry.zoomed;
+        self.state.full_screen = geometry.full_screen;
+    }
+
+    pub(crate) fn state(&self) -> WindowState {
+        self.state.clone()
+    }
+
+    pub(crate) fn attach(&self, _child: &Self) {}
+
+    pub(crate) fn run(&mut self, command: &WindowCommand) -> Result<(), String> {
+        let state = &mut self.state;
+        match command {
+            WindowCommand::SetFrame(frame) => {
+                state.frame = *frame;
+                state.content = frame.size;
+            }
+            WindowCommand::SetContentSize(size) => {
+                state.frame.size = *size;
+                state.content = *size;
+            }
+            WindowCommand::Show | WindowCommand::Focus => state.visible = true,
+            WindowCommand::Hide => state.visible = false,
+            WindowCommand::Minimize => state.minimized = true,
+            WindowCommand::Restore => state.minimized = false,
+            WindowCommand::Zoom => state.zoomed = !state.zoomed,
+            WindowCommand::SetFullScreen(full_screen) => state.full_screen = *full_screen,
+            _ => {}
+        }
+        Ok(())
     }
 
     pub(crate) fn close(&mut self) {}

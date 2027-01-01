@@ -1,4 +1,6 @@
-use choscorui_core::{Color, DisplayList, Image, ImageSampling, Point, Rect, Size};
+use choscorui_core::{
+    Color, DisplayList, Image, ImageSampling, Paint, Path, Point, Rect, Size, StrokeStyle,
+};
 use choscorui_render::{Raster, compare};
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -304,6 +306,21 @@ mod vector {
         let ratio = count(&two) / count(&one);
         assert!((ratio - 4.0).abs() < 0.3, "{ratio}");
     }
+}
+
+#[test]
+fn a_sharp_miter_is_painted_to_its_tip() {
+    let blue = Color::rgba8(0, 0, 255, 255);
+    let mut path = Path::new();
+    path.move_to(Point::new(2.0, 15.0));
+    path.line_to(Point::new(10.0, 16.0));
+    path.line_to(Point::new(2.0, 17.0));
+    let mut list = DisplayList::new();
+    list.stroke_path(path, Paint::Solid(blue), StrokeStyle::new(3.0))
+        .unwrap();
+    let image = Raster::render(&list, 32, 32, 1.0).unwrap();
+    assert!(image.pixel(19, 16).unwrap()[3] > 0);
+    assert_eq!(image.pixel(24, 16), Some([0, 0, 0, 0]));
 }
 
 #[test]

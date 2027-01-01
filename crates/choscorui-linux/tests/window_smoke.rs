@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
-    Color, CursorShape, DisplayList, Image, Point, Rect, Size, Support, WindowGeometry,
-    WindowOptions,
+    Color, CursorShape, DisplayList, Image, Point, Rect, Size, Support, WindowCommand,
+    WindowGeometry, WindowOptions,
 };
 use choscorui_linux::{Application, BackendKind, Error, Painter, WindowEvent, capabilities};
 use std::time::{Duration, Instant};
@@ -196,10 +196,19 @@ fn x11_geometry_round_trips_on_an_unmapped_window() {
         resized
     }));
     assert_eq!(window.content_size(), Size::new(400.0, 300.0));
-    assert!(
-        application
-            .screens()
-            .contains(&Rect::new(Point::new(0.0, 0.0), Size::new(1280.0, 800.0)))
+    let screens = application.screens();
+    let whole = Rect::new(Point::new(0.0, 0.0), Size::new(1280.0, 800.0));
+    assert!(screens.iter().any(|screen| screen.frame == whole));
+    assert!(screens[0].primary || screens.iter().all(|screen| !screen.primary));
+    window.run(&WindowCommand::SetFullScreen(false)).unwrap();
+    window.run(&WindowCommand::Center).unwrap();
+    assert_eq!(
+        window.state().frame,
+        Rect::new(Point::new(440.0, 250.0), Size::new(400.0, 300.0))
+    );
+    assert_eq!(
+        window.run(&WindowCommand::SetEdited(true)),
+        Err(Error::Unsupported("the edited mark"))
     );
     window.set_cursor(CursorShape::IBeam).unwrap();
     let image = Image::from_fn(16, 16, |x, _| [255, 0, 0, if x < 8 { 255 } else { 128 }]);
@@ -326,12 +335,15 @@ fn check_scale(display: &std::ffi::OsStr, dpi: u32) {
     assert!(pump_until(&application, || window.paint_count() > 0));
     assert_eq!(window.backing_scale_factor(), scale);
     assert_eq!(window.content_size(), Size::new(320.0, 200.0));
+    let screens = application.screens();
+    assert_eq!(screens.len(), 1);
+    assert_eq!(screens[0].scale, scale);
     assert_eq!(
-        application.screens(),
-        vec![Rect::new(
+        screens[0].frame,
+        Rect::new(
             Point::new(0.0, 0.0),
             Size::new(1280.0 / scale, 800.0 / scale)
-        )]
+        )
     );
     if physical {
         window.close();

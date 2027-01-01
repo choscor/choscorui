@@ -18,11 +18,16 @@ fn main() {
     smoke::close_questions(&settings);
     #[cfg(target_os = "linux")]
     smoke::system_theme(&settings);
+    windows::run(&settings);
     smoke::restore(&settings);
     smoke::recovery_and_services(&settings);
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
     println!("app smoke: ok");
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "app_smoke/windows.rs"]
+mod windows;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod smoke {
@@ -416,15 +421,10 @@ mod smoke {
         );
     }
 
-    #[cfg(target_os = "macos")]
-    fn screens() -> Vec<Rect> {
-        choscorui::platform::screen_visible_frames().unwrap()
-    }
-
-    #[cfg(target_os = "linux")]
     fn screens() -> Vec<Rect> {
         let running = App::new().start().expect("the app must start");
-        running.native_application().screens()
+        let screens = running.services().screens();
+        screens.into_iter().map(|screen| screen.usable).collect()
     }
 }
 

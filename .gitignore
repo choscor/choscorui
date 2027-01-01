@@ -1,4 +1,5 @@
 /target/
+/verification/target/
 /quality/*
 !/quality/baseline.json
 /dist/

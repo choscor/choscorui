@@ -275,7 +275,11 @@ impl Client {
                     }
                 };
                 window.shared.push(WindowEvent::Drag(event));
-                (1, self.action_atom(*preferred))
+                if window.shared.drop_target.borrow().covers(position) {
+                    (1, self.action_atom(*preferred))
+                } else {
+                    (0, 0)
+                }
             }
             None => (0, 0),
         };

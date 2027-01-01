@@ -1,5 +1,7 @@
 mod actions;
 pub use actions::{AppAction, AppActions, WindowAction, WindowActions};
+mod animate;
+pub use animate::{with_animation, with_animation_then};
 mod builtins;
 mod canvas;
 pub(crate) mod commands;
@@ -8,6 +10,8 @@ mod containers;
 mod control;
 mod control_ref;
 mod dialogs;
+mod drag;
+pub use drag::{DragRequest, Dropped};
 mod dynamic;
 mod env;
 mod field;
@@ -15,8 +19,14 @@ mod file_dialog;
 mod focus;
 mod form;
 mod fragment;
+mod gesture;
+pub use gesture::{Drag, DragPhase, Tap, Wheel};
 mod host;
 mod hover_card;
+mod image_load;
+pub use image_load::ImageSource;
+mod image_view;
+pub use image_view::{ImageFit, ImageView};
 mod layout;
 mod lazy;
 mod link;
@@ -32,8 +42,12 @@ mod scope;
 mod state;
 mod storage;
 mod text;
+mod timeline;
+pub use timeline::{KeyframeAnimator, Keyframes, PhaseAnimator, Timeline};
 mod toast;
 mod tooltip;
+mod transition;
+pub use transition::{Edge, Transition, UnitPoint};
 mod widgets;
 mod widgets_chat;
 mod widgets_data;
@@ -86,6 +100,8 @@ pub use widgets_hosted::{
     ToolButton,
 };
 pub use widgets_shell::{Dock, FileDialog, SizeGrip, StatusBar, TitleBar, Toolbar};
+mod window_bar;
+pub use window_bar::WindowBar;
 
 pub trait View: 'static {
     fn body(&self, cx: &mut Cx) -> impl View {

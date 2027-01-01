@@ -1,7 +1,9 @@
 use super::View;
+use super::drag::Dropped;
 use super::env::{Corner, Elevation, Env, Fill, Metric};
 use super::file_dialog::{self, DialogResult};
 use super::fragment::FragmentId;
+use super::gesture::{Drag, DragPhase, Gesture, Tap, Wheel};
 use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, ViewError};
 use super::layout::{Alignment, parent_tokens};
 use super::menus::{self, MenuChoice};
@@ -9,6 +11,7 @@ use super::present::{Placement, Presentation, present};
 use super::state::{Binding, IntoLive, Live};
 use super::text::TextContent;
 use super::toast::{self, MakeToast, ToasterSpec};
+use super::transition::{self, Transition, UnitPoint};
 use super::widgets::Items;
 use super::{hover_card, tooltip};
 use choscorui_controls::{
@@ -17,14 +20,16 @@ use choscorui_controls::{
     Variant,
 };
 use choscorui_core::{
-    Axis, BaseColor, ColorRole, ColorScheme, Contrast, DesignTokens, Dirty, FileDialogKind,
-    FileDialogRequest, FontWeight, Insets, ItemAlign, Key, LayoutDirection, LayoutKind,
-    LayoutStyle, Length, Locale, NodeId, Point, RecipeSet, SemanticRole, ServiceError, Size,
-    TextPreset, Tracking,
+    Animation, Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
+    DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest, FontWeight, Insets,
+    ItemAlign, Key, LayoutDirection, LayoutKind, LayoutStyle, Length, Locale, NodeId, Point,
+    RecipeSet, SemanticRole, ServiceError, Size, TextPreset, Tracking,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edges {
@@ -191,12 +196,19 @@ pub(crate) enum Modifier {
     CornerRadius(Live<Corner>),
     Shadow(Live<Elevation>),
     Opacity(Live<f64>),
+    Scale(Live<Size>),
+    Rotation(Live<f64>),
+    Anchor(UnitPoint),
+    Animation(Option<Animation>),
+    LayoutAnimation(Option<Animation>, Option<u64>),
+    Transition(Transition),
     Clip,
     Ring(Live<Fill>, f64),
     Foreground(Live<Fill>),
     TextStyle(Live<TextPreset>),
     Weight(Live<FontWeight>),
     Tracking(Live<Tracking>),
+    TextSelection(bool),
     Theme(Live<(BaseColor, ColorScheme)>),
     Scheme(Live<ColorScheme>),
     Token(ColorRole, Live<Fill>),
@@ -214,6 +226,9 @@ pub(crate) enum Modifier {
     Shortcut(Key, ShortcutModifiers, Rc<dyn Fn()>),
     KeyPress(Key, Rc<dyn Fn()>),
     Press(Rc<dyn Fn(Point)>),
+    Gesture(Gesture),
+    Cursor(Live<CursorShape>),
+    WindowDrag,
     OnMessage(Handler),
     Focused(Binding<bool>),
     Focusable(bool),
@@ -232,6 +247,8 @@ impl Modifier {
                 | Self::TextStyle(_)
                 | Self::Weight(_)
                 | Self::Tracking(_)
+                | Self::TextSelection(_)
+                | Self::Animation(_)
                 | Self::Variant(_)
                 | Self::Size(_)
                 | Self::Disabled(_)
@@ -318,12 +335,21 @@ modifiers! {
     fn corner_radius<M>(radius: impl IntoLive<Corner, M>) => Modifier::CornerRadius(radius.into_live());
     fn shadow<M>(shadow: impl IntoLive<Elevation, M>) => Modifier::Shadow(shadow.into_live());
     fn opacity<M>(opacity: impl IntoLive<f64, M>) => Modifier::Opacity(opacity.into_live());
+    fn scale<M>(scale: impl IntoLive<f64, M>) => Modifier::Scale(uniform(scale.into_live()));
+    fn scale_xy<M>(scale: impl IntoLive<Size, M>) => Modifier::Scale(scale.into_live());
+    fn rotation<M>(radians: impl IntoLive<f64, M>) => Modifier::Rotation(radians.into_live());
+    fn transform_anchor(anchor: UnitPoint) => Modifier::Anchor(anchor);
+    fn animation(animation: impl Into<Option<Animation>>) => Modifier::Animation(animation.into());
+    fn layout_animation(animation: impl Into<Animation>) => Modifier::LayoutAnimation(Some(animation.into()), None);
+    fn matched_geometry(id: impl Hash) => Modifier::LayoutAnimation(None, Some(transition::hashed(&id)));
+    fn transition(transition: Transition) => Modifier::Transition(transition);
     fn clip_shape() => Modifier::Clip;
     fn ring<M>(fill: impl IntoLive<Fill, M>, width: f64) => Modifier::Ring(fill.into_live(), width);
     fn foreground<M>(fill: impl IntoLive<Fill, M>) => Modifier::Foreground(fill.into_live());
     fn text_style<M>(preset: impl IntoLive<TextPreset, M>) => Modifier::TextStyle(preset.into_live());
     fn font_weight<M>(weight: impl IntoLive<FontWeight, M>) => Modifier::Weight(weight.into_live());
     fn tracking<M>(tracking: impl IntoLive<Tracking, M>) => Modifier::Tracking(tracking.into_live());
+    fn text_selection(enabled: bool) => Modifier::TextSelection(enabled);
     fn tint<M>(fill: impl IntoLive<Fill, M>) => Modifier::Token(ColorRole::Primary, fill.into_live());
     fn theme<M>(theme: impl IntoLive<(BaseColor, ColorScheme), M>) => Modifier::Theme(theme.into_live());
     fn color_scheme<M>(scheme: impl IntoLive<ColorScheme, M>) => Modifier::Scheme(scheme.into_live());
@@ -344,6 +370,21 @@ modifiers! {
     fn keyboard_shortcut(key: Key, modifiers: ShortcutModifiers, action: impl Fn() + 'static) => Modifier::Shortcut(key, modifiers, Rc::new(action));
     fn on_key_press(key: Key, action: impl Fn() + 'static) => Modifier::KeyPress(key, Rc::new(action));
     fn on_press(action: impl Fn(Point) + 'static) => Modifier::Press(Rc::new(action));
+    fn on_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::Hover(Rc::new(action)));
+    fn on_pointer_move(action: impl Fn(Option<Point>) + 'static) => Modifier::Gesture(Gesture::PointerMove(Rc::new(action)));
+    fn cursor<M>(shape: impl IntoLive<CursorShape, M>) => Modifier::Cursor(shape.into_live());
+    fn window_drag_area() => Modifier::WindowDrag;
+    fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
+    fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
+    fn on_long_press(after: Duration, action: impl Fn(Point) + 'static) => Modifier::Gesture(Gesture::LongPress(after, Rc::new(action)));
+    fn on_drag(action: impl Fn(Drag) + 'static) => Modifier::Gesture(Gesture::Drag(Rc::new(action)));
+    fn on_magnify(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Magnify(Rc::new(action)));
+    fn on_rotate(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Rotate(Rc::new(action)));
+    fn on_wheel(action: impl Fn(Wheel) -> bool + 'static) => Modifier::Gesture(Gesture::Wheel(Rc::new(action)));
+    fn draggable(items: impl Fn() -> Vec<DragItem> + 'static) => Modifier::Gesture(Gesture::Source(Rc::new(items)));
+    fn on_drag_ended(action: impl Fn(DragOperation) + 'static) => Modifier::Gesture(Gesture::SourceEnded(Rc::new(action)));
+    fn on_drop(formats: &[DragFormat], action: impl Fn(Dropped) + 'static) => Modifier::Gesture(Gesture::Drop(formats.to_vec(), Rc::new(action)));
+    fn on_drop_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::DropHover(Rc::new(action)));
     fn on_submit(action: impl Fn() + 'static) => Modifier::OnMessage(Rc::new(move |message: &ControlMessage| {
         if *message == ControlMessage::Activated {
             action();
@@ -573,6 +614,8 @@ fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
             Modifier::TextStyle(preset) => env.text.preset = Some(preset.clone()),
             Modifier::Weight(weight) => env.text.weight = Some(weight.clone()),
             Modifier::Tracking(tracking) => env.text.tracking = Some(tracking.clone()),
+            Modifier::Animation(animation) => env.animation = *animation,
+            Modifier::TextSelection(enabled) => env.text.selectable = *enabled,
             Modifier::Variant(variant) => env.button_variant = Some(variant.clone()),
             Modifier::Size(size) => env.control_size = Some(size.clone()),
             Modifier::Disabled(disabled) => {
@@ -724,31 +767,44 @@ fn parent_axis(inner: &Inner, node: NodeId) -> Option<Axis> {
     }
 }
 
-fn add_layer<T: Clone + 'static>(
-    cx: &mut Cx,
-    target: &mut Target,
-    live: Live<T>,
-    layer: impl Fn(T) -> Layer + 'static,
-) {
-    let node = target.node;
+fn reserve_layer(cx: &mut Cx, target: &mut Target) -> usize {
     target.painted = true;
-    let index = {
-        let data = cx.inner.data(node);
-        data.decor.layers.push(Layer::Background(Fill::Color(
-            choscorui_core::Color::TRANSPARENT,
-        )));
-        data.decor.layers.len() - 1
-    };
-    cx.bind(live, move |inner, value| {
-        let next = layer(value);
-        let data = inner.data(node);
-        if data.decor.layers.get(index) != Some(&next) {
-            if let Some(slot) = data.decor.layers.get_mut(index) {
-                *slot = next;
-            }
-            inner.touch(node, Dirty::PAINT);
+    let layers = &mut cx.inner.data(target.node).decor.layers;
+    layers.push(Layer::Background(Fill::Color(
+        choscorui_core::Color::TRANSPARENT,
+    )));
+    layers.len() - 1
+}
+
+fn set_layer(inner: &mut Inner, node: NodeId, index: usize, next: Layer) {
+    let layers = &mut inner.data(node).decor.layers;
+    if layers.get(index) != Some(&next) {
+        if let Some(slot) = layers.get_mut(index) {
+            *slot = next;
         }
+        inner.touch(node, Dirty::PAINT);
+    }
+}
+
+fn add_fill(
+    cx: &mut Cx,
+    env: &Env,
+    target: &mut Target,
+    live: Live<Fill>,
+    layer: impl Fn(Fill) -> Layer + 'static,
+) {
+    let (node, index) = (target.node, reserve_layer(cx, target));
+    cx.animate_fill(env, node, live, move |inner, fill| {
+        set_layer(inner, node, index, layer(fill));
     });
+}
+
+fn uniform(scale: Live<f64>) -> Live<Size> {
+    let square = |scale| Size::new(scale, scale);
+    match scale {
+        Live::Value(scale) => Live::Value(square(scale)),
+        live => Live::Computed(Rc::new(move || square(live.get()))),
+    }
 }
 
 fn patch_value<T: Clone + 'static>(
@@ -798,7 +854,16 @@ fn apply(
         Modifier::Frame(frame) => {
             let node = layout_node(cx.inner, target);
             let axis = parent_axis(cx.inner, node);
-            cx.bind(frame, move |inner, frame| {
+            let sides = |_: &Inner, frame: &Frame| {
+                let side = |side: Option<f64>| side.unwrap_or(f64::NAN);
+                [side(frame.width), side(frame.height), 0.0, 0.0]
+            };
+            cx.animate_by(env, frame, sides, move |inner, frame, value| {
+                let mut frame = *frame;
+                if let Some([width, height, ..]) = value {
+                    frame.width = frame.width.map(|_| width.max(0.0));
+                    frame.height = frame.height.map(|_| height.max(0.0));
+                }
                 let (vertical, horizontal) = frame.alignment.items();
                 inner.data(node).child_align = Some((vertical, horizontal));
                 inner.children_changed(node);
@@ -887,10 +952,34 @@ fn apply(
         }
         Modifier::Offset(offset) => {
             let node = target.node;
-            cx.bind(offset, move |inner, offset| {
-                inner.data(node).decor.offset = offset;
-                inner.touch(node, Dirty::PAINT);
+            cx.animate_pose(env, node, offset, |pose, offset: Point| {
+                pose.offset = offset
             });
+        }
+        Modifier::Scale(scale) => {
+            target.painted = true;
+            cx.animate_pose(env, target.node, scale, |pose, scale: Size| {
+                pose.scale = Point::new(scale.width, scale.height);
+            });
+        }
+        Modifier::Rotation(radians) => {
+            target.painted = true;
+            cx.animate_pose(env, target.node, radians, |pose, radians: f64| {
+                pose.rotation = radians;
+            });
+        }
+        Modifier::Anchor(anchor) => {
+            let mut pose = cx.inner.tree.pose(target.node);
+            pose.anchor = Point::new(anchor.x, anchor.y);
+            if let Err(error) = cx.inner.tree.set_pose(target.node, pose) {
+                cx.inner.report(ViewError::Tree(error));
+            }
+        }
+        Modifier::LayoutAnimation(animation, matched) => {
+            transition::add_glide(cx, target.node, animation.or(env.animation), matched);
+        }
+        Modifier::Transition(transition) => {
+            transition::add_transition(cx, target.node, env, transition);
         }
         Modifier::Hidden(hidden) => {
             let node = target.node;
@@ -907,7 +996,7 @@ fn apply(
                 patch.background = Some(fill);
             });
         }
-        Modifier::Background(fill) => add_layer(cx, target, fill, Layer::Background),
+        Modifier::Background(fill) => add_fill(cx, env, target, fill, Layer::Background),
         Modifier::Border(fill, width) if on_control => {
             *patched = true;
             patch_value(cx, inner_node, patch, fill, move |patch, fill| {
@@ -915,7 +1004,9 @@ fn apply(
             });
         }
         Modifier::Border(fill, width) => {
-            add_layer(cx, target, fill, move |fill| Layer::Border(fill, width));
+            add_fill(cx, env, target, fill, move |fill| {
+                Layer::Border(fill, width)
+            });
         }
         Modifier::CornerRadius(radius) => {
             if on_control {
@@ -925,7 +1016,7 @@ fn apply(
                 });
             }
             let node = target.node;
-            cx.bind(radius, move |inner, radius| {
+            cx.animate_corner(env, node, radius, move |inner, radius| {
                 inner.data(node).decor.radius = Some(radius);
                 inner.touch(node, Dirty::PAINT);
             });
@@ -936,11 +1027,16 @@ fn apply(
                 patch.shadow = Some(shadow);
             });
         }
-        Modifier::Shadow(shadow) => add_layer(cx, target, shadow, Layer::Shadow),
+        Modifier::Shadow(shadow) => {
+            let (node, index) = (target.node, reserve_layer(cx, target));
+            cx.bind(shadow, move |inner, shadow| {
+                set_layer(inner, node, index, Layer::Shadow(shadow));
+            });
+        }
         Modifier::Opacity(opacity) => {
             let node = target.node;
             target.painted = true;
-            cx.bind(opacity, move |inner, opacity| {
+            cx.animate(env, opacity, move |inner, opacity| {
                 inner.data(node).decor.opacity = opacity.clamp(0.0, 1.0);
                 inner.touch(node, Dirty::PAINT);
             });
@@ -948,9 +1044,12 @@ fn apply(
         Modifier::Clip => {
             target.painted = true;
             cx.inner.data(target.node).decor.clip = true;
+            if let Err(error) = cx.inner.tree.set_clips(target.node, true) {
+                cx.inner.report(ViewError::Tree(error));
+            }
         }
         Modifier::Ring(fill, width) => {
-            add_layer(cx, target, fill, move |fill| Layer::Ring(fill, width));
+            add_fill(cx, env, target, fill, move |fill| Layer::Ring(fill, width));
         }
         Modifier::Foreground(fill) if on_control => {
             *patched = true;
@@ -1026,6 +1125,38 @@ fn apply(
             node: inner_node,
             action,
         }),
+        Modifier::Gesture(gesture) => {
+            let enabled: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+            let live = enabled.clone();
+            cx.bind(env.disabled.clone(), move |_, disabled| live.set(!disabled));
+            cx.inner.gestures.add(target.node, enabled, gesture);
+        }
+        Modifier::WindowDrag => {
+            let (window, zoomed) = (env.window().clone(), env.window().clone());
+            let drag = Gesture::Drag(Rc::new(move |drag: Drag| {
+                if drag.phase == DragPhase::Began {
+                    window.begin_drag();
+                }
+            }));
+            let zoom = Gesture::Tap(2, Rc::new(move |_| zoomed.zoom()));
+            for gesture in [drag, zoom] {
+                cx.inner
+                    .gestures
+                    .add(target.node, Rc::new(Cell::new(true)), gesture);
+            }
+        }
+        Modifier::Cursor(shape) => {
+            let current: Rc<RefCell<CursorShape>> = Rc::default();
+            let live = current.clone();
+            cx.bind(shape, move |inner, shape| {
+                live.replace(shape);
+                inner.needs_paint = true;
+            });
+            let gesture = Gesture::Cursor(current, inner_node);
+            cx.inner
+                .gestures
+                .add(target.node, Rc::new(Cell::new(true)), gesture);
+        }
         Modifier::OnMessage(handler) => cx.inner.data(inner_node).handlers.push(handler),
         Modifier::Focused(binding) => {
             let node = inner_node;

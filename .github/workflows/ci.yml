@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      formal: ${{ steps.changes.outputs.formal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,12 +37,15 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           code=true
+          formal=true
+          verified='^(crates/choscorui-(core|compose)/|crates/choscorui-macos/src/(metal/|address_map\.rs$)|verification/|scripts/verify\.sh$|\.github/workflows/ci\.yml$)'
           if [ "$PULL_REQUEST" = true ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             printf '%s\n' "$changed"
             grep -qv '\.md$' <<<"$changed" || code=false
+            grep -qE "$verified" <<<"$changed" || formal=false
           fi
-          echo "code=$code" >>"$GITHUB_OUTPUT"
+          printf 'code=%s\nformal=%s\n' "$code" "$formal" >>"$GITHUB_OUTPUT"
 
   lint:
     name: lint
@@ -153,6 +157,37 @@ jobs:
           unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
           LUAU_ANALYZE="$RUNNER_TEMP/luau/luau-analyze" scripts/check-luau.sh
 
+  formal:
+    name: formal verification
+    needs: scope
+    if: needs.scope.outputs.formal == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/choscorui-verify
+          key: verify-${{ runner.os }}-${{ hashFiles('scripts/verify.sh') }}
+      - name: Models, proofs, and replay
+        run: scripts/verify.sh models proofs replay
+      - name: Install Kani
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Proofs on the Rust code
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: scripts/verify.sh kani
+
   macos:
     name: macOS (${{ matrix.os }})
     needs: scope
@@ -237,7 +272,7 @@ jobs:
 
   passed:
     name: ci passed
-    needs: [scope, lint, analysis, luau, macos, linux-check, linux-native]
+    needs: [scope, lint, analysis, luau, formal, macos, linux-check, linux-native]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

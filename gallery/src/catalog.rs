@@ -18,6 +18,7 @@ pub const PAGES: &[PageInfo] = &[
     page!("tool-button", "Tool button", Inputs),
     page!("button-group", "Button group", Inputs),
     page!("key-sequence", "Key sequence edit", Inputs),
+    page!("gestures", "Gestures", Inputs),
     page!("switch", "Switch", Inputs),
     page!("toggle", "Toggle", Inputs),
     page!("toggle-group", "Toggle group", Inputs),
@@ -39,6 +40,7 @@ pub const PAGES: &[PageInfo] = &[
     page!("spin-box", "Spin box", Range),
     page!("decimal-spin-box", "Decimal spin box", Range),
     page!("progress", "Progress", Range),
+    page!("media", "Images and selectable text", Static),
     page!("alert", "Alert", Static),
     page!("spinner", "Spinner", Static),
     page!("skeleton", "Skeleton", Static),
@@ -111,6 +113,8 @@ pub const PAGES: &[PageInfo] = &[
     page!("title-bar", "Title bar", Shell),
     page!("button-recipes", "Button recipes", Recipes),
     page!("custom-control", "Custom control", Recipes),
+    page!("motion", "Motion", Recipes),
+    page!("window", "Window and Dock", Recipes),
     page!("desktop", "Desktop integration", System),
 ];
 
@@ -286,6 +290,7 @@ pub const SHOWN: &[(&str, &str)] = &[
     ("HostedStack", "stacked"),
     ("StackPage", "stacked"),
     ("ScrollArea", "scroll-area"),
+    ("TextSelection", "media"),
     ("OverlayScrollBar", "scroll-area"),
     ("OverlayScrollReply", "scroll-area"),
     ("ToolBox", "tool-box"),

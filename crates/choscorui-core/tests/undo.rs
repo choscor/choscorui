@@ -100,3 +100,14 @@ fn clean_state_tracks_saves_and_survives_limit_trimming() {
     stack.clear();
     assert!(stack.is_clean());
 }
+
+#[test]
+fn a_save_inside_a_group_is_not_the_state_before_the_group() {
+    let mut stack: UndoStack<u8> = UndoStack::new(10);
+    stack.begin_group("Move");
+    stack.push("Move", 1);
+    stack.set_clean();
+    stack.end_group();
+    stack.undo();
+    assert!(!stack.is_clean());
+}

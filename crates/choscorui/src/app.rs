@@ -1,14 +1,15 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, CloseHandler, ErrorHandler, Hook, Hooks, Look, Root};
+use crate::context::{AppContext, CloseHandler, DesktopHook, ErrorHandler, Hook, Hooks, Look};
 use crate::diagnostics::{Session, default_log};
 use crate::menus::Commands;
+use crate::{CloseReply, Scene, WindowId};
 use choscorui_compose::view::{
     AppActions, CommandMenu, Env, IntoLive, Live, Storage, View, ViewError,
 };
 use choscorui_compose::{Property, Runtime};
 use choscorui_core::{
-    BaseColor, DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, SystemAppearance,
-    WindowOptions,
+    BaseColor, DesignTokens, DesktopEvent, Locale, Log, MenuError, SettingsSchema, Support,
+    SystemAppearance, WindowOptions,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -48,53 +49,6 @@ impl std::error::Error for AppError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CloseReply {
-    Close,
-    Keep,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct WindowId(pub(crate) u64);
-
-pub struct Scene {
-    pub(crate) options: WindowOptions,
-    pub(crate) title: Option<Live<String>>,
-    pub(crate) root: Root,
-    pub(crate) restore: Option<String>,
-    pub(crate) on_close_request: Option<CloseHandler>,
-}
-
-impl Scene {
-    pub fn new<V: View>(options: WindowOptions, root: impl Fn() -> V + 'static) -> Self {
-        Self {
-            options,
-            title: None,
-            root: Rc::new(move || root().into_any()),
-            restore: None,
-            on_close_request: None,
-        }
-    }
-
-    #[must_use]
-    pub fn title<M>(mut self, title: impl IntoLive<String, M>) -> Self {
-        self.title = Some(title.into_live());
-        self
-    }
-
-    #[must_use]
-    pub fn restore_geometry(mut self, key: &str) -> Self {
-        self.restore = Some(key.to_owned());
-        self
-    }
-
-    #[must_use]
-    pub fn on_close_request(mut self, ask: impl Fn() -> CloseReply + 'static) -> Self {
-        self.on_close_request = Some(Rc::new(ask));
-        self
-    }
-}
-
 pub struct App {
     runtime: Runtime,
     env: Env,
@@ -105,6 +59,8 @@ pub struct App {
     actions: AppActions,
     on_quit_request: Option<CloseHandler>,
     on_tick: Option<Hook>,
+    on_desktop_event: Option<DesktopHook>,
+    stay_open: bool,
     on_error: ErrorHandler,
     id: Option<String>,
     settings_path: Option<PathBuf>,
@@ -135,6 +91,8 @@ impl App {
             actions: AppActions::new(&executable_name()),
             on_quit_request: None,
             on_tick: None,
+            on_desktop_event: None,
+            stay_open: false,
             on_error: Rc::new(|_, _| {}),
             id: None,
             settings_path: None,
@@ -203,6 +161,21 @@ impl App {
     }
 
     #[must_use]
+    pub fn on_desktop_event(
+        mut self,
+        handler: impl Fn(&mut AppContext, &DesktopEvent) + 'static,
+    ) -> Self {
+        self.on_desktop_event = Some(Rc::new(handler));
+        self
+    }
+
+    #[must_use]
+    pub fn stay_open(mut self) -> Self {
+        self.stay_open = true;
+        self
+    }
+
+    #[must_use]
     pub fn on_error(mut self, handler: impl Fn(Option<WindowId>, &ViewError) + 'static) -> Self {
         self.on_error = Rc::new(handler);
         self
@@ -236,7 +209,7 @@ impl App {
         self.start_on(backend::window_support())
     }
 
-    fn start_on(self, windows: Support) -> Result<AppContext, AppError> {
+    pub(crate) fn start_on(self, windows: Support) -> Result<AppContext, AppError> {
         if windows != Support::Supported {
             return Err(AppError::Unsupported);
         }
@@ -278,9 +251,15 @@ impl App {
             Hooks {
                 on_tick: self.on_tick,
                 on_quit_request: self.on_quit_request,
+                on_desktop_event: self.on_desktop_event,
                 on_error: self.on_error,
+                reopen: self
+                    .stay_open
+                    .then(|| self.scenes.first().cloned())
+                    .flatten(),
             },
         );
+        context.stay_open = self.stay_open;
         let commands = self
             .commands
             .unwrap_or_else(|| CommandMenu::standard().into());

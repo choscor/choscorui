@@ -7,6 +7,7 @@ const MILLIMETERS_PER_INCH: f64 = 25.4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Monitor {
+    pub(crate) name: u32,
     pub(crate) rect: Rect,
     pub(crate) millimeters: (u32, u32),
     pub(crate) primary: bool,
@@ -83,6 +84,7 @@ mod tests {
 
     fn monitor(x: f64, width: f64, millimeters: (u32, u32)) -> Monitor {
         Monitor {
+            name: 0,
             rect: Rect::from_xywh(x, 0.0, width, 1000.0),
             millimeters,
             primary: false,

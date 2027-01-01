@@ -12,6 +12,7 @@ pub mod display;
 pub mod feedback;
 pub mod form;
 pub mod inputs;
+pub mod motion;
 pub mod nav;
 pub mod navigation;
 pub mod overlay;
@@ -28,9 +29,10 @@ pub mod system;
 pub mod text;
 #[cfg(test)]
 mod variants;
+pub mod window;
 
 pub fn find(id: &str) -> Option<Build> {
-    let groups: [fn(&str) -> Option<Build>; 22] = [
+    let groups: [fn(&str) -> Option<Build>; 24] = [
         chat::page,
         chrome::page,
         containers::page,
@@ -41,6 +43,8 @@ pub fn find(id: &str) -> Option<Build> {
         feedback::page,
         form::page,
         inputs::page,
+        motion::page,
+        window::page,
         nav::page,
         navigation::page,
         overlay::page,

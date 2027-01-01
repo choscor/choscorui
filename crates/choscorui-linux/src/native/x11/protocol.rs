@@ -1,7 +1,7 @@
 use crate::ffi::x11::{
     Bytes, XCB_CLIENT_MESSAGE, XCB_INPUT_DEVICE_CLASS_TYPE_SCROLL,
     XCB_INPUT_DEVICE_CLASS_TYPE_VALUATOR, XCB_INPUT_SCROLL_TYPE_VERTICAL,
-    XCB_RENDER_PICT_TYPE_DIRECT,
+    XCB_RENDER_PICT_TYPE_DIRECT, XCB_UNMAP_NOTIFY,
 };
 use crate::native::types::ResizeEdge;
 use crate::x11_scale::Monitor;
@@ -13,6 +13,7 @@ pub(crate) const POINTS_PER_SCROLL_INCREMENT: f64 = 15.0;
 const US_POSITION: u32 = 1;
 const US_SIZE: u32 = 2;
 const P_MIN_SIZE: u32 = 16;
+const P_MAX_SIZE: u32 = 32;
 const P_WIN_GRAVITY: u32 = 512;
 const NORTH_WEST: u32 = 1;
 
@@ -34,6 +35,7 @@ pub(crate) fn monitors(reply: &Bytes) -> Vec<Monitor> {
         let (width, height) = (reply.u16(offset + 12), reply.u16(offset + 14));
         if width > 0 && height > 0 {
             monitors.push(Monitor {
+                name: reply.u32(offset),
                 rect: Rect::new(
                     Point::new(
                         f64::from(reply.i16(offset + 8)),
@@ -100,11 +102,20 @@ pub(crate) fn argb32_format(reply: &Bytes) -> Option<u32> {
     })
 }
 
-pub(crate) fn size_hints(minimum: (u32, u32), placed: bool) -> [u32; 18] {
+pub(crate) fn size_hints(
+    minimum: (u32, u32),
+    maximum: Option<(u32, u32)>,
+    placed: bool,
+) -> [u32; 18] {
     let mut hints = [0u32; 18];
     hints[0] = P_MIN_SIZE | P_WIN_GRAVITY | if placed { US_POSITION | US_SIZE } else { 0 };
     hints[5] = minimum.0;
     hints[6] = minimum.1;
+    if let Some(maximum) = maximum {
+        hints[0] |= P_MAX_SIZE;
+        hints[7] = maximum.0;
+        hints[8] = maximum.1;
+    }
     hints[17] = NORTH_WEST;
     hints
 }
@@ -119,6 +130,14 @@ pub(crate) fn client_message(window: u32, kind: u32, data: [u32; 5]) -> [u8; 32]
         let at = 12 + index * 4;
         event[at..at + 4].copy_from_slice(&value.to_ne_bytes());
     }
+    event
+}
+
+pub(crate) fn unmapped(root: u32, window: u32) -> [u8; 32] {
+    let mut event = [0u8; 32];
+    event[0] = XCB_UNMAP_NOTIFY;
+    event[4..8].copy_from_slice(&root.to_ne_bytes());
+    event[8..12].copy_from_slice(&window.to_ne_bytes());
     event
 }
 
@@ -290,11 +309,13 @@ mod tests {
             monitors(&Bytes::from(reply)),
             vec![
                 Monitor {
+                    name: 0,
                     rect: Rect::new(Point::new(0.0, 0.0), Size::new(1280.0, 800.0)),
                     millimeters: (339, 212),
                     primary: true,
                 },
                 Monitor {
+                    name: 0,
                     rect: Rect::new(Point::new(1280.0, 0.0), Size::new(640.0, 480.0)),
                     millimeters: (0, 0),
                     primary: false,
@@ -355,11 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn hints_hold_the_minimum_and_the_gravity() {
-        let hints = size_hints((200, 100), false);
+    fn hints_hold_the_limits_and_the_gravity() {
+        let hints = size_hints((200, 100), None, false);
         assert_eq!(hints[0], P_MIN_SIZE | P_WIN_GRAVITY);
         assert_eq!((hints[5], hints[6], hints[17]), (200, 100, NORTH_WEST));
-        assert_eq!(size_hints((1, 1), true)[0] & US_POSITION, US_POSITION);
+        let hints = size_hints((1, 1), Some((300, 200)), true);
+        assert_eq!(hints[0] & US_POSITION, US_POSITION);
+        assert_eq!(hints[0] & P_MAX_SIZE, P_MAX_SIZE);
+        assert_eq!((hints[7], hints[8]), (300, 200));
     }
 
     #[test]

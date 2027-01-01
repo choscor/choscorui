@@ -192,6 +192,7 @@ libraries! {
             ) -> XcbVoidCookie;
             fn xcb_destroy_window(c: *mut XcbConnection, window: u32) -> XcbVoidCookie;
             fn xcb_map_window(c: *mut XcbConnection, window: u32) -> XcbVoidCookie;
+            fn xcb_unmap_window(c: *mut XcbConnection, window: u32) -> XcbVoidCookie;
             fn xcb_configure_window(
                 c: *mut XcbConnection,
                 window: u32,
@@ -1143,6 +1144,11 @@ impl Connection {
     pub(crate) fn map_window(&self, window: u32) {
         // SAFETY: the request has no pointers.
         unsafe { (self.xcb.xcb_map_window)(self.raw, window) };
+    }
+
+    pub(crate) fn unmap_window(&self, window: u32) {
+        // SAFETY: the request has no pointers.
+        unsafe { (self.xcb.xcb_unmap_window)(self.raw, window) };
     }
 
     pub(crate) fn configure_window(&self, window: u32, mask: u16, values: &[u32]) {

@@ -4,9 +4,10 @@
 mod support;
 
 use choscorui_core::{
-    ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, MenuCommandId,
-    MenuEntry, MenuItemState, MenuSpec, Service, ServiceBackend, ServiceError, StatusItemSpec,
-    Support, SystemNotification, TextShaper, TextStyle, user_settings_path,
+    ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, Image, MenuCommandId,
+    MenuEntry, MenuItemState, MenuSpec, NotificationAction, NotificationSound, Point, Rect,
+    Service, ServiceBackend, ServiceError, Size, StatusItemSpec, Support, SystemNotification,
+    TextShaper, TextStyle, user_settings_path,
 };
 use choscorui_linux::LinuxTextShaper;
 use choscorui_linux::dbus::{Connection, Error, Message, Reply, Value};
@@ -99,7 +100,7 @@ fn without_a_bus_every_bus_service_is_unsupported() {
         Err(ServiceError::Unsupported(Service::Notifications))
     );
     assert_eq!(
-        services.set_status_item(Some(&StatusItemSpec::new("Item"))),
+        services.set_status_items(&[StatusItemSpec::new("Item")]),
         Err(ServiceError::Unsupported(Service::StatusItem))
     );
     assert_eq!(
@@ -183,7 +184,8 @@ fn server_notifications_replace_by_identifier_and_report_clicks() {
         next_events(&services),
         [DesktopEvent::NotificationActivated {
             identifier: "build".to_owned(),
-            action: "default".to_owned(),
+            action: SystemNotification::OPENED.to_owned(),
+            reply: None,
         }]
     );
 }
@@ -235,9 +237,110 @@ fn portal_notifications_carry_their_identifier() {
         next_events(&services),
         [DesktopEvent::NotificationActivated {
             identifier: "mail-7".to_owned(),
-            action: "default".to_owned(),
+            action: SystemNotification::OPENED.to_owned(),
+            reply: None,
         }]
     );
+}
+
+#[test]
+fn a_notification_carries_its_actions_sound_image_and_delay() {
+    let bus = TestBus::start();
+    let server = FakeNotifications::start(bus.address());
+    let services = services(&bus, false);
+    let notification = SystemNotification::new("mail", "Mail", "Hello")
+        .subtitle("From Ann")
+        .sound(NotificationSound::Silent)
+        .image("/tmp/a b.png")
+        .action(NotificationAction::new("archive", "Archive"));
+    services.post_notification(&notification).unwrap();
+    let notify = server.service.wait_for("Notify");
+    assert_eq!(notify.arg(4).as_str(), Some("From Ann\nHello"));
+    assert_eq!(
+        notify.arg(5).as_strings().unwrap(),
+        ["default", "", "archive", "Archive"]
+    );
+    let hint = |name: &str| notify.arg(6).get(name).cloned();
+    assert_eq!(hint("suppress-sound").unwrap().as_bool(), Some(true));
+    assert_eq!(
+        hint("image-path").unwrap().as_str(),
+        Some("file:///tmp/a%20b.png")
+    );
+
+    server.close(1);
+    assert_eq!(
+        next_events(&services),
+        [DesktopEvent::NotificationActivated {
+            identifier: "mail".to_owned(),
+            action: SystemNotification::DISMISSED.to_owned(),
+            reply: None,
+        }]
+    );
+
+    let later = |identifier: &str, milliseconds| {
+        SystemNotification::new(identifier, "Later", "").after(Duration::from_millis(milliseconds))
+    };
+    services.post_notification(&later("removed", 1)).unwrap();
+    services.remove_notification("removed").unwrap();
+    services.post_notification(&later("kept", 20)).unwrap();
+    assert!(services.take_events().is_empty());
+    assert_eq!(server.service.calls_of("Notify").len(), 1);
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(services.take_events().is_empty());
+    assert_eq!(server.service.calls_of("Notify").len(), 2);
+    services.remove_notification("kept").unwrap();
+    let closed = server.service.wait_for("CloseNotification");
+    assert_eq!(closed.arg(0).as_u32(), Some(2));
+}
+
+#[test]
+fn status_items_live_side_by_side_with_their_own_icons() {
+    let bus = TestBus::start();
+    let _watcher = FakeWatcher::start(bus.address(), true);
+    let services = services(&bus, false);
+    let red = Image::from_fn(2, 1, |_, _| [255, 0, 0, 128]);
+    let items = [
+        StatusItemSpec::new("A").identifier("a"),
+        StatusItemSpec::new("B").identifier("b").image(red),
+    ];
+    services.set_status_items(&items).unwrap();
+    let [second] = &services.item_connections()[..] else {
+        panic!("the second item has its own connection")
+    };
+    let name = second.unique_name().unwrap();
+    let desktop = bus.connect();
+    let call = |interface: &str, member: &str, args: &[Value]| {
+        let message =
+            Message::method_call(Some(&name), "/StatusNotifierItem", Some(interface), member);
+        let message = message.unwrap().with(args).unwrap();
+        let id = desktop.call_async(message, Duration::from_secs(5)).unwrap();
+        pump_until(&[second, &desktop], || desktop.take_reply(id)).unwrap()
+    };
+    let interface = "org.kde.StatusNotifierItem";
+    let icon = call(
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        &[Value::from(interface), Value::from("IconPixmap")],
+    );
+    let bytes = [128, 255, 0, 0, 128, 255, 0, 0].map(Value::Byte).to_vec();
+    assert_eq!(
+        icon.args().unwrap()[0].unvariant().as_array().unwrap(),
+        [Value::Struct(vec![
+            Value::Int32(2),
+            Value::Int32(1),
+            Value::array("y", bytes),
+        ])]
+    );
+    call(interface, "Activate", &[Value::Int32(7), Value::Int32(8)]);
+    assert_eq!(
+        services.take_events(),
+        [DesktopEvent::StatusClicked {
+            identifier: "b".to_owned(),
+            frame: Rect::new(Point::new(7.0, 8.0), Size::ZERO),
+        }]
+    );
+    services.set_status_items(&items[..1]).unwrap();
+    assert!(services.item_connections().is_empty());
 }
 
 fn status_spec() -> StatusItemSpec {
@@ -269,7 +372,7 @@ fn a_status_item_registers_and_its_menu_clicks() {
     let watcher = FakeWatcher::start(bus.address(), true);
     let services = services(&bus, false);
     assert_eq!(services.capabilities().status_items, Support::Supported);
-    services.set_status_item(Some(&status_spec())).unwrap();
+    services.set_status_items(&[status_spec()]).unwrap();
     let name = services.status_item_name().expect("the item shows");
     let register = watcher.service.wait_for("RegisterStatusNotifierItem");
     assert_eq!(register.arg(0).as_str(), Some(name.as_str()));
@@ -311,7 +414,7 @@ fn a_status_item_registers_and_its_menu_clicks() {
         services.take_events(),
         [DesktopEvent::StatusMenu(MenuCommandId(9))]
     );
-    services.set_status_item(None).unwrap();
+    services.set_status_items(&[]).unwrap();
     assert_eq!(services.status_item_name(), None);
 }
 

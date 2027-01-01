@@ -15,8 +15,26 @@ use crate::ffi::appkit::{
 use crate::ffi::foundation::NSObject;
 use crate::ffi::retained::{Retained, alloc, alloc_init};
 use choscorui_core::{
-    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Image, negotiate_drag,
+    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Image, ImageError, Rect,
+    negotiate_drag,
 };
+
+#[derive(Default)]
+pub(crate) struct DragState {
+    formats: Vec<DragFormat>,
+    operations: DragOperations,
+    regions: Option<Vec<Rect>>,
+    inside: bool,
+    source: DragOperations,
+}
+
+impl DragState {
+    fn takes(&self, position: Point) -> bool {
+        self.regions
+            .as_ref()
+            .is_none_or(|regions| regions.iter().any(|region| region.contains(position)))
+    }
+}
 
 fn operations_from_mask(mask: usize) -> DragOperations {
     DragOperations {
@@ -81,20 +99,21 @@ fn drag_position(view: &Obj<NSView>, info: &Obj<NSDraggingInfo>) -> Point {
 fn evaluate(
     state: &PaintState,
     info: &Obj<NSDraggingInfo>,
+    position: Point,
 ) -> Option<(Vec<DragFormat>, DragOperations, DragOperation)> {
-    if state.drop_formats.is_empty() {
+    if state.drag.formats.is_empty() || !state.drag.takes(position) {
         return None;
     }
     let pasteboard = DRAGGING_PASTEBOARD.send(info, ())?;
     let formats: Vec<DragFormat> = pasteboard::available_formats(pasteboard)
         .into_iter()
-        .filter(|format| state.drop_formats.contains(format))
+        .filter(|format| state.drag.formats.contains(format))
         .collect();
     if formats.is_empty() {
         return None;
     }
     let source = operations_from_mask(DRAGGING_SOURCE_OPERATION_MASK.send(info, ()));
-    let allowed = intersect(source, state.drop_operations);
+    let allowed = intersect(source, state.drag.operations);
     let same_application = DRAGGING_SOURCE.send(info, ()).is_some();
     let modifiers = Modifiers::from_native(MODIFIER_FLAGS.class_send(()).ok()?);
     let operation = negotiate_drag(
@@ -112,8 +131,8 @@ fn dragging_moved(view: &Obj<NSView>, info: &Obj<NSDraggingInfo>) -> usize {
     };
     let mut state = paint.lock().unwrap();
     let position = drag_position(view, info);
-    let Some((formats, allowed, operation)) = evaluate(&state, info) else {
-        if std::mem::take(&mut state.drag_inside) {
+    let Some((formats, allowed, operation)) = evaluate(&state, info, position) else {
+        if std::mem::take(&mut state.drag.inside) {
             queue
                 .lock()
                 .unwrap()
@@ -121,10 +140,10 @@ fn dragging_moved(view: &Obj<NSView>, info: &Obj<NSDraggingInfo>) -> usize {
         }
         return 0;
     };
-    let event = if state.drag_inside {
+    let event = if state.drag.inside {
         DragEvent::Over { position, allowed }
     } else {
-        state.drag_inside = true;
+        state.drag.inside = true;
         DragEvent::Enter {
             position,
             formats,
@@ -157,7 +176,7 @@ pub(crate) fn view_dragging_exited(
     let Some((paint, queue)) = lookup(view) else {
         return;
     };
-    if std::mem::take(&mut paint.lock().unwrap().drag_inside) {
+    if std::mem::take(&mut paint.lock().unwrap().drag.inside) {
         queue
             .lock()
             .unwrap()
@@ -169,7 +188,7 @@ pub(crate) fn view_prepare_drag(
     view: &Obj<ChoscoruiV2ContentView>,
     _: Option<&Obj<NSDraggingInfo>>,
 ) -> bool {
-    lookup(view).is_some_and(|(paint, _)| paint.lock().unwrap().drag_inside)
+    lookup(view).is_some_and(|(paint, _)| paint.lock().unwrap().drag.inside)
 }
 
 pub(crate) fn view_perform_drag(
@@ -184,11 +203,11 @@ fn perform_drag(view: &Obj<NSView>, info: &Obj<NSDraggingInfo>) -> bool {
         return false;
     };
     let mut state = paint.lock().unwrap();
-    if !std::mem::take(&mut state.drag_inside) {
+    if !std::mem::take(&mut state.drag.inside) {
         return false;
     }
     let position = drag_position(view, info);
-    let Some((formats, _, operation)) = evaluate(&state, info) else {
+    let Some((formats, _, operation)) = evaluate(&state, info, position) else {
         drop(state);
         queue
             .lock()
@@ -221,7 +240,7 @@ pub(crate) fn view_source_operation_mask(
     _context: isize,
 ) -> usize {
     lookup(view).map_or(0, |(paint, _)| {
-        mask_from_operations(paint.lock().unwrap().source_operations)
+        mask_from_operations(paint.lock().unwrap().drag.source)
     })
 }
 
@@ -232,7 +251,7 @@ pub(crate) fn view_drag_ended(
     operation: usize,
 ) {
     if let Some((paint, queue)) = lookup(view) {
-        paint.lock().unwrap().source_operations = DragOperations::NONE;
+        paint.lock().unwrap().drag.source = DragOperations::NONE;
         queue
             .lock()
             .unwrap()
@@ -263,10 +282,18 @@ impl Window {
             REGISTER_FOR_DRAGGED_TYPES.send(view, (&types,));
         }
         let mut state = self.paint.lock().unwrap();
-        state.drop_formats = formats.to_vec();
-        state.drop_operations = operations;
-        state.drag_inside = false;
+        state.drag.formats = formats.to_vec();
+        state.drag.operations = operations;
+        state.drag.inside = false;
         Ok(())
+    }
+
+    pub fn set_drop_regions(&self, regions: Vec<Rect>) {
+        self.paint.lock().unwrap().drag.regions = Some(regions);
+    }
+
+    pub fn capture_region(&self, region: Rect) -> Result<Image, ImageError> {
+        self.capture()?.crop(region, self.backing_scale_factor())
     }
 
     pub fn begin_drag(
@@ -274,7 +301,7 @@ impl Window {
         items: &[DragItem],
         allowed: DragOperations,
         position: Point,
-        preview: Option<&Image>,
+        preview: Option<(&Image, Rect)>,
     ) -> Result<(), Error> {
         if items.is_empty() || allowed == DragOperations::NONE {
             return Err(Error::UnsupportedFormat);
@@ -300,26 +327,17 @@ impl Window {
             .ok_or(Error::AppKitUnavailable)?;
         let writers = pasteboard::pasteboard_items(items)?;
         let image = match preview {
-            Some(image) => Some(imaging::ns_image(image).ok_or(Error::UnsupportedFormat)?),
+            Some((image, _)) => Some(imaging::ns_image(image).ok_or(Error::UnsupportedFormat)?),
             None => None,
         };
-        let size = preview.map_or(
-            NSSize {
-                width: 32.0,
-                height: 32.0,
+        let frame = native_rect(preview.map_or_else(
+            || {
+                let size = Size::new(32.0, 32.0);
+                let origin = Point::new(position.x - 16.0, position.y - 16.0);
+                Rect::new(origin, size)
             },
-            |image| NSSize {
-                width: f64::from(image.width()),
-                height: f64::from(image.height()),
-            },
-        );
-        let frame = NSRect {
-            origin: NSPoint {
-                x: position.x - size.width / 2.0,
-                y: position.y - size.height / 2.0,
-            },
-            size,
-        };
+            |(_, frame)| frame,
+        ));
         let mut dragging = Vec::new();
         for writer in &writers {
             let item = INIT_WITH_PASTEBOARD_WRITER
@@ -330,10 +348,10 @@ impl Window {
         }
         let objects: Vec<&Obj<NSObject>> = dragging.iter().map(|item| item.upcast()).collect();
         let array = ffi::foundation::ns_array(&objects)?;
-        self.paint.lock().unwrap().source_operations = allowed;
+        self.paint.lock().unwrap().drag.source = allowed;
         let session = BEGIN_DRAGGING_SESSION.send(view, (&array, event, view.upcast()));
         if session.is_none() {
-            self.paint.lock().unwrap().source_operations = DragOperations::NONE;
+            self.paint.lock().unwrap().drag.source = DragOperations::NONE;
             return Err(Error::AppKitUnavailable);
         }
         Ok(())

@@ -4,7 +4,7 @@ use crate::dbus::{
     BUS_NAME, Connection, Error, Export, MatchRule, Message, MethodHandler, NameFlags, Reply,
     Subscription, Value,
 };
-use choscorui_core::{DesktopEvent, StatusItemSpec};
+use choscorui_core::{DesktopEvent, Point, Rect, Size, StatusItemSpec};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -39,6 +39,37 @@ struct ItemState {
     visible: bool,
     has_menu: bool,
     menu: MenuModel,
+    icon: Option<Value>,
+}
+
+const ICON_SIDE: u32 = 64;
+
+fn icon(spec: &StatusItemSpec, dark: bool) -> Option<Value> {
+    let image = spec.image.as_ref()?;
+    let step = image.width().max(image.height()).div_ceil(ICON_SIDE).max(1);
+    let (width, height) = (image.width() / step, image.height() / step);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let ink = if dark { u8::MAX } else { 0 };
+    let bytes = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            let at = (y * step) as usize * image.width() as usize + (x * step) as usize;
+            let [red, green, blue, alpha] = [0, 1, 2, 3].map(|part| image.pixels()[at * 4 + part]);
+            if spec.template {
+                [alpha, ink, ink, ink]
+            } else {
+                [alpha, red, green, blue]
+            }
+        })
+        .map(Value::Byte)
+        .collect();
+    Some(Value::Struct(vec![
+        Value::Int32(i32::try_from(width).ok()?),
+        Value::Int32(i32::try_from(height).ok()?),
+        Value::array("y", bytes),
+    ]))
 }
 
 impl ItemState {
@@ -54,8 +85,18 @@ impl ItemState {
             ("Title", Value::from(self.title.as_str())),
             ("Status", Value::from(self.status())),
             ("WindowId", Value::from(0i32)),
-            ("IconName", Value::from(self.app_id.as_str())),
-            ("IconPixmap", no_pixmaps()),
+            (
+                "IconName",
+                Value::from(if self.icon.is_some() {
+                    ""
+                } else {
+                    self.app_id.as_str()
+                }),
+            ),
+            (
+                "IconPixmap",
+                Value::array("(iiay)", self.icon.iter().cloned().collect()),
+            ),
             ("OverlayIconName", Value::from("")),
             ("OverlayIconPixmap", no_pixmaps()),
             ("AttentionIconName", Value::from("")),
@@ -104,6 +145,17 @@ const INTROSPECTION: &str = r#"<interface name="org.kde.StatusNotifierItem">
 <signal name="NewStatus"><arg type="s"/></signal>
 </interface>"#;
 
+fn activation(message: &Message) -> Option<Point> {
+    if message.interface().as_deref() != Some(ITEM_INTERFACE)
+        || message.member().as_deref() != Some("Activate")
+    {
+        return None;
+    }
+    let args = message.args().ok()?;
+    let side = |index: usize| args.get(index).and_then(Value::as_f64).unwrap_or(0.0);
+    Some(Point::new(side(0), side(1)))
+}
+
 fn handle_item(state: &ItemState, message: &Message) -> Reply {
     if let Some(reply) = introspect::answer(message, INTROSPECTION) {
         return reply;
@@ -123,6 +175,7 @@ fn handle_item(state: &ItemState, message: &Message) -> Reply {
 }
 
 pub struct StatusItem {
+    identifier: String,
     connection: Connection,
     name: String,
     state: Rc<RefCell<ItemState>>,
@@ -136,6 +189,7 @@ impl StatusItem {
         connection: &Connection,
         app_id: &str,
         spec: &StatusItemSpec,
+        dark: bool,
         events: Rc<RefCell<VecDeque<DesktopEvent>>>,
     ) -> Result<Self, Error> {
         static NEXT: AtomicU32 = AtomicU32::new(1);
@@ -151,6 +205,7 @@ impl StatusItem {
             visible: true,
             has_menu: spec.menu.is_some(),
             menu: MenuModel::new(spec.menu.as_ref()),
+            icon: icon(spec, dark),
         }));
         let watcher = connection.subscribe(
             MatchRule::signal()
@@ -167,8 +222,18 @@ impl StatusItem {
             },
         )?;
         let item_state = Rc::clone(&state);
+        let (identifier, clicks) = (spec.identifier.clone(), Rc::clone(&events));
         let item: MethodHandler = Rc::new(move |_connection: &Connection, message: &Message| {
-            handle_item(&item_state.borrow(), message)
+            let state = item_state.borrow();
+            if !state.has_menu
+                && let Some(at) = activation(message)
+            {
+                clicks.borrow_mut().push_back(DesktopEvent::StatusClicked {
+                    identifier: identifier.clone(),
+                    frame: Rect::new(at, Size::ZERO),
+                });
+            }
+            handle_item(&state, message)
         });
         let menu_state = Rc::clone(&state);
         let menu: MethodHandler = Rc::new(move |_connection: &Connection, message: &Message| {
@@ -178,6 +243,7 @@ impl StatusItem {
             reply
         });
         let item = Self {
+            identifier: spec.identifier.clone(),
             connection: connection.clone(),
             _item: connection.export(ITEM_PATH, item)?,
             _menu: connection.export(MENU_PATH, menu)?,
@@ -201,6 +267,14 @@ impl StatusItem {
             .map(drop)
     }
 
+    pub fn identifier(&self) -> &str {
+        &self.identifier
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     pub fn bus_name(&self) -> &str {
         &self.name
     }
@@ -215,10 +289,13 @@ impl StatusItem {
         self.connection.emit(path, interface, member, args)
     }
 
-    pub fn update(&self, spec: &StatusItemSpec) -> Result<(), Error> {
+    pub fn update(&self, spec: &StatusItemSpec, dark: bool) -> Result<(), Error> {
         let tooltip = spec.tooltip.clone().unwrap_or_default();
-        let (title_changed, tooltip_changed, menu_revision) = {
+        let icon = icon(spec, dark);
+        let (title_changed, tooltip_changed, icon_changed, menu_revision) = {
             let mut state = self.state.borrow_mut();
+            let icon_changed = state.icon != icon;
+            state.icon = icon;
             let title_changed = state.title != spec.title;
             let tooltip_changed = title_changed || state.tooltip != tooltip;
             state.title.clone_from(&spec.title);
@@ -233,6 +310,7 @@ impl StatusItem {
             (
                 title_changed,
                 tooltip_changed,
+                icon_changed,
                 menu_changed.then(|| state.menu.revision()),
             )
         };
@@ -241,6 +319,9 @@ impl StatusItem {
         }
         if tooltip_changed {
             self.signal(ITEM_INTERFACE, ITEM_PATH, "NewToolTip", &[])?;
+        }
+        if icon_changed {
+            self.signal(ITEM_INTERFACE, ITEM_PATH, "NewIcon", &[])?;
         }
         if let Some(revision) = menu_revision {
             self.signal(

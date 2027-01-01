@@ -76,6 +76,7 @@ struct Incoming {
     serial: u32,
     position: Point,
     accepted: Option<(Vec<DragFormat>, DragOperations, DragOperation)>,
+    covered: bool,
 }
 
 struct Outgoing {
@@ -510,6 +511,7 @@ impl Client {
             serial,
             position,
             accepted: accepted.clone(),
+            covered: window.shared.drop_target.borrow().covers(position),
         });
         self.answer_offer();
         if let Some((formats, allowed, _)) = accepted {
@@ -529,7 +531,7 @@ impl Client {
         let Some(offer) = incoming.offer.and_then(|id| data.offers.get(&id)) else {
             return;
         };
-        match &incoming.accepted {
+        match incoming.accepted.as_ref().filter(|_| incoming.covered) {
             Some((_, allowed, preferred)) => {
                 let mime = offer.mimes.first().map(String::as_str);
                 let _ = offer
@@ -556,7 +558,7 @@ impl Client {
     }
 
     fn drag_motion(&self, surface: Point) {
-        let (window, allowed, position) = {
+        let (window, allowed, position, answer) = {
             let mut data = self.data.borrow_mut();
             let Some(incoming) = &mut data.incoming else {
                 return;
@@ -566,12 +568,20 @@ impl Client {
                 .as_ref()
                 .map_or(surface, |window| window.content_point(surface));
             incoming.position = position;
+            let covered = window
+                .as_ref()
+                .is_some_and(|window| window.shared.drop_target.borrow().covers(position));
+            let answer = std::mem::replace(&mut incoming.covered, covered) != covered;
             (
                 window,
                 incoming.accepted.as_ref().map(|(_, allowed, _)| *allowed),
                 position,
+                answer,
             )
         };
+        if answer {
+            self.answer_offer();
+        }
         if let (Some(window), Some(allowed)) = (window, allowed) {
             window
                 .shared

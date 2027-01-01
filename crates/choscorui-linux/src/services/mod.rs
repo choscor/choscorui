@@ -21,7 +21,7 @@ use appearance::AppearanceWatch;
 use application::ApplicationService;
 use choscorui_core::{
     AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, DesktopEvent,
-    FileDialogRequest, NotificationPermission, Service, ServiceBackend, ServiceError,
+    FileDialogRequest, NotificationPermission, Screen, Service, ServiceBackend, ServiceError,
     StatusItemSpec, Support, SystemNotification,
 };
 use notifications::Notifier;
@@ -76,6 +76,8 @@ pub type PortalSession = Box<dyn Fn() -> Result<(), dbus::Error>>;
 
 pub type PortalSessionFactory = Box<dyn Fn() -> PortalSession>;
 
+pub type ScreenSource = Box<dyn Fn() -> Vec<Screen>>;
+
 pub trait TextClipboard {
     fn text(&self) -> Result<Option<String>, ServiceError>;
     fn set_text(&self, text: &str) -> Result<(), ServiceError>;
@@ -90,7 +92,8 @@ pub struct NativeServices {
     portal: bool,
     host: Cell<bool>,
     notifier: Option<Notifier>,
-    status_item: RefCell<Option<StatusItem>>,
+    status_items: RefCell<Vec<StatusItem>>,
+    screens: RefCell<Option<ScreenSource>>,
     appearance: Option<AppearanceWatch>,
     desktop_font: RefCell<Option<Option<String>>>,
     application: Option<ApplicationService>,
@@ -144,7 +147,8 @@ impl NativeServices {
             portal: false,
             host: Cell::new(false),
             notifier: None,
-            status_item: RefCell::default(),
+            status_items: RefCell::default(),
+            screens: RefCell::default(),
             appearance: None,
             desktop_font: RefCell::default(),
             application: None,
@@ -208,6 +212,20 @@ impl NativeServices {
 
     pub fn set_clipboard(&self, clipboard: Option<Box<dyn TextClipboard>>) {
         *self.clipboard.borrow_mut() = clipboard;
+    }
+
+    pub fn set_screens(&self, screens: Option<ScreenSource>) {
+        *self.screens.borrow_mut() = screens;
+    }
+
+    pub fn item_connections(&self) -> Vec<Connection> {
+        let items = self.status_items.borrow();
+        let own = items.iter().filter(|item| {
+            self.connection
+                .as_ref()
+                .is_none_or(|shared| !item.connection().is_same(shared))
+        });
+        own.map(|item| item.connection().clone()).collect()
     }
 
     pub fn set_active(&self, active: bool) {
@@ -290,18 +308,17 @@ impl NativeServices {
     }
 
     pub fn set_status_item_visible(&self, visible: bool) -> Result<(), ServiceError> {
-        match self.status_item.borrow().as_ref() {
-            Some(item) => item
-                .set_visible(visible)
-                .map_err(failed(Service::StatusItem)),
-            None => Ok(()),
-        }
+        self.status_items
+            .borrow()
+            .iter()
+            .try_for_each(|item| item.set_visible(visible))
+            .map_err(failed(Service::StatusItem))
     }
 
     pub fn status_item_name(&self) -> Option<String> {
-        self.status_item
+        self.status_items
             .borrow()
-            .as_ref()
+            .first()
             .map(|item| item.bus_name().to_owned())
     }
 
@@ -332,11 +349,13 @@ impl NativeServices {
     }
 
     fn poll(&self) {
-        if let Some(notifier) = &self.notifier {
+        if let (Some(notifier), Some(connection)) = (&self.notifier, &self.connection) {
+            let failures = notifier.post_due(connection);
+            self.events.borrow_mut().extend(failures);
             let clicks = notifier.take_events();
             self.events.borrow_mut().extend(clicks);
         }
-        if let Some(item) = self.status_item.borrow().as_ref() {
+        for item in self.status_items.borrow().iter() {
             item.poll();
         }
     }
@@ -441,28 +460,63 @@ impl ServiceBackend for NativeServices {
         })
     }
 
-    fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
-        let mut slot = self.status_item.borrow_mut();
-        let Some(spec) = item else {
-            *slot = None;
-            return Ok(());
-        };
-        if let Some(existing) = slot.as_ref() {
-            return existing.update(spec).map_err(failed(Service::StatusItem));
-        }
+    fn set_status_items(&self, specs: &[StatusItemSpec]) -> Result<(), ServiceError> {
         let connection = self
             .connection
             .as_ref()
             .ok_or(ServiceError::Unsupported(Service::StatusItem))?;
-        let created = StatusItem::new(
-            connection,
-            &self.options.app_id,
-            spec,
-            Rc::clone(&self.events),
-        )
-        .map_err(failed(Service::StatusItem))?;
-        *slot = Some(created);
+        let failed = failed(Service::StatusItem);
+        let dark = self.system_prefers_dark();
+        let mut items = self.status_items.borrow_mut();
+        items.retain(|item| {
+            specs
+                .iter()
+                .any(|spec| spec.identifier == item.identifier())
+        });
+        for spec in specs {
+            let shown = items
+                .iter()
+                .find(|item| item.identifier() == spec.identifier);
+            if let Some(item) = shown {
+                item.update(spec, dark).map_err(&failed)?;
+                continue;
+            }
+            let own = if items
+                .iter()
+                .any(|item| item.connection().is_same(connection))
+            {
+                &connection.another().map_err(&failed)?
+            } else {
+                connection
+            };
+            let events = Rc::clone(&self.events);
+            let item = StatusItem::new(own, &self.options.app_id, spec, dark, events);
+            items.push(item.map_err(&failed)?);
+        }
         Ok(())
+    }
+
+    fn remove_notification(&self, identifier: &str) -> Result<(), ServiceError> {
+        let (Some(notifier), Some(connection)) = (&self.notifier, &self.connection) else {
+            return Err(ServiceError::Unsupported(Service::Notifications));
+        };
+        notifier
+            .remove(connection, identifier)
+            .map_err(failed(Service::Notifications))
+    }
+
+    fn image_decoder(&self) -> Option<choscorui_core::ImageDecoder> {
+        crate::image_codecs_support()
+            .is_supported()
+            .then_some(crate::decode_image)
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        let screens = self.screens.borrow();
+        screens
+            .as_ref()
+            .map(|screens| screens())
+            .unwrap_or_default()
     }
 
     fn choose_files(&self, request: &FileDialogRequest) -> Result<Vec<PathBuf>, ServiceError> {

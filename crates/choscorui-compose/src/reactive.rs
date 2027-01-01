@@ -40,8 +40,8 @@ pub struct Subscription(u64);
 
 #[derive(Default)]
 struct NodeCallbacks {
-    internal: Vec<(Subscription, Callback)>,
-    observers: Vec<(Subscription, Callback)>,
+    internal: Vec<Subscription>,
+    observers: Vec<Subscription>,
 }
 
 const MAX_ROUNDS: usize = 10_000;
@@ -57,6 +57,8 @@ struct State {
     flushing: bool,
     pending: BTreeSet<NodeId>,
     notify: BTreeSet<NodeId>,
+    ready_internal: BTreeSet<Subscription>,
+    ready_observers: BTreeSet<Subscription>,
     edges: HashMap<NodeId, HashSet<NodeId>>,
     callbacks: HashMap<NodeId, NodeCallbacks>,
     errors: Vec<ReactiveError>,
@@ -67,6 +69,14 @@ struct BatchDepth<'a>(&'a Runtime);
 impl Drop for BatchDepth<'_> {
     fn drop(&mut self) {
         self.0.state.borrow_mut().depth -= 1;
+    }
+}
+
+struct Flushing<'a>(&'a Runtime);
+
+impl Drop for Flushing<'_> {
+    fn drop(&mut self) {
+        self.0.state.borrow_mut().flushing = false;
     }
 }
 
@@ -247,8 +257,8 @@ impl Runtime {
         };
         for source in sources {
             if let Some(callbacks) = state.callbacks.get_mut(&source) {
-                callbacks.internal.retain(|(id, _)| *id != subscription);
-                callbacks.observers.retain(|(id, _)| *id != subscription);
+                callbacks.internal.retain(|id| *id != subscription);
+                callbacks.observers.retain(|id| *id != subscription);
             }
         }
     }
@@ -332,7 +342,7 @@ impl Runtime {
 
     fn attach(&self, subscription: Subscription, sources: &[u64]) {
         let mut state = self.state.borrow_mut();
-        let Some((callback, internal)) = state.retained.get(&subscription).cloned() else {
+        let Some(internal) = state.retained.get(&subscription).map(|(_, kind)| *kind) else {
             return;
         };
         let mut known = Vec::new();
@@ -343,7 +353,7 @@ impl Runtime {
                 } else {
                     &mut callbacks.observers
                 };
-                list.push((subscription, callback.clone()));
+                list.push(subscription);
                 known.push(*source);
             }
         }
@@ -361,8 +371,8 @@ impl Runtime {
             }
             for source in sources {
                 if let Some(callbacks) = state.callbacks.get_mut(&source) {
-                    callbacks.internal.retain(|(id, _)| *id != subscription);
-                    callbacks.observers.retain(|(id, _)| *id != subscription);
+                    callbacks.internal.retain(|id| *id != subscription);
+                    callbacks.observers.retain(|id| *id != subscription);
                 }
             }
         }
@@ -430,36 +440,19 @@ impl Runtime {
             }
             state.flushing = true;
         }
+        let _flushing = Flushing(self);
         let mut rounds = 0;
         loop {
-            loop {
-                let callbacks = {
-                    let mut state = self.state.borrow_mut();
-                    let pending = std::mem::take(&mut state.pending);
-                    collect(&state.callbacks, pending, |callbacks| &callbacks.internal)
-                };
-                if callbacks.is_empty() {
-                    break;
-                }
-                for callback in callbacks {
-                    callback();
-                }
+            while self.run_internal() {
                 rounds += 1;
                 if rounds > MAX_ROUNDS {
                     self.abandon();
                     return;
                 }
             }
-            let observers = {
-                let mut state = self.state.borrow_mut();
-                let notify = std::mem::take(&mut state.notify);
-                collect(&state.callbacks, notify, |callbacks| &callbacks.observers)
-            };
-            for observer in observers {
-                observer();
-            }
+            self.run_observers();
             if self.state.borrow().pending.is_empty() {
-                break;
+                return;
             }
             rounds += 1;
             if rounds > MAX_ROUNDS {
@@ -467,34 +460,60 @@ impl Runtime {
                 return;
             }
         }
-        self.state.borrow_mut().flushing = false;
+    }
+
+    fn run_internal(&self) -> bool {
+        {
+            let state = &mut *self.state.borrow_mut();
+            for id in std::mem::take(&mut state.pending) {
+                if let Some(callbacks) = state.callbacks.get(&id) {
+                    state.ready_internal.extend(&callbacks.internal);
+                }
+            }
+        }
+        self.run_ready(|state| &mut state.ready_internal)
+    }
+
+    fn run_observers(&self) {
+        {
+            let state = &mut *self.state.borrow_mut();
+            for id in std::mem::take(&mut state.notify) {
+                if let Some(callbacks) = state.callbacks.get(&id) {
+                    state.ready_observers.extend(&callbacks.observers);
+                }
+            }
+        }
+        self.run_ready(|state| &mut state.ready_observers);
+    }
+
+    fn run_ready(&self, ready: impl Fn(&mut State) -> &mut BTreeSet<Subscription>) -> bool {
+        let mut ran = false;
+        loop {
+            let callback = {
+                let state = &mut *self.state.borrow_mut();
+                let Some(subscription) = ready(state).pop_first() else {
+                    return ran;
+                };
+                state
+                    .retained
+                    .get(&subscription)
+                    .map(|(callback, _)| callback.clone())
+            };
+            if let Some(callback) = callback {
+                callback();
+                ran = true;
+            }
+        }
     }
 
     fn abandon(&self) {
         let mut state = self.state.borrow_mut();
         state.pending.clear();
         state.notify.clear();
+        state.ready_internal.clear();
+        state.ready_observers.clear();
         state.errors.push(ReactiveError::Cycle);
-        state.flushing = false;
     }
-}
-
-fn collect(
-    callbacks: &HashMap<NodeId, NodeCallbacks>,
-    ids: BTreeSet<NodeId>,
-    list: impl Fn(&NodeCallbacks) -> &Vec<(Subscription, Callback)>,
-) -> Vec<Callback> {
-    let mut unique = std::collections::BTreeMap::new();
-    for id in ids {
-        if let Some(entry) = callbacks.get(&id) {
-            for (subscription, callback) in list(entry) {
-                unique
-                    .entry(*subscription)
-                    .or_insert_with(|| callback.clone());
-            }
-        }
-    }
-    unique.into_values().collect()
 }
 
 fn reachable(edges: &HashMap<NodeId, HashSet<NodeId>>, start: NodeId, goal: NodeId) -> bool {

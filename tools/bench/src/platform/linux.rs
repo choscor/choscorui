@@ -35,6 +35,9 @@ pub fn close(window: &mut Window) {
 
 pub fn screens(app: &Application) -> Vec<Rect> {
     app.screens()
+        .into_iter()
+        .map(|screen| screen.frame)
+        .collect()
 }
 
 pub fn display_count(_window: &Window) -> usize {

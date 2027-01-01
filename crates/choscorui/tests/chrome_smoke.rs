@@ -2,7 +2,10 @@
 fn main() {
     if std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1") {
         match choscorui::capabilities().backend {
-            "wayland" => smoke::run(),
+            "wayland" => {
+                smoke::run();
+                smoke::drag_and_drop();
+            }
             "x11" => smoke::run_x11(),
             _ => return,
         }
@@ -21,7 +24,7 @@ mod smoke {
     };
     use choscorui::platform::{ContextMenu, NativeAccess, Timer};
     use choscorui::prelude::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::process::Command;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
@@ -133,6 +136,54 @@ mod smoke {
         context_menus(&mut running, window);
         if csd {
             title_bar(&mut running, window);
+        }
+    }
+
+    pub fn drag_and_drop() {
+        let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+        let (dropped, ended) = (heard.clone(), heard.clone());
+        let mut running = App::new()
+            .window(WindowOptions::new("Drag", 300.0, 300.0), move || {
+                let (dropped, ended) = (dropped.clone(), ended.clone());
+                VStack::new((
+                    Text::new("card")
+                        .frame(Frame::size(200.0, 60.0))
+                        .draggable(|| vec![DragItem::Text("note".to_owned())])
+                        .on_drag_ended(move |operation| {
+                            ended.borrow_mut().push(format!("ended {operation:?}"));
+                        }),
+                    Text::new("bin").frame(Frame::size(200.0, 60.0)).on_drop(
+                        &[DragFormat::Text],
+                        move |drop| {
+                            dropped.borrow_mut().push(format!("{:?}", drop.items));
+                        },
+                    ),
+                ))
+            })
+            .start()
+            .unwrap();
+        let window = running.windows()[0];
+        pump_until(&mut running, |running| {
+            running.native_window(window).unwrap().is_visible()
+        });
+        place("Drag", &mut running);
+        let card = bounds(&mut running, window, "card").center();
+        let bin = bounds(&mut running, window, "bin").center();
+        for (to, expected) in [
+            (Point::new(150.0, 290.0), vec!["ended None"]),
+            (bin, vec!["[Text(\"note\")]", "ended Move"]),
+        ] {
+            let (from, to) = (screen(card), screen(to));
+            virtual_input(&format!("move {} {}", from.x, from.y));
+            virtual_input(&format!("button {LEFT_BUTTON} 1"));
+            for step in [0.2, 0.6, 1.0] {
+                let y = (from.y + (to.y - from.y) * step).round();
+                virtual_input(&format!("move {} {y}", to.x));
+                pump(&mut running, Duration::from_millis(100));
+            }
+            virtual_input(&format!("button {LEFT_BUTTON} 0"));
+            pump(&mut running, Duration::from_millis(300));
+            assert_eq!(heard.take(), expected);
         }
     }
 

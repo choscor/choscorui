@@ -783,6 +783,7 @@ fn scroll_nodes(cx: &mut Cx, axis: Axis) -> (NodeId, NodeId) {
     let data = cx.inner.data(node);
     data.scroll = Some(shared.clone());
     cx.inner.scrolls.insert(node);
+    let _ = cx.inner.tree.set_clips(node, true);
     let data = cx.inner.data(node);
     data.internal = Some(Rc::new(
         move |inner: &mut Inner, message: &ControlMessage| {

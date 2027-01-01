@@ -23,7 +23,7 @@ pub(crate) use window::{Surface, WindowShared};
 use crate::ffi::libc::Watch;
 use crate::{BackendKind, BackendSelectionError, select_backend};
 use choscorui_core::{
-    BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Rect, Size, Support,
+    BackendCapabilities, KeyConvention, MenuBarModel, MenuError, MenuRole, Screen, Size, Support,
     WindowGeometry, WindowOptions,
 };
 use event_loop::{Posted, Timers};
@@ -84,6 +84,13 @@ impl Display {
 
     fn connect_x11() -> Result<Self, Error> {
         x11::Client::connect().map(Self::X11)
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        match self {
+            Self::Wayland(client) => client.screens(),
+            Self::X11(client) => client.screens(),
+        }
     }
 
     fn kind(&self) -> BackendKind {
@@ -177,6 +184,7 @@ pub struct Application {
     app_id: RefCell<String>,
     stopped: Cell<bool>,
     buses: RefCell<Vec<crate::dbus::Connection>>,
+    item_buses: RefCell<Vec<crate::dbus::Connection>>,
     _ui_thread: PhantomData<Rc<()>>,
 }
 
@@ -192,6 +200,7 @@ impl Application {
             app_id: RefCell::new(String::new()),
             stopped: Cell::new(false),
             buses: RefCell::new(Vec::new()),
+            item_buses: RefCell::default(),
             _ui_thread: PhantomData,
         })
     }
@@ -205,8 +214,7 @@ impl Application {
     }
 
     pub fn create_window(&self, options: WindowOptions) -> Result<Window, Error> {
-        let (width, height) = (options.width(), options.height());
-        if !(width.is_finite() && height.is_finite()) || width <= 0.0 || height <= 0.0 {
+        if !options.is_valid() {
             return Err(Error::InvalidSize);
         }
         if options.title().contains('\0') {
@@ -214,8 +222,8 @@ impl Application {
         }
         let shared = WindowShared::new(
             options.title(),
-            Size::new(width, height),
-            options.minimum(),
+            Size::new(options.width(), options.height()),
+            options.style().clone(),
             self.display.painter(),
         );
         let surface: Rc<dyn window::Surface> = match &self.display {
@@ -318,7 +326,7 @@ impl Application {
                 .find(|other| other.focused.get())
                 .or_else(|| others.iter().rev().find(|other| other.visible.get()));
             if let Some(parent) = parent {
-                window.surface.set_modal_parent(parent);
+                window.surface.set_parent(parent, true);
                 window.shared.has_parent.set(true);
             }
         }
@@ -365,13 +373,18 @@ impl Application {
         self.buses.borrow_mut().push(connection);
     }
 
+    pub fn set_item_buses(&self, connections: Vec<crate::dbus::Connection>) {
+        self.item_buses.replace(connections);
+    }
+
     pub fn dispatch_next_event(&self, timeout: Duration) -> Result<bool, Error> {
         let now = Instant::now();
         let mut timeout = match self.timers.next_deadline() {
             Some(deadline) => timeout.min(deadline.saturating_duration_since(now)),
             None => timeout,
         };
-        let buses = self.buses.borrow().clone();
+        let mut buses = self.buses.borrow().clone();
+        buses.extend(self.item_buses.borrow().iter().cloned());
         let bus_watches: Vec<Vec<crate::dbus::WatchFd>> =
             buses.iter().map(crate::dbus::Connection::watches).collect();
         for own in buses
@@ -471,11 +484,13 @@ impl Application {
         SystemClipboard::general(self.display.clone())
     }
 
-    pub fn screens(&self) -> Vec<Rect> {
-        match &self.display {
-            Display::Wayland(client) => client.screens(),
-            Display::X11(client) => client.screens(),
-        }
+    pub fn screens(&self) -> Vec<Screen> {
+        self.display.screens()
+    }
+
+    pub fn screen_source(&self) -> impl Fn() -> Vec<Screen> + 'static {
+        let display = self.display.clone();
+        move || display.screens()
     }
 }
 

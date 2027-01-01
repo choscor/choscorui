@@ -47,8 +47,8 @@ pub(super) fn show(
     host.layout();
     let node = host.find(&spec.title)?;
     let natural = host.tree().bounds(node)?.size;
-    let limit = (context.platform.screens().iter())
-        .map(|screen| screen.size.height)
+    let limit = (context.services().screens().iter())
+        .map(|screen| screen.usable.size.height)
         .filter(|height| *height > 0.0)
         .reduce(f64::min)
         .unwrap_or(natural.height);

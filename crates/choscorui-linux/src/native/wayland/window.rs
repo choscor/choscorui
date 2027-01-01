@@ -32,6 +32,7 @@ const TOPLEVEL_SET_APP_ID: u16 = 3;
 const TOPLEVEL_SHOW_WINDOW_MENU: u16 = 4;
 const TOPLEVEL_MOVE: u16 = 5;
 const TOPLEVEL_RESIZE: u16 = 6;
+const TOPLEVEL_SET_MAX_SIZE: u16 = 7;
 const TOPLEVEL_SET_MIN_SIZE: u16 = 8;
 const TOPLEVEL_SET_MAXIMIZED: u16 = 9;
 const TOPLEVEL_UNSET_MAXIMIZED: u16 = 10;
@@ -108,6 +109,9 @@ pub(crate) struct WaylandWindow {
     viewport: RefCell<Option<Proxy>>,
     pub(crate) inner: RefCell<Inner>,
     wants_paint: Cell<bool>,
+    hidden: Cell<bool>,
+    app_id: String,
+    parent: RefCell<Weak<WaylandWindow>>,
 }
 
 fn protocol_error(error: impl std::fmt::Display) -> Error {
@@ -153,18 +157,6 @@ impl WaylandWindow {
         if !app_id.is_empty() {
             toplevel
                 .request(TOPLEVEL_SET_APP_ID, &[Arg::Str(Some(app_id))])
-                .map_err(protocol_error)?;
-        }
-        let minimum = shared.minimum;
-        if minimum.width > 0.0 || minimum.height > 0.0 {
-            toplevel
-                .request(
-                    TOPLEVEL_SET_MIN_SIZE,
-                    &[
-                        Arg::Int(minimum.width.ceil() as i32),
-                        Arg::Int(minimum.height.ceil() as i32),
-                    ],
-                )
                 .map_err(protocol_error)?;
         }
         let wants_client =
@@ -229,6 +221,9 @@ impl WaylandWindow {
                 mapped: false,
             }),
             wants_paint: Cell::new(true),
+            hidden: Cell::new(false),
+            app_id: app_id.to_owned(),
+            parent: RefCell::default(),
         });
         let mut routes = client.routes.borrow_mut();
         let weak = Rc::downgrade(&window);
@@ -245,6 +240,8 @@ impl WaylandWindow {
         if let Some(proxy) = &*window.fractional.borrow() {
             routes.insert(proxy.id(), Role::FractionalScale(weak));
         }
+        drop(routes);
+        window.limits_changed();
         Ok(window)
     }
 
@@ -368,6 +365,9 @@ impl WaylandWindow {
                 mapped: false,
             }),
             wants_paint: Cell::new(true),
+            hidden: Cell::new(false),
+            app_id: String::new(),
+            parent: RefCell::default(),
         });
         let mut routes = client.routes.borrow_mut();
         let weak = Rc::downgrade(&window);
@@ -439,9 +439,10 @@ impl WaylandWindow {
         } else {
             current.height
         };
+        let minimum = shared.limits(current).0;
         let size = Size::new(
-            width.max(shared.minimum.width).max(1.0),
-            height.max(shared.minimum.height).max(1.0),
+            width.max(minimum.width).max(1.0),
+            height.max(minimum.height).max(1.0),
         );
         let integer = u32::try_from(inner.integer.max(1)).unwrap_or(1);
         let accepted = inner
@@ -848,6 +849,26 @@ impl WaylandWindow {
         true
     }
 
+    fn send_parent(&self) {
+        if let Some(parent) = self.parent.borrow().upgrade()
+            && let Some(parent) = &*parent.toplevel.borrow()
+            && let Some(toplevel) = &*self.toplevel.borrow()
+        {
+            let _ = toplevel.request(TOPLEVEL_SET_PARENT, &[Arg::Object(Some(parent))]);
+        }
+    }
+
+    fn describe(&self) {
+        self.set_title(&self.shared.title.borrow());
+        if !self.app_id.is_empty()
+            && let Some(toplevel) = &*self.toplevel.borrow()
+        {
+            let _ = toplevel.request(TOPLEVEL_SET_APP_ID, &[Arg::Str(Some(&self.app_id))]);
+        }
+        self.limits_changed();
+        self.send_parent();
+    }
+
     fn press_serial(&self) -> Option<(u32, Rc<Client>)> {
         let client = self.client.upgrade()?;
         let serial = client.last_press_serial()?;
@@ -897,12 +918,62 @@ impl Surface for WaylandWindow {
         }
         if inner.protocol.commit_initial().is_ok() {
             drop(inner);
+            if self.hidden.take() {
+                self.describe();
+            }
             let _ = self.surface.request(SURFACE_COMMIT, &[]);
             if let Some(client) = self.client.upgrade()
                 && !self.is_popup()
             {
                 client.activate_window(self);
                 client.export_window(self);
+            }
+        }
+    }
+
+    fn hide(&self) {
+        if self.is_popup() || !self.inner.borrow().protocol.initial_commit_sent() {
+            return;
+        }
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.frame = None;
+            inner.frames = FrameScheduler::new();
+            inner.protocol = WaylandSurface::new();
+            inner.pending = PendingConfigure::default();
+            inner.mapped = false;
+            inner.maximized = false;
+            inner.full_screen = false;
+            inner.tiled = false;
+        }
+        self.gles.borrow_mut().take();
+        let _ = self.surface.request(
+            SURFACE_ATTACH,
+            &[Arg::Object(None), Arg::Int(0), Arg::Int(0)],
+        );
+        let _ = self.surface.request(SURFACE_COMMIT, &[]);
+        self.hidden.set(true);
+        self.shared.visible.set(false);
+    }
+
+    fn activate(&self) {
+        if !self.inner.borrow().protocol.initial_commit_sent() {
+            self.show();
+        } else if let Some(client) = self.client.upgrade() {
+            client.activate_window(self);
+        }
+    }
+
+    fn limits_changed(&self) {
+        let (minimum, maximum) = self.shared.limits(self.shared.size.get());
+        let maximum = maximum.unwrap_or(Size::ZERO);
+        if let Some(toplevel) = &*self.toplevel.borrow() {
+            for (opcode, size) in [
+                (TOPLEVEL_SET_MIN_SIZE, minimum),
+                (TOPLEVEL_SET_MAX_SIZE, maximum),
+            ] {
+                let size = [size.width, size.height].map(|side| Arg::Int(side.ceil() as i32));
+                let _ = toplevel.request(opcode, &size);
             }
         }
     }
@@ -926,14 +997,12 @@ impl Surface for WaylandWindow {
 
     fn set_content_size(&self, size: Size) {
         let shared = &self.shared;
-        let size = Size::new(
-            size.width.max(shared.minimum.width),
-            size.height.max(shared.minimum.height),
-        );
+        let size = shared.clamp(size);
         if shared.size.get() == size {
             return;
         }
         shared.size.set(size);
+        self.limits_changed();
         shared.push(WindowEvent::Resized {
             size,
             scale: self.scale(),
@@ -1074,7 +1143,7 @@ impl Surface for WaylandWindow {
         self.inner.borrow().tiled
     }
 
-    fn set_modal_parent(&self, parent: &Rc<WindowShared>) {
+    fn set_parent(&self, parent: &Rc<WindowShared>, modal: bool) {
         let Some(client) = self.client.upgrade() else {
             return;
         };
@@ -1084,15 +1153,15 @@ impl Surface for WaylandWindow {
             .iter()
             .find(|window| Rc::ptr_eq(&window.shared, parent))
             .cloned();
+        *self.parent.borrow_mut() = parent.as_ref().map_or_else(Weak::new, Rc::downgrade);
+        self.send_parent();
+        if !modal {
+            return;
+        }
         let toplevel = self.toplevel.borrow();
         let Some(toplevel) = toplevel.as_ref() else {
             return;
         };
-        if let Some(parent) = parent
-            && let Some(parent) = &*parent.toplevel.borrow()
-        {
-            let _ = toplevel.request(TOPLEVEL_SET_PARENT, &[Arg::Object(Some(parent))]);
-        }
         let globals = client.globals.borrow();
         let mut dialog = self.dialog.borrow_mut();
         if let (Some(manager), None) = (&globals.wm_dialog, dialog.as_ref()) {
