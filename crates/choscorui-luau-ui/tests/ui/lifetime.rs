@@ -47,6 +47,18 @@ return App(function()
 					Text("menu"):contextMenu({ { label = "Clear", action = function() own.value = {} end } }),
 				}),
 				ui.Markdown("*m*", { onLink = function() own.value = {} end }),
+				ui.Grid({
+					columns = 2,
+					ui.Shape("circle", { gradient = function() return { colors = { "focus", "foreground" } } end }),
+					ui.Svg({ text = "<svg viewBox='0 0 1 1'/>" }, "v", { tint = function() return "focus" end }):span(2),
+					ui.SizeReader(function(size) return Text(function() return size.value.width end) end):frame({ height = 9 }),
+					ui.FirstThatFits({ Text("fits"):onSize(function() holder.value = own end):onDisappear(function() holder.value = own end) }),
+					ui.ShareButton("s", function() return tostring(#own.value) end):onCopy(function() return tostring(#own.value) end),
+				}),
+				ui.Audio("main.luau", { playing = ui.state(false), onEnd = function() own.value = {} end }),
+				ui.NavigationStack(ui.state({ "a" }), { title = "r", content = function() return Text(`r{double:peek()}`) end }, function(route)
+					return { title = function() return `{route}{double.value}` end, content = function() return Button("z", function() own.value = {} end) end }
+				end),
 				ui.List(own, function(item) return ui.Checkbox("l", ui.binding(function() return item.value == 1 end, function() end)) end),
 			})
 		end),

@@ -132,5 +132,5 @@ end)"#
     assert_eq!(app.texts(), ["no image decoder is available"]);
     let errors = app.errors();
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("no image file is at gone.png"));
+    assert!(errors[0].contains("no file is at gone.png"));
 }

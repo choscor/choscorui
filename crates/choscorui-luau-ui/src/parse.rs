@@ -48,6 +48,40 @@ pub(crate) fn length(value: &Value) -> Parsed<f64> {
     Ok(number)
 }
 
+pub(crate) fn count(value: &Value) -> Parsed<usize> {
+    let count = length(value)?;
+    if count < 1.0 || count.fract() != 0.0 || count > f64::from(u16::MAX) {
+        return Err(format!("expected a whole number of 1 or more, got {count}"));
+    }
+    Ok(count as usize)
+}
+
+pub(crate) fn share(value: &Value) -> Parsed<f64> {
+    let share = number(value)?;
+    if !(0.0..=1.0).contains(&share) {
+        return Err(format!("expected a number from 0 to 1, got {share}"));
+    }
+    Ok(share)
+}
+
+pub(crate) fn list<T>(value: &Value, parse: impl Fn(&Value) -> Parsed<T>) -> Parsed<Vec<T>> {
+    let Value::Table(items) = value else {
+        return Err(expected("a list", value));
+    };
+    items
+        .sequence_values::<Value>()
+        .flatten()
+        .map(|item| parse(&item))
+        .collect()
+}
+
+pub(crate) fn only(table: &Table, known: &[&str]) -> Parsed<()> {
+    check_fields("option", table, known)
+        .into_iter()
+        .next()
+        .map_or(Ok(()), Err)
+}
+
 pub(crate) fn boolean(value: &Value) -> Parsed<bool> {
     match value {
         Value::Boolean(value) => Ok(*value),

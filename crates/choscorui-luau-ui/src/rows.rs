@@ -33,7 +33,7 @@ impl RowKey {
         }
     }
 
-    fn many(value: &Value) -> Parsed<Vec<Self>> {
+    pub fn many(value: &Value) -> Parsed<Vec<Self>> {
         match value {
             Value::Table(list) => list
                 .sequence_values::<Value>()

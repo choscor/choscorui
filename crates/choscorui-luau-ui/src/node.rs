@@ -1,15 +1,22 @@
+use crate::arrange;
 use crate::content;
+use crate::desktop::openable;
+use crate::drawing;
+use crate::gestures;
+use crate::kinds::known;
 use crate::live::Place;
+use crate::media::Player;
 use crate::modifiers;
 use crate::parse::{self, Parsed, check_fields, kind_of};
 use crate::problem::Problem;
 use crate::rows::{each, list};
+use crate::screens;
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
 use crate::scrolling::Scroller;
 use choscorui::compose::view::{
-    AnyView, Binding, Branch, Button, Checkbox, Cx, Divider, Dynamic, Empty, HStack, Input, Live,
-    Progress, Select, Slider, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea, VStack,
-    View, ViewExt, ZStack,
+    AnyView, Binding, Branch, Button, Checkbox, Cx, Divider, Dynamic, Empty, HStack, Input, Link,
+    Live, Progress, Select, ShareButton, Slider, Spacer, Spinner, Styled, Switch, Text,
+    TextContent, Textarea, VStack, View, ViewExt, ZStack,
 };
 use choscorui::controls::ListEntry;
 use choscorui::core::{ColorRole, MainAlign};
@@ -199,7 +206,7 @@ impl Node {
         }
     }
 
-    fn live_option<T: Clone + 'static>(
+    pub fn live_option<T: Clone + 'static>(
         &self,
         name: &str,
         fallback: T,
@@ -218,6 +225,24 @@ impl Node {
             .map(TextContent::from)
     }
 
+    pub fn children(&self) -> Vec<AnyView> {
+        children(&self.place.script, &self.props, Some(&self.place))
+    }
+
+    pub fn bound<T>(
+        &self,
+        name: &str,
+        parse: impl Fn(&Value) -> Parsed<T> + 'static,
+    ) -> Option<Binding<T>>
+    where
+        T: Clone + PartialEq + Default + mlua::IntoLua + 'static,
+    {
+        match self.get(name) {
+            Value::Nil => None,
+            state => self.place.part(name).binding(&state, parse, |value| value),
+        }
+    }
+
     fn state<T, W>(
         &self,
         parse: impl Fn(&Value) -> Parsed<T> + 'static,
@@ -230,63 +255,8 @@ impl Node {
         self.place.binding(&self.get("value"), parse, write)
     }
 
-    fn known(&self) -> &'static [&'static str] {
-        match self.kind.as_str() {
-            "VStack" | "HStack" => &["spacing", "alignment", "distribution"],
-            "ZStack" => &["alignment"],
-            "ScrollView" => &[
-                "axis",
-                "position",
-                "target",
-                "align",
-                "onScroll",
-                "onNearEnd",
-                "nearEnd",
-                "snap",
-                "followEnd",
-                "indicators",
-                "bounces",
-            ],
-            "Image" => &[
-                "source",
-                "label",
-                "fit",
-                "pixelated",
-                "pixelsPerPoint",
-                "onLoad",
-            ],
-            "Markdown" => &["text", "onLink"],
-            "Spacer" => &["minLength"],
-            "Text" => &["text"],
-            "Button" => &["label", "action", "icon", "loading"],
-            "TextField" => &["label", "value", "kind", "placeholder"],
-            "TextEditor" => &["label", "value", "maxHeight", "placeholder", "spellCheck"],
-            "Checkbox" | "Toggle" | "Progress" => &["label", "value"],
-            "Slider" => &["label", "value", "min", "max", "step"],
-            "Picker" => &["label", "value", "choices", "placeholder"],
-            "Spinner" => &["label"],
-            "Show" => &["condition", "content", "otherwise"],
-            "ForEach" => &["rows", "content", "id", "where"],
-            "List" => &[
-                "rows",
-                "content",
-                "id",
-                "where",
-                "rowHeight",
-                "spacing",
-                "selected",
-                "selection",
-                "onActivate",
-                "onDelete",
-                "onMove",
-                "reorder",
-            ],
-            _ => &[],
-        }
-    }
-
     fn view(self) -> AnyView {
-        for problem in check_fields("option", &self.props, self.known()) {
+        for problem in check_fields("option", &self.props, known(&self.kind)) {
             self.place.report(problem);
         }
         let Some(view) = self.base() else {
@@ -299,10 +269,9 @@ impl Node {
     }
 
     fn base(&self) -> Option<AnyView> {
-        let script = &self.place.script;
         Some(match self.kind.as_str() {
             "VStack" => {
-                let mut stack = VStack::new(children(script, &self.props, Some(&self.place)));
+                let mut stack = VStack::new(self.children());
                 if let Some(spacing) = self.optional("spacing", parse::length) {
                     stack = stack.spacing(spacing);
                 }
@@ -315,7 +284,7 @@ impl Node {
                 stack.into_any()
             }
             "HStack" => {
-                let mut stack = HStack::new(children(script, &self.props, Some(&self.place)));
+                let mut stack = HStack::new(self.children());
                 if let Some(spacing) = self.optional("spacing", parse::length) {
                     stack = stack.spacing(spacing);
                 }
@@ -328,14 +297,14 @@ impl Node {
                 stack.into_any()
             }
             "ZStack" => {
-                let mut stack = ZStack::new(children(script, &self.props, Some(&self.place)));
+                let mut stack = ZStack::new(self.children());
                 if let Some(alignment) = self.optional("alignment", parse::alignment) {
                     stack = stack.alignment(alignment);
                 }
                 stack.into_any()
             }
             "ScrollView" => {
-                let content = VStack::new(children(script, &self.props, Some(&self.place)))
+                let content = VStack::new(self.children())
                     .alignment(choscorui::compose::view::HorizontalAlignment::Fill);
                 Scroller::new(self, content.into_any()).into_any()
             }
@@ -354,6 +323,14 @@ impl Node {
             "Image" => content::image(self),
             "Markdown" => content::markdown(self),
             "Spinner" => Spinner::new(self.label()).into_any(),
+            "Shape" => drawing::shape_view(self)?,
+            "Svg" => drawing::svg(self),
+            "Grid" => arrange::grid(self)?,
+            "FirstThatFits" => arrange::first_that_fits(self),
+            "SizeReader" => arrange::size_reader(self)?,
+            "NavigationStack" => screens::stack(self)?,
+            "Video" => Player::of(self, true)?.into_any(),
+            "Audio" => Player::of(self, false)?.into_any(),
             "Show" => self.show()?,
             "ForEach" => each(self)?,
             "List" => list(self)?,
@@ -401,6 +378,28 @@ impl Node {
                 }
                 button.into_any()
             }
+            "Link" => {
+                let url = self
+                    .place
+                    .part("url")
+                    .live(&self.get("url"), String::new(), |value| {
+                        let url = parse::text(value)?;
+                        openable(&url).map_err(|fault| fault.message)?;
+                        Ok(url)
+                    });
+                Link::new(self.label(), url).into_any()
+            }
+            "ShareButton" => {
+                let items = self.place.part("items").live(
+                    &self.get("items"),
+                    Vec::new(),
+                    gestures::carried,
+                );
+                ShareButton::new(self.label(), move || {
+                    choscorui::Runtime::untracked(|| items.get())
+                })
+                .into_any()
+            }
             "TextField" => self.text_field()?,
             "TextEditor" => {
                 let mut editor = Textarea::new(self.label(), self.state(parse::text, |v| v)?);
@@ -425,11 +424,7 @@ impl Node {
                 Value::Nil => Progress::indeterminate(self.label()).into_any(),
                 value => {
                     let value = self.place.part("value").live(&value, 0, |value| {
-                        let share = parse::number(value)?;
-                        if !(0.0..=1.0).contains(&share) {
-                            return Err(format!("expected a number from 0 to 1, got {share}"));
-                        }
-                        Ok((share * 1000.0).round() as u32)
+                        parse::share(value).map(|share| (share * 1000.0).round() as u32)
                     });
                     Progress::new(self.label(), value).maximum(1000).into_any()
                 }

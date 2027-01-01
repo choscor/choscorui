@@ -1,4 +1,4 @@
-use crate::desktop::{self, Desktop};
+use crate::desktop::{self, Desktop, Reactions};
 use crate::live::Place;
 use crate::logs::Logs;
 use crate::node::build;
@@ -215,7 +215,8 @@ struct Options {
     style: WindowStyle,
     theme: Option<Live<Option<Sheet>>>,
     on_close: Option<Function>,
-    on_notification: Option<Function>,
+    reactions: Reactions,
+    developer_tools: bool,
     body: Function,
 }
 
@@ -243,6 +244,9 @@ impl Options {
             "theme",
             "onClose",
             "onNotification",
+            "onSleep",
+            "onWake",
+            "developerTools",
             "window",
             "body",
         ];
@@ -290,7 +294,15 @@ impl Options {
             id: field(&content, "id", parse::text).map_err(fail)?,
             theme,
             on_close: field(&content, "onClose", parse::function).map_err(fail)?,
-            on_notification: field(&content, "onNotification", parse::function).map_err(fail)?,
+            reactions: Reactions {
+                on_notification: field(&content, "onNotification", parse::function)
+                    .map_err(fail)?,
+                on_sleep: field(&content, "onSleep", parse::function).map_err(fail)?,
+                on_wake: field(&content, "onWake", parse::function).map_err(fail)?,
+            },
+            developer_tools: field(&content, "developerTools", parse::boolean)
+                .map_err(fail)?
+                .unwrap_or(false),
             body,
         })
     }
@@ -299,15 +311,14 @@ impl Options {
 struct Root {
     script: Rc<Script>,
     desktop: Rc<Desktop>,
-    on_notification: Option<Function>,
+    reactions: Reactions,
     body: Function,
 }
 
 impl View for Root {
     fn body(&self, cx: &mut Cx) -> impl View {
         *self.script.window.borrow_mut() = Some(cx.env().window().clone());
-        self.desktop
-            .attach(cx.env(), &self.script, self.on_notification.as_ref());
+        self.desktop.attach(cx, &self.script, &self.reactions);
         build(&self.script, Phase::Build, &self.body, ())
     }
 }
@@ -359,7 +370,7 @@ impl LuauApp {
         Root {
             script: self.script.clone(),
             desktop: self.desktop.clone(),
-            on_notification: self.options.on_notification.clone(),
+            reactions: self.options.reactions.clone(),
             body: self.options.body.clone(),
         }
     }
@@ -439,6 +450,7 @@ impl LuauApp {
             host.styles_mut()
                 .set_recipe(RecipeSet::DEFAULT, kind, recipe);
         }
+        host.allow_inspector(self.options.developer_tools);
         host.mount(self.root());
         host.layout();
         Headless { host, app: self }
@@ -470,6 +482,7 @@ impl LuauApp {
         app.follow(move || system.get());
         let mut shell = shell
             .tokens(move || look.tokens())
+            .developer_tools(options.developer_tools)
             .on_error(move |_, error| reporting.report(view_problem(error)))
             .on_tick(move |context: &mut AppContext| {
                 if ticking.update() {

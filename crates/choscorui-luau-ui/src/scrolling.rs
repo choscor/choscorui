@@ -49,10 +49,6 @@ fn snap(value: &Value) -> Parsed<ScrollSnap> {
 
 impl Scroller {
     pub fn new(node: &Node, content: AnyView) -> Self {
-        let axes = [
-            ("vertical", Axis::Vertical),
-            ("horizontal", Axis::Horizontal),
-        ];
         let flag = |name| node.optional(name, parse::boolean);
         let target = match node.get("target") {
             Value::Nil => None,
@@ -63,17 +59,8 @@ impl Scroller {
         };
         Self {
             content,
-            axis: node
-                .optional("axis", |value| parse::name("axis", value, &axes))
-                .unwrap_or(Axis::Vertical),
-            position: match node.get("position") {
-                Value::Nil => None,
-                position => {
-                    node.place
-                        .part("position")
-                        .binding(&position, parse::number, |offset| offset)
-                }
-            },
+            axis: node.optional("axis", parse::axis).unwrap_or(Axis::Vertical),
+            position: node.bound("position", parse::number),
             target,
             align: node
                 .optional("align", |value| parse::name("align", value, &ALIGNS))

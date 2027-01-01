@@ -394,7 +394,7 @@ modifiers! {
     fn on_visible_part(part: f64, action: impl Fn(bool) + 'static) => Modifier::Visible(part.clamp(0.0, 1.0), Rc::new(action));
     fn window_drag_area() => Modifier::WindowDrag;
     fn keep_together() => Modifier::KeepTogether;
-    fn background_gradient(gradient: Gradient) => Modifier::Decorate(effects::layer(Layer::Gradient(gradient)));
+    fn background_gradient<M>(gradient: impl IntoLive<Gradient, M>) => Modifier::Decorate(effects::gradient(gradient.into_live()));
     fn backdrop_blur(radius: f64) => Modifier::Decorate(effects::layer(Layer::Blur(radius.max(0.0))));
     fn clip_to(shape: Shape) => Modifier::Decorate(effects::clip(shape));
     fn z_index(order: i32) => Modifier::Attach(effects::order(order));

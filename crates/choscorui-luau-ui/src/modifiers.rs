@@ -1,4 +1,6 @@
+use crate::arrange;
 use crate::content;
+use crate::drawing;
 use crate::gestures;
 use crate::live::Place;
 use crate::menus;
@@ -36,12 +38,7 @@ impl Call {
     }
 
     fn fill(&self) -> Live<Fill> {
-        let look = self.place.script.look.clone();
-        self.place.themed(
-            &self.arg(1),
-            Fill::Color(Color::TRANSPARENT),
-            move |value| look.fill(&parse::text(value)?),
-        )
+        drawing::live_fill(&self.place, &self.arg(1), Color::TRANSPARENT.into())
     }
 
     fn flag(&self) -> Live<bool> {
@@ -51,7 +48,7 @@ impl Call {
         self.live(true, parse::boolean)
     }
 
-    fn value<T>(&self, index: usize, parse: impl Fn(&Value) -> Parsed<T>) -> Option<T> {
+    pub fn value<T>(&self, index: usize, parse: impl Fn(&Value) -> Parsed<T>) -> Option<T> {
         self.place.or_report(parse(&self.arg(index)))
     }
 
@@ -193,6 +190,18 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         Ok(view) => return view,
         Err(view) => view,
     };
+    let view = match arrange::modify(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
+    let view = match drawing::modify(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
+    let view = match edits(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
     let view = match draw(view, name, call) {
         Ok(view) => return view,
         Err(view) => view,
@@ -274,12 +283,40 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
     }
 }
 
+fn copied(call: &Call) -> impl Fn() -> Option<String> + 'static + use<> {
+    let place = call.place.clone();
+    let text = place.or_report(parse::function(&call.arg(1)));
+    move || {
+        let said = place.script.call(Phase::Action, text.as_ref()?, ());
+        match said {
+            Ok(Value::Nil) => None,
+            Ok(said) => place.or_report(parse::text(&said)),
+            Err(problem) => {
+                place.script.report(problem);
+                None
+            }
+        }
+    }
+}
+
+fn edits(view: Dressed, name: &str, call: &Call) -> Result<Dressed, Dressed> {
+    Ok(match name {
+        "onCopy" => view.on_copy(copied(call)),
+        "onCut" => view.on_cut(copied(call)),
+        "onPaste" => {
+            let action = call.place.handler::<String>(&call.arg(1));
+            view.on_paste(move |text| action(text))
+        }
+        _ => return Err(view),
+    })
+}
+
 fn draw(view: Dressed, name: &str, call: &Call) -> Result<Dressed, Dressed> {
     Ok(match name {
         "italic" => view.italic(call.flag()),
         "underline" => view.underline(call.flag()),
         "strikethrough" => view.strikethrough(call.flag()),
-        "lineLimit" => match call.value(1, lines) {
+        "lineLimit" => match call.value(1, parse::count) {
             Some(lines) => view.line_limit(lines),
             None => view,
         },
@@ -305,7 +342,6 @@ fn draw(view: Dressed, name: &str, call: &Call) -> Result<Dressed, Dressed> {
             Some(priority) => view.layout_priority(priority),
             None => view,
         },
-        "clip" => view.clip_shape(),
         "findable" => Styled::new(content::Findable(view.into_any()).into_any()),
         "scrollId" => match call.value(1, RowKey::parse) {
             Some(id) => view.scroll_id(id),
@@ -331,14 +367,6 @@ fn draw(view: Dressed, name: &str, call: &Call) -> Result<Dressed, Dressed> {
     })
 }
 
-fn lines(value: &Value) -> Parsed<usize> {
-    let lines = parse::length(value)?;
-    if lines < 1.0 || lines.fract() != 0.0 {
-        return Err(format!("expected a whole number of 1 or more, got {lines}"));
-    }
-    Ok(lines as usize)
-}
-
 fn ratio(value: &Value) -> Parsed<f64> {
     let ratio = parse::length(value)?;
     if ratio == 0.0 {
@@ -351,12 +379,7 @@ fn point(value: &Value) -> Parsed<Point> {
     let Value::Table(table) = value else {
         return Err("expected a table, such as { x = 10 }".to_owned());
     };
-    if let Some(problem) = check_fields("option", table, &["x", "y"])
-        .into_iter()
-        .next()
-    {
-        return Err(problem);
-    }
+    parse::only(table, &["x", "y"])?;
     let side = |name| Ok::<f64, String>(field(table, name, finite)?.unwrap_or(0.0));
     Ok(Point::new(side("x")?, side("y")?))
 }
@@ -411,9 +434,7 @@ fn frame(value: &Value) -> Parsed<Frame> {
         "maxHeight",
         "alignment",
     ];
-    if let Some(problem) = check_fields("option", table, &known).into_iter().next() {
-        return Err(problem);
-    }
+    parse::only(table, &known)?;
     let mut frame = Frame::new();
     let sizes: [(&str, SetSize); 6] = [
         ("width", Frame::width),

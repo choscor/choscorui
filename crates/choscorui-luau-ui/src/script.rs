@@ -6,11 +6,12 @@ use choscorui::{Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
 };
-use choscorui_luau::{Failure, Runtime as LuauRuntime, TaskHandle};
+use choscorui_luau::{Failure, Permissions, Runtime as LuauRuntime, TaskHandle};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 pub(crate) trait Host {
     fn runtime(&self) -> &LuauRuntime;
@@ -109,6 +110,10 @@ impl Script {
 
     fn host(&self) -> Option<Rc<dyn Host>> {
         self.host.borrow().as_ref().and_then(Weak::upgrade)
+    }
+
+    pub fn permissions(&self) -> Option<Arc<Permissions>> {
+        Some(self.host()?.runtime().permissions())
     }
 
     pub fn enter(&self, phase: Phase) -> Entered<'_> {

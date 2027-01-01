@@ -82,6 +82,16 @@ impl Permissions {
         self.path(path, Access::Read, Links::Follow)
     }
 
+    pub fn removable(&self, path: &str) -> Result<PathBuf, Fault> {
+        self.path(path, Access::Write, Links::Keep)
+    }
+
+    pub fn reachable(&self, url: &str) -> Result<(), Fault> {
+        let url = Url::parse(url)
+            .map_err(|error| Fault::new(Kind::Invalid, format!("{url:?}: {error}")))?;
+        self.url(&url)
+    }
+
     pub fn allow_chosen(&self, path: impl Into<PathBuf>) {
         let path = path.into();
         let mut chosen = self.chosen.write().unwrap_or_else(PoisonError::into_inner);

@@ -2,7 +2,7 @@ use crate::live::Place;
 use crate::modifiers::Call;
 use crate::motion::seconds;
 use crate::node::Dressed;
-use crate::parse::{self, Parsed, check_fields, field, kind_of};
+use crate::parse::{self, Parsed, field, kind_of};
 use choscorui::compose::view::{Drag, DragPhase, Dropped, Tap, Wheel};
 use choscorui::controls::ShortcutModifiers;
 use choscorui::core::{CursorShape, DragFormat, DragItem, Point, WheelUnit};
@@ -25,7 +25,7 @@ const CURSORS: [(&str, CursorShape); 11] = [
     ("resizeUp", CursorShape::ResizeNorthEastSouthWest),
 ];
 
-struct Event(Vec<(&'static str, Field)>);
+pub(crate) struct Event(Vec<(&'static str, Field)>);
 
 enum Field {
     Number(f64),
@@ -72,6 +72,27 @@ impl Event {
             .with(y, Field::Number(point.y))
     }
 
+    pub fn of(items: Vec<DragItem>) -> Self {
+        Self(Vec::new()).items(items)
+    }
+
+    fn items(mut self, items: Vec<DragItem>) -> Self {
+        for item in items {
+            self = match item {
+                DragItem::Text(text) => self.with("text", Field::Text(text)),
+                DragItem::Url(url) => self.with("url", Field::Text(url)),
+                DragItem::Html(html) => self.with("html", Field::Text(html)),
+                DragItem::Image(bytes) => self.with("image", Field::Bytes(bytes)),
+                DragItem::Files(files) => {
+                    let files = files.iter().map(|file| file.display().to_string());
+                    self.with("files", Field::List(files.collect()))
+                }
+                DragItem::Custom { bytes, .. } => self.with("data", Field::Bytes(bytes)),
+            };
+        }
+        self
+    }
+
     fn keys(self, modifiers: ShortcutModifiers) -> Self {
         self.with("cmd", Field::Flag(modifiers.command))
             .with("ctrl", Field::Flag(modifiers.control))
@@ -107,23 +128,8 @@ fn wheel(wheel: Wheel) -> Event {
 }
 
 fn dropped(dropped: Dropped) -> Event {
-    let mut event = Event::at(dropped.position);
-    for item in dropped.items {
-        event = match item {
-            DragItem::Text(text) => event.with("text", Field::Text(text)),
-            DragItem::Url(url) => event.with("url", Field::Text(url)),
-            DragItem::Html(html) => event.with("html", Field::Text(html)),
-            DragItem::Image(bytes) => event.with("image", Field::Bytes(bytes)),
-            DragItem::Files(files) => {
-                let files = files.iter().map(|file| file.display().to_string());
-                event.with("files", Field::List(files.collect()))
-            }
-            DragItem::Custom { bytes, .. } => event.with("data", Field::Bytes(bytes)),
-        };
-    }
-    event
+    Event::at(dropped.position).items(dropped.items)
 }
-
 fn formats(value: &Value) -> Parsed<Vec<DragFormat>> {
     let Value::Table(table) = value else {
         return Err(format!(
@@ -157,19 +163,17 @@ fn formats(value: &Value) -> Parsed<Vec<DragFormat>> {
     Ok(formats)
 }
 
-fn carried(value: &Value) -> Parsed<Vec<DragItem>> {
+pub(crate) fn carried(value: &Value) -> Parsed<Vec<DragItem>> {
     let Value::Table(table) = value else {
         return Ok(vec![DragItem::Text(parse::text(value)?)]);
     };
-    if let Some(problem) = check_fields("option", table, &["text", "url", "files"])
-        .into_iter()
-        .next()
-    {
-        return Err(problem);
-    }
+    parse::only(table, &["text", "html", "url", "files"])?;
     let mut items = Vec::new();
     if let Some(text) = field(table, "text", parse::text)? {
         items.push(DragItem::Text(text));
+    }
+    if let Some(html) = field(table, "html", parse::text)? {
+        items.push(DragItem::Html(html));
     }
     if let Some(url) = field(table, "url", parse::text)? {
         items.push(DragItem::Url(url));
@@ -178,7 +182,7 @@ fn carried(value: &Value) -> Parsed<Vec<DragItem>> {
         items.push(DragItem::Files(files));
     }
     if items.is_empty() {
-        return Err("give the drag some text, a url or files".to_owned());
+        return Err("give some text, html, a url or files".to_owned());
     }
     Ok(items)
 }

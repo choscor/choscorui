@@ -29,6 +29,55 @@ export type Notification = {
 	actions: { Action }?,
 }
 
+export type Content = {
+	text: string?,
+	html: string?,
+	url: string?,
+	files: { string }?,
+}
+
+export type Pasted = Content & { image: string? }
+
+export type Power = {
+	onBattery: boolean,
+	charge: number?,
+	charging: boolean,
+	lowPower: boolean,
+}
+
+export type About = {
+	name: string?,
+	identifier: string?,
+	version: string?,
+	build: string?,
+}
+
+export type Alert = {
+	message: string,
+	detail: string?,
+	kind: ("information" | "warning" | "critical")?,
+	buttons: { string }?,
+}
+
+export type Margins = number | {
+	left: number?,
+	top: number?,
+	right: number?,
+	bottom: number?,
+}
+
+export type Paper = {
+	title: string?,
+	content: () -> any,
+	header: ((page: number, pages: number) -> any)?,
+	footer: ((page: number, pages: number) -> any)?,
+	paper: ("a4" | "letter")?,
+	landscape: boolean?,
+	margins: Margins?,
+}
+
+local nativeKeepAwake = native.keepAwake :: (reason: string, what: string?) -> number
+local nativeAllowSleep = native.allowSleep :: (id: number) -> ()
 local nativeChoose = native.choose :: (kind: string, options: (OpenOptions | SaveOptions)?) -> { string }
 
 local desktop = {}
@@ -48,6 +97,41 @@ desktop.removeNotification = native.removeNotification :: (id: string) -> ()
 desktop.setBadge = native.setBadge :: (text: string?) -> ()
 
 desktop.setProgress = native.setProgress :: (fraction: number?) -> ()
+
+desktop.copyContent = native.copyContent :: (content: Content) -> ()
+
+desktop.pasteContent = native.pasteContent :: () -> Pasted
+
+desktop.clipboardChanges = native.clipboardChanges :: () -> number
+
+desktop.about = native.about :: () -> About
+
+desktop.trash = native.trash :: (path: string) -> ()
+
+desktop.addRecentFile = native.addRecentFile :: (path: string) -> ()
+
+desktop.recentFiles = native.recentFiles :: () -> { string }
+
+desktop.clearRecentFiles = native.clearRecentFiles :: () -> ()
+
+desktop.power = native.power :: () -> Power
+
+desktop.idleTime = native.idleTime :: () -> number
+
+desktop.alert = native.alert :: (alert: Alert) -> number
+
+desktop.authenticate = native.authenticate :: (reason: string) -> boolean
+
+desktop.print = native.print :: (paper: Paper) -> boolean
+
+desktop.pdf = native.pdf :: (paper: Paper) -> buffer
+
+function desktop.keepAwake(reason: string, what: ("system" | "display")?): () -> ()
+	local id = nativeKeepAwake(reason, what)
+	return function()
+		nativeAllowSleep(id)
+	end
+end
 
 desktop.quit = native.quit :: () -> ()
 

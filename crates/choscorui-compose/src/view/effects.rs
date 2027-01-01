@@ -39,6 +39,13 @@ fn even<F: Into<Fill>>(colors: impl IntoIterator<Item = F>) -> Vec<(f64, Fill)> 
 }
 
 impl Gradient {
+    fn none() -> Self {
+        Self {
+            spread: Spread::Radial(UnitPoint::CENTER),
+            stops: Vec::new(),
+        }
+    }
+
     pub fn linear<F: Into<Fill>>(
         start: UnitPoint,
         end: UnitPoint,
@@ -186,7 +193,7 @@ impl Shape {
         ShapeView::from(self).fill(fill)
     }
 
-    pub fn gradient(self, gradient: Gradient) -> ShapeView {
+    pub fn gradient<M>(self, gradient: impl IntoLive<Gradient, M>) -> ShapeView {
         ShapeView::from(self).gradient(gradient)
     }
 
@@ -204,7 +211,7 @@ impl View for Shape {
 pub struct ShapeView {
     shape: Shape,
     fill: Option<Live<Fill>>,
-    gradient: Option<Gradient>,
+    gradient: Option<Live<Gradient>>,
     stroke: Option<(Live<Fill>, StrokeStyle)>,
 }
 
@@ -227,8 +234,8 @@ impl ShapeView {
     }
 
     #[must_use]
-    pub fn gradient(mut self, gradient: Gradient) -> Self {
-        self.gradient = Some(gradient);
+    pub fn gradient<M>(mut self, gradient: impl IntoLive<Gradient, M>) -> Self {
+        self.gradient = Some(gradient.into_live());
         self
     }
 
@@ -301,7 +308,9 @@ impl View for ShapeView {
     fn mount(self, cx: &mut Cx) {
         let fill = self.fill.map(held);
         let stroke = self.stroke.map(|(fill, style)| (held(fill), style));
-        let (shape, gradient) = (self.shape, self.gradient);
+        let shape = self.shape;
+        let gradient: Rc<RefCell<Option<Gradient>>> = Rc::default();
+        let spread = gradient.clone();
         let filled = fill.as_ref().map(|(cell, _)| cell.clone());
         let stroked = stroke
             .as_ref()
@@ -316,7 +325,7 @@ impl View for ShapeView {
                     let color = fill.get().resolve(tokens);
                     list.fill_path(shape.outline(bounds), color.into(), FillRule::NonZero)?;
                 }
-                if let Some(gradient) = &gradient {
+                if let Some(gradient) = &*spread.borrow() {
                     gradient.draw(list, shape.outline(bounds), bounds, tokens)?;
                 }
                 if let Some((fill, style)) = &stroked {
@@ -329,6 +338,12 @@ impl View for ShapeView {
             None,
         );
         cx.inner.data(node).silent = true;
+        if let Some(live) = self.gradient {
+            cx.bind(live, move |inner, now| {
+                *gradient.borrow_mut() = Some(now);
+                inner.touch(node, Dirty::PAINT);
+            });
+        }
         for (cell, live) in fill.into_iter().chain(stroke.map(|(fill, _)| fill)) {
             cx.bind(live, move |inner, fill| {
                 cell.set(fill);
@@ -391,6 +406,18 @@ pub(super) fn layer(layer: Layer) -> Attach {
     Box::new(move |cx, node| {
         cx.inner.data(node).decor.layers.push(layer);
         cx.inner.touch(node, Dirty::PAINT);
+    })
+}
+
+pub(super) fn gradient(gradient: Live<Gradient>) -> Attach {
+    Box::new(move |cx, node| {
+        let layers = &mut cx.inner.data(node).decor.layers;
+        let at = layers.len();
+        layers.push(Layer::Gradient(Gradient::none()));
+        cx.bind(gradient, move |inner, gradient| {
+            inner.data(node).decor.layers[at] = Layer::Gradient(gradient);
+            inner.touch(node, Dirty::PAINT);
+        });
     })
 }
 

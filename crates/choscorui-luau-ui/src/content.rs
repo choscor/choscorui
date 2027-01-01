@@ -1,5 +1,5 @@
 use crate::node::Node;
-use crate::parse::{self, Parsed, check_fields, field, kind_of};
+use crate::parse::{self, Parsed, field, kind_of};
 use choscorui::compose::view::{
     AnyView, Cx, FindBar, HorizontalAlignment, ImageFit, ImageSource, ImageView, Markdown, VStack,
     View, ViewExt,
@@ -9,20 +9,22 @@ use choscorui::core::{ImageSampling, Key};
 use choscorui_luau::mlua::Value;
 use std::path::{Path, PathBuf};
 
+pub(crate) fn readable(root: &Path, value: &Value) -> Parsed<(String, PathBuf)> {
+    let name = parse::text(value)?;
+    let path = root.join(&name);
+    if !path.is_file() {
+        return Err(format!(
+            "no file is at {name}; a path starts at the folder of the app"
+        ));
+    }
+    Ok((name, path))
+}
+
 fn source(root: &Path, value: &Value) -> Parsed<ImageSource> {
     let Value::Table(table) = value else {
-        let name = parse::text(value)?;
-        let path = root.join(&name);
-        if !path.is_file() {
-            return Err(format!(
-                "no image file is at {name}; a path starts at the folder of the app"
-            ));
-        }
-        return Ok(ImageSource::file(path));
+        return readable(root, value).map(|(_, path)| ImageSource::file(path));
     };
-    if let Some(problem) = check_fields("option", table, &["bytes"]).into_iter().next() {
-        return Err(problem);
-    }
+    parse::only(table, &["bytes"])?;
     let bytes = field(table, "bytes", |value| match value {
         Value::String(bytes) => Ok(bytes.as_bytes().to_vec()),
         Value::Buffer(bytes) => Ok(bytes.to_vec()),
