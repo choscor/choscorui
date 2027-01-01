@@ -1,10 +1,3 @@
-//! Metal protocols, descriptor classes, structs, constants, and messages,
-//! with the safe helpers that pass slices and pointers to Metal.
-//!
-//! The Metal descriptor classes are class clusters: the public class
-//! declares the methods and a private `Internal` subclass implements
-//! them. Each such marker names that subclass for the runtime check.
-
 use super::block::{Block, GlobalBlock, ObjectHandler};
 use super::class::{Obj, objc_class, objc_protocol};
 use super::encode::encode_as;
@@ -26,10 +19,7 @@ objc_protocol!(MTLSamplerState);
 objc_protocol!(MTLTexture);
 objc_protocol!(MTLBuffer);
 objc_protocol!(MTLDrawable);
-objc_protocol!(
-    /// `dispatch_data_t`, the bytes of a Metal library.
-    DispatchData = "OS_dispatch_data"
-);
+objc_protocol!(DispatchData = "OS_dispatch_data");
 
 objc_class!(MTLRenderPassDescriptor in "MTLRenderPassDescriptorInternal": NSObject);
 objc_class!(
@@ -53,7 +43,6 @@ objc_class!(MTLTextureDescriptor in "MTLTextureDescriptorInternal": NSObject);
 objc_class!(MTLSamplerDescriptor in "MTLSamplerDescriptorInternal": NSObject);
 
 ffi_struct! {
-    /// `MTLClearColor`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLClearColor = MTLClearColor {
         pub(crate) red: f64,
@@ -62,7 +51,6 @@ ffi_struct! {
         pub(crate) alpha: f64,
     }
 
-    /// `MTLOrigin`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLOrigin = MTLOrigin {
         pub(crate) x: usize,
@@ -70,7 +58,6 @@ ffi_struct! {
         pub(crate) z: usize,
     }
 
-    /// `MTLSize`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLSize = MTLSize {
         pub(crate) width: usize,
@@ -78,14 +65,12 @@ ffi_struct! {
         pub(crate) depth: usize,
     }
 
-    /// `MTLRegion`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLRegion = MTLRegion {
         pub(crate) origin: MTLOrigin,
         pub(crate) size: MTLSize,
     }
 
-    /// `MTLScissorRect`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLScissorRect = MTLScissorRect {
         pub(crate) x: usize,
@@ -94,7 +79,6 @@ ffi_struct! {
         pub(crate) height: usize,
     }
 
-    /// `MTLViewport`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct MTLViewport = MTLViewport {
         pub(crate) x as originX: f64,
@@ -114,14 +98,12 @@ encode_as!(MTLScissorRect, "{?=QQQQ}");
 encode_as!(MTLViewport, "{?=dddddd}");
 
 impl MTLOrigin {
-    /// The origin `(x, y, 0)` of a 2D texture.
     pub(crate) const fn new(x: usize, y: usize) -> Self {
         Self { x, y, z: 0 }
     }
 }
 
 impl MTLSize {
-    /// The size `width × height × 1` of a 2D texture.
     pub(crate) const fn new(width: usize, height: usize) -> Self {
         Self {
             width,
@@ -157,12 +139,9 @@ sdk_const! {
     pub(crate) COMMAND_BUFFER_STATUS_ERROR: usize = 5, sdk = MTLCommandBufferStatusError;
 }
 
-/// The arguments of a command buffer completion block.
 pub(crate) type CommandBufferArgs = (Option<&'static Obj<MTLCommandBuffer>>,);
-/// The arguments of a drawable presented block.
 pub(crate) type DrawableArgs = (Option<&'static Obj<MTLDrawable>>,);
 
-/// The error out-parameter of a Metal message. The helpers pass null.
 type ErrorOut = *const Option<&'static Obj<NSObject>>;
 
 messages! {
@@ -304,7 +283,6 @@ c_functions! {
     #[link(name = "Metal", kind = "framework")]
     functions {
         pub(crate) safe fn MTLCreateSystemDefaultDevice() -> Option<Retained<MTLDevice>>;
-        // In libSystem, which every process links.
         unsafe fn dispatch_data_create(
             buffer: *const c_void,
             size: usize,
@@ -320,49 +298,29 @@ c_functions! {
     }
 }
 
-/// Runs `work` once on a global queue of libdispatch, which reuses its
-/// threads. Returns false, and does not run `work`, when the queue is
-/// not available.
 pub(crate) fn run_in_background(work: fn()) -> bool {
     let queue = dispatch_get_global_queue(QOS_USER_INITIATED, 0);
     if queue.is_null() {
         return false;
     }
-    // SAFETY: `queue` is a global queue, which is never released. The
-    // context is a function pointer, which is valid for the whole
-    // process, and `run_work` reads it back as that type.
     unsafe { dispatch_async_f(queue, work as *mut c_void, run_work) };
     true
 }
 
-/// The work function of [`run_in_background`]. It catches a panic, so no
-/// panic crosses into libdispatch.
-///
-/// # Safety
-///
-/// `context` is the `fn()` that `run_in_background` passed.
 unsafe extern "C" fn run_work(context: *mut c_void) {
-    // SAFETY: `context` is a `fn()`, as the caller guarantees, and a
-    // function pointer has the size of a data pointer.
     let work = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
     let _ = std::panic::catch_unwind(work);
 }
 
-/// A Metal object that any thread may use. Metal documents devices,
-/// command queues, pipeline states, and sampler states as thread-safe.
 pub(crate) struct ThreadSafe<C: MetalThreadSafe>(Retained<C>);
 
-/// The Metal protocols whose objects any thread may use.
 pub(crate) trait MetalThreadSafe {}
 impl MetalThreadSafe for MTLDevice {}
 impl MetalThreadSafe for MTLCommandQueue {}
 impl MetalThreadSafe for MTLRenderPipelineState {}
 impl MetalThreadSafe for MTLSamplerState {}
 
-// SAFETY: the protocols of `MetalThreadSafe` are thread-safe, and
-// `release` may run on any thread.
 unsafe impl<C: MetalThreadSafe> Send for ThreadSafe<C> {}
-// SAFETY: as above, every message to these objects is thread-safe.
 unsafe impl<C: MetalThreadSafe> Sync for ThreadSafe<C> {}
 
 impl<C: MetalThreadSafe> ThreadSafe<C> {
@@ -378,12 +336,7 @@ impl<C: MetalThreadSafe> std::ops::Deref for ThreadSafe<C> {
     }
 }
 
-/// A new library from the bytes of a `.metallib` file. Metal copies the
-/// bytes.
 pub(crate) fn new_library(device: &Obj<MTLDevice>, bytes: &[u8]) -> Option<Retained<MTLLibrary>> {
-    // SAFETY: the pointer and the size describe `bytes`. With a null
-    // destructor, `dispatch_data_create` copies the bytes before it
-    // returns, so the data does not borrow them.
     let data = unsafe {
         dispatch_data_create(
             bytes.as_ptr().cast(),
@@ -395,13 +348,11 @@ pub(crate) fn new_library(device: &Obj<MTLDevice>, bytes: &[u8]) -> Option<Retai
     NEW_LIBRARY_WITH_DATA.send(device, (&data, std::ptr::null()))
 }
 
-/// The function `name` of `library`.
 pub(crate) fn new_function(library: &Obj<MTLLibrary>, name: &str) -> Option<Retained<MTLFunction>> {
     let name = ns_string(name).ok()?;
     NEW_FUNCTION.send(library, (&name,))
 }
 
-/// A new pipeline state, or `None` when Metal rejects the descriptor.
 pub(crate) fn new_pipeline(
     device: &Obj<MTLDevice>,
     descriptor: &Obj<MTLRenderPipelineDescriptor>,
@@ -409,8 +360,6 @@ pub(crate) fn new_pipeline(
     NEW_RENDER_PIPELINE.send(device, (descriptor, std::ptr::null()))
 }
 
-/// A new shared buffer with a copy of `words`. An empty slice makes a
-/// buffer of one zero word, because Metal rejects a zero length.
 pub(crate) fn new_buffer(device: &Obj<MTLDevice>, words: &[u32]) -> Option<Retained<MTLBuffer>> {
     let zero = [0u32];
     let words = if words.is_empty() { &zero[..] } else { words };
@@ -424,7 +373,6 @@ pub(crate) fn new_buffer(device: &Obj<MTLDevice>, words: &[u32]) -> Option<Retai
     )
 }
 
-/// Sets the vertex constant at `index` to a copy of `values`.
 pub(crate) fn set_vertex_floats(
     encoder: &Obj<MTLRenderCommandEncoder>,
     values: &[f32],
@@ -436,7 +384,6 @@ pub(crate) fn set_vertex_floats(
     );
 }
 
-/// Sets the fragment constant at `index` to a copy of `values`.
 pub(crate) fn set_fragment_ints(
     encoder: &Obj<MTLRenderCommandEncoder>,
     values: &[i32],
@@ -448,9 +395,6 @@ pub(crate) fn set_fragment_ints(
     );
 }
 
-/// Copies `bytes` into `region` of `texture`, whose pixels are
-/// `bytes_per_pixel` bytes. Returns `false`, and copies nothing, when
-/// `bytes` is shorter than the region or the region leaves the texture.
 pub(crate) fn replace_region(
     texture: &Obj<MTLTexture>,
     region: MTLRegion,
@@ -473,9 +417,6 @@ pub(crate) fn replace_region(
     true
 }
 
-/// A copy of `region` of `texture`, whose pixels are `bytes_per_pixel`
-/// bytes, in rows without padding. Returns `None` when the region leaves
-/// the texture. Call it only for a texture that no GPU work writes.
 pub(crate) fn read_region(
     texture: &Obj<MTLTexture>,
     region: MTLRegion,
@@ -492,16 +433,10 @@ pub(crate) fn read_region(
         return None;
     }
     let mut bytes = vec![0u8; length];
-    // `getBytes` writes `row` bytes for each of the `size.height` rows,
-    // which is the length of `bytes`.
     GET_BYTES.send(texture, (bytes.as_mut_ptr().cast(), row, region, 0));
     Some(bytes)
 }
 
-/// Copies `parts` one after the other into the start of a shared buffer.
-/// Returns `None`, and copies nothing, unless the buffer is longer than
-/// the parts, so that an offset at the end of each part is inside it.
-/// Call it only while no GPU work reads the buffer.
 pub(crate) fn write_buffer(buffer: &Obj<MTLBuffer>, parts: &[&[u32]]) -> Option<()> {
     let words: usize = parts.iter().map(|part| part.len()).sum();
     let contents = BUFFER_CONTENTS.send(buffer, ()).cast::<u32>().cast_mut();
@@ -511,19 +446,12 @@ pub(crate) fn write_buffer(buffer: &Obj<MTLBuffer>, parts: &[&[u32]]) -> Option<
     let mut start = 0;
     for part in parts {
         let to = contents.wrapping_add(start);
-        // SAFETY: a shared buffer of more than `words` words starts at
-        // `contents`, and `part` goes from `to` to at most its end. No
-        // GPU work reads the buffer, and `part` is Rust memory apart
-        // from it.
         unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), to, part.len()) };
         start += part.len();
     }
     Some(())
 }
 
-/// A copy of the first `length` bytes of a shared buffer, or `None` when
-/// the buffer is shorter. Call it after the GPU work that writes the
-/// buffer completes.
 pub(crate) fn read_buffer(buffer: &Obj<MTLBuffer>, length: usize) -> Option<Vec<u8>> {
     if BUFFER_LENGTH.send(buffer, ()) < length {
         return None;
@@ -532,20 +460,15 @@ pub(crate) fn read_buffer(buffer: &Obj<MTLBuffer>, length: usize) -> Option<Vec<
     if contents.is_null() {
         return None;
     }
-    // SAFETY: a shared buffer of at least `length` bytes starts at
-    // `contents`. The GPU work that wrote it has completed, and nothing
-    // writes it while the bytes are copied.
     let bytes = unsafe { std::slice::from_raw_parts(contents, length) };
     Some(bytes.to_vec())
 }
 
-/// A completion block for `addCompletedHandler:` that calls `H`.
 pub(crate) fn completed_block<H: ObjectHandler<MTLCommandBuffer>>() -> GlobalBlock<CommandBufferArgs>
 {
     GlobalBlock::object::<H>()
 }
 
-/// A presented block for `addPresentedHandler:` that calls `H`.
 pub(crate) fn presented_block<H: ObjectHandler<MTLDrawable>>() -> GlobalBlock<DrawableArgs> {
     GlobalBlock::object::<H>()
 }

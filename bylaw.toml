@@ -2,7 +2,7 @@ version = 1
 
 [analysis]
 manifest_path = "Cargo.toml"
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-gallery", "choscorui-api-docs"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-gallery", "choscorui-tidy"]
 incomplete = "deny"
 
 [selectors.core]
@@ -25,10 +25,10 @@ packages = ["choscorui"]
 packages = ["choscorui-gallery"]
 [selectors.libraries]
 packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui"]
-[selectors.api-docs]
-packages = ["choscorui-api-docs"]
+[selectors.tidy]
+packages = ["choscorui-tidy"]
 [selectors.workspace]
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-gallery", "choscorui-api-docs"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-gallery", "choscorui-tidy"]
 
 [[rule]]
 id = "library-layers"
@@ -87,11 +87,10 @@ from = "libraries"
 to = "gallery"
 scope = "both"
 
-# The api-docs generator reads rustdoc JSON. It links no workspace crate.
 [[rule]]
-id = "api-docs-depends-on-no-workspace-crate"
+id = "tidy-depends-on-no-workspace-crate"
 kind = "forbid-dependencies"
-from = "api-docs"
+from = "tidy"
 to = "libraries"
 scope = "both"
 

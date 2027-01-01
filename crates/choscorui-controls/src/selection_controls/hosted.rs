@@ -1,9 +1,3 @@
-//! The single-node forms of `RadioGroup` and `Tabs` for a control host.
-//! `RadioGroup` and `Tabs` name each option by the node that shows it, so
-//! they cannot mount as one node. These forms name each option by its
-//! index, hit-test their parts from the geometry of the last arrange, and
-//! report `Changed(Index(Some(i)))`.
-
 use super::{
     RadioGroup, SelectionError, Tabs, navigation_target, paint_radio, paint_tab, tabs_query,
 };
@@ -26,7 +20,6 @@ struct Choice {
     enabled: bool,
 }
 
-/// The selection, input, and assistive behavior that both forms share.
 #[derive(Clone, Debug)]
 struct Choices {
     label: String,
@@ -35,12 +28,8 @@ struct Choices {
     enabled: bool,
     hovered: Option<usize>,
     pressed: Option<usize>,
-    /// The part rectangles from the last arrange, in item order.
     rects: Vec<Rect>,
-    /// The axis of the arrow keys that move the selection, or `None`
-    /// for all four arrows.
     axis: Option<Orientation>,
-    /// Whether the last arrange was right to left.
     rtl: bool,
 }
 
@@ -92,8 +81,6 @@ impl Choices {
         self.items.get(index).is_some_and(|item| item.enabled)
     }
 
-    /// Selects `index` and reports it. A disabled or current option
-    /// reports nothing.
     fn select(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         if index == self.selected || !self.is_enabled(index) {
             return;
@@ -158,10 +145,7 @@ impl Choices {
                 cx.request_paint();
                 EventReply::Continue
             }
-            // Command and Control chords go on to the shortcuts.
             ControlEvent::Key(_) if cx.modifiers().is_chord() => EventReply::Continue,
-            // Selection follows focus, so Space and Enter select the
-            // current option again, which reports nothing.
             ControlEvent::Key(KeyEvent::Down {
                 key: Key::Space | Key::Enter,
                 ..
@@ -187,8 +171,6 @@ impl Choices {
         }
     }
 
-    /// The option that an assistive `SetValue` names: its label, or its
-    /// index.
     fn named(&self, value: &str) -> Option<usize> {
         self.items
             .iter()
@@ -269,9 +251,6 @@ impl Choices {
         node
     }
 
-    /// One part with `role` for each option, from the last arrange. The
-    /// selected option is checked, or selected for a tab, and has the
-    /// focus.
     fn semantic_parts(&self, role: SemanticRole, parts: &mut SemanticParts) {
         for (index, (item, rect)) in self.items.iter().zip(&self.rects).enumerate() {
             let enabled = self.enabled && item.enabled;
@@ -288,8 +267,6 @@ impl Choices {
         }
     }
 
-    /// The recipe flags of the part at `index`. `current` marks the
-    /// selected part, and only it shows the host's focus.
     fn part_state(&self, host: VisualState, index: usize, current: VisualState) -> VisualState {
         let selected = index == self.selected;
         VisualState::NONE
@@ -305,8 +282,6 @@ impl Choices {
     }
 }
 
-/// A radio group mounted as one node: the options stack from the top, and
-/// arrow keys move the selection. Build it with [`RadioGroup::hosted`].
 #[derive(Clone, Debug)]
 pub struct HostedRadioGroup {
     choices: Choices,
@@ -314,9 +289,6 @@ pub struct HostedRadioGroup {
 }
 
 impl RadioGroup {
-    /// The single-node form for a control host, with one option for each
-    /// label and the option at `selected` selected. Fails for an empty
-    /// list or a selection out of range.
     pub fn hosted<S: Into<String>>(
         label: impl Into<String>,
         options: impl IntoIterator<Item = S>,
@@ -330,8 +302,6 @@ impl RadioGroup {
 }
 
 impl HostedRadioGroup {
-    /// The group with the invalid state from the start. Each option
-    /// shows the invalid look.
     #[must_use]
     pub fn with_invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
@@ -342,23 +312,17 @@ impl HostedRadioGroup {
         self.invalid = invalid;
     }
 
-    /// The recipe flags of the option at `index`: the host's flags on
-    /// the selected option, with checked and invalid.
     pub fn option_state(&self, host: VisualState, index: usize) -> VisualState {
         self.choices
             .part_state(host, index, VisualState::CHECKED)
             .set(VisualState::INVALID, host.invalid() || self.invalid)
     }
 
-    /// Disables the option at `index`. Fails for an index out of range or
-    /// the selected option.
     pub fn with_disabled(mut self, index: usize) -> Result<Self, SelectionError> {
         self.choices.disable(index)?;
         Ok(self)
     }
 
-    /// Disables the option at `index` in place. Fails for an index out of
-    /// range or the selected option, and then changes nothing.
     pub fn disable(&mut self, index: usize) -> Result<(), SelectionError> {
         self.choices.disable(index)
     }
@@ -415,8 +379,6 @@ impl CustomControl for HostedRadioGroup {
         self.choices.event(cx, event)
     }
 
-    /// Paints each option in its row. The circle sits at the start in
-    /// reading order.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state;
         for (index, rect) in self.choices.rects.iter().enumerate() {
@@ -454,9 +416,6 @@ impl CustomControl for HostedRadioGroup {
     }
 }
 
-/// A tab list mounted as one node: the tabs sit in the list surface in
-/// reading order, and arrow keys move the selection. The application
-/// shows the panel of the selected tab. Build it with [`Tabs::hosted`].
 #[derive(Clone, Debug)]
 pub struct HostedTabs {
     choices: Choices,
@@ -465,9 +424,6 @@ pub struct HostedTabs {
 }
 
 impl Tabs {
-    /// The single-node form for a control host, with one tab for each
-    /// label and the tab at `selected` selected. Fails for an empty list
-    /// or a selection out of range.
     pub fn hosted<S: Into<String>>(
         label: impl Into<String>,
         tabs: impl IntoIterator<Item = S>,
@@ -490,8 +446,6 @@ impl HostedTabs {
         self
     }
 
-    /// Lays the tabs out along `orientation`. Only the arrow keys along
-    /// it move the selection.
     #[must_use]
     pub fn with_orientation(mut self, orientation: Orientation) -> Self {
         self.orientation = orientation;
@@ -499,15 +453,11 @@ impl HostedTabs {
         self
     }
 
-    /// Disables the tab at `index`. Fails for an index out of range or the
-    /// selected tab.
     pub fn with_disabled(mut self, index: usize) -> Result<Self, SelectionError> {
         self.choices.disable(index)?;
         Ok(self)
     }
 
-    /// Disables the tab at `index` in place. Fails for an index out of
-    /// range or the selected tab, and then changes nothing.
     pub fn disable(&mut self, index: usize) -> Result<(), SelectionError> {
         self.choices.disable(index)
     }
@@ -523,8 +473,6 @@ impl HostedTabs {
 }
 
 impl CustomControl for HostedTabs {
-    /// The tabs along the orientation, inside the list padding. A
-    /// horizontal list is at least the list height.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let list = cx.style(tabs_query(self.variant, Slot::Group, VisualState::NONE));
         let sizes = self.sizes(cx);
@@ -541,8 +489,6 @@ impl CustomControl for HostedTabs {
                 sizes.iter().map(|size| size.height).sum::<f64>() + gaps,
             ),
         };
-        // Only a horizontal list has the fixed list height; a vertical
-        // list fits its tabs.
         let min_height = match self.orientation {
             Orientation::Horizontal => list.min_height,
             Orientation::Vertical => 0.0,
@@ -554,8 +500,6 @@ impl CustomControl for HostedTabs {
         Measured::new(cx.constraints.constrain(size))
     }
 
-    /// Places the tabs from the start in reading order, or from the top
-    /// when vertical.
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         let rtl = cx.rtl();
         self.choices.rtl = rtl;
@@ -593,7 +537,6 @@ impl CustomControl for HostedTabs {
         self.choices.event(cx, event)
     }
 
-    /// Paints the list surface, then each tab in its rectangle.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state;
         let list = cx.style(tabs_query(self.variant, Slot::Group, VisualState::NONE));

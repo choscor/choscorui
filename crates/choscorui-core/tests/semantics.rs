@@ -266,7 +266,6 @@ fn virtualized_collections_report_total_size_and_absolute_item_index() {
     assert_eq!(snapshot[1].item_index, Some(4_000));
     assert_eq!(snapshot[1].parent, Some(list));
 
-    // Scrolling recycles the realized row for another absolute index.
     semantics.set_item_index(row, Some(4_020)).unwrap();
     assert_eq!(semantics.snapshot(&tree)[1].item_index, Some(4_020));
 

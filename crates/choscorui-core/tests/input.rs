@@ -33,11 +33,9 @@ fn hover_reports_leave_deepest_first_and_enter_outermost_first() {
             .update(&tree, Some(Point::new(160.0, 50.0)))
             .is_empty()
     );
-    // Capture freezes hover so a dragged slider does not hover siblings.
     tree.set_pointer_capture(Some(right)).unwrap();
     assert!(hover.update(&tree, Some(Point::new(15.0, 15.0))).is_empty());
     tree.set_pointer_capture(None).unwrap();
-    // Detached nodes leave silently; pointer exit leaves the remainder.
     tree.detach(right).unwrap();
     let exit = hover.update(&tree, None);
     assert_eq!(exit.left, [root]);
@@ -151,8 +149,6 @@ fn rectangles_intersect_union_and_mirror() {
 
 #[test]
 fn logical_geometry_is_scale_independent() {
-    // The same logical tree hit-tests identically at every display scale;
-    // only the pixel coverage of a rectangle changes.
     let (tree, [_, inner, _]) = tree();
     for scale in [1.0, 1.5, 2.0, 3.0] {
         let factor = ScaleFactor::new(scale).unwrap();

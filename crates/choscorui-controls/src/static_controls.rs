@@ -8,12 +8,9 @@ use choscorui_core::{
 };
 
 pub struct Label {
-    /// The node that `set_text` invalidates. A hosted label has none.
     node: Option<NodeId>,
     text: String,
-    /// Whether the label names a control, so that a click on it acts.
     target: bool,
-    /// Whether a primary press on the label is down.
     armed: bool,
 }
 
@@ -27,8 +24,6 @@ impl Label {
         }
     }
 
-    /// A label for a control host, which owns the node. The host changes
-    /// the text by mounting a new label, so `set_text` fails on this one.
     pub fn hosted(text: impl Into<String>) -> Self {
         Self {
             node: None,
@@ -38,9 +33,6 @@ impl Label {
         }
     }
 
-    /// The label names a control: in a control host, a primary click on
-    /// it emits `Activated`, and the view layer focuses or toggles the
-    /// control.
     #[must_use]
     pub fn with_target(mut self) -> Self {
         self.target = true;
@@ -74,14 +66,11 @@ impl Label {
         StyleQuery::new(ControlKind::Label, Slot::Root).state(state)
     }
 
-    /// The natural size of the text in the label recipe.
     pub fn measure(&self, styles: &Styles, tokens: &DesignTokens, text: &dyn TextMeasure) -> Size {
         let style = styles.resolve(tokens, Self::query(VisualState::NONE));
         Size::new(text.width(&self.text, &style.text), style.text.line_height)
     }
 
-    /// Paints the text at the start of the bounds, vertically centered.
-    /// A `DISABLED` state in the context dims it.
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         let style = cx.style(Self::query(cx.state));
         let bounds = cx.bounds;
@@ -124,8 +113,6 @@ impl Separator {
         self.orientation
     }
 
-    /// Paints a rule of the recipe thickness, centered across the bounds
-    /// and snapped to whole points, so that it stays sharp at 1x and 2x.
     pub fn paint(self, cx: &mut PaintContext<'_>) {
         let style = cx.style(StyleQuery::new(ControlKind::Separator, Slot::Root).state(cx.state));
         let bounds = cx.bounds;
@@ -215,8 +202,6 @@ impl crate::CustomControl for Label {
 }
 
 impl crate::CustomControl for Separator {
-    /// The recipe thickness across the rule, and the width or height it
-    /// is given along it.
     fn measure(&mut self, cx: &crate::MeasureContext<'_>) -> choscorui_core::Measured {
         let style = cx.style(StyleQuery::new(ControlKind::Separator, Slot::Root));
         let along = |max: f64| if max.is_finite() { max } else { 0.0 };
@@ -240,7 +225,6 @@ impl crate::CustomControl for Separator {
         Separator::paint(*self, cx);
     }
 
-    /// A hidden group: the rule is decorative.
     fn semantics(&self) -> SemanticNode {
         let mut node = crate::hosted::node(SemanticRole::Group, "", Vec::new());
         node.state.hidden = true;

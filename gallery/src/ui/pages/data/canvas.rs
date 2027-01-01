@@ -1,6 +1,3 @@
-//! The canvas page: 20,000 shapes with zoom, hit testing, rubber-band
-//! selection, and culling, in a hosted canvas whose zoom persists.
-
 use super::fill;
 use crate::ui::page::PageCx;
 use choscorui::compose::view::{
@@ -23,7 +20,6 @@ pub const CANVAS_ITEMS: usize = 20_000;
 pub const CANVAS_COLUMNS: usize = 200;
 pub const CANVAS_SPACING: f64 = 40.0;
 
-/// The scene area that holds every item.
 fn canvas_extent() -> Rect {
     Rect::new(
         Point::new(0.0, 0.0),
@@ -34,10 +30,7 @@ fn canvas_extent() -> Rect {
     )
 }
 
-/// 28-unit squares and circles on a 40-unit grid, named "Node 0" on in
-/// English. The name pattern is looked up once, not once per item.
 fn scene(env: &Env) -> Scene {
-    // A marker that no translation contains stands for the number.
     const MARK: &str = "\u{1}";
     let pattern = env.text("canvas.node", &[("i", MARK)]);
     let (before, after) = pattern.split_once(MARK).unwrap_or((&pattern, ""));
@@ -67,10 +60,6 @@ fn scene(env: &Env) -> Scene {
     scene
 }
 
-/// A hosted canvas whose zoom is a value: a `Number` value zooms about
-/// the viewport center, and a zoom by wheel or key reports
-/// `Changed(Number(zoom))`. The hosted canvas publishes the items in view
-/// as parts.
 struct ZoomCanvas {
     canvas: Rc<RefCell<HostedCanvas>>,
 }
@@ -137,8 +126,6 @@ impl CustomControl for ZoomCanvas {
     }
 }
 
-/// The canvas with zoom buttons and a readout. The zoom lives in the page
-/// store, so it survives restarts.
 struct CanvasPage {
     zoom: Property<f64>,
 }
@@ -165,8 +152,6 @@ impl View for CanvasPage {
             fit_zoom.set(canvas.view().zoom());
         })
         .variant(ButtonVariant::Outline);
-        // The rubber band selects the shapes that it touches, not only the
-        // ones fully inside it.
         let (touch, banded) = (cx.state(false), canvas.clone());
         let touching = Toggle::new(
             t!("canvas.touching"),
@@ -234,7 +219,6 @@ mod tests {
     use choscorui::controls::{EstimatedText, ShortcutModifiers};
     use choscorui::core::{DesignTokens, Locale, PointerButton, PointerEvent, WheelUnit};
 
-    /// The most items that may have semantic nodes at once.
     const REALIZED_LIMIT: usize = 400;
 
     fn wheel(page: &mut Harness, at: Point, delta: Point, command: bool) {
@@ -282,7 +266,6 @@ mod tests {
         let bounds = page.host.tree().bounds(node).unwrap();
         let painted = page.host.paint().len();
         assert!(painted > 0 && painted < CANVAS_ITEMS, "{painted} commands");
-        // Command and the wheel zoom about the pointer: e^(-0.01 dy).
         wheel(
             &mut page,
             bounds.origin,
@@ -290,7 +273,6 @@ mod tests {
             true,
         );
         assert!(page.host.find("Zoom 200% · 0 selected").is_some());
-        // Pan so item 0 sits 100 points inside the canvas.
         let inside = Point::new(bounds.origin.x + 10.0, bounds.origin.y + 10.0);
         wheel(&mut page, inside, Point::new(-100.0, -100.0), false);
         let center = |index: usize| {
@@ -304,10 +286,6 @@ mod tests {
         drag(&mut page, hit, hit);
         assert_eq!(page.focused_part("Canvas").as_deref(), Some("Node 201"));
         assert!(page.host.find("Zoom 200% · 1 selected").is_some());
-        // Items are 28 units square on a 40-unit grid; start and end the
-        // band 18 units outside them so the press lands on empty space.
-        // The band spans items 0, 1, 200 and 201 and stops short of
-        // column 2, which starts at 80 units.
         let margin = 18.0 * 2.0;
         let (from, to) = (center(0), center(201));
         drag(

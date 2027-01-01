@@ -8,7 +8,6 @@ use choscorui_core::{
 };
 use choscorui_core::{ColorRole, DesignTokens, DisplayCommand, DisplayList, Key};
 
-/// Monospace: 10 points per grapheme, 10-point lines, wraps at `max_width`.
 struct Mono;
 
 impl TextShaper for Mono {
@@ -128,8 +127,6 @@ fn enter_inserts_newlines_and_vertical_motion_keeps_column() {
         TextEditorInput::Text("xy\r\nz".into()),
     );
     assert_eq!(editor.value(), "abcdef\nxy\nz");
-    // From the end of "abcdef" (column 6) down to "xy" clamps to its end,
-    // then back up returns to column 6 thanks to the preferred x.
     editor
         .handle(
             &mut tree,
@@ -162,7 +159,6 @@ fn wrapped_lines_page_and_home_end_follow_visual_lines() {
     let text = "a".repeat(30);
     let (mut tree, id, mut editor) = setup(&text);
     editor.set_page_height(20.0);
-    // Six graphemes per visual line: Home/End stay within the visual line.
     editor
         .handle(
             &mut tree,
@@ -201,7 +197,6 @@ fn pointer_selects_by_drag_word_and_paragraph() {
         id,
         &mut editor,
         TextEditorInput::PointerDrag {
-            // "one two" wraps after "one tw"; "three" is the third line.
             position: Point::new(500.0, 25.0),
         },
     );
@@ -240,7 +235,6 @@ fn composition_survives_redraws_commits_on_click_and_undo_skips_marked_text() {
     assert_eq!(change, TextEditorChange::Composition);
     assert_eq!(editor.layout_text(), "abにほ");
     assert_eq!(editor.marked_range_utf16(), Some(2..4));
-    // A redraw (re-layout) does not disturb composition.
     let _ = layout(&editor);
     assert_eq!(editor.caret_rect(&layout(&editor)).unwrap().origin.x, 40.0);
     send(
@@ -264,7 +258,6 @@ fn composition_survives_redraws_commits_on_click_and_undo_skips_marked_text() {
     );
     assert_eq!(editor.value(), "ab日本");
     assert!(editor.composition().is_none());
-    // Dead key: marked accent then committed composed letter.
     send(
         &mut tree,
         id,

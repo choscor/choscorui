@@ -1,6 +1,3 @@
-//! Desktop integration: status items, URL handlers, and notifications,
-//! offered only where the backend reports support.
-
 use crate::ui::page::{Build, PageCx, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -15,8 +12,6 @@ use choscorui::core::{
 };
 use std::rc::Rc;
 
-/// Every capability the backend reports, by the catalog key of its
-/// display name.
 pub fn capability_rows(capabilities: &BackendCapabilities) -> Vec<(&'static str, Support)> {
     vec![
         ("desktop.multiple_windows", capabilities.multiple_windows),
@@ -37,8 +32,6 @@ pub fn capability_rows(capabilities: &BackendCapabilities) -> Vec<(&'static str,
     ]
 }
 
-/// How well the backend supports a capability. A condition is the
-/// backend's own technical term.
 fn support_text(support: Support) -> Localized {
     match support {
         Support::Supported => t!("desktop.supported"),
@@ -47,8 +40,6 @@ fn support_text(support: Support) -> Localized {
     }
 }
 
-/// The badge look of a support level: filled when supported, outlined
-/// when it depends on a condition, and muted when not supported.
 fn support_variant(support: Support) -> BadgeVariant {
     match support {
         Support::Supported => BadgeVariant::Default,
@@ -57,17 +48,11 @@ fn support_variant(support: Support) -> BadgeVariant {
     }
 }
 
-/// The backend's capability report plus controls for the desktop
-/// features it supports; unsupported ones are disabled, with the reason
-/// in a tooltip.
 struct DesktopPage;
 
-/// The status item menu command that sends a notification.
 const NOTIFY: MenuCommandId = MenuCommandId(1);
-/// The status item menu command that removes the item.
 const REMOVE: MenuCommandId = MenuCommandId(2);
 
-/// The page's status item: the app name, a tooltip, and a menu.
 fn status_item(env: &Env) -> StatusItemSpec {
     let text = |key: &str| env.text(key, &[]);
     let command = |id, key: &str| MenuEntry::command(id, MenuItemState::new(text(key)));
@@ -82,7 +67,6 @@ fn status_item(env: &Env) -> StatusItemSpec {
         ))
 }
 
-/// The text of `key` with the error of `result`, or of `done`.
 fn outcome(env: &Env, result: Result<&str, &ServiceError>, failed: &str) -> String {
     match result {
         Ok(done) => env.text(done, &[]),
@@ -90,7 +74,6 @@ fn outcome(env: &Env, result: Result<&str, &ServiceError>, failed: &str) -> Stri
     }
 }
 
-/// Shows or removes the status item and describes the outcome.
 fn show_status_item(env: &Env, services: &Services, show: bool) -> String {
     let done = if show {
         "desktop.status_item_shown"
@@ -105,7 +88,6 @@ fn show_status_item(env: &Env, services: &Services, show: bool) -> String {
     )
 }
 
-/// Posts the demo notification and describes the outcome.
 fn notify(env: &Env, services: &Services) -> String {
     let app = env.text("app.name", &[]);
     let body = env.text("desktop.notification_body", &[]);
@@ -118,7 +100,6 @@ fn notify(env: &Env, services: &Services) -> String {
     outcome(env, done, "desktop.notification_failed")
 }
 
-/// Names the application that opens https links.
 fn url_handler(env: &Env, services: &Services) -> String {
     match services.url_handler("https://example.com") {
         Ok(Some(handler)) => env.text("desktop.url_handler", &[("app", &handler)]),
@@ -130,15 +111,12 @@ fn url_handler(env: &Env, services: &Services) -> String {
     }
 }
 
-/// Shows `text` in the result line and also speaks it.
 fn report(env: &Env, last: State<String>, text: String) {
     env.announcer()
         .announce(text.clone(), AnnouncementPriority::Medium);
     last.set(text);
 }
 
-/// Disables `view` when `support` is not `Supported`, and shows why in a
-/// tooltip.
 fn offered(view: impl View, support: Support, env: &Env, backend: &str) -> AnyView {
     if support.is_supported() {
         return view.into_any();
@@ -158,7 +136,6 @@ impl View for DesktopPage {
         let backend = capabilities.backend;
         let last = cx.state(env.text("desktop.backend", &[("backend", backend)]));
         let shown = cx.state(services.status_item().is_some());
-        // Answers that arrive later, and the status item menu.
         let listener: DesktopListener = Rc::new({
             let (env, services) = (env.clone(), services.clone());
             move |event: &DesktopEvent| {
@@ -188,7 +165,6 @@ impl View for DesktopPage {
                 let (env, services) = (env.clone(), services.clone());
                 move |show| {
                     let text = show_status_item(&env, &services, show);
-                    // The switch shows whether the item really shows.
                     shown.set(services.status_item().is_some());
                     report(&env, last, text);
                 }
@@ -219,7 +195,6 @@ impl View for DesktopPage {
             ))
             .spacing(Space::S3)
             .alignment(VerticalAlignment::Center),
-            // The line keeps the listener while the page shows.
             Text::new(move || {
                 let _ = &listener;
                 last.get()
@@ -252,7 +227,6 @@ pub fn desktop(_: &PageCx) -> AnyView {
     DesktopPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "desktop" => desktop,
@@ -273,8 +247,6 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Whether a tooltip with `text` shows after the pointer rests on the
-    /// node named `name`.
     fn tooltip(page: &mut Harness, name: &str, text: &str) -> bool {
         let node = page.node(name);
         let center = page.host.tree().bounds(node).unwrap().center();
@@ -305,7 +277,6 @@ mod tests {
         ));
     }
 
-    /// A desktop whose permission answer and events the test sets.
     #[derive(Default)]
     struct Desk {
         permission: RefCell<Option<NotificationPermission>>,
@@ -361,8 +332,6 @@ mod tests {
             let node = page.node(switch);
             page.host.semantic(node).unwrap().state.checked
         };
-        // The application loop polls the services, then the host runs
-        // the reactions.
         let poll = |page: &mut Harness| {
             services.poll();
             page.host.flush();

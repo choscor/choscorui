@@ -11,7 +11,6 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(w, h))
 }
 
-/// A 100×100 viewport at (0,0) over 100×1000 content with 20-point lines.
 fn setup() -> (Tree, ScrollArea, NodeId) {
     let mut tree = Tree::new(rect(0.0, 0.0, 300.0, 300.0));
     let viewport = tree
@@ -89,7 +88,6 @@ fn thumb_drag_keeps_capture_outside_bounds_and_releases() {
     )
     .unwrap();
     assert_eq!(tree.pointer_capture(), Some(area.node()));
-    // Drag far below and to the right of the viewport: clamps to the end.
     area.handle(
         &mut tree,
         ScrollAreaInput::Pointer(PointerEvent::Move {
@@ -99,7 +97,6 @@ fn thumb_drag_keeps_capture_outside_bounds_and_releases() {
     .unwrap();
     assert_eq!(area.viewport().offset().y, 900.0);
     assert!(area.visual_state(&tree).pressed());
-    // Halfway along the 80-point travel is halfway through the content.
     area.handle(
         &mut tree,
         ScrollAreaInput::Pointer(PointerEvent::Move {
@@ -119,7 +116,6 @@ fn thumb_drag_keeps_capture_outside_bounds_and_releases() {
     assert_eq!(tree.pointer_capture(), None);
     assert!(!area.visual_state(&tree).pressed());
 
-    // Clicking the track pages toward the click.
     area.handle(
         &mut tree,
         ScrollAreaInput::Pointer(PointerEvent::Down {
@@ -179,8 +175,6 @@ fn mnemonics_parse_escape_and_cycle_on_conflict() {
     );
     assert_eq!(parse("Trailing&"), ("Trailing&".into(), None, None));
     assert_eq!(parse("&Đóng"), ("Đóng".into(), Some('đ'), some("Đ")));
-    // A single `&` before a character that is not a letter or a digit
-    // stays in the text.
     assert_eq!(
         parse("Salt & &Pepper"),
         ("Salt & Pepper".into(), Some('p'), some("P"))
@@ -203,7 +197,6 @@ fn mnemonics_parse_escape_and_cycle_on_conflict() {
     assert_eq!((first.node, first.activate), (a, false));
     assert_eq!(table.resolve('n', Some(a), all).unwrap().node, b);
     assert_eq!(table.resolve('n', Some(b), all).unwrap().node, a);
-    // A disabled sibling leaves a unique, activating mnemonic.
     let hit = table.resolve('n', None, |node| node != b).unwrap();
     assert_eq!((hit.node, hit.activate), (a, true));
     table.remove(c);
@@ -260,7 +253,6 @@ fn dialog_keys_route_default_and_cancel_through_command_state() {
         DialogKeyRoute::Ignored
     );
     commands.set_enabled(ok, false).unwrap();
-    // A disabled default consumes Return, apart from a key that is not ours.
     assert_eq!(
         keys.route(down(Key::Enter), none, false, &commands),
         DialogKeyRoute::Disabled(ok)
@@ -292,7 +284,6 @@ fn two_bars_leave_the_corner_free() {
     assert_eq!(vertical.track, rect(90.0, 0.0, 10.0, 90.0));
     assert_eq!(horizontal.track, rect(0.0, 90.0, 90.0, 10.0));
     assert!(!vertical.track.intersects(horizontal.track));
-    // At the ends, the thumbs stop at the corner square.
     let end = ScrollAreaInput::Key(KeyEvent::Down {
         key: Key::End,
         repeat: false,

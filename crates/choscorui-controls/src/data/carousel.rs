@@ -1,5 +1,3 @@
-//! A row or column of slides that scrolls one slide at a time and snaps.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -13,16 +11,10 @@ use choscorui_core::{
     Size, WheelUnit,
 };
 
-/// How long the carousel waits after the last wheel event before it snaps
-/// to the nearest slide, in seconds.
 const SNAP_DELAY: f64 = 0.15;
 
-/// The release speed of a drag, in points per second, from which the
-/// carousel moves one slide in the drag direction.
 const FLICK_SPEED: f64 = 300.0;
 
-/// A drag that rests longer than this before the release, in seconds, is
-/// not a flick.
 const FLICK_REST: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,38 +23,24 @@ enum Button {
     Next,
 }
 
-/// A carousel of slides. Each slide is a card surface that shows its
-/// label. Previous and Next buttons sit outside the slides, and arrow
-/// keys along the orientation move one slide. A drag or a wheel scrolls
-/// the slides, and the carousel snaps to the nearest slide when it ends.
-/// Each move emits `Changed(Index(slide))`.
 pub struct Carousel {
     name: String,
     labels: [String; 2],
     items: Vec<String>,
     orientation: Orientation,
     per_view: usize,
-    /// The first visible slide.
     current: usize,
-    /// The scroll position in slides at `changed_at`, where the animation
-    /// to `current` starts.
     from: f64,
     changed_at: f64,
-    /// The scroll position in slides while a drag or a wheel moves it.
     free: Option<f64>,
-    /// The pointer position and the scroll position where a drag started.
     drag: Option<(Point, f64)>,
-    /// The scroll position and the time of the last drag move, and the
-    /// drag speed there in slides per second.
     flick: (f64, f64, f64),
     motion: MotionTokens,
     snap_at: Option<f64>,
-    /// The focused button, and the hovered and pressed one.
     focus: Button,
     parts: Parts<Button>,
     viewport: Rect,
     buttons: [Rect; 2],
-    /// One slide and its gap along the orientation.
     step: f64,
     line: f64,
     duration_ms: u32,
@@ -71,8 +49,6 @@ pub struct Carousel {
 }
 
 impl Carousel {
-    /// A carousel with `items` as slide labels. `previous` and `next` name
-    /// the buttons.
     pub fn new(
         name: impl Into<String>,
         previous: impl Into<String>,
@@ -111,14 +87,12 @@ impl Carousel {
         self
     }
 
-    /// Shows `count` slides at once, at least one.
     #[must_use]
     pub fn with_per_view(mut self, count: usize) -> Self {
         self.per_view = count.max(1);
         self
     }
 
-    /// The first visible slide.
     pub fn current(&self) -> usize {
         self.current
     }
@@ -146,7 +120,6 @@ impl Carousel {
         &self.labels[button as usize]
     }
 
-    /// The shown scroll position in slides at `time`.
     fn position(&self, motion: &MotionTokens, time: f64) -> f64 {
         if let Some(free) = self.free {
             return free;
@@ -160,8 +133,6 @@ impl Carousel {
         self.from + (self.current as f64 - self.from) * eased
     }
 
-    /// Moves to `slide`, animating from the scroll position `from` at
-    /// `time`. Returns true when the slide changed.
     fn move_to(&mut self, slide: usize, from: f64, time: f64) -> bool {
         let slide = slide.min(self.last());
         self.from = from;
@@ -179,7 +150,6 @@ impl Carousel {
         changed
     }
 
-    /// Shows `slide`, animating from the scroll position `from`.
     fn show(&mut self, cx: &mut ControlContext<'_>, slide: usize, from: f64) {
         if self.move_to(slide, from, cx.time()) {
             cx.emit(ControlMessage::Changed(ControlValue::Index(Some(
@@ -190,7 +160,6 @@ impl Carousel {
         cx.request_paint();
     }
 
-    /// The shown scroll position now, where a new move starts.
     fn shown(&self, cx: &ControlContext<'_>) -> f64 {
         self.position(&self.motion, cx.time())
     }
@@ -220,8 +189,6 @@ impl Carousel {
         self.show(cx, slide, from);
     }
 
-    /// Ends a drag that started at slide position `start`: a flick moves
-    /// one slide in its direction, else the nearest slide shows.
     fn release(&mut self, cx: &mut ControlContext<'_>, start: f64) {
         let (_, at, speed) = self.flick;
         let fast = cx.time() - at <= FLICK_REST && speed.abs() * self.step >= FLICK_SPEED;
@@ -244,8 +211,6 @@ impl Carousel {
             .find(|button| self.buttons[*button as usize].contains(point))
     }
 
-    /// The scroll distance along the orientation, in slides, that moving
-    /// the pointer by `delta` points makes. Content follows the pointer.
     fn slides_for(&self, delta: Point) -> f64 {
         if self.step <= 0.0 {
             return 0.0;
@@ -258,7 +223,6 @@ impl Carousel {
         along / self.step
     }
 
-    /// The previous and the next key, in reading order.
     fn keys(&self) -> (Key, Key) {
         if self.horizontal() {
             (Key::ArrowLeft, Key::ArrowRight)
@@ -345,7 +309,6 @@ impl Carousel {
                     WheelUnit::Points => 1.0,
                     WheelUnit::Lines => self.line,
                 };
-                // A right-to-left carousel runs its slides toward the left.
                 let along = match (self.horizontal(), self.rtl) {
                     (true, false) => delta.x,
                     (true, true) => -delta.x,
@@ -354,11 +317,8 @@ impl Carousel {
                 if along == 0.0 || self.step <= 0.0 {
                     return EventReply::Continue;
                 }
-                // A wheel during an animation starts from the shown position.
                 let base = self.shown(cx);
                 let free = (base + along * scale / self.step).clamp(0.0, self.last() as f64);
-                // At the first or last slide the wheel goes on to an outer
-                // scroll view.
                 if free == base {
                     return EventReply::Continue;
                 }
@@ -371,8 +331,6 @@ impl Carousel {
         }
     }
 
-    /// The rectangle of slide `index` at the scroll `position`, with
-    /// `extent` along the orientation.
     fn slide_rect(&self, index: usize, position: f64, extent: f64) -> Rect {
         let viewport = self.viewport;
         let offset = (index as f64 - position) * self.step;
@@ -423,7 +381,6 @@ impl CustomControl for Carousel {
         let button = cx.style(Self::query(Slot::Previous)).min_height;
         let pad = item.padding.inline_start;
         let max = cx.constraints.max.width;
-        // An unbounded carousel is as wide as an extra small container.
         let natural = cx.tokens.spacing * 80.0;
         let size = if self.horizontal() {
             let outer = button * 2.0 + root.gap * 2.0;
@@ -432,12 +389,10 @@ impl CustomControl for Carousel {
             } else {
                 natural
             };
-            // Slides are square.
             let slide = (viewport + pad) / self.per_view as f64 - pad;
             Size::new(viewport + outer, slide.max(0.0))
         } else {
             let width = if max.is_finite() { max } else { natural };
-            // Slides are half as tall as they are wide.
             let viewport = (width / 2.0 + pad) * self.per_view as f64 - pad;
             Size::new(width, viewport + button * 2.0 + root.gap * 2.0)
         };
@@ -539,7 +494,6 @@ impl CustomControl for Carousel {
                 }
             }
             ControlEvent::FocusChanged(true) => {
-                // Shift+Tab arrives at Next, Tab at Previous, when enabled.
                 let preferred = if cx.modifiers().shift {
                     Button::Next
                 } else {
@@ -629,9 +583,6 @@ impl CustomControl for Carousel {
         node
     }
 
-    /// A `Group` part for each slide in view, with its position ("2 of 5")
-    /// as the description, and a `Button` part for each button. The
-    /// focused button is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let count = self.items.len().to_string();
         let end = (self.current + self.per_view).min(self.items.len());
@@ -686,8 +637,6 @@ impl CustomControl for Carousel {
         self.enabled = enabled;
     }
 
-    /// Takes `Index`, the first visible slide, and shows it without an
-    /// animation. Rejects no slide and a slide past the last first slide.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Index(Some(slide)) = *value else {
             return false;

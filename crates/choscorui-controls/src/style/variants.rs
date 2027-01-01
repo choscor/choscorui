@@ -1,10 +1,6 @@
-//! The variant enums of every control. Each converts into [`Variant`] for
-//! a style query, and recipes convert it back with `from_variant`.
-
 use super::variant_enum;
 
 variant_enum! {
-    /// The look of a button.
     ButtonVariant {
         #[default] Default => "default",
         Destructive => "destructive",
@@ -16,7 +12,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a badge.
     BadgeVariant {
         #[default] Default => "default",
         Secondary => "secondary",
@@ -28,7 +23,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a toggle and of the items of a toggle group.
     ToggleVariant {
         #[default] Default => "default",
         Outline => "outline",
@@ -36,7 +30,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of an alert.
     AlertVariant {
         #[default] Default => "default",
         Destructive => "destructive",
@@ -44,7 +37,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a tab list.
     TabsVariant {
         #[default] Default => "default",
         Line => "line",
@@ -52,7 +44,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a menu item.
     MenuItemVariant {
         #[default] Default => "default",
         Destructive => "destructive",
@@ -60,7 +51,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The edge a sheet slides in from.
     SheetSide {
         #[default] Right => "right",
         Top => "top",
@@ -70,7 +60,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a sidebar.
     SidebarVariant {
         #[default] Sidebar => "sidebar",
         Floating => "floating",
@@ -79,7 +68,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a sidebar item and of a sub-item.
     SidebarItemVariant {
         #[default] Default => "default",
         Outline => "outline",
@@ -87,7 +75,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of an item row.
     ItemVariant {
         #[default] Default => "default",
         Outline => "outline",
@@ -96,7 +83,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a toast.
     ToastVariant {
         #[default] Default => "default",
         Success => "success",
@@ -108,7 +94,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a chat bubble.
     BubbleVariant {
         #[default] Default => "default",
         Secondary => "secondary",
@@ -121,7 +106,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a chat marker.
     MarkerVariant {
         #[default] Default => "default",
         Border => "border",
@@ -130,7 +114,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The progress state of an attachment.
     AttachmentState {
         #[default] Idle => "idle",
         Uploading => "uploading",
@@ -141,7 +124,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of the media slot of an empty state.
     EmptyMediaVariant {
         #[default] Default => "default",
         Icon => "icon",
@@ -149,7 +131,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a field label row.
     FieldOrientation {
         #[default] Vertical => "vertical",
         Horizontal => "horizontal",
@@ -158,7 +139,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// Where an input group addon sits.
     AddonAlign {
         #[default] InlineStart => "inline-start",
         InlineEnd => "inline-end",
@@ -168,7 +148,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The look of a key cap: plain, or inverted inside a tooltip.
     KbdVariant {
         #[default] Default => "default",
         Inverted => "inverted",
@@ -176,7 +155,6 @@ variant_enum! {
 }
 
 variant_enum! {
-    /// The role of one day cell in a calendar grid.
     CalendarDay {
         #[default] Default => "default",
         Today => "today",

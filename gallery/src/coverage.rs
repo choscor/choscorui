@@ -1,11 +1,3 @@
-//! Keeps the catalog in step with `choscorui-controls`: every public name
-//! the crate exports must be shown on a page or exempted with a reason.
-//!
-//! The parser is deliberately small and strict. It reads the crate root as
-//! text (no third-party parser is allowed), understands the forms the root
-//! uses today, and rejects anything else so that a new form updates the
-//! parser instead of silently hiding names.
-
 use crate::catalog::{EXEMPT, PAGES, SHOWN};
 use std::collections::BTreeSet;
 
@@ -14,8 +6,6 @@ const CONTROLS_ROOT: &str = concat!(
     "/../crates/choscorui-controls/src/lib.rs"
 );
 
-/// Public names exported by a crate root, or the first construct the
-/// parser does not understand as `(line, message)`.
 pub fn exported_names(source: &str) -> Result<BTreeSet<String>, (usize, String)> {
     let mut names = BTreeSet::new();
     for (line, header) in top_level_items(&strip_comments_and_literals(source)) {
@@ -24,14 +14,10 @@ pub fn exported_names(source: &str) -> Result<BTreeSet<String>, (usize, String)>
     Ok(names)
 }
 
-/// The outcome of comparing exports with the catalog.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Mismatch {
-    /// Exported but in neither `SHOWN` nor `EXEMPT`.
     pub unclassified: Vec<String>,
-    /// In the catalog but no longer exported.
     pub stale: Vec<String>,
-    /// Listed more than once across `SHOWN` and `EXEMPT`.
     pub duplicated: Vec<String>,
 }
 
@@ -68,7 +54,6 @@ impl std::fmt::Display for Mismatch {
     }
 }
 
-/// Compares exported names with the shown and exempt names.
 pub fn compare(exports: &BTreeSet<String>, shown: &[&str], exempt: &[&str]) -> Mismatch {
     let mut seen = BTreeSet::new();
     let mut duplicated = BTreeSet::new();
@@ -92,8 +77,6 @@ pub fn compare(exports: &BTreeSet<String>, shown: &[&str], exempt: &[&str]) -> M
     }
 }
 
-/// Replaces comments, string literals, and character literals with spaces,
-/// keeping newlines so line numbers still match.
 fn strip_comments_and_literals(source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut out = String::with_capacity(source.len());
@@ -131,7 +114,6 @@ fn strip_comments_and_literals(source: &str) -> String {
                 && matches!(next, Some('"') | Some('#'))
                 && !(i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')))
         {
-            // Plain or raw string literal.
             let mut hashes = 0;
             if c == 'r' {
                 out.push(' ');
@@ -142,7 +124,6 @@ fn strip_comments_and_literals(source: &str) -> String {
                     i += 1;
                 }
                 if chars.get(i) != Some(&'"') {
-                    // An identifier starting with `r`, not a raw string.
                     continue;
                 }
             }
@@ -166,8 +147,6 @@ fn strip_comments_and_literals(source: &str) -> String {
                 i += 1;
             }
         } else if c == '\'' {
-            // A character literal ('x', '\n', '\u{1F600}'); a lifetime has
-            // no closing quote right after one character.
             let end = if next == Some('\\') {
                 (i + 2..chars.len().min(i + 12)).find(|&k| chars[k] == '\'')
             } else if chars.get(i + 2) == Some(&'\'') {
@@ -195,9 +174,6 @@ fn strip_comments_and_literals(source: &str) -> String {
     out
 }
 
-/// Splits sanitized source into top-level item headers with their starting
-/// line: the text of each item up to its first top-level `{` or `;`, with
-/// block bodies skipped. `use` items keep their braces.
 fn top_level_items(source: &str) -> Vec<(usize, String)> {
     let mut items = Vec::new();
     let mut header = String::new();
@@ -258,7 +234,6 @@ fn top_level_items(source: &str) -> Vec<(usize, String)> {
     items
 }
 
-/// Removes leading `#[...]` attributes and collapses whitespace.
 fn strip_attributes(header: &str) -> String {
     let mut text = header.trim_start();
     while let Some(rest) = text.strip_prefix("#[").or_else(|| text.strip_prefix("#![")) {
@@ -344,7 +319,6 @@ fn classify(
     unsupported("public item")
 }
 
-/// Names re-exported by `pub use <path>`.
 fn use_names(path: &str) -> Result<Vec<String>, String> {
     if path.contains('*') {
         return Err("glob re-export".into());
@@ -379,9 +353,6 @@ fn use_names(path: &str) -> Result<Vec<String>, String> {
     }
 }
 
-/// Names declared in a Cargo manifest's dependency tables (normal, dev,
-/// build, and target-specific, in either inline or `[...dependencies.x]`
-/// form).
 pub fn manifest_dependencies(manifest: &str) -> Vec<String> {
     let is_table = |name: &str| {
         ["dependencies", "dev-dependencies", "build-dependencies"]
@@ -397,7 +368,6 @@ pub fn manifest_dependencies(manifest: &str) -> Vec<String> {
         if let Some(header) = line.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
             let header = header.trim();
             in_table = is_table(header);
-            // `[dependencies.name]` declares one dependency as a table.
             if !in_table
                 && let Some((table, name)) = header.rsplit_once('.')
                 && is_table(table)
@@ -561,7 +531,6 @@ mod tests {
         assert_eq!(manifest_dependencies(&manifest), ["choscorui"]);
     }
 
-    /// The Rust files under `dir`, recursively.
     fn rust_files(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).expect("gallery sources are readable") {
             let path = entry.expect("gallery sources are readable").path();
@@ -575,7 +544,6 @@ mod tests {
 
     #[test]
     fn only_the_autopilot_reads_the_target_or_the_platform() {
-        // The patterns are split so that this file does not contain them.
         let patterns = [
             concat!("cfg", "(target_os"),
             concat!("cfg!", "(target_os"),

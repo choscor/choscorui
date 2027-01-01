@@ -1,6 +1,3 @@
-//! Vector paths, paints, stroke styles, and shared image handles used by
-//! the display list.
-
 use crate::{Color, Point, Rect, Transform};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,16 +18,13 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// A sequence of subpaths in logical points.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
     elements: Vec<PathElement>,
 }
 
-/// Kappa for approximating a quarter circle with one cubic Bézier.
 const KAPPA: f64 = 0.552_284_749_830_793_4;
 
-/// The elements of [`Path::ellipse`]: four cubic quarter arcs.
 fn ellipse_elements(rect: Rect) -> [PathElement; 6] {
     let c = rect.center();
     let (rx, ry) = (rect.size.width / 2.0, rect.size.height / 2.0);
@@ -66,7 +60,6 @@ impl Path {
         Self::default()
     }
 
-    /// Avoids regrowth while building fixed-size shapes.
     fn with_capacity(elements: usize) -> Self {
         Self {
             elements: Vec::with_capacity(elements),
@@ -156,8 +149,6 @@ impl Path {
         path
     }
 
-    /// A rectangle with its own radius per corner, clockwise from the top
-    /// left. Each radius is clamped so that adjacent corners fit.
     pub fn rounded_rect_corners(rect: Rect, radii: [f64; 4]) -> Self {
         let half = (rect.size.width.min(rect.size.height) / 2.0).max(0.0);
         let [tl, tr, br, bl] = radii.map(|r| {
@@ -209,15 +200,10 @@ impl Path {
         path
     }
 
-    /// The rectangle and the corner radii, clockwise from the top left,
-    /// when this path is [`Path::rect`], [`Path::rounded_rect`], or
-    /// [`Path::rounded_rect_corners`] of them, also after a translation.
-    /// A painter can then draw the shape analytically.
     pub fn as_rounded_rect(&self) -> Option<(Rect, [f64; 4])> {
         let Some(PathElement::MoveTo(start)) = self.elements.first() else {
             return None;
         };
-        // A rounded rectangle has three or four line segments.
         let mut lines = [Point::default(); 4];
         let mut count = 0;
         for element in &self.elements {
@@ -264,9 +250,6 @@ impl Path {
         }
     }
 
-    /// The bounds of this path when it is [`Path::ellipse`] of them, also
-    /// after a translation. A painter can then draw the shape
-    /// analytically.
     pub fn as_ellipse(&self) -> Option<Rect> {
         let [PathElement::MoveTo(_), _, _, _, _, PathElement::Close] = self.elements.as_slice()
         else {
@@ -313,7 +296,6 @@ impl Path {
         path
     }
 
-    /// Appends another path's subpaths.
     pub fn extend(&mut self, other: &Path) {
         self.elements.extend_from_slice(&other.elements);
     }
@@ -344,7 +326,6 @@ impl Path {
         })
     }
 
-    /// Control-point bounds; contains the curve.
     pub fn bounds(&self) -> Rect {
         let mut bounds: Option<(f64, f64, f64, f64)> = None;
         let mut add = |p: Point| {
@@ -373,8 +354,6 @@ impl Path {
         })
     }
 
-    /// Flattens curves into polylines within `tolerance` logical points.
-    /// Each returned subpath carries whether it was explicitly closed.
     pub fn flatten(&self, tolerance: f64) -> Vec<(Vec<Point>, bool)> {
         let tolerance = tolerance.max(1e-3);
         let mut out: Vec<(Vec<Point>, bool)> = Vec::new();
@@ -444,8 +423,6 @@ impl Path {
         out
     }
 
-    /// Point-in-fill test on the flattened path (open subpaths are closed
-    /// implicitly, as when filling).
     pub fn contains(&self, point: Point, rule: FillRule) -> bool {
         let mut winding = 0i32;
         for (polyline, _) in self.flatten(0.1) {
@@ -498,7 +475,6 @@ pub struct StrokeStyle {
     pub width: f64,
     pub cap: LineCap,
     pub join: LineJoin,
-    /// Alternating dash and gap lengths; empty for a solid line.
     pub dash: Vec<f64>,
 }
 
@@ -522,22 +498,18 @@ impl StrokeStyle {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GradientStop {
-    /// Position along the gradient, 0..=1.
     pub offset: f64,
     pub color: Color,
 }
 
-/// How a shape is filled or stroked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Solid(Color),
-    /// Colors vary along `start → end`, extended with the end colors.
     LinearGradient {
         start: Point,
         end: Point,
         stops: Vec<GradientStop>,
     },
-    /// Colors vary from `center` (offset 0) to `radius` (offset 1).
     RadialGradient {
         center: Point,
         radius: f64,
@@ -552,7 +524,6 @@ impl From<Color> for Paint {
 }
 
 impl Paint {
-    /// The color of a solid paint, or `None` for a gradient.
     pub fn solid_color(&self) -> Option<Color> {
         match self {
             Self::Solid(color) => Some(*color),
@@ -560,8 +531,6 @@ impl Paint {
         }
     }
 
-    /// True when no part of the paint is visible: every color has zero
-    /// alpha.
     pub fn is_transparent(&self) -> bool {
         match self {
             Self::Solid(color) => color.alpha == 0,
@@ -594,7 +563,6 @@ impl Paint {
         }
     }
 
-    /// Straight-alpha color at `point`, interpolated in sRGB.
     pub fn color_at(&self, point: Point) -> Color {
         let sample = |stops: &[GradientStop], t: f64| {
             let t = t.clamp(0.0, 1.0);
@@ -648,7 +616,6 @@ static NEXT_IMAGE: AtomicU64 = AtomicU64::new(1);
 pub enum ImageError {
     InvalidDimensions,
     LengthMismatch,
-    /// The bytes are not a supported encoded image.
     UnsupportedFormat,
     DecodeFailed,
     EncodeFailed,
@@ -670,9 +637,6 @@ impl std::fmt::Display for ImageError {
 
 impl std::error::Error for ImageError {}
 
-/// Decoded straight-alpha sRGB RGBA8 pixels, shared cheaply between display
-/// lists. Identity is per decoded image, so clones compare equal and two
-/// separately decoded copies do not.
 #[derive(Clone, Debug)]
 pub struct Image {
     id: u64,
@@ -707,9 +671,6 @@ impl Image {
         })
     }
 
-    /// An image whose pixel at `(x, y)` is `pixel(x, y)`, as straight-alpha
-    /// RGBA8. Each side clamps to `1..=`[`Image::MAX_SIDE`], so the image
-    /// always builds.
     pub fn from_fn(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Self {
         let (width, height) = (
             width.clamp(1, Self::MAX_SIDE),
@@ -727,7 +688,6 @@ impl Image {
         }
     }
 
-    /// The longest side of an image that [`Image::from_fn`] makes.
     pub const MAX_SIDE: u32 = 16_384;
 
     pub fn id(&self) -> u64 {
@@ -758,9 +718,7 @@ impl Image {
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum ImageSampling {
-    /// Smooth scaling for photos and icons.
     #[default]
     Linear,
-    /// Crisp pixel art and exact-size icons.
     Nearest,
 }

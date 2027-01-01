@@ -1,6 +1,3 @@
-//! Containers: group boxes, splitters, stacks, scroll areas, tool boxes,
-//! docking, size grips, and focus frames.
-
 pub(crate) mod dock;
 mod grip;
 mod scroll;
@@ -21,7 +18,6 @@ pub use grip::size_grip;
 pub use scroll::scroll_area;
 pub use tool_box::tool_box;
 
-/// `content` on the card surface.
 fn panel(content: impl View) -> impl View {
     content
         .background(ColorRole::Card)
@@ -29,17 +25,12 @@ fn panel(content: impl View) -> impl View {
         .border(ColorRole::Border, 1.0)
 }
 
-/// Fills the space it is offered.
 fn fill() -> Frame {
     Frame::new()
         .max_width(f64::INFINITY)
         .max_height(f64::INFINITY)
 }
 
-// ---------------------------------------------------------------------------
-// Group box
-
-/// `members` in a group box titled by the catalog string `title`.
 fn group(title: &'static str, members: impl View) -> impl View {
     GroupBox::new(t!(title), members).frame(
         Frame::new()
@@ -48,14 +39,12 @@ fn group(title: &'static str, members: impl View) -> impl View {
     )
 }
 
-/// Radio buttons for `options`, named by the catalog string `name`.
 fn radios(cx: &mut Cx, name: &'static str, options: [&'static str; 3]) -> impl View + use<> {
     let selected = cx.state(0usize);
     let labels = move |env: &Env| options.map(|option| env.text(option, &[])).to_vec();
     RadioGroup::new(t!(name), labels, selected.binding())
 }
 
-/// A check box for each of `options`, the first one checked.
 fn checks(cx: &mut Cx, options: [&'static str; 3]) -> impl View + use<> {
     let boxes: Vec<_> = options
         .into_iter()
@@ -67,8 +56,6 @@ fn checks(cx: &mut Cx, options: [&'static str; 3]) -> impl View + use<> {
         .spacing(Space::S2)
 }
 
-/// Titled groups of related controls: a radio group, check boxes, and a
-/// disabled group.
 pub fn group_box(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let shipping_options = [
@@ -98,14 +85,8 @@ pub fn group_box(_: &PageCx) -> AnyView {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Resizable
-
-/// The smallest pane, in points.
 const MINIMUM: f64 = 60.0;
 
-/// A pane labelled with catalog string `label` that fills the space it
-/// gets.
 fn pane(env: &Env, label: &'static str) -> impl View + use<> {
     panel(
         Text::new(t!(label))
@@ -116,11 +97,7 @@ fn pane(env: &Env, label: &'static str) -> impl View + use<> {
     .accessibility_label(env.text(label, &[]))
 }
 
-/// A workspace of three panes: a sidebar, an editor above a console, and
-/// an inspector. The arrow keys, Tab between handles, and the increment
-/// and decrement actions move each handle.
 pub fn resizable(_: &PageCx) -> AnyView {
-    // The sample is 700 × 420 pt.
     const WIDTH: f64 = 700.0;
     const HEIGHT: f64 = 420.0;
     stateful(|cx| {
@@ -154,17 +131,12 @@ pub fn resizable(_: &PageCx) -> AnyView {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Stacked container
-
-/// The title and text keys of each settings page.
 const STACK_PAGES: [(&str, &str); 3] = [
     ("stacked.general", "stacked.general_text"),
     ("stacked.network", "stacked.network_text"),
     ("stacked.advanced", "stacked.advanced_text"),
 ];
 
-/// Settings page `index` on the card surface.
 fn stack_page(env: &Env, index: usize) -> impl View + use<> {
     let (title, body) = STACK_PAGES[index];
     panel(
@@ -180,7 +152,6 @@ fn stack_page(env: &Env, index: usize) -> impl View + use<> {
     .accessibility_label(env.text(title, &[]))
 }
 
-/// Three panels with a tab list; only the current panel shows.
 pub fn stacked(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let current = cx.state(0usize);
@@ -198,23 +169,15 @@ pub fn stacked(_: &PageCx) -> AnyView {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Focus frame
-
 const FRAMED: [&str; 3] = [
     "focus-frame.first",
     "focus-frame.second",
     "focus-frame.third",
 ];
-/// A framed button's size and the space between buttons, in points.
 const FRAMED_SIZE: (f64, f64) = (120.0, 60.0);
 const FRAMED_GAP: f64 = 10.0;
-/// Room around the clipping panel for the focus ring.
 const RING_ROOM: f64 = 8.0;
 
-/// Buttons inside a clipping panel. The focus frame draws the ring
-/// outside the focused button's bounds, above the clipped buttons, so
-/// focus stays visible even at the clip edge.
 pub fn focus_frame(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let (width, height) = FRAMED_SIZE;
@@ -226,8 +189,6 @@ pub fn focus_frame(_: &PageCx) -> AnyView {
                     .frame(Frame::size(width, height).alignment(Alignment::FILL))
             })
             .collect();
-        // Buttons sit flush with the panel edges, where a ring drawn by the
-        // button itself is clipped.
         let clipped = HStack::new(buttons)
             .spacing(FRAMED_GAP)
             .frame(Frame::size(panel_width, height))
@@ -245,7 +206,6 @@ pub fn focus_frame(_: &PageCx) -> AnyView {
     })
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "group-box" => group_box,
@@ -284,9 +244,7 @@ mod tests {
             let node = page.host.semantic(node).unwrap();
             assert_eq!(node.role, SemanticRole::Checkbox, "{name}");
         }
-        // The locked group's options take no input.
         assert!(!page.act("Payment method", SemanticAction::Increment));
-        // The members are children of their group node.
         let (group, member) = (page.node("Notifications"), page.node("Email"));
         assert_eq!(page.host.semantic(group).unwrap().role, SemanticRole::Group);
         assert!(page.host.tree().is_within(member, group));
@@ -295,8 +253,6 @@ mod tests {
     #[test]
     fn panel_group_handles_move_and_resize_their_panes() {
         let mut page = Harness::new("resizable");
-        // The three-pane group is a group with a slider node for each
-        // handle, before the panes.
         let group = page.node("Workspace");
         let handles = page.host.tree().children(group).unwrap()[..2].to_vec();
         let value = |page: &mut Harness, node| page.host.semantic(node).and_then(|node| node.value);
@@ -319,7 +275,6 @@ mod tests {
             "only neighbors change"
         );
 
-        // Tab goes to the second handle, which moves the inspector.
         assert!(page.host.perform(handles[0], SemanticAction::Focus, None));
         assert!(press(&mut page, Key::Tab));
         assert_eq!(page.host.tree().focus(), Some(handles[1]));
@@ -335,7 +290,6 @@ mod tests {
     fn the_selectors_show_one_stack_page_at_a_time() {
         let mut page = Harness::new("stacked");
         assert_eq!(page.value("Settings pages").as_deref(), Some("General"));
-        // The stack node holds its page.
         let stack = page.node("Settings pages");
         let shown = page.node("Name, language, and startup behavior.");
         assert!(page.host.tree().is_within(shown, stack));
@@ -363,7 +317,6 @@ mod tests {
         let mut page = Harness::new("focus-frame");
         assert!(page.host.find("Clipped panel").is_some());
         let first = page.node("First");
-        // The buttons fill the panel's height, flush with its clip.
         let bounds = page.host.tree().bounds(first).unwrap();
         assert_eq!((bounds.size.width, bounds.size.height), super::FRAMED_SIZE);
         page.host.focus(Some(first));

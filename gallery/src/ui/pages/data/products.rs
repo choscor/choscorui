@@ -1,6 +1,3 @@
-//! The typed product table and the pages built on it: a sortable,
-//! resizable header, cell editing, and a form mapped to the selected row.
-
 use super::hosting::SharedModel;
 use super::{fill, first_selected, item_view, rows};
 use crate::ui::page::PageCx;
@@ -28,18 +25,12 @@ pub struct Product {
     pub quantity: i64,
     pub price: f64,
     pub in_stock: bool,
-    /// The texts and the number format that the columns show.
     pub text: Rc<ProductText>,
 }
 
-/// What the columns of every product show, shared by the rows.
 #[derive(Debug, PartialEq)]
 pub struct ProductText {
-    /// What the in-stock column shows when `in_stock` is true, and when
-    /// it is false.
     pub stock: [String; 2],
-    /// The number format of the quantity and price columns, the same as
-    /// the cell editor's.
     pub locale: Locale,
 }
 
@@ -82,7 +73,6 @@ impl ItemData for Product {
     }
 }
 
-/// The catalog keys of the column titles.
 const COLUMNS: [&str; 4] = [
     "header-view.name",
     "header-view.quantity",
@@ -90,7 +80,6 @@ const COLUMNS: [&str; 4] = [
     "header-view.in_stock",
 ];
 
-/// The title of column `column` in `env`.
 fn column_title(env: &Env, column: usize) -> String {
     env.text(COLUMNS[column], &[])
 }
@@ -110,7 +99,6 @@ const PRODUCT_NAMES: [&str; 12] = [
     "Hủ tiếu",
 ];
 
-/// The quantity of product `index`.
 fn quantity(index: usize) -> i64 {
     ((index * 7) % 50) as i64
 }
@@ -144,7 +132,6 @@ fn products(env: &Env, count: usize) -> TreeStore<Product> {
     store
 }
 
-/// The product columns, titled in `env`.
 fn product_columns(env: &Env) -> Vec<HeaderColumn> {
     (0..COLUMNS.len())
         .zip([200.0, 100.0, 100.0, 90.0])
@@ -156,11 +143,6 @@ fn product_columns(env: &Env) -> Vec<HeaderColumn> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Header view
-
-/// A sortable, resizable table header over 60 products, with a total
-/// row and a caption.
 struct HeaderViewPage;
 
 impl View for HeaderViewPage {
@@ -174,7 +156,6 @@ impl View for HeaderViewPage {
         let selected = cx.state(Vec::new());
         let sort = cx.state(None::<(usize, SortOrder)>);
         let sorted = model.clone();
-        // A new sort reorders the rows under the header.
         let sorting = Binding::new(
             move || sort.get(),
             move |order| {
@@ -199,7 +180,6 @@ impl View for HeaderViewPage {
             ]])
             .with_caption(env.text("header-view.caption", &[]))
         })
-        // New widths or a sort keep the view and its scroll offset.
         .update(move |view, _| {
             view.set_column_widths(widths.get());
         })
@@ -215,11 +195,6 @@ pub fn header_view(_: &PageCx) -> AnyView {
     HeaderViewPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Cell editing
-
-/// The table row look, with the focus ring on the current cell: the cell
-/// of the chosen column in the current row, while the table has focus.
 struct CellDelegate {
     column: State<usize>,
 }
@@ -247,8 +222,6 @@ impl ItemDelegate for CellDelegate {
     }
 }
 
-/// The rectangle of the cell of `key` and `column` in the table, from its
-/// top-left corner, or `None` when the row is not in the view.
 fn cell_rect(
     table: &ControlRef<ItemView>,
     widths: &[f64],
@@ -262,10 +235,6 @@ fn cell_rect(
     Some(Rect::from_xywh(x, y, *widths.get(column)?, height))
 }
 
-/// A product table edited in place: Left and Right or a click choose the
-/// column, Return (or a double click) edits over the cell, Return
-/// commits, and Escape cancels. A row change or blur commits a valid
-/// edit and keeps an invalid one open with its message.
 struct CellEditPage;
 
 impl View for CellEditPage {
@@ -273,10 +242,7 @@ impl View for CellEditPage {
         let model = SharedModel::new(products(cx.env(), 30));
         let columns = product_columns(cx.env());
         let widths = cx.state(columns.iter().map(|column| column.width).collect());
-        // The header shows a sort, which the edited rows do not follow.
         let sort = cx.state(None::<(usize, SortOrder)>);
-        // Edits change cells, never rows, so the view never builds again
-        // for them.
         let revision = cx.state(0_u64);
         let selected = cx.state(Vec::new());
         let column = cx.state(1_usize);
@@ -320,7 +286,6 @@ impl View for CellEditPage {
                 edit_focused.set(true);
             }
         };
-        // Blur commits a valid edit, and keeps an invalid one open.
         let blurred = editor.clone();
         cx.effect(move || {
             if !edit_focused.get() && blurred.edit.get_untracked().ok().flatten().is_some() {
@@ -332,7 +297,6 @@ impl View for CellEditPage {
         let table_view = ControlRef::new();
         let (shown, named) = (model.clone(), model.clone());
         let rtl = cx.env().direction() == LayoutDirection::Rtl;
-        // Left and Right step the column in reading order.
         let step = move |key: Key| {
             let next = key.in_reading_order(rtl) == Key::ArrowRight;
             column.update(|column| {
@@ -376,7 +340,6 @@ impl View for CellEditPage {
         })
         .on_key_press(Key::ArrowLeft, move || step(Key::ArrowLeft))
         .on_key_press(Key::ArrowRight, move || step(Key::ArrowRight))
-        // A press picks the column under it.
         .on_press(move |point| {
             let widths = widths.get_untracked().unwrap_or_default();
             let mut end = 0.0;
@@ -394,7 +357,6 @@ impl View for CellEditPage {
             let widths = widths.get_untracked().unwrap_or_default();
             let rect = cell_rect(&table_view, &widths, key, column)?;
             let (top, start) = (rect.origin.y.max(0.0), rect.origin.x);
-            // The table columns run left to right in both directions.
             let (edges, alignment) = if rtl {
                 (Edges::new(top, 0.0, 0.0, start), Alignment::TOP_TRAILING)
             } else {
@@ -429,7 +391,6 @@ impl View for CellEditPage {
     }
 }
 
-/// What the cell editor field reads and writes.
 #[derive(Clone)]
 struct Editor {
     model: SharedModel<TreeStore<Product>>,
@@ -448,8 +409,6 @@ impl Editor {
             .unwrap_or(ValidationState::Valid)
     }
 
-    /// Writes a valid edit and returns to the table; keeps an invalid one
-    /// open with its message. An empty name gets its own message.
     fn commit(&self) {
         let Some(edit) = self.edit.get_untracked().ok().flatten() else {
             return;
@@ -471,8 +430,6 @@ impl Editor {
         self.table_focused.set(true);
     }
 
-    /// The editor of the open edit, in a cell of `size`, named after
-    /// `column`. Return commits, and Escape cancels.
     fn field(self, column: usize, size: Size) -> impl View {
         let focused = self.edit_focused.binding();
         let (committed, cancel) = (self.clone(), self.clone());
@@ -482,8 +439,6 @@ impl Editor {
             .on_key_press(Key::Escape, move || cancel.close())
     }
 
-    /// The control that edits column `column` in a cell of `size`. A bool
-    /// column edits with a checkbox that Space toggles.
     fn editor(self, column: usize, size: Size) -> impl View {
         let edit = self.edit.get_untracked().ok().flatten();
         let editor = if edit.is_some_and(|edit| edit.checked().is_some()) {
@@ -494,8 +449,6 @@ impl Editor {
         editor.frame(Frame::new().width(size.width).height(size.height))
     }
 
-    /// The text field of a text or number column. A number column takes
-    /// only the keys that can make a number.
     fn input(self, column: usize) -> impl View {
         let (built, shown, typed) = (self.clone(), self.clone(), self.clone());
         let text = Binding::new(
@@ -523,7 +476,6 @@ impl Editor {
         })
     }
 
-    /// The checkbox of a bool column.
     fn checkbox(self, column: usize) -> impl View {
         let (shown, toggled) = (self.clone(), self.clone());
         let checked = Binding::new(
@@ -544,13 +496,11 @@ impl Editor {
     }
 }
 
-/// The name of the editor of column `column` in `env`.
 fn editing_name(env: &Env, column: usize) -> String {
     let title = column_title(env, column);
     env.text("cell-edit.editing", &[("column", &title)])
 }
 
-/// A validation message under a field.
 fn problem(text: String) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
@@ -561,19 +511,12 @@ pub fn cell_edit(_: &PageCx) -> AnyView {
     CellEditPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Data mapper
-
-/// The mapped columns.
 const MAPPED: [usize; 3] = [0, 1, 2];
 
-/// The error of an empty product name in `env`.
 fn name_required(env: &Env) -> ValidationError {
     ValidationError::Message(env.text("data-mapper.name_required", &[]))
 }
 
-/// Parses the text of mapped column `column` in `env`'s locale. A name
-/// loses its surrounding spaces.
 fn parse_mapped(env: &Env, column: usize, text: &str) -> Result<Value, ValidationError> {
     let locale = env.locale();
     let (text, message) = (text.trim(), |id: &str| {
@@ -597,8 +540,6 @@ fn parse_mapped(env: &Env, column: usize, text: &str) -> Result<Value, Validatio
     }
 }
 
-/// The form of the data mapper page: the mapper, its model, the errors
-/// of the current row, and a version that changes with the mapper.
 #[derive(Clone)]
 struct Form {
     model: SharedModel<TreeStore<Product>>,
@@ -609,8 +550,6 @@ struct Form {
 }
 
 impl Form {
-    /// Reports a change of the mapper: the version, and the errors of the
-    /// current row.
     fn changed(&self) {
         let mapper = self.mapper.borrow();
         let errors = MAPPED
@@ -621,7 +560,6 @@ impl Form {
         self.version.update(|version| *version += 1);
     }
 
-    /// The text of mapped column `column`: pending text, or the model's.
     fn value(&self, column: usize) -> String {
         self.version.get();
         self.mapper
@@ -633,7 +571,6 @@ impl Form {
             .unwrap_or_default()
     }
 
-    /// Keeps `text` pending, and checks a field with an error again.
     fn edit(&self, column: usize, text: &str) {
         {
             let mut mapper = self.mapper.borrow_mut();
@@ -643,8 +580,6 @@ impl Form {
         self.changed();
     }
 
-    /// Whether mapped column `column` of the current row has unsaved
-    /// text.
     fn pending(&self, column: usize) -> bool {
         self.version.get();
         self.mapper.borrow().is_pending(column)
@@ -658,9 +593,7 @@ impl Form {
             .map(|(_, error)| error)
     }
 
-    /// Writes the pending fields; invalid ones keep their messages.
     fn submit(&self) {
-        // The mapper keeps the errors with their fields.
         let _ = self
             .mapper
             .borrow_mut()
@@ -670,7 +603,6 @@ impl Form {
         self.changed();
     }
 
-    /// Binds the form to the row at `row`.
     fn follow(&self, row: Option<usize>) {
         let key = row.and_then(|row| self.model.keys(&[row]).first().copied());
         if self.mapper.borrow_mut().set_current(key) {
@@ -678,7 +610,6 @@ impl Form {
         }
     }
 
-    /// The caption, field, and message of mapped column `column`.
     fn field(self, column: usize) -> impl View {
         let (titled, named, built, shown, edited, submitted, checked) = (
             self.clone(),
@@ -726,8 +657,6 @@ impl Form {
     }
 }
 
-/// A product list with a form bound to the selected row. Edits stay
-/// pending per row until Submit writes the valid ones.
 struct DataMapperPage;
 
 impl View for DataMapperPage {
@@ -743,8 +672,6 @@ impl View for DataMapperPage {
             errors: cx.state(Vec::new()),
             env: cx.env().clone(),
         };
-        // Submits change cells, never rows, so the list never builds
-        // again for them. The list starts on the bound row.
         let revision = cx.state(0_u64);
         let selected = cx.state(first.into_iter().collect::<Vec<_>>());
         let version = form.version;
@@ -765,7 +692,6 @@ impl View for DataMapperPage {
             }
         })
         .accessibility_value(move || {
-            // A submit changes the cells of the selected row.
             version.get();
             first_selected(&named, &selected.get())
         });
@@ -820,7 +746,6 @@ mod tests {
         assert!(first.starts_with("Bánh mì, "), "{first}");
         assert!(page.act("Name", SemanticAction::Activate));
         assert_eq!(page.part_value("Name").as_deref(), Some("descending"));
-        // The caption and the total row describe the table.
         let table = page.node("Products");
         assert_eq!(
             page.host.semantic(table).unwrap().description,
@@ -833,8 +758,6 @@ mod tests {
         let mut page = Harness::new("header-view");
         assert!(page.act("Products", SemanticAction::Focus));
         press_key(&mut page, Key::ArrowDown);
-        // Command moves the current row and keeps the selection, so only
-        // the view itself knows the current row.
         let command = ShortcutModifiers {
             command: true,
             ..ShortcutModifiers::default()
@@ -869,7 +792,6 @@ mod tests {
         press_key(&mut page, Key::ArrowDown);
         press_key(&mut page, Key::Enter);
         assert_eq!(page.value("Editing Quantity").as_deref(), Some("0"));
-        // The number column refuses letters.
         set_value(&mut page, "Editing Quantity", "many");
         assert_eq!(page.value("Editing Quantity").as_deref(), Some("0"));
         set_value(&mut page, "Editing Quantity", "");
@@ -888,7 +810,6 @@ mod tests {
         assert_eq!(row, "Cà phê sữa đá, 12, 1.50, Yes");
     }
 
-    /// The bounds of the semantic node `node`.
     fn bounds(page: &mut Harness, node: NodeId) -> Rect {
         let (snapshot, _) = page.host.semantics();
         snapshot
@@ -903,7 +824,6 @@ mod tests {
         let mut page = Harness::new("cell-edit");
         let table = page.node("Editable products");
         let area = bounds(&mut page, table);
-        // A click on the second row in the price column picks the column.
         let at = Point::new(area.origin.x + 200.0 + 100.0 + 10.0, area.origin.y + 36.0);
         let button = PointerButton::Primary;
         let none = ShortcutModifiers::default();
@@ -924,18 +844,15 @@ mod tests {
         page.host.layout();
         assert!(page.host.find("Selected column “Price” · Return edits, Left/Right or a click change the column").is_some());
         press_key(&mut page, Key::Enter);
-        // The editor covers the price cell of the second row.
         let editor = page.node("Editing Price");
         let cell = bounds(&mut page, editor);
         assert_eq!(cell.origin.x, area.origin.x + 300.0);
         assert_eq!(cell.origin.y, area.origin.y + 24.0);
-        // Blur keeps invalid text open with its message.
         set_value(&mut page, "Editing Price", "");
         page.host.focus(Some(table));
         page.host.layout();
         assert!(page.host.find("Editing Price").is_some());
         assert!(page.host.find("Enter a number").is_some());
-        // Blur commits valid text, in the format that the table shows.
         let editor = page.node("Editing Price");
         page.host.focus(Some(editor));
         set_value(&mut page, "Editing Price", "2.25");
@@ -963,7 +880,6 @@ mod tests {
         assert!(page.host.find("Editing Price").is_none());
     }
 
-    /// The text field named `name`; its caption has the same name.
     fn field(page: &mut Harness, name: &str) -> NodeId {
         let (snapshot, _) = page.host.semantics();
         snapshot
@@ -985,7 +901,6 @@ mod tests {
     #[test]
     fn data_mapper_keeps_invalid_text_pending_until_it_parses() {
         let mut page = Harness::new("data-mapper");
-        // The list starts on the bound row.
         assert_eq!(
             page.value("Products").as_deref(),
             Some("Cà phê sữa đá, 0, 1.50, Yes")
@@ -1000,19 +915,16 @@ mod tests {
         assert!(page.host.find("Enter a whole number").is_some());
         let quantity = field(&mut page, "Quantity");
         assert!(page.host.semantic(quantity).unwrap().state.invalid);
-        // The error stays with its text on another row and back.
         assert!(page.act("Products", SemanticAction::Focus));
         press_key(&mut page, Key::ArrowDown);
         assert!(page.host.find("Enter a whole number").is_none());
         press_key(&mut page, Key::ArrowUp);
         assert!(page.host.find("Enter a whole number").is_some());
-        // An edit checks the field again.
         type_into(&mut page, "Quantity", "5");
         assert!(page.host.find("Enter a whole number").is_none());
         type_into(&mut page, "Name", "  Trà đá  ");
         assert!(page.act("Submit", SemanticAction::Activate));
         assert!(page.host.find("Quantity · unsaved changes").is_none());
-        // Text equal to the saved value is not unsaved.
         type_into(&mut page, "Quantity", "5");
         assert!(page.host.find("Quantity · unsaved changes").is_none());
         assert_eq!(

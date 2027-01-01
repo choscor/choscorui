@@ -1,8 +1,6 @@
 use crate::layout::{valid_extent, validate_bounds};
 use crate::{LayoutError, NodeId, Point, Rect, Size, Tree, TreeError, WheelUnit};
 
-/// A clipped viewport with one direct content child. Scrolling translates the
-/// content subtree in the tree's absolute logical coordinate space.
 pub struct ScrollViewport {
     viewport: NodeId,
     content: NodeId,
@@ -52,7 +50,6 @@ impl ScrollViewport {
         self.content
     }
 
-    /// Scrolls to an absolute offset, clamped to the content.
     pub fn scroll_to(&mut self, tree: &mut Tree, offset: Point) -> Result<(), LayoutError> {
         if !offset.x.is_finite() || !offset.y.is_finite() {
             return Err(LayoutError::InvalidGeometry);
@@ -108,8 +105,6 @@ impl ScrollViewport {
         self.reposition(tree, bounds, offset, content_size)
     }
 
-    /// Minimally scrolls a rectangle expressed in unscrolled content
-    /// coordinates into view. Targets outside content are clamped normally.
     pub fn reveal(&mut self, tree: &mut Tree, target: Rect) -> Result<(), LayoutError> {
         validate_bounds(target)?;
         let bounds = tree.bounds(self.viewport).ok_or(LayoutError::MissingNode)?;

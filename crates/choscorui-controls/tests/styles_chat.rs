@@ -1,7 +1,3 @@
-//! Reference tables of the chat messages, bubbles, attachments, markers,
-//! the message scroller, and questionnaires, as `docs/controls.md` pins
-//! them.
-
 use choscorui_controls::{
     AttachmentState, BubbleVariant, ControlKind, ControlSize, Corners, Cursor, Edges,
     MarkerVariant, ResolvedStyle, Ring, Sides, Slot, StyleQuery, Styles, VisualState,
@@ -10,7 +6,6 @@ use choscorui_core::{
     Color, ColorRole, ColorScheme, DesignTokens, FontWeight, RadiusScale, ShadowScale, TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -23,7 +18,6 @@ fn schemes() -> [DesignTokens; 2] {
     [DesignTokens::light(), DesignTokens::dark()]
 }
 
-/// The light-scheme or the dark-scheme value.
 fn pick<T>(tokens: &DesignTokens, light: T, dark: T) -> T {
     if tokens.scheme == ColorScheme::Dark {
         dark
@@ -56,7 +50,6 @@ fn text(
     );
 }
 
-/// The parts that a message and a message scroller share.
 fn assert_message_parts(tokens: &DesignTokens, kind: ControlKind) {
     let query = |slot| StyleQuery::new(kind, slot);
     let root = get(tokens, query(Slot::Root));
@@ -67,8 +60,6 @@ fn assert_message_parts(tokens: &DesignTokens, kind: ControlKind) {
         TextSize::Sm,
         FontWeight::NORMAL,
     );
-    // (slot, gap): avatar to content, header to bubbles, bubble to bubble,
-    // and message to message.
     for (slot, gap) in [
         (Slot::Root, 8.0),
         (Slot::Content, 10.0),
@@ -110,7 +101,6 @@ fn message_scroller_matches_its_reference_table() {
     }
 }
 
-/// `primary` at a new OKLCH lightness and a fraction of its chroma.
 fn tint(primary: Color, lightness: f64, chroma: f64) -> Color {
     let (_, a, b) = primary.to_oklab();
     let hue = b.atan2(a).to_degrees();
@@ -125,7 +115,6 @@ fn bubble_matches_its_reference_table() {
         let primary = c(ColorRole::Primary);
         let mixed = |role| c(role).mix(c(ColorRole::Foreground), 0.05);
         let muted = c(ColorRole::Muted);
-        // (variant, rest fill, text, hover fill)
         let variants = [
             (
                 BubbleVariant::Default,
@@ -239,8 +228,6 @@ fn bubble_matches_its_reference_table() {
 fn attachment_matches_its_reference_table() {
     for tokens in schemes() {
         let c = |role| tokens.color(role);
-        // (size, gap, padding, box radius, media, media radius, media icon,
-        // name text)
         for (size, gap, padding, corner, media, media_corner, icon, name) in [
             (
                 ControlSize::Default,
@@ -321,7 +308,6 @@ fn attachment_matches_its_reference_table() {
                 .variant(state)
                 .state(visual)
         };
-        // An image (`SELECTED`) dims while it uploads or processes.
         for (state, opacity) in [
             (AttachmentState::Idle, 1.0),
             (AttachmentState::Uploading, 0.6),
@@ -365,7 +351,6 @@ fn attachment_matches_its_reference_table() {
             ),
         );
         assert_eq!((bg(&bar), bar.min_height), (c(ColorRole::Primary), 2.0));
-        // The remove button shows the one focus ring, not the box.
         let focus = VisualState::FOCUSED.with(VisualState::FOCUS_VISIBLE);
         let focused = get(&tokens, query(AttachmentState::Idle, Slot::Root, focus));
         assert_eq!(focused.ring, None);
@@ -437,7 +422,6 @@ fn questionnaire_matches_its_reference_table() {
         let c = |role| tokens.color(role);
         let query = |slot, state| StyleQuery::new(ControlKind::Questionnaire, slot).state(state);
         let rest = |slot| get(&tokens, query(slot, VisualState::NONE));
-        // (slot, gap): buttons, title, choices, and button row.
         for (slot, gap) in [
             (Slot::Root, 24.0),
             (Slot::Item, 20.0),

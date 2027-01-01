@@ -1,26 +1,18 @@
-//! Paints a mounted view tree: each node's decorations in modifier order,
-//! then its control, then its children, then the ring of a focus frame,
-//! then every open overlay.
-
 use super::host::{Inner, Layer};
 use choscorui_controls::{FocusFrame, HostEnv, PaintContext};
 use choscorui_core::{
     Axis, DesignTokens, DisplayList, LayoutDirection, LayoutKind, NodeId, Path, Rect, Transform,
 };
 
-/// How far a shadow or ring can reach outside its node, for culling.
 const OVERHANG: f64 = 64.0;
 
-/// The child count from which a column paints by binary search.
 const LONG_STACK: usize = 32;
 
-/// Paints the tree under the root, then the overlays.
 pub(crate) fn paint(inner: &Inner, list: &mut DisplayList) {
     let root = inner.tree.root();
     let raw = inner.themes.base();
     let tokens = inner.themes.finish(raw);
     let clip = inner.tree.bounds(root).unwrap_or_default();
-    // In a focus frame, the frame paints the ring of the focused node.
     let framed = std::iter::successors(inner.tree.focus(), |id| inner.tree.parent(*id))
         .any(|id| inner.nodes.get(&id).is_some_and(|data| data.focus_frame));
     let env = HostEnv::new(&inner.themes, &inner.styles, &*inner.text)
@@ -38,9 +30,6 @@ pub(crate) fn paint(inner: &Inner, list: &mut DisplayList) {
     inner.controls.paint_overlays(&inner.tree, list, &env);
 }
 
-/// The children of `node` that can reach `clip`. A column places its
-/// children top to bottom, so a long one finds the visible run by binary
-/// search instead of visiting every child.
 fn visible_children<'c>(
     inner: &Inner,
     node: NodeId,
@@ -76,16 +65,11 @@ struct Painter<'a, 'e> {
     inner: &'a Inner,
     env: &'a HostEnv<'e>,
     list: &'a mut DisplayList,
-    /// The transforms pushed on the way down to the node in paint.
     transforms: Vec<Transform>,
-    /// The transforms and the tokens of the focused node, from its paint,
-    /// for the focus frame around it.
     focus: Option<(Vec<Transform>, DesignTokens)>,
 }
 
 impl Painter<'_, '_> {
-    /// Paints `node` and its subtree. `raw` is the parent's tokens before
-    /// accessibility; `tokens` the parent's final tokens.
     fn node(&mut self, node: NodeId, raw: &DesignTokens, tokens: &DesignTokens, clip: Rect) {
         let inner = self.inner;
         if inner.tree.visible(node) != Some(true) {
@@ -177,7 +161,6 @@ impl Painter<'_, '_> {
                 self.node(*child, &raw, &tokens, clip);
             }
         }
-        // A scroll view paints its scroll bar above its content.
         if scrolls && inner.nodes.get(&node).is_some_and(|data| data.control) {
             inner
                 .controls
@@ -187,8 +170,6 @@ impl Painter<'_, '_> {
             self.focus = Some((self.transforms.clone(), tokens));
         }
         if self.frames_focus(node) {
-            // The ring takes the transforms between the frame and the
-            // focused node, and the tokens of the focused node.
             let (transforms, focused) = self.focus.take().unwrap_or((Vec::new(), tokens));
             let below = transforms.get(self.transforms.len()..).unwrap_or_default();
             let moved = below
@@ -214,9 +195,6 @@ impl Painter<'_, '_> {
         }
     }
 
-    /// Whether `node` is the focus frame closest to the focused node.
-    /// The walk goes up from the focused node, so its cost follows the
-    /// depth of the tree, not its size.
     fn frames_focus(&self, node: NodeId) -> bool {
         let inner = self.inner;
         let is_frame = |id: &NodeId| inner.nodes.get(id).is_some_and(|data| data.focus_frame);

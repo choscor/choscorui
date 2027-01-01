@@ -1,14 +1,9 @@
-//! The Objective-C classes that the crate defines, with the origin, the
-//! types, and the Rust handler of each method. `callbacks_match_sdk`
-//! compares every method here with the SDK.
-
 use super::appkit::{
     ChoscorMenuTarget, ChoscoruiV2AccessibilityElement, ChoscoruiV2AppDelegate,
     ChoscoruiV2ContentView, ChoscoruiV2SimulatedDraggingInfo, ChoscoruiV2WindowDelegate,
     NSAccessibilityElement, NSApplication, NSAttributedString, NSDraggingInfo, NSDraggingSession,
     NSEvent, NSPasteboard, NSView,
 };
-// The origins of the methods, which only the checks read.
 #[cfg(test)]
 use super::appkit::{
     NSAccessibility, NSApplicationDelegate, NSDraggingDestination, NSDraggingSource, NSResponder,
@@ -115,7 +110,6 @@ define_classes! {
             => dnd::view_drag_ended;
         Super(NSView) c"resetCursorRects" () => surface::view_reset_cursor_rects;
         Super(NSView) c"drawRect:" (dirty: NSRect) => crate::view_draw_rect;
-        // The display link of the view's Metal layer sends it.
         Own c"choscoruiDisplayLinkFired:" (link: Option<&Obj<CADisplayLink>>)
             => crate::metal::surface::display_link_fired;
     }
@@ -151,7 +145,6 @@ define_classes! {
             => accessibility_bridge::set_expanded;
         Protocol(NSAccessibility) c"setAccessibilityFocused:" (focused: Bool)
             => accessibility_bridge::set_focused;
-        // No SDK class or protocol declares this selector.
         Own c"isAccessibilityEditable" () -> bool = false
             => accessibility_bridge::is_editable;
         Protocol(NSAccessibility) c"accessibilityNumberOfCharacters" () -> isize = 0

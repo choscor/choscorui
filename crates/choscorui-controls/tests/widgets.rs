@@ -61,7 +61,6 @@ fn overlay_scroll_bar_sits_at_the_edge_hovers_drags_and_pages() {
     bar.set_scroll(100.0, 0.0);
     assert_eq!(bar.track(), None, "content that fits needs no bar");
     bar.set_scroll(1000.0, 0.0);
-    // The recipe bar is 10 pt wide at the trailing edge.
     assert_eq!(bar.track(), Some(rect(190.0, 0.0, 10.0, 100.0)));
     assert_eq!(bar.thumb(), Some(rect(190.0, 0.0, 10.0, 16.0)));
     let mut rtl = arranged(LayoutDirection::Rtl);
@@ -89,7 +88,6 @@ fn overlay_scroll_bar_sits_at_the_edge_hovers_drags_and_pages() {
         position: Point::new(195.0, 50.0),
     });
     assert!(drag.consumed && drag.scrolled);
-    // 42 of the 84 pt thumb travel.
     assert_eq!(bar.offset(), 450.0);
     let up = PointerEvent::Up {
         position: Point::new(195.0, 50.0),
@@ -97,10 +95,8 @@ fn overlay_scroll_bar_sits_at_the_edge_hovers_drags_and_pages() {
     };
     assert!(bar.pointer(&up).consumed);
     assert!(!bar.dragging());
-    // A press on the track below the thumb pages one viewport.
     assert!(bar.pointer(&press(95.0)).scrolled);
     assert_eq!(bar.offset(), 550.0);
-    // A press outside the bar is not the bar's.
     let outside = PointerEvent::Down {
         position: Point::new(100.0, 50.0),
         button: PointerButton::Primary,
@@ -412,7 +408,6 @@ fn key_sequence_edit_shows_localized_key_names_and_reads_them_back() {
     edit.start();
     edit.press(Key::Space, command);
     edit.press(Key::ContextMenu, ShortcutModifiers::default());
-    // The value that the control reports keeps the canonical names.
     assert_eq!(edit.text(), "⌘Space, Menu");
     let vietnamese = Localizer::new(Locale::parse("vi").unwrap(), Catalog::new());
     let node = edit.semantics("Phím tắt", &vietnamese);
@@ -464,7 +459,6 @@ fn date_time_edit_sections_follow_locale_and_never_hold_invalid_dates() {
     edit.handle_key(Key::ArrowDown);
     edit.handle_key(Key::ArrowUp);
     assert_eq!(edit.value().date.day(), 28);
-    // Typing "3" in the day section auto-advances (no day 30+ in Feb fits).
     edit.handle_key(Key::Character('0'));
     edit.handle_key(Key::Character('7'));
     assert_eq!(edit.value().date.day(), 7);
@@ -566,7 +560,6 @@ fn gauges_and_focus_frame_paint_from_tokens_and_recipes() {
         })
     };
 
-    // The scroll bar thumb fills with `border`, inset 1 pt in its bar.
     let mut bar = ScrollBar::new("Vertical", ScrollOrientation::Vertical);
     bar.set_range(1000.0, 100.0, 100.0);
     let list = run(&|cx| bar.paint(cx));
@@ -576,19 +569,16 @@ fn gauges_and_focus_frame_paint_from_tokens_and_recipes() {
             if *color == tokens.color(ColorRole::Border) && rect.origin.x == 1.0
     )));
 
-    // The dial strokes a muted track and a primary value arc.
     let dial = Dial::new(IntegerRange::new(0, 100, 50, 1, 10).unwrap(), false);
     let list = run(&|cx| dial.paint(cx, VisualState::NONE));
     assert!(solid(&list, ColorRole::Muted));
     assert!(solid(&list, ColorRole::Primary));
 
-    // Lit segments take `foreground`, unlit ones `muted`.
     let display = NumericDisplay::new(2, NumberBase::Decimal);
     let list = run(&|cx| display.paint(cx, VisualState::NONE));
     assert!(solid(&list, ColorRole::Foreground));
     assert!(solid(&list, ColorRole::Muted));
 
-    // The frame rings keyboard focus only.
     let mut tree = Tree::new(bounds);
     let node = tree
         .attach(tree.root(), rect(10.0, 10.0, 50.0, 20.0))
@@ -632,7 +622,6 @@ fn button_group_joins_members_with_square_inner_corners() {
         );
         list
     };
-    // The first member keeps its rounded start; the middle one is square.
     let first = paint(0, rect(0.0, 0.0, 40.0, 36.0));
     assert!(first.commands().iter().any(|command| matches!(
         command,
@@ -688,21 +677,14 @@ fn button_group_paints_separators_text_and_button_members() {
                 if *c == color && rect.origin.x == x)
         })
     };
-    // The separator is a 1 pt `input` line across the member's bounds.
     let separator = paint(1, rect(40.0, 0.0, 1.0, 36.0), VisualState::NONE);
     assert!(fills_rect(&separator, ColorRole::Input, 40.0));
-    // A member after a separator keeps its square corners, but does not
-    // overlap the separator.
     let state = group.member_state(&commands, CommandId(2), VisualState::NONE);
     let after = paint(2, rect(41.0, 0.0, 40.0, 36.0), state);
     assert!(fills_rect(&after, ColorRole::Muted, 41.0));
-    // A button member never paints the checked fill, and overlaps the
-    // border before it.
     let button = paint(3, rect(81.0, 0.0, 40.0, 36.0), VisualState::NONE);
     assert!(!fills_rect(&button, ColorRole::Muted, 80.0));
     assert!(texts(&button).contains(&"A"));
-    // The last member is the text part: a `muted` fill with rounded end
-    // corners.
     let text = paint(4, rect(121.0, 0.0, 30.0, 36.0), VisualState::NONE);
     let muted = tokens.color(ColorRole::Muted);
     assert!(text.commands().iter().any(|command| matches!(
@@ -751,7 +733,6 @@ fn tool_and_editor_widgets_paint_from_recipes() {
         })
     };
 
-    // A checked checkable tool button fills `muted`; a split one adds a divider.
     let mut commands = CommandRegistry::new();
     commands
         .insert(CommandId(1), CommandState::default())
@@ -775,7 +756,6 @@ fn tool_and_editor_widgets_paint_from_recipes() {
         DisplayCommand::FillRect { rect, color } if *color == border && rect.size.width <= 1.0
     )));
 
-    // The decimal spin box paints its text and steppers inside the input.
     let spin = DecimalSpinBox::new(
         "Price",
         Locale::parse("en-US").unwrap(),
@@ -794,7 +774,6 @@ fn tool_and_editor_widgets_paint_from_recipes() {
     });
     assert_eq!(texts(&list), [spin.text()]);
 
-    // The tool box paints every title and one chevron per header.
     let toolbox = ToolBox::new(vec!["General".into(), "Advanced".into()]);
     let height = toolbox.header_height(&styles, &tokens);
     assert_eq!(
@@ -807,7 +786,6 @@ fn tool_and_editor_widgets_paint_from_recipes() {
     });
     assert_eq!(texts(&list), ["General", "Advanced"]);
 
-    // The size grip strokes three lines toward the corner.
     let grip = SizeGrip::new(Size::new(10.0, 10.0), Size::new(100.0, 100.0), false);
     let list = run(rect(0.0, 0.0, 12.0, 12.0), &|cx| grip.paint(cx));
     let strokes = list
@@ -817,7 +795,6 @@ fn tool_and_editor_widgets_paint_from_recipes() {
         .count();
     assert_eq!(strokes, 3);
 
-    // The key sequence edit shows a placeholder, then one key cap per chord.
     let mut edit = KeySequenceEdit::new(2);
     let bounds = rect(0.0, 0.0, 240.0, 36.0);
     let list = run(bounds, &|cx| edit.paint(cx, VisualState::NONE, "Record"));

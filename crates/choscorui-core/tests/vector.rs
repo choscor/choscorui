@@ -15,7 +15,6 @@ fn paths_flatten_bound_and_hit_test_with_fill_rules() {
     assert!(!circle.contains(Point::new(1.0, 1.0), FillRule::NonZero));
     let bounds = circle.bounds();
     assert!((bounds.size.width - 20.0).abs() < 1e-9);
-    // Two nested squares in the same direction: even-odd punches a hole.
     let mut rings = Path::rect(Rect::from_xywh(0.0, 0.0, 10.0, 10.0));
     rings.extend(&Path::rect(Rect::from_xywh(3.0, 3.0, 4.0, 4.0)));
     assert!(rings.contains(Point::new(5.0, 5.0), FillRule::NonZero));
@@ -122,7 +121,6 @@ fn damage_covers_only_changed_draws_including_state() {
         damage(&base, &changed),
         Some(Rect::from_xywh(100.0, 0.0, 10.0, 10.0))
     );
-    // Moving a draw damages both the old and new location.
     let mut moved = DisplayList::new();
     moved.fill_rect(Rect::from_xywh(0.0, 0.0, 10.0, 10.0), Color::BLACK);
     moved.fill_rect(Rect::from_xywh(100.0, 50.0, 10.0, 10.0), Color::BLACK);
@@ -130,7 +128,6 @@ fn damage_covers_only_changed_draws_including_state() {
         damage(&base, &moved),
         Some(Rect::from_xywh(100.0, 0.0, 10.0, 60.0))
     );
-    // A transform change damages its content at old and new positions.
     let wrap = |dx: f64| {
         let mut list = DisplayList::new();
         list.push_transform(Transform::translate(dx, 0.0)).unwrap();
@@ -142,7 +139,6 @@ fn damage_covers_only_changed_draws_including_state() {
         damage(&wrap(0.0), &wrap(20.0)),
         Some(Rect::from_xywh(0.0, 0.0, 30.0, 10.0))
     );
-    // Clipped-out content never damages.
     let clipped = |color| {
         let mut list = DisplayList::new();
         list.push_clip(Rect::from_xywh(0.0, 0.0, 5.0, 5.0));
@@ -151,7 +147,6 @@ fn damage_covers_only_changed_draws_including_state() {
         list
     };
     assert_eq!(damage(&clipped(Color::BLACK), &clipped(Color::WHITE)), None);
-    // Shadows inflate damage by their blur.
     let mut shadow = DisplayList::new();
     shadow
         .draw_shadow(
@@ -227,7 +222,6 @@ fn svg_documents_import_shapes_styles_and_transforms() {
         Color::rgb8(1, 2, 3),
     )
     .unwrap();
-    // rect fill (current color), circle fill, polyline stroke, path stroke.
     assert_eq!(list.len(), 4);
     match &list.commands()[0] {
         choscorui_core::DisplayCommand::FillPath { path, paint, .. } => {
@@ -286,12 +280,9 @@ fn svg_rejects_unsupported_and_malformed_input_explicitly() {
 fn a_shadow_follows_the_radius_of_each_corner() {
     let rect = Rect::new(Point::new(10.0, 10.0), Size::new(40.0, 30.0));
     let shadow = Shadow::drop(Point::new(0.0, 0.0), 4.0, Color::BLACK);
-    // Equal radii give the same mask as one radius.
     let uniform = shadow.mask(rect, 6.0, 1.0).unwrap();
     let corners = shadow.mask_corners(rect, [6.0; 4], 1.0).unwrap();
     assert_eq!(uniform.pixels(), corners.pixels());
-    // A square top-left corner casts more shadow at that corner than a
-    // round one; the other corners stay the same.
     let square = shadow
         .mask_corners(rect, [0.0, 6.0, 6.0, 6.0], 1.0)
         .unwrap();
@@ -325,7 +316,6 @@ fn per_corner_shadows_and_blurs_check_their_radii() {
     list.backdrop_blur_corners(rect, [4.0, 0.0, 4.0, 0.0], 2.0)
         .unwrap();
     assert_eq!(list.len(), 2);
-    // The commands damage the area they paint.
     let region = damage(&DisplayList::new(), &list).unwrap();
     assert!(region.size.width > rect.size.width);
 }

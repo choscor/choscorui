@@ -1,4 +1,3 @@
-//! System preference bridges return values that resolve into a theme.
 #![cfg(target_os = "macos")]
 
 use choscorui_core::{DesignTokens, Point, Rect, Size, ThemeResolver, Tree};

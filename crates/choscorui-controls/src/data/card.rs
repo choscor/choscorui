@@ -1,5 +1,3 @@
-//! A card surface with a header, content text, and footer buttons.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
 use crate::hosted;
@@ -12,20 +10,13 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// A card: a title and a description in the header, an optional header
-/// action, wrapped content text, and a row of footer buttons. The
-/// header action and the footer buttons are tab stops inside the card.
-/// Activating one emits `ItemActivated` with its index, the header action
-/// first.
 pub struct Card {
     text: PanelText,
     content: String,
-    /// Whether the first button is the header action.
     action: bool,
     buttons: Buttons,
     stops: ButtonStops,
     size: ControlSize,
-    /// The header text rectangle and the content rectangle.
     header: Rect,
     body: Rect,
     enabled: bool,
@@ -46,7 +37,6 @@ impl Card {
         }
     }
 
-    /// Adds a button at the end of the header.
     #[must_use]
     pub fn with_action(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         let button = PanelButton {
@@ -62,14 +52,12 @@ impl Card {
         self
     }
 
-    /// Sets the content text, which wraps to the card width.
     #[must_use]
     pub fn with_content(mut self, content: impl Into<String>) -> Self {
         self.content = content.into();
         self
     }
 
-    /// Adds a footer button after the others.
     #[must_use]
     pub fn with_footer(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         self.buttons.buttons.push(PanelButton {
@@ -79,8 +67,6 @@ impl Card {
         self
     }
 
-    /// Sets the size: `Default` or `Sm`, which has less spacing, a
-    /// smaller title, and small buttons.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -96,7 +82,6 @@ impl Card {
         StyleQuery::new(ControlKind::Card, slot).size(self.size)
     }
 
-    /// The header text width inside a card of `width`.
     fn header_width(&self, cx: &MeasureContext<'_>, width: f64) -> f64 {
         let header = cx.style(self.query(Slot::Header));
         let mut inner = width - header.padding.horizontal();
@@ -106,7 +91,6 @@ impl Card {
         inner.max(1.0)
     }
 
-    /// The section heights: header, content, and footer, zero when empty.
     fn sections(&self, cx: &MeasureContext<'_>, width: f64) -> [f64; 3] {
         let content = cx.style(self.query(Slot::Content));
         let footer = cx.style(self.query(Slot::Footer));
@@ -126,7 +110,6 @@ impl Card {
         [header, body, footer]
     }
 
-    /// The footer buttons, without their places.
     fn footer(&self) -> Buttons {
         Buttons {
             buttons: self.buttons.buttons[usize::from(self.action)..].to_vec(),
@@ -147,7 +130,6 @@ impl CustomControl for Card {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(self.query(Slot::Root));
         let max = cx.constraints.max.width;
-        // An unbounded card takes the width of a small container.
         let width = if max.is_finite() {
             max
         } else {
@@ -210,7 +192,6 @@ impl CustomControl for Card {
             row.place_row(cx, header_row, header.gap);
             rects.extend(row.rects);
         }
-        // Footer buttons wrap to more rows when the card is too narrow.
         rects.extend(self.footer().wrap(cx, footer_row, footer.gap, false));
         self.buttons.rects = rects;
     }

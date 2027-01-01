@@ -6,15 +6,17 @@
   [CONTRIBUTING.md](CONTRIBUTING.md#before-submitting-a-maintainer-change).
   Backend or UI change: also run the CI `native` job commands.
 - Markdown change: run `scripts/check-docs.sh`.
+- New or renamed file, or any comment question: run
+  `cargo run -p choscorui-tidy --locked`.
 - Fix findings; do not add suppressions. An unavoidable `#[allow]`/`#[expect]`
-  names one lint at the narrowest scope, with the reason beside it.
+  names one lint at the narrowest scope, with its `reason = "..."`.
 - Report exact commands and outcomes, and name relevant checks not run and why.
 - Automation never verifies real input methods, VoiceOver, a notarized clean
   install, Intel hardware, or budgets off the reference machine. Do not claim it.
 
 ## Architecture
 
-Read [architecture.md](docs/architecture.md) before a cross-crate change.
+Read the layer rules in [bylaw.toml](bylaw.toml) before a cross-crate change.
 
 - Platform-independent behavior and policy live in core, `controls`, or
   `compose`, never in a backend.
@@ -24,24 +26,22 @@ Read [architecture.md](docs/architecture.md) before a cross-crate change.
 ## FFI
 
 - `unsafe` lives only in platform crates. In `choscorui-macos` it lives only
-  in `src/ffi/`: each block is one raw call with a `SAFETY` comment.
+  in `src/ffi/`: each block is one raw call.
 - Outside `ffi` the code is safe. Send messages through a registered `Msg`,
   hold objects in `Retained`/`CfRetained`, and declare C functions, SDK
   constants, structs, and callbacks through the `ffi` macros.
 - `cargo test -p choscorui-macos` checks each binding against the runtime and
   the SDK headers, deprecations included. Fix the binding; never weaken, skip,
   or suppress the check.
-- Catch callback panics at the boundary, and record each boundary in
-  [docs/ffi.md](docs/ffi.md).
+- Catch callback panics at the boundary. State the safety invariant of new
+  `unsafe` code in the commit message and the PR.
 
 ## Controls and theming
 
-- Take visual values from theme tokens and recipes
-  ([theming.md](docs/theming.md)). Add a token only when it has a second use.
-- Follow [controls.md](docs/controls.md) and update it in the same change.
-  Keep focus order, keyboard activation, and accessibility semantics intact.
-- Sample strings go through [localization](docs/localization.md) catalogs;
-  right-to-left layouts mirror.
+- Take visual values from theme tokens and recipes. Add a token only when it
+  has a second use.
+- Keep focus order, keyboard activation, and accessibility semantics intact.
+- Sample strings go through the `.lang` catalogs; right-to-left layouts mirror.
 - Golden files in `crates/choscorui/tests/golden/` pin behavior. Bless them
   (`CHOSCORUI_BLESS=1 cargo test -p choscorui --test compatibility`) only for an
   intended change, review the diff, and call it out in the commit and PR.
@@ -49,21 +49,22 @@ Read [architecture.md](docs/architecture.md) before a cross-crate change.
 ## Performance and tests
 
 - Paint, layout, and input work must not scale with the whole model. Check
-  these paths with `choscorui-bench --check bench/budgets.txt`
-  ([performance.md](docs/performance.md)).
+  these paths with `choscorui-bench --check bench/budgets.txt`.
 - Do not weaken tests to hide races: no retries, skips, or timeout-only fixes.
 - Native smoke tests, the gallery, and autopilot open AppKit windows. Run them
   one at a time.
 
 ## Code
 
-- Over a size limit: split by responsibility; do not squash formatting or
-  delete comments.
+- Over a size limit: split by responsibility; do not squash formatting.
+- Write no comments, doc comments included. Use names, types, and tests.
 - Delete code with its last caller. No test-only wrappers or unused parameters.
 
 ## Docs
 
-- Update affected `docs/` in the same change as the code.
+- Add no document files. CONTRIBUTING.md lists the
+  [permitted ones](CONTRIBUTING.md#comments-and-documents); keep them current
+  in the same change as the code.
 - Before editing Markdown, read the rules in
   [CONTRIBUTING.md](CONTRIBUTING.md#documentation).
 

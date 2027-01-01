@@ -1,5 +1,3 @@
-//! Toaster and the toast queue through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -40,7 +38,6 @@ fn pushed_toasts_show_at_the_next_advance_and_close_on_time() {
     assert_eq!(h.host.next_deadline(&h.tree), Some(f64::NEG_INFINITY));
     assert!(advance(&mut h, 0.0));
     let rect = stack(&h).expect("shown");
-    // 384 pt wide, 16 pt from the bottom-end corner of the 800 by 600 window.
     assert_eq!(rect.origin.x, 800.0 - 16.0 - 384.0);
     assert_eq!(rect.max_y(), 600.0 - 16.0);
     h.set_time(1.0);
@@ -199,7 +196,6 @@ fn the_close_button_and_the_timer_report_the_toast_id() {
         .find(|part| part.node.name == "Close")
         .expect("the close button");
     assert!(close.bounds.size.width >= 20.0 && close.bounds.size.height >= 20.0);
-    // A press at the edge of the 20 pt target, outside the icon, closes it.
     h.click(Point::new(
         close.bounds.origin.x + 1.0,
         close.bounds.origin.y + 1.0,

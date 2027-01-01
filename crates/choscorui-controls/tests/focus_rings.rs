@@ -1,5 +1,3 @@
-//! The theme focus ring on keyboard focus, through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -12,7 +10,6 @@ use choscorui_core::{
 };
 use hosted::Harness;
 
-/// The focus rings that `h` paints once its state transitions settle.
 fn rings(h: &mut Harness) -> Vec<Rect> {
     h.paint();
     h.set_time(h.time + 1.0);
@@ -40,7 +37,6 @@ fn tab(h: &mut Harness) -> bool {
     )
 }
 
-/// True when every ring of `h` is inside the bounds that clip it.
 fn inside(h: &Harness, rings: &[Rect]) -> bool {
     let bounds = h.bounds();
     rings.iter().all(|ring| bounds.union(*ring) == bounds)
@@ -133,8 +129,6 @@ fn a_canvas_rings_itself_until_an_item_has_focus() {
     assert!(inside(&h, &ring));
 }
 
-/// The commands of `h` in the ring color, of any shape, once its state
-/// transitions settle.
 fn ring_strokes(h: &mut Harness) -> Vec<DisplayCommand> {
     h.paint();
     h.set_time(h.time + 1.0);
@@ -183,7 +177,6 @@ fn a_header_view_insets_the_ring_of_the_focused_column() {
     let ring = rings(&mut h);
     assert_eq!(ring.len(), 1);
     let bounds = h.bounds();
-    // The cells clip, so the ring is inside the first cell.
     assert!(inside(&h, &ring), "{ring:?} in {bounds:?}");
     assert!(ring[0].max_x() <= bounds.origin.x + 100.0, "{ring:?}");
 }

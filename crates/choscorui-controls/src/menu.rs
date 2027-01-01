@@ -1,6 +1,3 @@
-//! A custom-drawn dropdown menu backed by commands, painted with the
-//! `Menu` recipe.
-
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted::TypeAhead;
 use crate::overlay::menu_popup::{CommandResult, MenuPopup};
@@ -15,15 +12,11 @@ use choscorui_core::{
     SemanticState, Size,
 };
 
-/// How an action shows its command's checked state.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MenuCheck {
-    /// No indicator.
     #[default]
     None,
-    /// A check mark while the command is checked.
     Checkbox,
-    /// A dot while the command is checked.
     Radio,
 }
 
@@ -32,12 +25,9 @@ pub enum MenuItem {
     Action {
         label: String,
         command: CommandId,
-        /// Display text such as "⌘C"; matching is done by the command
-        /// registry.
         shortcut: Option<String>,
         variant: MenuItemVariant,
         check: MenuCheck,
-        /// An icon before the label.
         icon: Option<Icon>,
     },
     Submenu {
@@ -45,8 +35,6 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
-    /// A heading over a group of items, in muted text. The keys and the
-    /// pointer skip it.
     Label(String),
 }
 
@@ -62,13 +50,10 @@ impl MenuItem {
         }
     }
 
-    /// A heading over a group of items.
     pub fn label_row(text: impl Into<String>) -> Self {
         Self::Label(text.into())
     }
 
-    /// Shows `icon` before the label of an action. Other items are
-    /// unchanged.
     pub fn with_icon(mut self, glyph: Icon) -> Self {
         if let Self::Action { icon, .. } = &mut self {
             *icon = Some(glyph);
@@ -83,7 +68,6 @@ impl MenuItem {
         }
     }
 
-    /// Sets the shortcut text of an action. Other items are unchanged.
     pub fn with_shortcut(mut self, text: impl Into<String>) -> Self {
         if let Self::Action { shortcut, .. } = &mut self {
             *shortcut = Some(text.into());
@@ -91,7 +75,6 @@ impl MenuItem {
         self
     }
 
-    /// Paints an action with the destructive look.
     pub fn destructive(mut self) -> Self {
         if let Self::Action { variant, .. } = &mut self {
             *variant = MenuItemVariant::Destructive;
@@ -99,7 +82,6 @@ impl MenuItem {
         self
     }
 
-    /// Shows the command's checked state with `kind`.
     pub fn with_check(mut self, kind: MenuCheck) -> Self {
         if let Self::Action { check, .. } = &mut self {
             *check = kind;
@@ -128,11 +110,9 @@ impl MenuItem {
 pub enum MenuResponse {
     None,
     Activated(CommandId),
-    /// The menu (or its last submenu level) closed without a choice.
     Closed,
 }
 
-/// Row heights and the panel inset, read from the `Menu` recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct MenuMetrics {
     row: f64,
@@ -157,29 +137,19 @@ impl MenuMetrics {
     }
 }
 
-/// Custom-drawn dropdown menu backed by commands: disabled commands are
-/// skipped by the keyboard and cannot activate; checkable actions show
-/// the command's checked state. Native context menus remain available
-/// through the macOS backend.
 #[derive(Clone, Debug)]
 pub struct DropdownMenu {
     items: Vec<MenuItem>,
-    /// Highlighted index per open level, root first.
     path: Vec<Option<usize>>,
     metrics: MenuMetrics,
-    /// Whether submenus open toward the left.
     rtl: bool,
-    /// The characters typed within the type-ahead time.
     typed: TypeAhead,
 }
 
-/// Deprecated name of [`DropdownMenu`].
 #[deprecated(since = "0.1.0", note = "renamed to `DropdownMenu`")]
 pub type PopupMenu = DropdownMenu;
 
 impl DropdownMenu {
-    /// A menu measured with the default recipe and the light theme. Call
-    /// [`DropdownMenu::set_metrics`] when the theme or recipe differs.
     pub fn new(items: Vec<MenuItem>) -> Self {
         Self {
             items,
@@ -190,38 +160,30 @@ impl DropdownMenu {
         }
     }
 
-    /// Opens submenus toward the reading end: in a right-to-left layout,
-    /// ArrowLeft opens a submenu and ArrowRight closes one.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
 
-    /// Reads the row heights and the panel inset from `styles`.
     pub fn set_metrics(&mut self, styles: &Styles, tokens: &DesignTokens) {
         self.metrics = MenuMetrics::resolve(styles, tokens);
     }
 
-    /// The items of every level, root first.
     pub(crate) fn items(&self) -> &[MenuItem] {
         &self.items
     }
 
-    /// The highlighted index of each open level, root first.
     pub(crate) fn path(&self) -> &[Option<usize>] {
         &self.path
     }
 
-    /// The panel padding above the first row.
     pub(crate) fn inset(&self) -> f64 {
         self.metrics.inset
     }
 
-    /// The height of an item row.
     pub(crate) fn row_height(&self) -> f64 {
         self.metrics.row
     }
 
-    /// Closes every submenu and clears the highlight.
     pub(crate) fn reset(&mut self) {
         self.path = vec![None];
     }
@@ -284,14 +246,10 @@ impl DropdownMenu {
         }
     }
 
-    /// Handles `key` as [`handle_key_at`](Self::handle_key_at) does, but
-    /// each character starts a new type-ahead search.
     pub fn handle_key(&mut self, key: Key, commands: &CommandRegistry) -> MenuResponse {
         self.handle_key_at(key, commands, f64::NAN)
     }
 
-    /// Handles `key` pressed at host `time`, in seconds. The characters
-    /// typed within the type-ahead time form a prefix.
     pub fn handle_key_at(
         &mut self,
         key: Key,
@@ -311,15 +269,12 @@ impl DropdownMenu {
                 self.step(commands, false);
             }
             Key::ArrowRight => self.open_submenu(commands),
-            // ArrowLeft closes a submenu, and does nothing at the root.
             Key::ArrowLeft | Key::Escape if self.path.len() > 1 => {
                 self.path.pop();
             }
             Key::Escape => return MenuResponse::Closed,
             Key::Enter | Key::Space => return self.activate_highlighted(commands),
             Key::Character(character) => {
-                // Type-ahead: the next enabled item that starts with the
-                // typed prefix.
                 let items = self.level_items(level).to_vec();
                 let label = |index: usize| match &items[index] {
                     item if Self::enabled(item, commands) => {
@@ -376,7 +331,6 @@ impl DropdownMenu {
         }
     }
 
-    /// Size of level `level` for placement.
     pub fn level_size(&self, level: usize, width: f64) -> Size {
         let rows = self
             .level_items(level)
@@ -386,7 +340,6 @@ impl DropdownMenu {
         Size::new(width, rows + 2.0 * self.metrics.inset)
     }
 
-    /// The rect of item `index` of level `level` in a panel at `panel`.
     pub fn item_rect(&self, level: usize, panel: Rect, index: usize) -> Option<Rect> {
         let items = self.level_items(level);
         let item = items.get(index)?;
@@ -417,7 +370,6 @@ impl DropdownMenu {
         None
     }
 
-    /// Pointer hover highlights; release over an enabled action activates.
     pub fn pointer(
         &mut self,
         level: usize,
@@ -433,15 +385,12 @@ impl DropdownMenu {
             .item_at(level, origin, point)
             .map(|index| (index, self.level_items(level)[index].clone()))
             .filter(|(_, item)| Self::enabled(item, commands));
-        // A separator, a disabled row, a heading, or the panel padding
-        // clears the highlight and closes the deeper levels.
         let Some((index, item)) = hit else {
             self.path.truncate(level + 1);
             self.path[level] = None;
             return MenuResponse::None;
         };
         let submenu = matches!(item, MenuItem::Submenu { .. });
-        // The row of an open submenu keeps the submenu as it is.
         let open = self.path[level] == Some(index) && self.path.len() > level + 1;
         if !open {
             self.path.truncate(level + 1);
@@ -459,8 +408,6 @@ impl DropdownMenu {
         MenuResponse::None
     }
 
-    /// The pointer left the open panels: the deepest level loses its
-    /// highlight, and the rows that opened submenus keep theirs.
     pub(crate) fn leave(&mut self) -> bool {
         let last = self.path.last_mut().and_then(Option::take);
         last.is_some()
@@ -475,9 +422,6 @@ impl DropdownMenu {
         }
     }
 
-    /// Adds the items of open level `level`, laid out from `rows`, as
-    /// `MenuItem` parts under `parent`. Returns the position of the part
-    /// of the highlighted item.
     pub fn semantic_parts(
         &self,
         level: usize,
@@ -524,7 +468,6 @@ impl DropdownMenu {
         highlighted
     }
 
-    /// The flags the item recipe reads for item `index` of `level`.
     fn item_state(&self, level: usize, index: usize, commands: &CommandRegistry) -> VisualState {
         let items = self.level_items(level);
         let highlighted = self.path.get(level) == Some(&Some(index));
@@ -542,16 +485,11 @@ impl DropdownMenu {
             )
     }
 
-    /// Paints level `level` as a panel in the context's bounds.
     pub fn paint(&self, cx: &mut PaintContext<'_>, level: usize, commands: &CommandRegistry) {
         let panel = cx.bounds;
         self.paint_scrolled(cx, level, commands, panel);
     }
 
-    /// Paints level `level` as a panel in the context's bounds, with its
-    /// rows laid out in `rows`: the panel of every row, which is taller
-    /// than the bounds and moved up when the panel scrolls. Rows show
-    /// only inside the panel padding.
     pub(crate) fn paint_scrolled(
         &self,
         cx: &mut PaintContext<'_>,
@@ -669,7 +607,6 @@ fn paint_mark(
         MenuCheck::None => {}
         MenuCheck::Checkbox => cx.icon(rect, Icon::Check, style),
         MenuCheck::Radio => {
-            // A dot half the icon size, centered in the indicator.
             let size = style.icon_size / 2.0;
             let dot = Rect::from_xywh(
                 rect.origin.x + (rect.size.width - size) / 2.0,
@@ -682,7 +619,6 @@ fn paint_mark(
     }
 }
 
-/// Splits `width` off the start of `rect` in reading order.
 fn split_start(rect: Rect, width: f64, rtl: bool) -> (Rect, Rect) {
     let width = width.min(rect.size.width);
     let rest = rect.size.width - width;
@@ -697,7 +633,6 @@ fn split_start(rect: Rect, width: f64, rtl: bool) -> (Rect, Rect) {
     )
 }
 
-/// Splits `width` off the end of `rect` in reading order.
 fn split_end(rect: Rect, width: f64, rtl: bool) -> (Rect, Rect) {
     let (end, rest) = split_start(rect, rect.size.width - width.min(rect.size.width), rtl);
     (rest, end)
@@ -708,12 +643,8 @@ fn trim_start(rect: Rect, width: f64, rtl: bool) -> Rect {
 }
 
 impl DropdownMenu {
-    /// The menu as a control for a [`crate::ControlHost`], named `name`,
-    /// with its own command states. Every action starts enabled and
-    /// unchecked.
     pub fn hosted(self, name: impl Into<String>) -> HostedDropdownMenu {
         let mut popup = MenuPopup::in_place(self.items);
-        // Always shown: nothing animates.
         popup.open(Rect::default(), f64::NEG_INFINITY, false);
         HostedDropdownMenu {
             name: name.into(),
@@ -724,30 +655,20 @@ impl DropdownMenu {
     }
 }
 
-/// A [`DropdownMenu`] shown in place in a [`crate::ControlHost`]: the root
-/// level fills the control's bounds, and open submenus float beside it.
-/// An activated action reports `Command`; Escape at the root reports
-/// `Dismissed`. Make it with [`DropdownMenu::hosted`].
 pub struct HostedDropdownMenu {
     name: String,
     popup: MenuPopup,
-    /// The control's bounds, where the root level shows.
     anchor: Rect,
-    /// Whether the keyboard opened the menu, so placing it highlights the
-    /// first row.
     keyboard: bool,
 }
 
 impl HostedDropdownMenu {
-    /// Marks a menu that the keyboard opened: when the arrange places it,
-    /// the first row is highlighted, as in a keyboard-opened popup.
     #[must_use]
     pub fn opened_from_keyboard(mut self, keyboard: bool) -> Self {
         self.keyboard = keyboard;
         self
     }
 
-    /// Sets the enabled and checked state of a menu command.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         self.popup.set_command(command, state)
     }
@@ -760,7 +681,6 @@ impl HostedDropdownMenu {
         &self.popup.menu
     }
 
-    /// Closes the submenus and clears the highlight.
     fn reset(&mut self, time: f64) {
         self.popup.close(time);
         self.popup.open(self.anchor, time, false);
@@ -768,7 +688,6 @@ impl HostedDropdownMenu {
 
     fn respond(&mut self, cx: &mut ControlContext<'_>, response: MenuResponse) {
         if self.popup.finish(cx, response) {
-            // The menu stays in place after a choice.
             self.reset(cx.time());
         }
         cx.request_paint();
@@ -827,7 +746,6 @@ impl CustomControl for HostedDropdownMenu {
                 }
                 EventReply::Continue
             }
-            // The pointer left the panels: the highlight goes.
             ControlEvent::Hover(false) => {
                 if self.popup.menu.leave() {
                     cx.request_paint();
@@ -844,7 +762,6 @@ impl CustomControl for HostedDropdownMenu {
                     None => EventReply::Continue,
                 }
             }
-            // Command and Control chords go on to the shortcuts.
             ControlEvent::Key(KeyEvent::Down { key, .. })
                 if *key != Key::Tab && !cx.modifiers().is_chord() =>
             {

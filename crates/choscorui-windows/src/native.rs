@@ -216,8 +216,6 @@ impl Poster {
         state.tasks.insert(token, Box::new(task));
         let dispatcher = state.dispatcher;
         if dispatcher == 0
-            // SAFETY: a nonzero value is the hidden dispatcher HWND. Drop
-            // clears it before destroying that window.
             || unsafe { PostMessageW(dispatcher as Hwnd, WM_APP_TASK, token, 0) } == 0
         {
             state.tasks.remove(&token);
@@ -249,7 +247,6 @@ struct WindowState {
     post: Option<Arc<PostInner>>,
 }
 
-/// UI-thread Win32 process handle. Its marker prevents transfer to workers.
 pub struct Application {
     thread: Dword,
     dispatcher: NonNull<c_void>,
@@ -275,7 +272,6 @@ impl Application {
             post: Some(Arc::clone(&post)),
         });
         let raw = Arc::as_ptr(&state) as *mut c_void;
-        // SAFETY: registered class and creation payload match window_proc.
         let hwnd = unsafe {
             CreateWindowExW(
                 0,
@@ -417,7 +413,6 @@ impl Drop for Application {
     }
 }
 
-/// Retained HWND, destroyed exactly once on its creating UI thread.
 pub struct Window {
     raw: Cell<usize>,
     events: Arc<Mutex<VecDeque<WindowEvent>>>,
@@ -506,9 +501,6 @@ unsafe extern "system" fn window_proc(
 ) -> Lresult {
     if message == WM_NCCREATE {
         let create = unsafe { &*(l_param as *const CreateStructW) };
-        // The caller keeps its Arc alive for the duration of CreateWindowExW.
-        // Add the HWND-owned reference before storing the pointer; it is
-        // released exactly once by WM_NCDESTROY.
         unsafe {
             Arc::increment_strong_count(create.create_params.cast::<WindowState>());
         }

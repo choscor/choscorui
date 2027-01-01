@@ -1,11 +1,6 @@
-//! Line icons drawn from SVG source: a 24-unit view box, a stroke width of
-//! 2, and round caps and joins. The geometry comes from the Lucide icon set
-//! (ISC license; see `THIRD-PARTY-NOTICES.txt` in this crate).
-
 use crate::{Color, DisplayList, DisplayListError, Rect, SvgDocument};
 use std::sync::OnceLock;
 
-/// A bundled line icon.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Icon {
     ArrowDown,
@@ -68,7 +63,6 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Every icon, in declaration order.
     pub const ALL: [Icon; 57] = [
         Self::ArrowDown,
         Self::ArrowLeft,
@@ -129,7 +123,6 @@ impl Icon {
         Self::X,
     ];
 
-    /// The source icon name, in kebab case.
     pub const fn name(self) -> &'static str {
         match self {
             Self::ArrowDown => "arrow-down",
@@ -192,7 +185,6 @@ impl Icon {
         }
     }
 
-    /// The shapes inside the icon's `<svg>` element.
     const fn body(self) -> &'static str {
         match self {
             Self::ArrowDown => r#"<path d="M12 5v14"/> <path d="m19 12-7 7-7-7"/>"#,
@@ -329,7 +321,6 @@ impl Icon {
         }
     }
 
-    /// The full SVG source of the icon.
     pub fn svg(self) -> String {
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" \
@@ -339,8 +330,6 @@ impl Icon {
         )
     }
 
-    /// The parsed icon; parsed once per process. `None` only if the
-    /// bundled source is invalid, which the icon tests rule out.
     pub fn document(self) -> Option<&'static SvgDocument> {
         static DOCUMENTS: OnceLock<Vec<Option<SvgDocument>>> = OnceLock::new();
         DOCUMENTS
@@ -354,7 +343,6 @@ impl Icon {
             .as_ref()
     }
 
-    /// Draws the icon scaled into `dest` in `color`.
     pub fn draw(
         self,
         list: &mut DisplayList,

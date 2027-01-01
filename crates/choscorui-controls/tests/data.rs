@@ -1,5 +1,3 @@
-//! Card, Badge, and Avatar through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -67,7 +65,6 @@ fn card_paints_its_sections_and_tabs_through_its_buttons() {
 fn card_buttons_sit_at_the_ends_and_mirror() {
     let mut h = Harness::new(login());
     let bounds = h.bounds();
-    // The header action is at the top end, the footer at the bottom end.
     h.click(Point::new(bounds.max_x() - 30.0, bounds.origin.y + 36.0));
     h.click(Point::new(bounds.max_x() - 30.0, bounds.max_y() - 36.0));
     assert_eq!(
@@ -112,13 +109,11 @@ fn a_plain_badge_is_text_and_a_link_badge_activates() {
     assert_eq!(link.semantics().role, SemanticRole::Link);
     let center = link.bounds().center();
     link.hover(center);
-    // The hover color eases in over the transition duration.
     link.paint();
     link.set_time(1.0);
     assert!(fills(&link.paint(), hovered_secondary));
     link.click(center);
     link.focus();
-    // A link takes Enter only; Space is for buttons.
     link.key(Key::Space);
     assert_eq!(link.messages(), [ControlMessage::ItemActivated(0)]);
     link.key(Key::Enter);
@@ -190,7 +185,6 @@ fn avatar_groups_overlap_and_end_with_a_count() {
         ]
     };
     let mut h = Harness::new(AvatarGroup::new("Team", people()).with_count("+3"));
-    // A 2 pt ring goes around each circle, inside the bounds.
     let size = h.measure();
     assert_eq!(size.width, 4.0 * 32.0 - 3.0 * 8.0 + 4.0);
     assert_eq!(size.height, 32.0 + 4.0);
@@ -259,7 +253,6 @@ fn avatars_cover_their_circle_center_in_bounds_and_keep_their_group_size() {
     );
 }
 
-/// The bounds of each part of `h`, in part order.
 fn part_bounds(h: &Harness) -> Vec<choscorui_core::Rect> {
     h.parts().parts().iter().map(|part| part.bounds).collect()
 }

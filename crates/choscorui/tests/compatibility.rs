@@ -1,19 +1,3 @@
-//! Compatibility suite: pins focus order, layout geometry, accessibility
-//! semantics, theme resolution, and painted output for fixed scenes
-//! against golden files, so backend additions and refactors cannot
-//! change them silently.
-//!
-//! An intended change is re-recorded with
-//! `CHOSCORUI_BLESS=1 cargo test -p choscorui --test compatibility`;
-//! review the golden diff and note it in the release notes.
-//!
-//! The hosted controls come from the catalog that the controls contract
-//! tests use, so a control added there is pinned here too. The
-//! `painted_slots` module pins the default recipe of every control kind,
-//! the `semantic_states` module pins the child parts of hosted controls
-//! in states that the catalog samples do not reach, and the `views`
-//! module pins views mounted through the compose `ViewHost`.
-
 use choscorui::controls::{
     Alert, AlertVariant, Avatar, Badge, BadgeVariant, Bubble, BubbleVariant, Button, ButtonVariant,
     Checkbox, ComboItem, Combobox, CommandId, ControlHost, ControlSize, CustomControl,
@@ -47,8 +31,6 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 
-/// Compares `actual` with `tests/golden/<name>.txt`, or rewrites it when
-/// `CHOSCORUI_BLESS` is set.
 fn golden(name: &str, actual: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
@@ -272,8 +254,6 @@ fn control_semantics() {
     golden("control_semantics", &out);
 }
 
-/// One line for each semantic part: its position, parent, role, name, value,
-/// the state flags that are set, and the actions.
 fn write_parts(out: &mut String, parts: &SemanticParts) {
     for (position, part) in parts.parts().iter().enumerate() {
         let node = &part.node;
@@ -324,14 +304,11 @@ fn write_parts(out: &mut String, parts: &SemanticParts) {
     }
 }
 
-/// Views mounted through the compose `ViewHost`: modifier order, and a
-/// stack and a form in both directions.
 #[test]
 fn views() {
     golden("views", &views::record());
 }
 
-/// Every token of `tokens`, one per line, colors as `#rrggbbaa`.
 fn describe_tokens(out: &mut String, tokens: &DesignTokens) {
     for role in ColorRole::ALL {
         let c = tokens.color(role);
@@ -477,7 +454,6 @@ fn painted_output() {
     golden("painted_output", &out);
 }
 
-/// Every hosted control variant and size that the catalog does not show.
 fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
     let mut out: Vec<(String, Box<dyn CustomControl>)> = Vec::new();
     for variant in BadgeVariant::ALL {
@@ -518,7 +494,6 @@ fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
         .with_variant(*variant);
         out.push((format!("sidebar {}", variant.name()), Box::new(sidebar)));
     }
-    // A small menu with an outline item and an open sub-menu.
     let menu = Sidebar::new(
         "Navigation",
         "Toggle sidebar",
@@ -562,8 +537,6 @@ fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
     out
 }
 
-/// Mounts the control that `build` makes at its natural size and settles
-/// it.
 fn mount_hosted(
     build: impl FnOnce(&mut Tree) -> Box<dyn CustomControl>,
     themes: &ThemeResolver,
@@ -628,8 +601,6 @@ fn hosted_controls() {
     golden("hosted_controls", &out);
 }
 
-/// Tab moves through every hosted control in tree order, and through the
-/// tab stops inside a control that keeps Tab.
 #[test]
 fn hosted_focus_order() {
     let main = catalog::catalog()
@@ -642,8 +613,6 @@ fn hosted_focus_order() {
     golden("hosted_focus_order", &tab_order(main, LayoutDirection::Ltr));
 }
 
-/// The names that Tab and Shift-Tab reach, forward then backward, with
-/// `controls` mounted in a column in `direction`.
 fn tab_order(
     controls: Vec<(&'static str, catalog::AnyFactory)>,
     direction: LayoutDirection,

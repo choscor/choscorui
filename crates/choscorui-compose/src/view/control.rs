@@ -1,7 +1,3 @@
-//! Controls as views: [`ControlView`] mounts any control on a node and
-//! connects its value, open state, messages, and the environment's
-//! disabled state.
-
 use super::View;
 use super::env::Env;
 use super::host::{Cx, Handler, Inner, ViewError};
@@ -17,133 +13,40 @@ use choscorui_core::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The low-level extension point for new controls: a type that measures,
-/// paints, reports semantics, and handles events through the control
-/// protocol. Mount one with [`ControlView::new`].
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::{ControlContext, ControlEvent, ControlKind, CustomControl};
-/// # use choscorui_controls::{MeasureContext, PaintContext};
-/// # use choscorui_core::{Color, EventReply, Measured, SemanticNode, SemanticRole, Size};
-/// # struct Swatch(Color);
-/// # impl CustomControl for Swatch {
-/// #     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
-/// #         Measured::new(cx.constraints.constrain(Size::new(24.0, 24.0)))
-/// #     }
-/// #     fn event(&mut self, _: &mut ControlContext<'_>, _: &ControlEvent) -> EventReply {
-/// #         EventReply::Continue
-/// #     }
-/// #     fn paint(&self, cx: &mut PaintContext<'_>) {
-/// #         cx.list.fill_rect(cx.bounds, self.0);
-/// #     }
-/// #     fn semantics(&self) -> SemanticNode {
-/// #         SemanticNode {
-/// #             role: SemanticRole::Image,
-/// #             name: "Swatch".into(),
-/// #             description: String::new(),
-/// #             value: None,
-/// #             state: Default::default(),
-/// #             relations: Vec::new(),
-/// #             actions: Vec::new(),
-/// #             text: None,
-/// #         }
-/// #     }
-/// # }
-/// // `Swatch` is the `CustomControl` of the `ControlView` example.
-/// fn mount(control: impl CustomView) -> ControlView {
-///     ControlView::new(control)
-/// }
-/// let view = mount(Swatch(Color::rgb8(0x25, 0x63, 0xeb)));
-/// ```
 pub trait CustomView: CustomControl + 'static {}
 
 impl<T: CustomControl + 'static> CustomView for T {}
 
-/// Builds a control from the environment, or says why it cannot.
 pub(crate) type Build = Rc<dyn Fn(&Env) -> Result<Box<dyn CustomControl>, String>>;
 
-/// Where a [`ControlView`] gets its control.
 enum Source {
     Fixed(Box<dyn CustomControl>),
     Built(Build),
 }
 
-/// A control mounted as a view. The control keeps its behavior, keyboard
-/// handling, and semantics; the view configures it and connects it to
-/// state.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::{ControlContext, ControlEvent, CustomControl};
-/// # use choscorui_controls::{MeasureContext, PaintContext};
-/// # use choscorui_core::{Color, EventReply, Measured, SemanticNode, SemanticRole, Size};
-/// /// A square of one color.
-/// struct Swatch(Color);
-///
-/// impl CustomControl for Swatch {
-///     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
-///         Measured::new(cx.constraints.constrain(Size::new(24.0, 24.0)))
-///     }
-///
-///     fn event(&mut self, _: &mut ControlContext<'_>, _: &ControlEvent) -> EventReply {
-///         EventReply::Continue
-///     }
-///
-///     fn paint(&self, cx: &mut PaintContext<'_>) {
-///         cx.list.fill_rect(cx.bounds, self.0);
-///     }
-///
-///     fn semantics(&self) -> SemanticNode {
-///         SemanticNode {
-///             role: SemanticRole::Image,
-///             name: "Brand color".into(),
-///             description: String::new(),
-///             value: None,
-///             state: Default::default(),
-///             relations: Vec::new(),
-///             actions: Vec::new(),
-///             text: None,
-///         }
-///     }
-/// }
-///
-/// let view = ControlView::new(Swatch(Color::rgb8(0x25, 0x63, 0xeb)));
-/// ```
 pub struct ControlView {
     source: Source,
     kind: Option<ControlKind>,
     value: Option<Live<ControlValue>>,
     open: Option<Live<bool>>,
     handlers: Vec<Handler>,
-    /// The bounds that clamp the value of a range view.
     pub(super) limits: Option<SharedLimits>,
-    /// Invalid options that the view clamped or skipped.
     pub(super) notes: SharedNotes,
 }
 
-/// Invalid options of a control view that it clamped or skipped. The
-/// view reports each one once, as [`ViewError::Clamped`].
 #[derive(Default)]
 pub(super) struct Notes {
     fresh: Vec<String>,
     reported: Vec<String>,
 }
 
-/// The notes of a view, which its build can add to.
 pub(super) type SharedNotes = Rc<RefCell<Notes>>;
 
 impl Notes {
-    /// Adds `note`, which the view reports unless it reported it before.
     pub(super) fn push(&mut self, note: String) {
         self.fresh.push(note);
     }
 
-    /// Reports each new note once.
     fn report(&mut self, inner: &mut Inner) {
         for note in std::mem::take(&mut self.fresh) {
             if !self.reported.contains(&note) {
@@ -155,28 +58,18 @@ impl Notes {
 }
 
 impl ControlView {
-    /// A view that mounts `control`.
     pub fn new(control: impl CustomView) -> Self {
         Self::boxed(Box::new(control))
     }
 
-    /// A view that mounts a boxed `control`.
     pub fn boxed(control: Box<dyn CustomControl>) -> Self {
         Self::with_source(Source::Fixed(control))
     }
 
-    /// A control that `build` makes from the environment. When state or
-    /// an environment value that `build` read changes, the view builds
-    /// the control again on the same node. The node keeps its focus, and
-    /// the view gives the new control the current value and open state.
     pub fn build(build: impl Fn(&Env) -> Box<dyn CustomControl> + 'static) -> Self {
         Self::try_build(move |env| Ok::<_, std::convert::Infallible>(build(env)))
     }
 
-    /// Like [`ControlView::build`], for a control whose constructor can
-    /// fail. A failed build reports [`ViewError::Control`] and keeps the
-    /// control that the node has; before the first good build, the node
-    /// has an empty placeholder.
     pub fn try_build<E: std::fmt::Display>(
         build: impl Fn(&Env) -> Result<Box<dyn CustomControl>, E> + 'static,
     ) -> Self {
@@ -185,7 +78,6 @@ impl ControlView {
         })))
     }
 
-    /// A view of the control that `build` makes, with all its options.
     pub(crate) fn configured(
         build: Build,
         kind: ControlKind,
@@ -216,29 +108,24 @@ impl ControlView {
         }
     }
 
-    /// The control kind whose root slot local style modifiers change.
     #[must_use]
     pub fn kind(mut self, kind: ControlKind) -> Self {
         self.kind = Some(kind);
         self
     }
 
-    /// Gives the control this value now and whenever it changes, as
-    /// [`CustomControl::set_value`] describes.
     #[must_use]
     pub fn value<M>(mut self, value: impl IntoLive<ControlValue, M>) -> Self {
         self.value = Some(value.into_live());
         self
     }
 
-    /// Opens or closes the control's popup with this value.
     #[must_use]
     pub fn open<M>(mut self, open: impl IntoLive<bool, M>) -> Self {
         self.open = Some(open.into_live());
         self
     }
 
-    /// Calls `handler` with each message that the control emits.
     #[must_use]
     pub fn on_message(mut self, handler: impl Fn(&ControlMessage) + 'static) -> Self {
         self.handlers.push(Rc::new(handler));
@@ -246,8 +133,6 @@ impl ControlView {
     }
 }
 
-/// The value and open state that the control last had, so a rebuilt
-/// control gets them and an unchanged value is not set again.
 #[derive(Default)]
 struct Current {
     value: RefCell<Option<ControlValue>>,
@@ -255,7 +140,6 @@ struct Current {
 }
 
 impl Current {
-    /// Gives `control` the current value and open state.
     fn restore(&self, control: &mut dyn CustomControl, time: f64) {
         if let Some(value) = &*self.value.borrow() {
             control.set_value(value);
@@ -273,8 +157,6 @@ impl View for ControlView {
 }
 
 impl ControlView {
-    /// Mounts the view and returns the node of its control.
-    // Out of line, so that each `Configured<C>` adds only its build.
     #[inline(never)]
     pub(super) fn mount_node(self, cx: &mut Cx) -> NodeId {
         self.notes.borrow_mut().report(cx.inner);
@@ -286,8 +168,6 @@ impl ControlView {
         {
             let recorder = current.clone();
             let data = cx.inner.data(node);
-            // The value that the user chose is current before the
-            // handlers write it to state.
             data.handlers
                 .push(Rc::new(move |message: &ControlMessage| match message {
                     ControlMessage::Changed(value) => {
@@ -330,8 +210,6 @@ impl ControlView {
     }
 }
 
-/// Mounts the control that `build` makes, and builds it again on the same
-/// node when what `build` read changes.
 fn mount_built(cx: &mut Cx, build: Build, current: Rc<Current>, notes: SharedNotes) -> NodeId {
     let env = cx.env.clone();
     let first: Rc<RefCell<Option<Box<dyn CustomControl>>>> = Rc::default();
@@ -372,7 +250,6 @@ fn mount_built(cx: &mut Cx, build: Build, current: Rc<Current>, notes: SharedNot
     node
 }
 
-/// What a node shows until its control builds.
 struct Placeholder;
 
 impl CustomControl for Placeholder {
@@ -404,8 +281,6 @@ impl CustomControl for Placeholder {
     }
 }
 
-/// `value` inside `limits`. A value outside them reports
-/// [`ViewError::Clamped`].
 fn clamped(inner: &mut Inner, limits: Option<&SharedLimits>, value: ControlValue) -> ControlValue {
     let Some(inside) = limits.and_then(|limits| limits.get().clamp(&value)) else {
         return value;

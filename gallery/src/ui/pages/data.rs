@@ -1,8 +1,3 @@
-//! Model-backed views: the virtualized item view, table headers, cell
-//! editing, form mapping, column browsing, undo history, and the canvas.
-//! Item views mount as hosted controls, which paint only the rows in view
-//! and realize no node per row.
-
 pub(crate) mod canvas;
 mod hosting;
 mod products;
@@ -25,11 +20,8 @@ use hosting::SharedModel;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The height of an item view row.
 const ROW: f64 = 24.0;
 
-/// A frame that takes all the space it is offered and stretches its
-/// content to it.
 fn fill() -> Frame {
     Frame::new()
         .max_width(f64::INFINITY)
@@ -37,7 +29,6 @@ fn fill() -> Frame {
         .alignment(Alignment::FILL)
 }
 
-/// An item view of `model`'s rows, painted by `delegate`.
 fn item_view<M: ItemModel + 'static>(
     name: &str,
     role: SemanticRole,
@@ -47,10 +38,6 @@ fn item_view<M: ItemModel + 'static>(
     ItemView::new(name, role, ROW).with_model(Box::new(model.clone()), Box::new(delegate))
 }
 
-/// The list of the item view that `build` makes. `selected` keeps the
-/// selection by key, so it survives sorting and filtering. A change of
-/// `revision` says that the rows changed: the view reads them again and
-/// keeps its scroll offset.
 fn rows<M: ItemModel + 'static>(
     model: &SharedModel<M>,
     revision: State<u64>,
@@ -70,7 +57,6 @@ fn rows<M: ItemModel + 'static>(
     })
 }
 
-/// What assistive technology reads for a list: its first selected row.
 fn first_selected<M: ItemModel>(model: &SharedModel<M>, selected: &[ItemKey]) -> String {
     selected
         .first()
@@ -78,13 +64,9 @@ fn first_selected<M: ItemModel>(model: &SharedModel<M>, selected: &[ItemKey]) ->
         .unwrap_or_default()
 }
 
-// ---------------------------------------------------------------------------
-// Item view
-
 pub const RECORDS: usize = 100_000;
 const CITIES: [&str; 6] = ["Hà Nội", "Huế", "Đà Lạt", "Hội An", "Sa Pa", "Tel Aviv"];
 
-/// The records, each starting with the word `record`.
 fn records(record: &str) -> StringListModel {
     StringListModel::from_strings((0..RECORDS).map(|i| {
         format!(
@@ -96,8 +78,6 @@ fn records(record: &str) -> StringListModel {
     }))
 }
 
-/// 100,000 records behind a folded (case- and diacritic-insensitive)
-/// search, in list or grid layout. Only visible rows are painted.
 struct ItemViewPage;
 
 impl View for ItemViewPage {
@@ -152,8 +132,6 @@ impl View for ItemViewPage {
                 TextItemDelegate::default(),
             )
         })
-        // A search or a layout change keeps the view, so it keeps its
-        // scroll offset and shows the current record.
         .update(move |view, _| {
             view.set_layout(if grid.get() {
                 ViewLayout::Grid { item_width: 300.0 }
@@ -185,14 +163,8 @@ pub fn item_view_page(_: &PageCx) -> AnyView {
     ItemViewPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Column browser
-
-/// A country and its cities.
 type Country = (&'static str, &'static [&'static str]);
 
-/// Continents by catalog key, with their countries. Country and city
-/// names are place data and stay in their own spelling.
 const PLACES: &[(&str, &[Country])] = &[
     (
         "column-browser.asia",
@@ -221,7 +193,6 @@ const PLACES: &[(&str, &[Country])] = &[
     ),
 ];
 
-/// The places as a three-level tree: continents, countries, cities.
 fn places(env: &Env) -> TreeStore<String> {
     let mut model = TreeStore::<String>::new(1);
     for (continent, countries) in PLACES {
@@ -242,7 +213,6 @@ fn places(env: &Env) -> TreeStore<String> {
     model
 }
 
-/// The names along a path of rows: a continent, a country, and a city.
 fn place_names(env: &Env, rows: &[usize]) -> Vec<String> {
     let mut names = Vec::new();
     let Some((continent, countries)) = rows.first().and_then(|row| PLACES.get(*row)) else {
@@ -261,7 +231,6 @@ fn place_names(env: &Env, rows: &[usize]) -> Vec<String> {
     names
 }
 
-/// Places browsed column by column: Right opens, Left goes back.
 struct ColumnBrowserPage;
 
 impl View for ColumnBrowserPage {
@@ -295,12 +264,8 @@ pub fn column_browser(_: &PageCx) -> AnyView {
     ColumnBrowserPage.into_any()
 }
 
-// ---------------------------------------------------------------------------
-// Undo history
-
 const HISTORY_LIMIT: usize = 12;
 
-/// What a counter button does.
 #[derive(Clone, Copy)]
 enum Step {
     Add1,
@@ -310,7 +275,6 @@ enum Step {
 }
 
 impl Step {
-    /// The catalog key of the button and of the history rows.
     fn key(self) -> &'static str {
         match self {
             Self::Add1 => "undo-history.add_1",
@@ -321,21 +285,15 @@ impl Step {
     }
 }
 
-/// A counter and the undo stack of its changes.
 struct Counter {
     value: i64,
     stack: UndoStack<i64>,
-    /// The value before each group of the stack, so that the first row
-    /// shows the oldest value that the stack can go back to.
     before: Vec<i64>,
-    /// True after the stack dropped its oldest group.
     trimmed: bool,
     env: Env,
 }
 
 impl Counter {
-    /// Runs `step`. A step that changes nothing, or whose value does not
-    /// fit, records no row.
     fn apply(&mut self, step: Step) {
         let delta = match step {
             Step::Add1 => Some(1),
@@ -383,7 +341,6 @@ impl Counter {
         }
     }
 
-    /// Undoes or redoes until history row `row` is current.
     fn go_to(&mut self, row: usize) {
         let steps = undo_steps_to(&self.stack, row);
         for _ in 0..steps.unsigned_abs() {
@@ -395,9 +352,6 @@ impl Counter {
         }
     }
 
-    /// The text of each history row. The first row is the start, or the
-    /// oldest kept state after the stack dropped groups. A row that redo
-    /// can reach says so.
     fn rows(&self) -> Vec<String> {
         let first = self
             .before
@@ -424,7 +378,6 @@ impl Counter {
     }
 }
 
-/// The counter, with a version that changes with it so views update.
 #[derive(Clone)]
 struct History {
     counter: Rc<RefCell<Counter>>,
@@ -443,8 +396,6 @@ impl History {
     }
 }
 
-/// A counter edited by buttons, with an undo history list: choosing a row
-/// undoes or redoes to that state.
 struct UndoHistoryPage;
 
 impl View for UndoHistoryPage {
@@ -463,7 +414,6 @@ impl View for UndoHistoryPage {
             let history = history.clone();
             Button::new(t!(label), move || history.change(change)).variant(ButtonVariant::Outline)
         };
-        // Undo and Redo are off at the ends of the stack.
         let end = |at_end: fn(&Counter) -> bool| {
             let history = history.clone();
             move || history.read(at_end)
@@ -520,7 +470,6 @@ impl View for UndoHistoryPage {
                 rows,
             )
             .selection_mode(SelectionMode::Single)
-            // The list reads out the current row.
             .accessibility_value(move || {
                 said.read(|counter| counter.rows().swap_remove(counter.stack.applied()))
             })
@@ -539,7 +488,6 @@ pub fn undo_history_page(_: &PageCx) -> AnyView {
     UndoHistoryPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "item-view" => item_view_page,
@@ -559,10 +507,8 @@ pub(crate) mod tests {
     use crate::ui::pages::tests::Harness;
     use choscorui::core::{KeyEvent, SemanticAction};
 
-    /// The most rows that may have nodes at once.
     const REALIZED_ROW_LIMIT: usize = 200;
 
-    /// Presses `key` with `modifiers` in the page.
     pub fn press(page: &mut Harness, key: Key, modifiers: ShortcutModifiers) {
         page.host
             .key(KeyEvent::Down { key, repeat: false }, modifiers);
@@ -570,8 +516,6 @@ pub(crate) mod tests {
         page.host.layout();
     }
 
-    /// Sets the value of the node named `name`, as assistive technology
-    /// would.
     pub fn set_value(page: &mut Harness, name: &str, value: &str) {
         let node = page.node(name);
         assert!(
@@ -581,7 +525,6 @@ pub(crate) mod tests {
         page.host.layout();
     }
 
-    /// The record count that the item view readout shows.
     fn matches(page: &mut Harness) -> usize {
         let suffix = format!(" of {RECORDS} records");
         let (snapshot, _) = page.host.semantics();
@@ -618,7 +561,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// The texts that `page` paints.
     pub fn painted(page: &mut Harness) -> Vec<String> {
         page.host
             .paint()
@@ -642,8 +584,6 @@ pub(crate) mod tests {
                 .any(|text| text.starts_with("Record 099999"))
         };
         assert!(last(&mut page));
-        // The search keeps the view, so the current record stays in view
-        // and the list does not jump back to the first match.
         set_value(&mut page, "Search records", "9");
         assert!(last(&mut page));
         assert!(page.act("Grid layout", SemanticAction::Activate));

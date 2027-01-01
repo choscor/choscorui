@@ -1,5 +1,3 @@
-//! A star-rating control written only against the public extension API.
-
 use choscorui_controls::{
     Button, CommandId, ControlContext, ControlEvent, ControlHost, ControlMessage, ControlValue,
     CustomControl, EstimatedText, HostEnv, ListEntry, MeasureContext, PaintContext, Select, Styles,
@@ -167,7 +165,6 @@ fn custom_control_participates_in_layout_input_paint_and_semantics() {
         "mount marks semantics dirty"
     );
 
-    // Clicking the third star focuses the control and sets the value.
     host.dispatch_pointer(
         &mut tree,
         PointerEvent::Down {
@@ -232,14 +229,12 @@ fn custom_control_participates_in_layout_input_paint_and_semantics() {
     );
     assert!(list.is_balanced());
 
-    // Focus leaving notifies the control.
     host.move_focus(&mut tree, None);
     tree.detach(node).unwrap();
     assert_eq!(host.prune(&tree), 1);
     assert!(!host.contains(node));
 }
 
-/// What the test reads back from a mounted [`Popup`].
 #[derive(Default)]
 struct PopupState {
     open: bool,
@@ -249,7 +244,6 @@ struct PopupState {
     bounds: Rect,
 }
 
-/// A trigger that opens a popup below itself; modal when `modal` is set.
 #[derive(Clone, Default)]
 struct Popup(Rc<RefCell<PopupState>>);
 
@@ -438,7 +432,6 @@ fn overlays_get_hits_first_and_outside_presses_dismiss_them() {
         vec![(menu_node, ControlMessage::OpenChanged(true))]
     );
 
-    // The overlay covers the other control, so the press goes to the menu.
     f.host.dispatch_pointer(&mut f.tree, down(20.0, 45.0));
     assert_eq!(menu.0.borrow().presses, 2);
     assert_eq!(other.0.borrow().presses, 0);
@@ -453,8 +446,6 @@ fn overlays_get_hits_first_and_outside_presses_dismiss_them() {
     );
     assert!(list.is_balanced());
 
-    // A press outside the overlay dismisses it. The press closed a popup,
-    // so no control gets it.
     let presses = other.0.borrow().presses;
     f.host.dispatch_pointer(&mut f.tree, down(300.0, 200.0));
     assert!(!menu.0.borrow().open);
@@ -483,7 +474,6 @@ fn a_modal_overlay_keeps_pointer_input_and_focus_inside() {
     assert!(dialog.0.borrow().open);
     assert_eq!(f.host.modal(&f.tree), Some(dialog_node));
 
-    // A press outside goes to the modal, not to the control under it.
     f.host.dispatch_pointer(&mut f.tree, down(10.0, 10.0));
     assert_eq!(outside.0.borrow().presses, 0);
     assert_eq!(dialog.0.borrow().presses, 2);
@@ -492,7 +482,6 @@ fn a_modal_overlay_keeps_pointer_input_and_focus_inside() {
         "a modal is not dismissed by a press"
     );
 
-    // Traversal cycles inside the modal subtree.
     f.host.move_focus(&mut f.tree, Some(outside_node));
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -504,7 +493,6 @@ fn a_modal_overlay_keeps_pointer_input_and_focus_inside() {
     );
     assert!(seen.contains(&child_node));
 
-    // Keys while focus sits outside move it into the modal first.
     f.host.move_focus(&mut f.tree, Some(outside_node));
     f.host.dispatch_key(
         &mut f.tree,

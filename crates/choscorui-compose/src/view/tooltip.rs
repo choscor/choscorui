@@ -1,10 +1,3 @@
-//! Tooltips. The `tooltip` modifier wraps a view in a control that
-//! watches hover and keyboard focus inside it. All tooltips of a host
-//! share one `TooltipController`, so the delay, the grace time between
-//! targets, and the hiding on a press or a key follow the controls.
-//! The bubble fades and zooms in and out. While it shows, a node of the
-//! wrapper publishes the `Tooltip` semantic node.
-
 use super::host::{Cx, Inner};
 use super::modifier::{Modifier, Trigger};
 use super::state::Live;
@@ -21,8 +14,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// The tooltips of a host: the shared controller, and when the shown
-/// tooltip showed and the last one hid, for the show and hide motion.
 #[derive(Default)]
 pub(crate) struct Tooltips {
     pub controller: TooltipController,
@@ -31,7 +22,6 @@ pub(crate) struct Tooltips {
 }
 
 impl Tooltips {
-    /// Records at host `time` a change of the tooltip that shows.
     fn sync(&mut self, time: f64) {
         let now = self.controller.visible();
         let before = self.shown.as_ref().map(|(tip, _)| tip.target);
@@ -45,13 +35,10 @@ impl Tooltips {
         self.shown = now.map(|tip| (tip, time));
     }
 
-    /// The show or hide motion of the tooltip of `node`, and the tooltip.
     fn reveal(&self, node: NodeId) -> Option<(Reveal, &VisibleTooltip)> {
         of(&self.shown, node, true).or_else(|| of(&self.hidden, node, false))
     }
 
-    /// The `Tooltip` node of the tooltip of `wrapper` while it shows,
-    /// with a `DescribedBy` relation to `view`.
     pub(crate) fn semantics(&self, wrapper: NodeId, view: NodeId) -> Option<SemanticNode> {
         let shows = self
             .controller
@@ -62,14 +49,11 @@ impl Tooltips {
         Some(node)
     }
 
-    /// The wrapper whose tooltip shows.
     pub(crate) fn showing(&self) -> Option<NodeId> {
         self.controller.visible().map(|tip| tip.target)
     }
 }
 
-/// The motion of `entry` as open or closed, if it is the tooltip of
-/// `node`.
 fn of(
     entry: &Option<(VisibleTooltip, f64)>,
     node: NodeId,
@@ -83,12 +67,10 @@ fn of(
     Some((reveal, tip))
 }
 
-/// The host time in seconds as the controller's time.
 fn duration(time: f64) -> Duration {
     Duration::from_secs_f64(time.max(0.0))
 }
 
-/// Whether the shown or waiting tooltip of `controller` belongs to `node`.
 fn owns(controller: &TooltipController, node: NodeId) -> bool {
     controller.visible().is_some_and(|tip| tip.target == node)
         || controller
@@ -96,26 +78,18 @@ fn owns(controller: &TooltipController, node: NodeId) -> bool {
             .is_some_and(|(target, _)| target == node)
 }
 
-/// Ends the hover of `node`: hides its tooltip, and forgets a hover
-/// that a press or a key ended. A tooltip of another view stays.
 fn release(controller: &mut TooltipController, node: NodeId, now: Duration) {
     if controller.target() == Some(node) {
         controller.leave(now);
     }
 }
 
-/// The control that wraps a view with a tooltip. It paints only the
-/// bubble, above every control, and takes no focus.
 struct TooltipTrigger {
     text: Rc<RefCell<String>>,
     tooltips: Rc<RefCell<Tooltips>>,
-    /// The wrapper node, known once the wrap is done.
     node: Rc<Cell<Option<NodeId>>>,
-    /// Where the bubble goes, from the last arrange.
     bubble: Option<PopupPlacement>,
-    /// The duration of the show and hide motion, from the last arrange.
     motion_ms: u32,
-    /// The side of the view that the bubble prefers.
     side: Placement,
 }
 
@@ -174,8 +148,6 @@ impl CustomControl for TooltipTrigger {
                 release(controller, node, now);
                 EventReply::Continue
             }
-            // An outside press or Escape hides the tooltip, also one of
-            // keyboard focus.
             ControlEvent::Dismiss => {
                 controller.interrupt(now);
                 EventReply::Continue
@@ -184,8 +156,6 @@ impl CustomControl for TooltipTrigger {
                 controller.poll(now);
                 EventReply::Stop
             }
-            // Input inside the view hides the tooltip; Escape hides it
-            // and goes no further.
             ControlEvent::Key(KeyEvent::Down { key, .. })
                 if cx.phase() == EventPhase::Capture && owns(controller, node) =>
             {
@@ -230,7 +200,6 @@ impl CustomControl for TooltipTrigger {
         if progress <= 0.0 {
             return;
         }
-        // The bubble slides in from its anchor.
         let distance = cx.tokens.spacing * 2.0;
         let toward = |near: bool| if near { -distance } else { distance };
         let slide = match bubble.placement {
@@ -282,8 +251,6 @@ impl CustomControl for TooltipTrigger {
     }
 }
 
-/// The modifier that adds `text` as the tooltip of a view, on `side` of
-/// it.
 pub(super) fn tooltip(text: Live<TextContent>, side: Placement) -> Modifier {
     let shared: Rc<RefCell<String>> = Rc::default();
     let node: Rc<Cell<Option<NodeId>>> = Rc::default();
@@ -301,8 +268,6 @@ pub(super) fn tooltip(text: Live<TextContent>, side: Placement) -> Modifier {
         }),
         mount: Box::new(move |cx: &mut Cx, wrapper, view| {
             node.set(Some(wrapper));
-            // The node that publishes the tooltip covers the view, but
-            // presses go through it.
             let env = cx.env.clone();
             let bubble = cx.within(wrapper, env).node(LayoutStyle {
                 align_self: Some(ItemAlign::Stretch),
@@ -325,7 +290,6 @@ pub(super) fn tooltip(text: Live<TextContent>, side: Placement) -> Modifier {
                 shared.borrow_mut().clone_from(&text);
                 inner.data(view).access.tooltip = Some(text);
                 inner.touch(view, Dirty::SEMANTICS);
-                // The bubble's size follows the text at the next arrange.
                 let _ = inner.controls.get_mut(wrapper);
                 inner.needs_layout = true;
             });
@@ -333,7 +297,6 @@ pub(super) fn tooltip(text: Live<TextContent>, side: Placement) -> Modifier {
     })
 }
 
-/// The nearest tooltip wrapper at or above `node`.
 fn trigger_of(inner: &Inner, node: NodeId) -> Option<NodeId> {
     let mut current = Some(node);
     while let Some(id) = current {
@@ -345,8 +308,6 @@ fn trigger_of(inner: &Inner, node: NodeId) -> Option<NodeId> {
     None
 }
 
-/// Starts the tooltip of the view that keyboard focus moved into, and
-/// hides the one of the view that it left.
 pub(super) fn follow_focus(inner: &mut Inner, old: Option<NodeId>, new: Option<NodeId>) {
     let before = old.and_then(|node| trigger_of(inner, node));
     let after = new.and_then(|node| trigger_of(inner, node));

@@ -1,5 +1,3 @@
-//! A text input with addons: text, icons, and buttons around the text.
-
 use super::input::default_width;
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
@@ -15,14 +13,10 @@ use choscorui_core::{
     Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size, TextInputInfo,
 };
 
-/// What an addon shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AddonContent {
     Text(String),
     Icon(Icon),
-    /// A ghost button. A click, or Space or Return while the button has
-    /// focus, emits `ItemActivated` with the addon index. Tab moves the
-    /// focus from the text to each button addon in order.
     Button {
         label: String,
         icon: Option<Icon>,
@@ -30,7 +24,6 @@ pub enum AddonContent {
     },
 }
 
-/// One addon of an [`InputGroup`] and the edge it sits on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputGroupAddon {
     pub align: AddonAlign,
@@ -52,8 +45,6 @@ impl InputGroupAddon {
         }
     }
 
-    /// A button with `label`, an optional icon, and a size of `Xs`,
-    /// `IconXs`, `Sm`, or `IconSm`. Icon sizes show only the icon.
     pub fn button(
         align: AddonAlign,
         label: impl Into<String>,
@@ -75,19 +66,13 @@ impl InputGroupAddon {
     }
 }
 
-/// A text input in one box with addons at its edges. Inline addons sit
-/// before or after the text; block addons sit above or below it.
 pub struct InputGroup {
     editor: TextField,
     addons: Vec<InputGroupAddon>,
-    /// Each addon's slot rectangle, from the last arrange.
     rects: Vec<Rect>,
-    /// Each button addon's button rectangle, from the last arrange. Other
-    /// addons have an empty rectangle.
     buttons: Vec<Rect>,
     text: Rect,
     parts: Parts,
-    /// The button addon that has the focus, or `None` for the text.
     focus: Option<usize>,
 }
 
@@ -108,7 +93,6 @@ impl InputGroup {
         self.editor.value()
     }
 
-    /// Text shown in muted color while the field is empty.
     #[must_use]
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.editor = self.editor.with_placeholder(placeholder);
@@ -156,7 +140,6 @@ impl InputGroup {
         }
     }
 
-    /// The size of an addon's slot: its padding around its content.
     fn addon_size(
         addon: &InputGroupAddon,
         style: &dyn Fn(StyleQuery) -> ResolvedStyle,
@@ -182,12 +165,10 @@ impl InputGroup {
         )
     }
 
-    /// The button addon under `point`: the button itself, not its slot.
     fn hit(&self, point: Point) -> Option<usize> {
         hosted::hit(&self.buttons, point)
     }
 
-    /// The tab stops: the text (`None`), then each button addon in order.
     fn stops(&self) -> Vec<Option<usize>> {
         let buttons = self
             .addons
@@ -198,8 +179,6 @@ impl InputGroup {
         std::iter::once(None).chain(buttons).collect()
     }
 
-    /// The rectangle of a button of `size` in the slot content `inner` of
-    /// `addon`.
     fn button_rect(addon: &InputGroupAddon, size: Size, inner: Rect, rtl: bool) -> Rect {
         let x = match (addon.is_inline(), rtl) {
             (true, _) => inner.center().x - size.width / 2.0,
@@ -214,9 +193,6 @@ impl InputGroup {
         )
     }
 
-    /// Handles the keys and focus changes that move the focus among the
-    /// text and the button addons, and the keys of a focused button.
-    /// Returns `None` for an event that the text takes.
     fn focus_event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -224,7 +200,6 @@ impl InputGroup {
     ) -> Option<EventReply> {
         match event {
             ControlEvent::FocusChanged(true) if self.parts.pressed.is_none() => {
-                // Shift+Tab into the group lands on its last stop.
                 let last = self.stops().last().copied().flatten();
                 self.move_focus(cx, last.filter(|_| cx.modifiers().shift));
                 None
@@ -271,7 +246,6 @@ impl CustomControl for InputGroup {
         let root = cx.style(Self::query(Slot::Root));
         let input = cx.style(Self::query(Slot::Input));
         let style = |query| cx.style(query);
-        // Inline addons center in the text row and do not grow it.
         let row = input.text.line_height + input.padding.vertical();
         let blocks: f64 = self
             .addons
@@ -323,9 +297,6 @@ impl CustomControl for InputGroup {
                 _ => {}
             }
         }
-        // Inline addons share the text row, from the edges inward. Start
-        // addons stack forward from the leading edge and end addons stack
-        // back from the trailing edge, so both keep reading order.
         let (mut start, mut end) = (0.0, 0.0);
         let row_height = (bottom - top).max(0.0);
         let rtl = cx.rtl();
@@ -417,8 +388,6 @@ impl CustomControl for InputGroup {
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
-        // While a button addon has the focus, the text and the box show
-        // no focus, and the button shows the focus ring.
         let host = match self.focus {
             Some(_) => cx
                 .state
@@ -472,12 +441,9 @@ impl CustomControl for InputGroup {
 
     fn semantics_in(&self, strings: &choscorui_core::Localizer) -> SemanticNode {
         let mut node = self.editor.hosted_semantics(strings);
-        // A focused button addon takes `Activate`.
         if self.focus.is_some() {
             node.actions.push(SemanticAction::Activate);
         }
-        // Addon text describes the value, for example a unit or a domain.
-        // It follows the validation message, which stays.
         let addons = self.addons.iter().filter_map(|addon| match &addon.content {
             AddonContent::Text(text) => Some(text.as_str()),
             _ => None,
@@ -490,8 +456,6 @@ impl CustomControl for InputGroup {
         node
     }
 
-    /// A Button part for each button addon. The focused addon is the
-    /// focused part.
     fn semantic_parts(&self, _strings: &choscorui_core::Localizer, parts: &mut SemanticParts) {
         for (index, &rect) in self.buttons.iter().enumerate() {
             if let AddonContent::Button { label, .. } = &self.addons[index].content {
@@ -530,7 +494,6 @@ impl CustomControl for InputGroup {
         self.editor.set_enabled_state(enabled);
     }
 
-    /// Takes `Text`.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         self.editor.take_text(value)
     }

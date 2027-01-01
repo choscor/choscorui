@@ -1,11 +1,3 @@
-//! The SDK header check: one Objective-C++ file, generated from every
-//! descriptor, compiled against the macOS SDK.
-//!
-//! The file holds a `static_assert` for each C function argument and
-//! result, each SDK constant, and each struct layout, and one function for
-//! each message. The compiler reports every mismatch, deprecation, and
-//! availability error in one run.
-
 use super::MsgInfo;
 use crate::ffi::callback::{ClassDef, Origin};
 use crate::ffi::class::ReceiverKind;
@@ -18,8 +10,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The compiler flags after `xcrun clang++`. `-ferror-limit=0` makes the
-/// compiler report every mismatch, not the first 20.
 const FLAGS: &[&str] = &[
     "-x",
     "objective-c++",
@@ -35,7 +25,6 @@ const FLAGS: &[&str] = &[
     "-ferror-limit=0",
 ];
 
-/// The headers and the shape helpers of the generated file.
 const PRELUDE: &str = r#"#import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreText/CoreText.h>
@@ -119,7 +108,6 @@ struct pointer {
 }
 "#;
 
-/// Every descriptor that the SDK header check compiles.
 pub(crate) struct Descriptors<'a> {
     pub(crate) items: &'a [CItem],
     pub(crate) consts: &'a [SdkConst],
@@ -128,7 +116,6 @@ pub(crate) struct Descriptors<'a> {
     pub(crate) classes: &'a [ClassDef],
 }
 
-/// The C++ expression that is true when type `ty` has `shape`.
 fn shape_test(ty: &str, shape: Shape) -> String {
     match shape {
         Shape::Void => format!("std::is_void_v<{ty}>"),
@@ -142,7 +129,6 @@ fn shape_test(ty: &str, shape: Shape) -> String {
     }
 }
 
-/// A description of `shape` for a failure message.
 fn shape_name(shape: Shape) -> String {
     match shape {
         Shape::Void => "void".to_owned(),
@@ -156,7 +142,6 @@ fn shape_name(shape: Shape) -> String {
     }
 }
 
-/// Appends the assertions of one C function or static.
 fn write_item(out: &mut String, item: &CItem) {
     match *item {
         CItem::Static { name, shape } => {
@@ -194,8 +179,6 @@ fn write_item(out: &mut String, item: &CItem) {
     }
 }
 
-/// Appends the assertion of one SDK constant. Each operand is widened
-/// first, so constants of different enums combine without a warning.
 fn write_const(out: &mut String, constant: &SdkConst) {
     let sdk = constant
         .sdk
@@ -216,7 +199,6 @@ fn write_const(out: &mut String, constant: &SdkConst) {
     );
 }
 
-/// Appends the assertions of one struct layout.
 fn write_struct(out: &mut String, layout: &CStruct) {
     let name = layout.name;
     let _ = writeln!(
@@ -237,7 +219,6 @@ fn write_struct(out: &mut String, layout: &CStruct) {
     }
 }
 
-/// The parameter type that passes an argument of header type `arg`.
 fn parameter(arg: &HeaderType) -> String {
     match arg.check {
         Check::Scalar => format!("cc::scalar<{}>", arg.name),
@@ -246,7 +227,6 @@ fn parameter(arg: &HeaderType) -> String {
     }
 }
 
-/// The message send expression: `[receiver part:a0 part:a1]`.
 fn message_expression(receiver: &str, selector: &str, count: usize) -> String {
     if count == 0 {
         return format!("[{receiver} {selector}]");
@@ -259,10 +239,7 @@ fn message_expression(receiver: &str, selector: &str, count: usize) -> String {
     format!("[{receiver} {}]", parts.join(" "))
 }
 
-/// A message that the check sends: a message descriptor, or a callback
-/// that AppKit sends to a crate class.
 struct Send<'a> {
-    /// The name of the generated function.
     function: String,
     receiver: &'a CStr,
     receiver_kind: ReceiverKind,
@@ -284,9 +261,6 @@ impl Send<'_> {
     }
 }
 
-/// Appends a function that sends `send` with the header types of its
-/// descriptor. Compiling it checks the selector, the argument and result
-/// types, the deprecation, and the availability.
 fn write_send(out: &mut String, send: Send) {
     let signature = send.signature;
     let receiver_name = send.receiver.to_string_lossy();
@@ -312,8 +286,6 @@ fn write_send(out: &mut String, send: Send) {
             let _ = writeln!(out, "  (void)result;");
         }
         Check::Scalar | Check::AnyPointer => {
-            // The lambda body is a definition, so the compiler checks the
-            // argument conversions; `decltype` alone would not.
             let _ = writeln!(out, "  auto send = [&] {{ return {expression}; }};");
             let _ = writeln!(
                 out,
@@ -326,8 +298,6 @@ fn write_send(out: &mut String, send: Send) {
     let _ = writeln!(out, "}}");
 }
 
-/// The header type of each type in a method type encoding, or `None` for
-/// an encoding that the declarations of crate methods do not use.
 fn encoded_types(types: &str) -> Option<Vec<&'static str>> {
     let mut out = Vec::new();
     let mut rest = types;
@@ -348,8 +318,6 @@ fn encoded_types(types: &str) -> Option<Vec<&'static str>> {
     Some(out)
 }
 
-/// Appends an `@interface` for each crate class with the methods that the
-/// crate invents, so the messages to those methods compile.
 fn write_class(out: &mut String, class: &ClassDef) -> Result<(), String> {
     let name = class.name.to_string_lossy();
     let protocols = class
@@ -391,10 +359,6 @@ fn write_class(out: &mut String, class: &ClassDef) -> Result<(), String> {
     Ok(())
 }
 
-/// Appends a send of each protocol method that `class` implements, to a
-/// receiver of the protocol. AppKit calls these methods, so the check
-/// compiles the call as AppKit makes it. This check covers a protocol
-/// that the runtime does not load, which the runtime check cannot see.
 fn write_callbacks(out: &mut String, class: &ClassDef) {
     for (index, method) in class.methods.iter().enumerate() {
         if let Origin::Protocol(protocol) = method.origin {
@@ -413,7 +377,6 @@ fn write_callbacks(out: &mut String, class: &ClassDef) {
     }
 }
 
-/// The Objective-C++ source of the check.
 pub(crate) fn source(descriptors: &Descriptors) -> Result<String, String> {
     let mut out = PRELUDE.to_owned();
     for class in descriptors.classes {
@@ -437,7 +400,6 @@ pub(crate) fn source(descriptors: &Descriptors) -> Result<String, String> {
     Ok(out)
 }
 
-/// The path of the macOS SDK.
 fn sdk_path() -> Result<String, String> {
     let output = Command::new("xcrun")
         .args(["--show-sdk-path"])
@@ -459,7 +421,6 @@ fn sdk_path() -> Result<String, String> {
     Ok(path)
 }
 
-/// A new, empty directory under the temporary directory.
 fn fresh_directory() -> Result<PathBuf, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let directory = std::env::temp_dir().join(format!(
@@ -474,8 +435,6 @@ fn fresh_directory() -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-/// Compiles `source` against the SDK headers. The error holds the whole
-/// compiler output.
 pub(crate) fn compile(source: &str) -> Result<(), String> {
     let sdk = sdk_path()?;
     let directory = fresh_directory()?;
@@ -505,7 +464,6 @@ pub(crate) fn compile(source: &str) -> Result<(), String> {
     }
 }
 
-/// Generates the check from `descriptors` and compiles it.
 pub(crate) fn check_sdk(descriptors: &Descriptors) -> Result<(), String> {
     compile(&source(descriptors)?)
 }
@@ -634,7 +592,6 @@ mod tests {
         );
     }
 
-    /// A class with one protocol callback.
     fn callback_class(
         protocol: &'static CStr,
         selector: &'static CStr,

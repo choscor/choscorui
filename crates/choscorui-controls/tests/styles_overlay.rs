@@ -1,6 +1,3 @@
-//! Reference tables of the dialogs, sheets, drawers, popovers, tooltips,
-//! menus, and the command palette, as `docs/controls.md` pins them.
-
 use choscorui_controls::{
     ControlKind, ControlSize, Corners, Cursor, Edges, MenuItemVariant, ResolvedStyle, Ring,
     SheetSide, Sides, Slot, StyleQuery, Styles, VisualState,
@@ -10,7 +7,6 @@ use choscorui_core::{
     ShadowScale, TextSize, Tracking,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -27,7 +23,6 @@ fn radius(tokens: &DesignTokens, step: RadiusScale) -> Corners {
     Corners::all(tokens.radius(step))
 }
 
-/// The 1 pt hairline ring of floating surfaces.
 fn hairline(tokens: &DesignTokens) -> Option<Ring> {
     Some(Ring {
         width: 1.0,
@@ -48,7 +43,6 @@ fn text(
     );
 }
 
-/// The popover surface: fill, hairline ring, and the open motion.
 fn assert_surface(tokens: &DesignTokens, style: &ResolvedStyle, step: RadiusScale) {
     assert_eq!(
         (bg(style), style.foreground),
@@ -70,7 +64,6 @@ fn assert_scrim(style: &ResolvedStyle, motion: u32) {
     );
 }
 
-/// The close button: a ghost icon-sm button 16 pt inside the corner.
 fn assert_close(tokens: &DesignTokens, kind: ControlKind) {
     let close = get(tokens, StyleQuery::new(kind, Slot::Close));
     assert_eq!(
@@ -174,7 +167,6 @@ fn dialog_matches_its_reference_table() {
     }
 }
 
-/// The side, the border side, and the rounded inner corners of each edge.
 fn sides(tokens: &DesignTokens) -> [(SheetSide, Sides, Corners); 4] {
     let xl = radius(tokens, RadiusScale::Xl);
     [
@@ -185,7 +177,6 @@ fn sides(tokens: &DesignTokens) -> [(SheetSide, Sides, Corners); 4] {
     ]
 }
 
-/// The parts that a sheet and a drawer share.
 fn assert_edge_panel(tokens: &DesignTokens, kind: ControlKind) {
     let query = |slot| StyleQuery::new(kind, slot);
     let panel = get(tokens, query(Slot::Root));
@@ -294,7 +285,6 @@ fn drawer_matches_its_reference_table() {
     }
 }
 
-/// A popover or a hover card panel and its text.
 fn assert_floating_panel(tokens: &DesignTokens, kind: ControlKind, step: RadiusScale, width: f64) {
     let query = |slot| StyleQuery::new(kind, slot);
     let panel = get(tokens, query(Slot::Root));
@@ -387,7 +377,6 @@ fn tooltip_matches_its_reference_table() {
     }
 }
 
-/// The rows, marks, captions, rules, and shortcuts of a menu.
 fn assert_menu_rows(tokens: &DesignTokens, kind: ControlKind) {
     let c = |role| tokens.color(role);
     let query = |slot, state| StyleQuery::new(kind, slot).state(state);
@@ -432,7 +421,6 @@ fn assert_menu_rows(tokens: &DesignTokens, kind: ControlKind) {
         get(tokens, query(Slot::Item, VisualState::DISABLED)).opacity,
         0.5
     );
-    // A submenu row; in a menu bar, `Trigger` is a bar title instead.
     if kind == ControlKind::Menu {
         let open = get(tokens, query(Slot::Trigger, VisualState::OPEN));
         assert_eq!(
@@ -481,7 +469,6 @@ fn menu_matches_its_reference_table() {
         );
         assert_eq!(caption.padding, Edges::axes(8.0, 6.0));
 
-        // The area that opens a context menu.
         let area = get(&tokens, query(Slot::Placeholder));
         assert_eq!(
             (
@@ -572,7 +559,6 @@ fn command_matches_its_reference_table() {
             (palette.radius, palette.padding, palette.ring),
             (radius(&tokens, RadiusScale::Xl), Edges::all(4.0), None)
         );
-        // The dialog form: a hairline ring and at most 448 pt.
         let dialog = get(&tokens, query(Slot::Root).size(ControlSize::Lg));
         assert_eq!((dialog.ring, dialog.max_width), (hairline(&tokens), 448.0));
         assert_scrim(&get(&tokens, query(Slot::Overlay)), 100);

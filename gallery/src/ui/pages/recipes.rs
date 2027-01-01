@@ -1,6 +1,3 @@
-//! Extension points: swappable button recipes and an application-defined
-//! control mounted as a view.
-
 use crate::ui::page::{Build, PageCx, column, stateful};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -19,7 +16,6 @@ use choscorui::core::{
 };
 use std::rc::Rc;
 
-/// An application look: square corners, a primary edge, no shadow.
 struct Square;
 
 impl Recipe for Square {
@@ -44,8 +40,6 @@ impl Recipe for Square {
     }
 }
 
-/// The same button behavior painted by different recipes. Recipes never
-/// see input or semantics, so every button behaves identically.
 struct ButtonRecipesPage;
 
 impl View for ButtonRecipesPage {
@@ -53,13 +47,11 @@ impl View for ButtonRecipesPage {
         let env = cx.env().clone();
         let text = |key| env.text(key, &[]);
         let last = cx.state(text("button-recipes.intro"));
-        // Reports the button whose label is the catalog string `key`.
         let activated = |key: &'static str| {
             let env = env.clone();
             move || {
                 let title = env.text(key, &[]);
                 let result = env.text("button-recipes.activated", &[("title", &title)]);
-                // The status line is also spoken.
                 env.announcer()
                     .announce(result.clone(), AnnouncementPriority::Medium);
                 last.set(result);
@@ -113,22 +105,16 @@ pub fn button_recipes(_: &PageCx) -> AnyView {
     ButtonRecipesPage.into_any()
 }
 
-/// An application-defined five-star rating control: click a star, use
-/// the arrow keys, or increment and decrement from VoiceOver.
 struct StarRating {
     name: String,
     value: u8,
     hover: Option<u8>,
-    /// Translates the description and the spoken value.
     env: Env,
-    /// Whether the stars run from the right, from the last arrange.
     rtl: bool,
-    /// Whether the control takes input; the host sets it.
     enabled: bool,
 }
 
 impl StarRating {
-    /// A rating of 0 named `name`. The app binds its value.
     fn new(name: String, env: Env) -> Self {
         Self {
             name,
@@ -150,8 +136,6 @@ impl StarRating {
         ((inset / width).floor() as i64 + 1).clamp(1, 5) as u8
     }
 
-    /// Sets the rating from a click or a key. The stars show it at once,
-    /// so a hover look does not cover it until the pointer moves again.
     fn set(&mut self, context: &mut ControlContext<'_>, value: u8) -> bool {
         let value = value.min(5);
         if self.hover.take().is_some() {
@@ -194,7 +178,6 @@ impl CustomControl for StarRating {
             }) => {
                 context.request_focus();
                 let star = self.star_at(bounds, position.x);
-                // Clicking the current rating clears it.
                 let value = if star == self.value { 0 } else { star };
                 self.set(context, value);
                 EventReply::Stop
@@ -206,14 +189,12 @@ impl CustomControl for StarRating {
                 context.request_paint();
                 EventReply::Continue
             }
-            // Command and Control chords go on to the shortcuts.
             ControlEvent::Key(KeyEvent::Down { key, .. }) if !context.modifiers().is_chord() => {
                 let value = match key.in_reading_order(self.rtl) {
                     Key::ArrowRight | Key::ArrowUp => self.value.saturating_add(1),
                     Key::ArrowLeft | Key::ArrowDown => self.value.saturating_sub(1),
                     Key::Home => 0,
                     Key::End => 5,
-                    // Only the digits of a rating, 0 to 5, set it.
                     Key::Character(digit @ '0'..='5') => digit as u8 - b'0',
                     _ => return EventReply::Continue,
                 };
@@ -243,7 +224,6 @@ impl CustomControl for StarRating {
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let (bounds, tokens) = (cx.bounds, cx.tokens);
         let width = bounds.size.width / 5.0;
-        // The host fades a disabled control as one group.
         let shown = self.hover.unwrap_or(self.value);
         let mut style = ResolvedStyle::new(tokens);
         style.text.size = bounds.size.height * 0.8;
@@ -264,7 +244,6 @@ impl CustomControl for StarRating {
             } else {
                 tokens.color(ColorRole::Foreground).with_alpha(0.25)
             };
-            // Centered in its cell, so the stars mirror in right-to-left.
             cx.label(cell, "★", &style, TextAlign::Center);
         }
         cx.focus_ring(bounds, 4.0);
@@ -303,7 +282,6 @@ impl CustomControl for StarRating {
         }
     }
 
-    /// Takes the rating that the app binds, as a `Number` from 0 to 5.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         match value {
             ControlValue::Number(rating) if (0.0..=5.0).contains(rating) => {
@@ -332,13 +310,9 @@ impl CustomControl for StarRating {
     }
 }
 
-/// A captioned star rating named by the catalog string `key`, bound to
-/// `value`, with the value in a line under it. The caption repeats the
-/// rating's name, so assistive technology skips it.
 fn rating(env: &Env, key: &'static str, value: State<u8>, enabled: bool) -> impl View {
     let announcer = env.clone();
     let stars = Configured::custom(ControlKind::Slider, move |env| {
-        // The binding gives the rating, so a change does not build again.
         StarRating::new(env.text(key, &[]), env.clone())
     })
     .bind(
@@ -349,7 +323,6 @@ fn rating(env: &Env, key: &'static str, value: State<u8>, enabled: bool) -> impl
             _ => None,
         },
     )
-    // The value line is also spoken.
     .on_message(move |message| {
         if let ControlMessage::Changed(ControlValue::Number(rating)) = message {
             let value = (*rating as u8).to_string();
@@ -384,7 +357,6 @@ pub fn custom_control(_: &PageCx) -> AnyView {
     })
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "button-recipes" => button_recipes,
@@ -431,7 +403,6 @@ mod tests {
         page.host.take_announcements();
         page.act("Service", SemanticAction::Increment);
         assert_eq!(page.value("Service").as_deref(), Some("3 of 5 stars"));
-        // The value line is also spoken.
         assert_eq!(
             page.host.take_announcements(),
             [("3 of 5 stars".to_owned(), AnnouncementPriority::Medium)]
@@ -448,8 +419,6 @@ mod tests {
         assert_eq!(page.value("Food").as_deref(), Some("5 of 5 stars"));
     }
 
-    /// The stars of the rating named `name`: their x and whether they
-    /// show as filled.
     fn stars(page: &mut Harness, name: &str) -> Vec<(f64, bool)> {
         let node = page.node(name);
         let (snapshot, _) = page.host.semantics();
@@ -477,8 +446,6 @@ mod tests {
             .collect()
     }
 
-    /// The opacity that each star of the rating named `name` paints
-    /// with: the product of the open opacity layers.
     fn star_opacity(page: &mut Harness, name: &str) -> Vec<f64> {
         let node = page.node(name);
         let (snapshot, _) = page.host.semantics();
@@ -525,8 +492,6 @@ mod tests {
     fn star_rating_shows_a_click_at_once_ignores_other_digits_and_mirrors() {
         let mut page = Harness::new("custom-control");
         let xs: Vec<f64> = stars(&mut page, "Food").iter().map(|star| star.0).collect();
-        // A click on the current rating, the fourth star, clears it. The
-        // stars show that at once, though the pointer stays over them.
         let at = Point::new(xs[3] + 4.0, {
             let node = page.node("Food");
             let (snapshot, _) = page.host.semantics();

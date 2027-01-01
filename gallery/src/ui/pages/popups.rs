@@ -1,5 +1,3 @@
-//! Popups: a command-backed popup menu with a submenu, and hover tooltips.
-
 use crate::ui::page::{Build, PageCx, caption, column, section, stateful};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -8,14 +6,10 @@ use choscorui::compose::view::{
 use choscorui::controls::{ButtonVariant, Placement};
 use choscorui::core::{ColorRole, FontWeight, Space, TextPreset};
 
-/// The translation of `key`, for strings that the readout keeps.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
 
-/// The Edit menu: Paste is disabled, Wrap flips `wrap`, and the sort
-/// order radio rows set `by_date`. A choice sets `last` to a readout in
-/// `env`'s language. The modifier closes the menu after a choice.
 fn edit_items(
     env: &Env,
     wrap: State<bool>,
@@ -57,10 +51,6 @@ fn edit_items(
     ]
 }
 
-/// A button that opens a popup menu through the `dropdown_menu`
-/// modifier; Paste is disabled, Wrap toggles a check mark, two radio rows
-/// choose a sort order, and Delete has the destructive look. Arrow keys,
-/// Return, and Escape work inside the menu.
 pub fn dropdown_menu(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let open = cx.state(false);
@@ -79,7 +69,6 @@ pub fn dropdown_menu(_: &PageCx) -> AnyView {
     })
 }
 
-/// The styles that are on, as a readout line in `env`'s language.
 fn applied_styles(env: &Env, styles: [(bool, &str); 3]) -> String {
     let names: Vec<String> = styles
         .into_iter()
@@ -100,10 +89,6 @@ fn applied_styles(env: &Env, styles: [(bool, &str); 3]) -> String {
     }
 }
 
-/// Toggle buttons with tooltips: a delay before the first, a grace period
-/// between neighbours, hiding on press, and at once on keyboard focus.
-/// The last tooltip shows below its button. Each toggle sets a style of
-/// the sample, and a disabled button keeps its tooltip.
 pub fn tooltip(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let (bold, italic, underline) = (cx.state(false), cx.state(false), cx.state(false));
@@ -147,7 +132,6 @@ pub fn tooltip(_: &PageCx) -> AnyView {
     })
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "dropdown-menu" => dropdown_menu,
@@ -183,14 +167,12 @@ mod tests {
     fn choosing_a_menu_action_reports_it_and_closes_the_menu() {
         let mut page = Harness::new("dropdown-menu");
         assert!(page.act("Edit ▾", SemanticAction::Activate));
-        // A menu that the keys open highlights its first row, Cut.
         assert!(press(&mut page, Key::ArrowDown));
         assert!(press(&mut page, Key::Enter));
         assert!(page.host.find("Chose “Copy”").is_some());
         assert!(page.host.find("Cut").is_none());
     }
 
-    /// Whether a tooltip with `text` shows.
     fn showing(page: &mut Harness, text: &str) -> bool {
         page.host
             .find(text)
@@ -249,8 +231,6 @@ mod tests {
         assert_eq!(page.host.tree().focus(), Some(bold));
         page.host.advance(1.0);
         assert!(showing(&mut page, "Make the selection bold (⌘B)"));
-        // The pointer passes over Italic and leaves: the focus tooltip
-        // shows again.
         let center = page.host.tree().bounds(italic).unwrap().center();
         let modifiers = ShortcutModifiers::default();
         page.host

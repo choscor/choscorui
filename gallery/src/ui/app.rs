@@ -1,6 +1,3 @@
-//! The application around [`GalleryRoot`]: the command menus, windows,
-//! and settings.
-
 use crate::catalog::PAGES;
 use crate::page::PageState;
 use crate::settings::{self, Saved};
@@ -20,9 +17,6 @@ use std::time::Duration;
 pub const DEFAULT_SIZE: Size = Size::new(1100.0, 720.0);
 const MINIMUM_SIZE: Size = Size::new(720.0, 480.0);
 
-/// The command menus in the current language: the application menu, File,
-/// Edit, View, and Go. The actions ask the application through the request
-/// queue, which it reads each turn.
 fn commands(shared: &Shared) -> Vec<CommandMenu> {
     let command = ShortcutModifiers {
         command: true,
@@ -48,7 +42,6 @@ fn commands(shared: &Shared) -> Vec<CommandMenu> {
         .map(|(tag, name)| MenuChoice::radio(name, binding(&shared.language), tag))
         .collect();
     vec![
-        // The first menu is the application menu on macOS.
         CommandMenu::new(
             Localized::new("app.name"),
             vec![item("menu.quit", Request::Quit, 'q')],
@@ -102,35 +95,22 @@ fn commands(shared: &Shared) -> Vec<CommandMenu> {
     ]
 }
 
-/// What the application was asked at launch.
 pub struct Launch {
-    /// A page id from the command line.
     pub page: Option<usize>,
 }
 
-/// The application state that outlives single windows.
 pub struct Gallery {
     pub shared: Shared,
     pub runtime: Runtime,
     pub windows: RefCell<HashMap<WindowId, WindowState>>,
-    /// The first window; its page, filter, page state, and geometry are
-    /// saved.
     pub main: RefCell<Option<WindowId>>,
-    /// The main window's session, kept when that window closes before the
-    /// application quits.
     pub session: RefCell<Saved>,
-    /// Translation and language problems found at launch.
     pub notes: RefCell<Vec<String>>,
-    /// Where the translations came from.
     pub source: Source,
-    /// The errors that windows' views reported.
     pub errors: Rc<RefCell<Vec<String>>>,
 }
 
 impl Gallery {
-    /// Opens a window on page `page` with `filter` and page `state`. A
-    /// window that `restores` opens where the main window closed last
-    /// time.
     pub fn open(
         self: &Rc<Self>,
         cx: &mut AppContext,
@@ -174,7 +154,6 @@ impl Gallery {
         Some(id)
     }
 
-    /// Remembers the main window's session for saving.
     pub fn snapshot_main(&self) {
         let Some(main) = *self.main.borrow() else {
             return;
@@ -188,7 +167,6 @@ impl Gallery {
         session.state = state.store.snapshot();
     }
 
-    /// The session as it would be saved now.
     pub fn session(&self) -> Saved {
         self.snapshot_main();
         let mut session = self.session.borrow_mut();
@@ -198,8 +176,6 @@ impl Gallery {
         session.clone()
     }
 
-    /// Writes the session and the main window's frame to the settings
-    /// file, when it has one. A failed write goes to the error handler.
     pub fn save(&self, cx: &mut AppContext) -> Result<(), String> {
         let session = self.session();
         cx.storage()
@@ -209,21 +185,17 @@ impl Gallery {
         Ok(())
     }
 
-    /// Forgets windows that closed, keeping the main window's session.
     fn forget_closed(&self, cx: &mut AppContext) {
         let open = cx.windows();
         let main = *self.main.borrow();
         if let Some(main) = main
             && !open.contains(&main)
         {
-            // The window is gone; its session was saved while it was open.
             self.main.borrow_mut().take();
         }
         self.windows.borrow_mut().retain(|id, _| open.contains(id));
     }
 
-    /// Moves the active window to the next or previous page in sidebar
-    /// order.
     fn step_page(&self, cx: &AppContext, forward: bool) {
         let Some(state) = cx
             .active()
@@ -243,8 +215,6 @@ impl Gallery {
         state.page.set(visible[next]);
     }
 
-    /// Opens page `page` in a new window with the active window's page
-    /// state.
     pub fn new_window(self: &Rc<Self>, cx: &mut AppContext, page: usize) {
         let state = cx
             .active()
@@ -258,7 +228,6 @@ impl Gallery {
         self.open(cx, page, "", &state, false);
     }
 
-    /// Closes window `id`, keeping the main window's session.
     pub fn close(&self, cx: &mut AppContext, id: WindowId) {
         if *self.main.borrow() == Some(id) {
             self.snapshot_main();
@@ -267,8 +236,6 @@ impl Gallery {
         self.forget_closed(cx);
     }
 
-    /// Runs once each turn of the event loop: acts on window requests,
-    /// keeps the main window's session, and updates the focus readouts.
     pub fn tick(self: &Rc<Self>, cx: &mut AppContext) {
         let requests: Vec<Request> = self.shared.requests.borrow_mut().drain(..).collect();
         for request in requests {
@@ -327,8 +294,6 @@ impl Gallery {
     }
 }
 
-/// Starts the gallery: loads translations and settings, installs the
-/// command menus, and opens the main window.
 pub fn start(launch: &Launch) -> Result<(Rc<Gallery>, AppContext), AppError> {
     let (catalog, source, notes) = strings::load(&strings::resources_dir());
     let mut app = App::new()
@@ -391,8 +356,6 @@ pub fn start(launch: &Launch) -> Result<(Rc<Gallery>, AppContext), AppError> {
     Ok((gallery, cx))
 }
 
-/// Runs the gallery until the user quits, the last window closes, or the
-/// autoclose time passes; then saves the settings.
 pub fn run(gallery: &Gallery, cx: &mut AppContext, autoclose: Option<Duration>) {
     while cx.pump() {
         if autoclose.is_some_and(|after| cx.elapsed() >= after) {

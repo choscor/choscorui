@@ -1,11 +1,3 @@
-//! Popup placement, the popup stack (dismissal and focus restoration),
-//! and tooltips.
-//!
-//! Dismissal rules follow macOS: Escape closes the topmost popup; a press
-//! outside every open popup closes them all and is consumed (it does not
-//! reach the control underneath); deactivating the window closes all
-//! popups; closing restores keyboard focus to the popup's owner.
-
 use crate::form::measured::{paint_wrapped, wrapped_height};
 use crate::style::paint_in;
 use crate::style::{
@@ -17,17 +9,14 @@ use choscorui_core::{
 };
 use std::time::Duration;
 
-/// Preferred side of the anchor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Placement {
     Below,
     Above,
-    /// Submenus: beside the anchor, toward the reading direction's end.
     After,
     Before,
 }
 
-/// Where [`place_popup`] put a popup: its rectangle and its side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PopupPlacement {
     pub rect: Rect,
@@ -35,9 +24,6 @@ pub struct PopupPlacement {
 }
 
 impl PopupPlacement {
-    /// The rectangle of a popup that cannot scroll: the full `size` on
-    /// the placed side, moved into `bounds` as far as it fits. A popup
-    /// that does not fit on either side then covers its anchor.
     pub fn unshrunk(self, size: Size, bounds: Rect) -> Rect {
         let mut origin = self.rect.origin;
         match self.placement {
@@ -57,27 +43,10 @@ impl PopupPlacement {
     }
 }
 
-/// The area that popups fit in: `viewport` (the window content) inset by
-/// the popup margin, two spacing units on each side.
 pub fn popup_bounds(viewport: Rect, tokens: &DesignTokens) -> Rect {
     viewport.inset(tokens.gap(Space::S2))
 }
 
-/// Places a popup of `size` next to `anchor` inside `bounds` (from
-/// [`popup_bounds`]). Every popup and menu uses this function.
-///
-/// - The popup opens on the `preferred` side when it fits there. Else it
-///   flips to the opposite side when it fits there.
-/// - When it fits on neither side, it opens on the side with more room,
-///   and its extent on that axis shrinks to the room. The caller scrolls
-///   the content of a popup that shrinks.
-/// - The extent on the other axis shrinks to `bounds`, and the popup
-///   shifts to stay inside `bounds`.
-/// - In right-to-left layouts, start alignment uses the anchor's right
-///   edge, and `After` means to the left.
-///
-/// A popup that keeps a gap from its anchor gets an anchor that the
-/// caller grew by the gap.
 pub fn place_popup(
     anchor: Rect,
     size: Size,
@@ -97,7 +66,6 @@ pub fn place_popup(
         Placement::After => Placement::Before,
         Placement::Before => Placement::After,
     };
-    // The room on each side of the anchor, and the extent that must fit.
     let room = |placement: Placement| -> f64 {
         let room = match placement {
             Placement::Below => bounds.max_y() - anchor.max_y(),
@@ -149,10 +117,6 @@ pub fn place_popup(
     PopupPlacement { rect, placement }
 }
 
-/// `anchor` grown by `gap` above and below, so that a popup placed with
-/// [`place_popup`] keeps the gap on either side. With `width`, the result
-/// is that wide and centered on the anchor, for popups that center on
-/// their trigger.
 pub(crate) fn gap_anchor(anchor: Rect, gap: f64, width: Option<f64>) -> Rect {
     let (x, w) = match width {
         Some(width) => (anchor.center().x - width / 2.0, width),
@@ -169,18 +133,13 @@ struct OpenPopup {
     id: PopupId,
     owner: NodeId,
     rect: Rect,
-    /// Focus before the popup opened, restored on close.
     restore_focus: Option<NodeId>,
 }
 
-/// What a pointer press did to the popup stack.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PopupPress {
-    /// The press landed in this popup; route it there.
     Inside(PopupId),
-    /// Popups were closed and the press is consumed.
     Dismissed(Vec<PopupId>),
-    /// No popup is open; route normally.
     None,
 }
 
@@ -213,7 +172,6 @@ impl PopupStack {
             .map(|popup| popup.owner)
     }
 
-    /// Opens a popup owned by `owner` (which must exist).
     pub fn open(&mut self, tree: &Tree, owner: NodeId, rect: Rect) -> Result<PopupId, TreeError> {
         if !tree.contains(owner) {
             return Err(TreeError::MissingNode);
@@ -235,8 +193,6 @@ impl PopupStack {
         }
     }
 
-    /// Closes `id` and every popup opened after it, restoring focus to the
-    /// focus that was current when `id` opened (if that node still exists).
     pub fn close(&mut self, tree: &mut Tree, id: PopupId) -> Vec<PopupId> {
         let Some(index) = self.open.iter().position(|popup| popup.id == id) else {
             return Vec::new();
@@ -258,7 +214,6 @@ impl PopupStack {
         }
     }
 
-    /// Escape closes the topmost popup.
     pub fn escape(&mut self, tree: &mut Tree) -> Option<PopupId> {
         let top = self.top()?;
         self.close(tree, top);
@@ -280,12 +235,10 @@ impl PopupStack {
         PopupPress::Dismissed(self.close_all(tree))
     }
 
-    /// Window lost key status or a popup's owner was removed.
     pub fn window_deactivated(&mut self, tree: &mut Tree) -> Vec<PopupId> {
         self.close_all(tree)
     }
 
-    /// Closes popups whose owner left the tree.
     pub fn prune(&mut self, tree: &mut Tree) -> Vec<PopupId> {
         match self
             .open
@@ -301,8 +254,6 @@ impl PopupStack {
     }
 }
 
-/// Hover delay before a tooltip shows, and how long a second tooltip can
-/// follow without delay while moving between controls.
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 pub const TOOLTIP_GRACE: Duration = Duration::from_millis(400);
 
@@ -314,9 +265,6 @@ pub struct VisibleTooltip {
 }
 
 impl VisibleTooltip {
-    /// The size of the bubble: the text in the `Tooltip` recipe, at most
-    /// its maximum width. Longer text wraps, and the bubble grows one line
-    /// height for each line.
     pub fn size(&self, styles: &Styles, tokens: &DesignTokens, text: &dyn TextMeasure) -> Size {
         let style = styles.resolve(tokens, StyleQuery::new(ControlKind::Tooltip, Slot::Root));
         let natural = Content::label(&self.text).size(&style, text);
@@ -327,9 +275,6 @@ impl VisibleTooltip {
         Size::new(width, height)
     }
 
-    /// Places the bubble above the anchor, centered, with room for the
-    /// arrow. It flips below when it does not fit inside the
-    /// [`popup_bounds`] of `viewport`.
     pub fn place(
         &self,
         viewport: Rect,
@@ -341,9 +286,6 @@ impl VisibleTooltip {
         self.place_on(Placement::Above, viewport, styles, tokens, text, direction)
     }
 
-    /// Places the bubble as [`place`](Self::place) does, on `side` of the
-    /// anchor. A bubble `After` or `Before` the anchor is centered on it
-    /// vertically, and flips to the other side when it does not fit.
     pub fn place_on(
         &self,
         side: Placement,
@@ -374,8 +316,6 @@ impl VisibleTooltip {
         place_popup(anchor, size, bounds, side, direction)
     }
 
-    /// Paints the bubble in the context's bounds, from
-    /// [`VisibleTooltip::place`], with the arrow toward the anchor.
     pub fn paint(&self, cx: &mut PaintContext<'_>, placement: Placement) {
         let query = |slot| StyleQuery::new(ControlKind::Tooltip, slot);
         let (bubble, arrow) = (
@@ -383,8 +323,6 @@ impl VisibleTooltip {
             cx.style(query(Slot::Indicator)),
         );
         let rect = cx.bounds;
-        // The arrow is a triangle half the indicator's height, at the
-        // anchor's center and clamped inside the bubble's corners.
         let half = arrow.min_width / 2.0;
         let corner = bubble.radius.top_start;
         let center = self.anchor.center();
@@ -395,7 +333,6 @@ impl VisibleTooltip {
             .y
             .clamp(rect.origin.y + corner + half, rect.max_y() - corner - half);
         let reach = arrow.min_height / 2.0;
-        // The base and the tip of the arrow, as points across the edge.
         let point = |along: f64, across: f64| match placement {
             Placement::Above | Placement::Below => Point::new(x + along, across),
             Placement::After | Placement::Before => Point::new(across, y + along),
@@ -403,8 +340,6 @@ impl VisibleTooltip {
         let (base, tip) = match placement {
             Placement::Below => (rect.origin.y, rect.origin.y - reach),
             Placement::Above => (rect.max_y(), rect.max_y() + reach),
-            // `After` in a right-to-left layout is on the left, as
-            // `place_popup` puts it.
             _ if self.anchor.center().x < rect.origin.x => (rect.origin.x, rect.origin.x - reach),
             _ => (rect.max_x(), rect.max_x() + reach),
         };
@@ -424,13 +359,9 @@ impl VisibleTooltip {
     }
 }
 
-/// Hover tooltips with show delay, warm-up grace between targets, and
-/// hiding on press, key, scroll, or leave.
 #[derive(Default)]
 pub struct TooltipController {
     hover: Option<(NodeId, String, Rect, Duration)>,
-    /// The target with keyboard focus, whose tooltip shows again when
-    /// the pointer leaves another target.
     focused: Option<(NodeId, String, Rect)>,
     visible: Option<VisibleTooltip>,
     last_hidden: Option<Duration>,
@@ -444,7 +375,6 @@ impl TooltipController {
         self.visible.as_ref()
     }
 
-    /// Pointer entered or moved within `target`.
     pub fn hover(&mut self, target: NodeId, text: &str, anchor: Rect, now: Duration) {
         if text.is_empty() {
             self.leave(now);
@@ -469,14 +399,11 @@ impl TooltipController {
         }
     }
 
-    /// Keyboard focus moved into `target`: its tooltip shows at once.
     pub fn focus(&mut self, target: NodeId, text: &str, anchor: Rect, now: Duration) {
         self.focused = (!text.is_empty()).then(|| (target, text.to_owned(), anchor));
         self.show_focused(now);
     }
 
-    /// Keyboard focus left `target`: its tooltip hides, unless the
-    /// pointer rests on it.
     pub fn blur(&mut self, target: NodeId, now: Duration) {
         if self
             .focused
@@ -490,14 +417,12 @@ impl TooltipController {
         }
     }
 
-    /// Shows the tooltip of the focused target without a delay.
     fn show_focused(&mut self, now: Duration) {
         if let Some((target, text, anchor)) = self.focused.clone() {
             self.show(target, text, anchor, now);
         }
     }
 
-    /// Shows the tooltip of `target` without a delay.
     fn show(&mut self, target: NodeId, text: String, anchor: Rect, now: Duration) {
         self.visible = Some(VisibleTooltip {
             target,
@@ -507,8 +432,6 @@ impl TooltipController {
         self.hover = Some((target, text, anchor, now.saturating_sub(TOOLTIP_DELAY)));
     }
 
-    /// Pointer left every tooltip target. The tooltip of the focused
-    /// target shows again.
     pub fn leave(&mut self, now: Duration) {
         if self.visible.take().is_some() {
             self.last_hidden = Some(now);
@@ -517,8 +440,6 @@ impl TooltipController {
         self.show_focused(now);
     }
 
-    /// Press, key, or scroll: hide and do not reshow until the pointer
-    /// moves to another target or focus moves.
     pub fn interrupt(&mut self, now: Duration) {
         self.focused = None;
         if self.visible.take().is_some() {
@@ -529,8 +450,6 @@ impl TooltipController {
         }
     }
 
-    /// Shows the pending tooltip once its delay passed. Returns the time
-    /// at which to poll again, if one is pending.
     pub fn poll(&mut self, now: Duration) -> Option<Duration> {
         let (target, text, anchor, start) = self.hover.as_ref()?;
         if *start == Duration::MAX || self.visible.is_some() {
@@ -549,14 +468,10 @@ impl TooltipController {
         }
     }
 
-    /// The target that the pointer rests on, whether its tooltip shows,
-    /// waits, or was hidden by `interrupt`.
     pub fn target(&self) -> Option<NodeId> {
         self.hover.as_ref().map(|(target, ..)| *target)
     }
 
-    /// The target of the tooltip that waits for its delay, and the time
-    /// at which it shows. `None` while a tooltip shows or none waits.
     pub fn pending(&self) -> Option<(NodeId, Duration)> {
         let (target, _, _, start) = self.hover.as_ref()?;
         if *start == Duration::MAX || self.visible.is_some() {

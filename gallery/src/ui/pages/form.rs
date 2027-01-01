@@ -1,7 +1,3 @@
-//! Form components: switches, toggles, selects, native selects, text
-//! inputs, code inputs, fields, date pickers, range sliders, and keyboard
-//! keys.
-
 use crate::ui::page::{Build, PageCx, column, row, section, size_key, stateful};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -15,7 +11,6 @@ use choscorui::controls::{
 };
 use choscorui::core::{CivilDate, ColorRole, Icon, RadiusScale, Space};
 
-/// The catalog string `key` in `env`.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
@@ -53,13 +48,11 @@ pub fn switch_page(_: &PageCx) -> AnyView {
     })
 }
 
-/// The toggle variants with the catalog keys of their names.
 const TOGGLE_VARIANTS: [(ToggleVariant, &str); 2] = [
     (ToggleVariant::Default, "toggle.default"),
     (ToggleVariant::Outline, "toggle.outline"),
 ];
 
-/// The sizes of a toggle and of a toggle group.
 const TOGGLE_SIZES: [ControlSize; 3] = [ControlSize::Sm, ControlSize::Default, ControlSize::Lg];
 
 pub fn toggle(_: &PageCx) -> AnyView {
@@ -148,7 +141,6 @@ pub fn toggle_group(_: &PageCx) -> AnyView {
                             .with(move |group| group.with_variant(variant).with_size(size))
                     })
                     .collect::<Vec<_>>();
-                // One group per line: three side by side overflow with long labels.
                 section(
                     t!(key),
                     VStack::new(groups)
@@ -183,7 +175,6 @@ fn fruits(env: &Env) -> Vec<ListEntry> {
     ]
 }
 
-/// The catalog strings of the time zones.
 const ZONES: [&str; 12] = [
     "select.zone_eastern",
     "select.zone_central",
@@ -243,7 +234,6 @@ pub fn select(_: &PageCx) -> AnyView {
     })
 }
 
-/// The status options of the native selects.
 fn statuses(env: &Env) -> Vec<ListEntry> {
     vec![
         ListEntry::option(text(env, "select.todo")),
@@ -252,8 +242,6 @@ fn statuses(env: &Env) -> Vec<ListEntry> {
     ]
 }
 
-/// A status select with the native look, named by the catalog string
-/// `key`.
 fn native_select(cx: &mut Cx, key: &'static str, size: ControlSize, invalid: bool) -> impl View {
     Select::native(t!(key), statuses, cx.state(None).binding()).with_env(move |select, env| {
         let mut select = select
@@ -264,7 +252,6 @@ fn native_select(cx: &mut Cx, key: &'static str, size: ControlSize, invalid: boo
     })
 }
 
-/// The native look of `Select`: default and small, then invalid.
 pub fn native_select_page(_: &PageCx) -> AnyView {
     stateful(|cx| {
         column((
@@ -284,7 +271,6 @@ pub fn native_select_page(_: &PageCx) -> AnyView {
     })
 }
 
-/// The invalid username sample of the input and field pages.
 fn invalid_username(cx: &mut Cx) -> impl View {
     let error = text(cx.env(), "input.username_error");
     Input::new(t!("input.username"), cx.state("a".to_owned()).binding()).with(move |mut input| {
@@ -293,7 +279,6 @@ fn invalid_username(cx: &mut Cx) -> impl View {
     })
 }
 
-/// An empty input named by the catalog string `key`, with `placeholder`.
 fn input(cx: &mut Cx, key: &'static str, placeholder: &'static str) -> impl View {
     Input::new(t!(key), cx.state(String::new()).binding())
         .with(move |input| input.with_placeholder(placeholder))
@@ -318,8 +303,6 @@ pub fn input_page(_: &PageCx) -> AnyView {
     })
 }
 
-/// An input group named by the catalog string `key` that edits `value`,
-/// with the placeholder `placeholder` and `addons` from the environment.
 fn input_group(
     key: &'static str,
     value: State<String>,
@@ -338,7 +321,6 @@ pub fn input_group_page(_: &PageCx) -> AnyView {
     stateful(input_groups)
 }
 
-/// Whether `email` is empty or has a domain with a dot after the `@`.
 fn email_fits(email: &str) -> bool {
     email.is_empty()
         || email
@@ -346,9 +328,6 @@ fn email_fits(email: &str) -> bool {
             .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
 }
 
-/// Input groups with inline, text, button, and block addons, then an
-/// invalid one in a field. Copy puts the link on the clipboard, Send
-/// sends the message, and Clear empties the email.
 fn input_groups(cx: &mut Cx) -> impl View + use<> {
     let (search, website) = (cx.state(String::new()), cx.state("example".to_owned()));
     let link = cx.state("https://choscor.com".to_owned());
@@ -436,7 +415,6 @@ fn input_groups(cx: &mut Cx) -> impl View + use<> {
                 }
             }),
         ),
-        // The result of the last button, once there is one.
         Text::new(move || status.get()).hidden(move || status.get().is_empty()),
         section(
             t!("input-group.invalid"),
@@ -531,10 +509,8 @@ pub fn input_otp(_: &PageCx) -> AnyView {
     })
 }
 
-/// The widest a field gets; its parts wrap to it.
 const FIELD_WIDTH: f64 = 480.0;
 
-/// `field` no wider than [`FIELD_WIDTH`].
 fn narrow(field: impl View) -> impl View {
     field.frame(Frame::new().max_width(FIELD_WIDTH))
 }
@@ -577,8 +553,6 @@ pub fn field(_: &PageCx) -> AnyView {
                     .orientation(FieldOrientation::Horizontal),
                 ),
             ),
-            // The responsive field takes the page width, so a narrow
-            // window stacks it.
             section(
                 t!("field.responsive"),
                 Field::new(
@@ -680,7 +654,6 @@ pub fn range_slider(_: &PageCx) -> AnyView {
     })
 }
 
-/// Key caps for a combination of keys.
 fn keys(keys: &[&str]) -> Kbd {
     Kbd::keys(keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>())
 }
@@ -693,7 +666,6 @@ pub fn kbd(_: &PageCx) -> AnyView {
             row((
                 Kbd::new("Esc"),
                 Kbd::new("⇧"),
-                // An icon cap: the arrow text stays its name.
                 Kbd::new("↑").with(|kbd: controls::Kbd| kbd.with_icon(Icon::ArrowUp)),
                 keys(&["⌘", "K"]),
                 keys(&["Ctrl", "Shift", "P"]),
@@ -701,7 +673,6 @@ pub fn kbd(_: &PageCx) -> AnyView {
         ),
         section(
             t!("kbd.inverted"),
-            // Inverted caps sit on a dark surface, where they show.
             row((
                 Kbd::new("Enter").with(inverted),
                 keys(&["⌥", "⌫"]).with(inverted),
@@ -714,7 +685,6 @@ pub fn kbd(_: &PageCx) -> AnyView {
     ))
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "switch" => switch_page,
@@ -773,8 +743,6 @@ mod tests {
         assert!(!page.host.semantic(input).unwrap().state.invalid);
     }
 
-    /// Focuses the text field `name`, moves the focus to its first
-    /// button addon, and presses Space.
     fn press_addon(page: &mut Harness, name: &str) {
         let (snapshot, _) = page.host.semantics();
         let field = snapshot
@@ -802,7 +770,6 @@ mod tests {
         press(&mut page, Key::Space);
         assert!(page.host.find("Sent “Hi”.").is_some());
 
-        // The headless host has no clipboard.
         press_addon(&mut page, "Link");
         assert!(page.host.find("The clipboard is not available.").is_some());
     }

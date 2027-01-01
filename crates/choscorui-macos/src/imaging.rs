@@ -1,5 +1,3 @@
-//! ImageIO decoding and encoding between encoded files and core images.
-
 use super::*;
 use crate::ffi::appkit::{INIT_WITH_CG_IMAGE_SIZE, NSImage};
 use crate::ffi::cf::{cf_data, cf_mutable_data, cf_string};
@@ -16,9 +14,6 @@ use choscorui_core::{Image, ImageError};
 
 const MAX_PIXELS: usize = 64 * 1024 * 1024;
 
-/// Decodes PNG, JPEG, GIF (first frame), TIFF, HEIC, and other formats
-/// ImageIO supports into straight-alpha sRGB RGBA8 pixels. Embedded color
-/// profiles are converted to sRGB.
 pub fn decode_image(bytes: &[u8]) -> Result<Image, ImageError> {
     if bytes.is_empty() {
         return Err(ImageError::UnsupportedFormat);
@@ -34,7 +29,6 @@ pub fn decode_image(bytes: &[u8]) -> Result<Image, ImageError> {
     image_from_cg(&image)
 }
 
-/// Rasterizes a `CGImage` into straight RGBA8 pixels.
 pub(crate) fn image_from_cg(cg: &CGImage) -> Result<Image, ImageError> {
     let width = CGImageGetWidth(cg);
     let height = CGImageGetHeight(cg);
@@ -76,7 +70,6 @@ pub(crate) fn unpremultiply(px: &[u8; 4]) -> [u8; 4] {
     [un(px[0]), un(px[1]), un(px[2]), a]
 }
 
-/// Encodes straight-alpha RGBA8 pixels as an sRGB PNG.
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, ImageError> {
     let _pool = Pool::new();
     let cg = paint::cg_image(image).ok_or(ImageError::EncodeFailed)?;
@@ -97,7 +90,6 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, ImageError> {
 }
 
 impl MacBitmap {
-    /// Converts the premultiplied bitmap to a straight-alpha core image.
     pub fn to_image(&self) -> Option<Image> {
         let pixels = self
             .pixels()
@@ -109,13 +101,11 @@ impl MacBitmap {
         Image::from_rgba8(self.width(), self.height(), pixels).ok()
     }
 
-    /// Encodes the bitmap as PNG for offscreen export.
     pub fn encode_png(&self) -> Result<Vec<u8>, ImageError> {
         encode_png(&self.to_image().ok_or(ImageError::InvalidDimensions)?)
     }
 }
 
-/// An NSImage sized in points from straight RGBA pixels.
 pub(crate) fn ns_image(image: &Image) -> Option<Retained<NSImage>> {
     let cg = paint::cg_image(image)?;
     let size = NSSize {

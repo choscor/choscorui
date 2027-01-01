@@ -1,6 +1,3 @@
-//! Text entry: single-line fields, the multi-line editor, and structured
-//! inputs (numbers, masks, dates) with validation feedback.
-
 use crate::ui::page::{Build, PageCx, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -11,9 +8,6 @@ use choscorui::controls::{self, DateInput, InputMask, NumberInput, ValidationSta
 use choscorui::core::{CivilDate, ColorRole, Space, TextPreset};
 use std::rc::Rc;
 
-/// A small muted caption that follows `text`. Captions repeat the name of
-/// the field below them, so assistive technology skips them and reads
-/// the field.
 fn field_caption(text: impl Fn() -> String + 'static) -> impl View {
     Text::new(text)
         .text_style(TextPreset::Small)
@@ -34,18 +28,15 @@ fn validate_required(env: &Env, value: &str) -> Option<String> {
     }
 }
 
-/// One sample text field: its label, first value, and kind.
 #[derive(Clone)]
 struct Sample {
     label: String,
     value: String,
     password: bool,
-    /// Return checks the value; an edit clears the error.
     required: bool,
     enabled: bool,
 }
 
-/// Plain, password, required, and disabled text fields.
 struct TextFieldPage;
 
 impl View for TextFieldPage {
@@ -101,7 +92,6 @@ fn sample_field(cx: &mut Cx, sample: Sample) -> AnyView {
         enabled,
     } = sample;
     let value = cx.state(value);
-    // The message of a failed check; `None` while the value may be valid.
     let error = cx.state(None::<String>);
     let typed = Binding::new(
         move || value.get(),
@@ -148,7 +138,6 @@ pub fn text_field(_: &PageCx) -> AnyView {
     TextFieldPage.into_any()
 }
 
-/// The multi-line editor.
 struct TextEditorPage;
 
 impl View for TextEditorPage {
@@ -173,17 +162,12 @@ pub fn text_editor(_: &PageCx) -> AnyView {
     TextEditorPage.into_any()
 }
 
-/// How a structured field checks its text.
 type Rule = Rc<dyn Fn(&str) -> ValidationState>;
 
-/// What a structured field gives its input: a filter, and the check and
-/// format of Return and blur.
 type Make = Rc<dyn Fn(controls::Input) -> controls::Input>;
 
-/// One structured-input field.
 #[derive(Clone)]
 struct RuleField {
-    /// The page id, which prefixes the verdict strings.
     page: &'static str,
     label: String,
     raw: String,
@@ -192,8 +176,6 @@ struct RuleField {
     make: Make,
 }
 
-/// The line under a field of page `page`: whether its value is valid,
-/// or why not.
 fn verdict(env: &Env, page: &str, validation: &ValidationState) -> String {
     match validation {
         ValidationState::Valid => env.text(&format!("{page}.valid"), &[]),
@@ -202,9 +184,6 @@ fn verdict(env: &Env, page: &str, validation: &ValidationState) -> String {
     }
 }
 
-/// Structured fields, each validated as the user types. The field takes
-/// only the keys that its rule allows, is invalid with the rule's
-/// message, and describes its verdict to assistive technology.
 struct RuleFields(Vec<RuleField>);
 
 impl View for RuleFields {
@@ -220,7 +199,6 @@ impl View for RuleFields {
     }
 }
 
-/// The caption, the field, and the verdict line of a structured field.
 fn verdict_column(
     env: Env,
     page: &'static str,
@@ -278,8 +256,6 @@ fn rule_field(cx: &mut Cx, field: RuleField) -> AnyView {
     verdict_column(env, page, label, input, checked)
 }
 
-/// A page of structured fields that `fields` makes for the environment's
-/// locale and catalog. The fields are made again when the locale changes.
 struct RulePage(fn(&Env) -> Vec<RuleField>);
 
 impl View for RulePage {
@@ -359,9 +335,6 @@ fn date_fields(env: &Env) -> Vec<RuleField> {
     ]
 }
 
-/// The masked fields: a required phone number and an uppercased licence
-/// plate. Each stores its value with the mask's literals. A pattern that
-/// does not parse leaves its field out.
 struct MaskPage;
 
 impl View for MaskPage {
@@ -419,7 +392,6 @@ pub fn date_input(_: &PageCx) -> AnyView {
     RulePage(date_fields).into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "text-field" => text_field,
@@ -448,8 +420,6 @@ mod tests {
         page.host.semantic(node).expect("the field is published")
     }
 
-    /// Sets the field's value as assistive technology would and returns
-    /// its semantics.
     fn enter(page: &mut Harness, name: &str, text: &str) -> SemanticNode {
         let node = page.node(name);
         assert!(
@@ -460,8 +430,6 @@ mod tests {
         semantic(page, name)
     }
 
-    /// Sets the field's value as assistive technology would, expects the
-    /// field's filter to refuse it, and returns the semantics.
     fn refuse(page: &mut Harness, name: &str, text: &str) -> SemanticNode {
         let before = semantic(page, name).value;
         let node = page.node(name);
@@ -473,7 +441,6 @@ mod tests {
         field
     }
 
-    /// Types `text` one character at a time into the focused field.
     fn type_text(page: &mut Harness, text: &str) {
         for ch in text.chars() {
             page.host.text(&ch.to_string());
@@ -481,7 +448,6 @@ mod tests {
         }
     }
 
-    /// Rejected: the field is invalid, or its verdict is not "Valid".
     fn rejected(node: &SemanticNode) -> bool {
         node.state.invalid || node.description != "Valid"
     }
@@ -514,7 +480,6 @@ mod tests {
             semantic(&mut page, AMOUNT).value.as_deref(),
             Some("1,234.50")
         );
-        // The field refuses each letter, so typing `12abc` leaves `12`.
         enter(&mut page, AMOUNT, "");
         page.act(AMOUNT, SemanticAction::Focus);
         type_text(&mut page, "12abc");
@@ -523,8 +488,6 @@ mod tests {
         assert!(!letters.state.invalid, "{letters:?}");
         refuse(&mut page, AMOUNT, "1-2");
         refuse(&mut page, AMOUNT, "1.2.3");
-        // Zero is below the minimum of one; more digits could still reach
-        // it, so the field reports it incomplete rather than invalid.
         let low = enter(&mut page, QUANTITY, "0");
         assert!(rejected(&low), "{low:?}");
         assert_eq!(low.description, "Incomplete");
@@ -539,8 +502,6 @@ mod tests {
     #[test]
     fn input_mask_rejects_characters_its_format_forbids() {
         let mut page = Harness::new("input-mask");
-        // The plate needs letters first, so no digit fits and the field
-        // refuses them.
         let digits = refuse(&mut page, PLATE, "12");
         assert_eq!(digits.value.as_deref(), Some(""));
         let partial = enter(&mut page, PLATE, "a");

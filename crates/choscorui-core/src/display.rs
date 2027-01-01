@@ -3,7 +3,6 @@ use crate::{
 };
 use std::hash::{Hash, Hasher};
 
-/// Straight-alpha sRGB color, stored as eight-bit channels.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Color {
     pub red: u8,
@@ -13,14 +12,10 @@ pub struct Color {
 }
 
 impl Color {
-    /// A fully transparent color.
     pub const TRANSPARENT: Self = Self::rgba8(0, 0, 0, 0);
-    /// Opaque black.
     pub const BLACK: Self = Self::rgba8(0, 0, 0, 255);
-    /// Opaque white.
     pub const WHITE: Self = Self::rgba8(255, 255, 255, 255);
 
-    /// A color from eight-bit red, green, blue, and alpha channels.
     pub const fn rgba8(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
         Self {
             red,
@@ -30,12 +25,10 @@ impl Color {
         }
     }
 
-    /// An opaque color from eight-bit red, green, and blue channels.
     pub const fn rgb8(red: u8, green: u8, blue: u8) -> Self {
         Self::rgba8(red, green, blue, 255)
     }
 
-    /// Same color with alpha multiplied by `factor` (0..=1).
     pub fn with_alpha(self, factor: f64) -> Self {
         Self {
             alpha: (f64::from(self.alpha) * factor.clamp(0.0, 1.0)).round() as u8,
@@ -43,7 +36,6 @@ impl Color {
         }
     }
 
-    /// Converts an sRGB channel to linear light, for contrast computation.
     fn linear(channel: u8) -> f64 {
         let c = f64::from(channel) / 255.0;
         if c <= 0.04045 {
@@ -53,14 +45,12 @@ impl Color {
         }
     }
 
-    /// WCAG relative luminance of the opaque color.
     pub fn relative_luminance(self) -> f64 {
         0.2126 * Self::linear(self.red)
             + 0.7152 * Self::linear(self.green)
             + 0.0722 * Self::linear(self.blue)
     }
 
-    /// WCAG contrast ratio between two opaque colors, 1..=21.
     pub fn contrast_ratio(self, other: Self) -> f64 {
         let (a, b) = (self.relative_luminance(), other.relative_luminance());
         let (light, dark) = if a > b { (a, b) } else { (b, a) };
@@ -68,7 +58,6 @@ impl Color {
     }
 }
 
-/// Mouse cursor appearance requested by the hovered control.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum CursorShape {
     #[default]
@@ -81,21 +70,14 @@ pub enum CursorShape {
     NotAllowed,
     ResizeLeftRight,
     ResizeUpDown,
-    /// Resize along the diagonal from the top left to the bottom right.
     ResizeNorthWestSouthEast,
-    /// Resize along the diagonal from the top right to the bottom left.
     ResizeNorthEastSouthWest,
-    /// Image-based cursor; `hotspot` is in image points.
     Custom {
         image: Image,
         hotspot: Point,
     },
 }
 
-/// A soft shadow of a rounded rectangle, with CSS `box-shadow` meaning:
-/// `blur` is the blur radius (a Gaussian with sigma `blur / 2`), `spread`
-/// grows or shrinks the shadow shape, and an inset shadow falls inside
-/// the shape instead of outside.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub offset: Point,
@@ -106,7 +88,6 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// A drop shadow with no spread.
     pub const fn drop(offset: Point, blur: f64, color: Color) -> Self {
         Self {
             offset,
@@ -117,7 +98,6 @@ impl Shadow {
         }
     }
 
-    /// Area the shadow may cover, in the same space as `rect`.
     pub fn bounds(&self, rect: Rect) -> Rect {
         if self.inset {
             return rect;
@@ -134,17 +114,10 @@ impl Shadow {
             && self.spread.is_finite()
     }
 
-    /// Shared alpha mask so every renderer draws identical shadows. Pixels
-    /// cover [`Shadow::bounds`] at `scale` pixels per point; color channels
-    /// carry the shadow color and alpha its coverage. A drop shadow cuts
-    /// out the casting shape (`rect` with `radius`); an inset shadow is
-    /// clipped to it.
     pub fn mask(&self, rect: Rect, radius: f64, scale: f64) -> Option<crate::Image> {
         self.mask_corners(rect, [radius; 4], scale)
     }
 
-    /// [`Shadow::mask`] for a casting shape with its own radius per
-    /// corner, clockwise from the top left.
     pub fn mask_corners(&self, rect: Rect, radii: [f64; 4], scale: f64) -> Option<crate::Image> {
         let bounds = self.bounds(rect);
         let width = (bounds.size.width * scale).ceil().max(1.0) as u32;
@@ -194,9 +167,6 @@ impl Shadow {
     }
 }
 
-/// Signed distance to a rounded rectangle (negative inside), with the
-/// radius of the corner in the quadrant of `p`. `radii` go clockwise from
-/// the top left.
 fn rounded_rect_distance(rect: Rect, radii: [f64; 4], p: Point) -> f64 {
     let c = rect.center();
     let radius = match (p.x >= c.x, p.y >= c.y) {
@@ -215,7 +185,6 @@ fn rounded_rect_distance(rect: Rect, radii: [f64; 4], p: Point) -> f64 {
     outside + qx.max(qy).min(0.0) - r
 }
 
-/// Abramowitz and Stegun 7.1.26 approximation of the error function.
 fn erf(x: f64) -> f64 {
     let sign = x.signum();
     let x = x.abs();
@@ -228,7 +197,6 @@ fn erf(x: f64) -> f64 {
     sign * y
 }
 
-/// Renderer-neutral commands in logical points, emitted in painter's order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DisplayCommand {
     FillRect {
@@ -263,7 +231,6 @@ pub enum DisplayCommand {
     },
     DrawImage {
         image: Image,
-        /// Destination in logical points; the image scales to fill it.
         rect: Rect,
         sampling: ImageSampling,
     },
@@ -272,8 +239,6 @@ pub enum DisplayCommand {
         radius: f64,
         shadow: Shadow,
     },
-    /// [`DisplayCommand::DrawShadow`] for a shape with its own radius per
-    /// corner, clockwise from the top left.
     DrawShadowCorners {
         rect: Rect,
         radii: [f64; 4],
@@ -284,44 +249,31 @@ pub enum DisplayCommand {
         text: String,
         font_family: String,
         font_size: f64,
-        /// Weight of the face; painters pick the nearest available face.
         font_weight: crate::FontWeight,
-        /// Slant of the face; painters use an italic or oblique face.
         font_slant: crate::FontSlant,
-        /// Extra space after each character, in points.
         tracking: f64,
         color: Color,
     },
-    /// Pre-shaped glyphs from a [`crate::TextLayout`]; `origin` is the
-    /// line's baseline origin.
     DrawGlyphs {
         origin: Point,
         run: std::sync::Arc<crate::GlyphRun>,
         color: Color,
     },
-    /// Blurs what the surface already shows inside the rounded `rect`,
-    /// with a Gaussian of standard deviation `blur` points. It reads the
-    /// surface beneath any open opacity group and writes into the group.
     BackdropBlur {
         rect: Rect,
         radius: f64,
         blur: f64,
     },
-    /// [`DisplayCommand::BackdropBlur`] inside a rectangle with its own
-    /// radius per corner, clockwise from the top left.
     BackdropBlurCorners {
         rect: Rect,
         radii: [f64; 4],
         blur: f64,
     },
     PushClip(Rect),
-    /// Clip to the interior of a path (non-zero rule).
     PushClipPath(Path),
     PopClip,
     PushOpacity(f64),
     PopOpacity,
-    /// Applies to later commands until the matching pop. Composes with
-    /// earlier transforms; clip rectangles are in the transformed space.
     PushTransform(Transform),
     PopTransform,
 }
@@ -359,24 +311,18 @@ impl std::fmt::Display for DisplayListError {
 
 impl std::error::Error for DisplayListError {}
 
-/// Font of one text line drawn with [`DisplayList::draw_text_run`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextRun<'a> {
     pub family: &'a str,
     pub size: f64,
     pub weight: crate::FontWeight,
-    /// Upright, or an italic or oblique face.
     pub slant: crate::FontSlant,
-    /// Extra space after each character, in points.
     pub tracking: f64,
 }
 
-/// An ordered display list. Clipping is nested and applies to later commands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DisplayList {
     commands: Vec<DisplayCommand>,
-    /// Open state in push order. Pops must close the innermost state, so
-    /// painters can map every push to one graphics-state save.
     stack: Vec<StateKind>,
 }
 
@@ -510,8 +456,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// A shadow of a rectangle with its own radius per corner, clockwise
-    /// from the top left; see [`DisplayCommand::DrawShadowCorners`].
     pub fn draw_shadow_corners(
         &mut self,
         rect: Rect,
@@ -530,8 +474,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// Blurs the painted surface inside `rect` with its own radius per
-    /// corner; see [`DisplayCommand::BackdropBlurCorners`].
     pub fn backdrop_blur_corners(
         &mut self,
         rect: Rect,
@@ -548,8 +490,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// Blurs the painted surface inside the rounded `rect`; see
-    /// [`DisplayCommand::BackdropBlur`].
     pub fn backdrop_blur(
         &mut self,
         rect: Rect,
@@ -566,7 +506,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// Stores a single unwrapped text line and its baseline in logical points.
     pub fn draw_text(
         &mut self,
         baseline: Point,
@@ -589,7 +528,6 @@ impl DisplayList {
         )
     }
 
-    /// Stores a single text line in a font with weight, slant, and tracking.
     pub fn draw_text_run(
         &mut self,
         baseline: Point,
@@ -620,7 +558,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// Draws every layer of `layers` for the rounded rectangle, in order.
     pub fn draw_shadows(
         &mut self,
         rect: Rect,
@@ -633,9 +570,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// An outset focus ring: a stroke of `width` just outside the rounded
-    /// rectangle, following its radius. Every painter draws it as the
-    /// equivalent rounded-rectangle stroke.
     pub fn draw_ring(
         &mut self,
         rect: Rect,
@@ -725,7 +659,6 @@ impl DisplayList {
         Ok(())
     }
 
-    /// Appends another list's commands. Fails if `other` leaves state open.
     pub fn append(&mut self, other: &DisplayList) -> Result<(), DisplayListError> {
         if !other.is_balanced() {
             return Err(DisplayListError::UnbalancedClip);
@@ -750,9 +683,6 @@ impl DisplayList {
         self.commands.is_empty()
     }
 
-    /// Device-independent bounds of every visible draw command, in logical
-    /// points after transforms and clips, paired with a fingerprint of the
-    /// command and the state it is drawn under.
     pub fn draw_regions(&self) -> Vec<(u64, Rect)> {
         let mut regions = Vec::with_capacity(self.commands.len());
         let mut transforms = vec![Transform::IDENTITY];
@@ -830,14 +760,8 @@ impl DisplayList {
         regions
     }
 
-    /// The draw regions of [`DisplayList::draw_regions`], sorted so that
-    /// [`DrawRegions::damage`] can compare them with those of another
-    /// list. A window keeps them for its current list, so a new list
-    /// computes only its own.
     pub fn sorted_draw_regions(&self) -> DrawRegions {
         let regions = self.draw_regions();
-        // Sorting small (fingerprint, index) pairs moves less memory than
-        // sorting the regions themselves.
         let mut order: Vec<(u64, u32)> = regions
             .iter()
             .enumerate()
@@ -851,19 +775,13 @@ impl DisplayList {
     }
 }
 
-/// The draw regions of a display list, sorted by fingerprint. Make them
-/// with [`DisplayList::sorted_draw_regions`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawRegions {
-    /// Each fingerprint with the index of its region in `rects`, sorted.
     order: Vec<(u64, u32)>,
     rects: Vec<Rect>,
 }
 
 impl DrawRegions {
-    /// Region that must be repainted to turn the list of `self` into the
-    /// list of `new`, or None when they draw identical content. Commands
-    /// are matched as a multiset, as in [`damage`].
     pub fn damage(&self, new: &DrawRegions) -> Option<Rect> {
         let mut region: Option<Rect> = None;
         let mut add = |rect: Rect| {
@@ -900,9 +818,6 @@ impl DrawRegions {
     }
 }
 
-/// Region that must be repainted to turn `old` into `new`, or None when the
-/// lists draw identical content. Commands are matched as a multiset, so
-/// reordering unrelated draws in the same state damages nothing.
 pub fn damage(old: &DisplayList, new: &DisplayList) -> Option<Rect> {
     if old == new {
         return None;
@@ -910,8 +825,6 @@ pub fn damage(old: &DisplayList, new: &DisplayList) -> Option<Rect> {
     old.sorted_draw_regions().damage(&new.sorted_draw_regions())
 }
 
-/// Untransformed bounds of a draw command, inflated for stroke width,
-/// shadow blur, and glyph extents.
 fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
     let inflate = |rect: Rect, amount: f64| rect.inset(-amount);
     Some(match command {
@@ -921,15 +834,10 @@ fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
         DisplayCommand::StrokeRect { rect, width, .. }
         | DisplayCommand::StrokeRoundedRect { rect, width, .. } => inflate(*rect, width / 2.0),
         DisplayCommand::FillPath { path, .. } => path.bounds(),
-        DisplayCommand::StrokePath { path, style, .. } => {
-            // Miter joins can extend beyond half the width; 4x covers the
-            // default miter limit of Core Graphics (10) for common angles.
-            inflate(path.bounds(), style.width * 2.0)
-        }
+        DisplayCommand::StrokePath { path, style, .. } => inflate(path.bounds(), style.width * 2.0),
         DisplayCommand::DrawImage { rect, .. } => *rect,
         DisplayCommand::DrawShadow { rect, shadow, .. }
         | DisplayCommand::DrawShadowCorners { rect, shadow, .. } => shadow.bounds(*rect),
-        // The blur reads up to three standard deviations outside `rect`.
         DisplayCommand::BackdropBlur { rect, blur, .. }
         | DisplayCommand::BackdropBlurCorners { rect, blur, .. } => inflate(*rect, blur * 3.0),
         DisplayCommand::DrawText {
@@ -939,7 +847,6 @@ fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
             tracking,
             ..
         } => {
-            // Conservative: em-box height and up to 1.2 em per character.
             let width = text.chars().count() as f64 * (font_size * 1.2 + tracking.max(0.0));
             Rect::new(
                 Point::new(baseline.x - font_size, baseline.y - font_size * 1.3),
@@ -947,7 +854,6 @@ fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
             )
         }
         DisplayCommand::DrawGlyphs { origin, run, .. } => {
-            // Glyph ink can overhang the typographic box (italics, accents).
             let pad = run.size * 0.25;
             inflate(run.bounds.translate(origin.x, origin.y), pad)
         }
@@ -955,13 +861,8 @@ fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
     })
 }
 
-/// Hashes draw fingerprints with one folded multiply per two words, as
-/// foldhash does. A display list is not adversarial input, so damage does
-/// not need the flooding resistance of the default hasher, which cost
-/// more than the rest of the comparison for a list of many draws.
 struct FingerprintHasher {
     state: u64,
-    /// A word that waits for the next one, to share its multiply.
     pending: Option<u64>,
 }
 
@@ -976,7 +877,6 @@ impl Default for FingerprintHasher {
 
 const FOLD_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 
-/// The high and low halves of the 128-bit product, combined.
 fn folded_multiply(a: u64, b: u64) -> u64 {
     let product = u128::from(a) * u128::from(b);
     (product as u64) ^ ((product >> 64) as u64)
@@ -990,7 +890,6 @@ impl Hasher for FingerprintHasher {
         }
         let mut word = [0u8; 8];
         word[..rest.len()].copy_from_slice(rest);
-        // The length keeps a short tail apart from one padded with zeros.
         self.write_u64(u64::from_le_bytes(word) ^ ((rest.len() as u64) << 59));
     }
 
@@ -1020,8 +919,6 @@ impl Hasher for FingerprintHasher {
     }
 
     fn finish(&self) -> u64 {
-        // A word without a partner pairs with the length tag 1, and an
-        // even count of words with 0, so the two never meet.
         let (last, tag) = self.pending.map_or((0, 0), |word| (word, 1));
         folded_multiply(self.state ^ last, tag ^ 0x2d35_8dcc_aa6c_78a5)
     }

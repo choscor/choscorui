@@ -1,7 +1,3 @@
-//! Layout views. Each one lowers onto the core layout engine: stacks onto
-//! stack containers, `ZStack` onto an overlay, `Grid` onto grid tracks,
-//! and `ScrollView` onto a scroll container.
-
 use super::View;
 use super::env::Metric;
 use super::host::{Cx, Flex, Inner};
@@ -19,16 +15,12 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Where children sit across a vertical stack.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HorizontalAlignment {
-    /// The start edge: left in left-to-right layouts, right in
-    /// right-to-left ones.
     Leading,
     #[default]
     Center,
     Trailing,
-    /// Each child takes the full width.
     Fill,
 }
 
@@ -43,16 +35,13 @@ impl HorizontalAlignment {
     }
 }
 
-/// Where children sit across a horizontal stack.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum VerticalAlignment {
     Top,
     #[default]
     Center,
     Bottom,
-    /// The first text baselines line up.
     FirstBaseline,
-    /// Each child takes the full height.
     Fill,
 }
 
@@ -68,7 +57,6 @@ impl VerticalAlignment {
     }
 }
 
-/// A position in a box along both axes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Alignment {
     pub horizontal: HorizontalAlignment,
@@ -76,30 +64,19 @@ pub struct Alignment {
 }
 
 impl Alignment {
-    /// The center on both axes.
     pub const CENTER: Self = Self::new(HorizontalAlignment::Center, VerticalAlignment::Center);
-    /// The leading edge, centered vertically.
     pub const LEADING: Self = Self::new(HorizontalAlignment::Leading, VerticalAlignment::Center);
-    /// The trailing edge, centered vertically.
     pub const TRAILING: Self = Self::new(HorizontalAlignment::Trailing, VerticalAlignment::Center);
-    /// The top edge, centered horizontally.
     pub const TOP: Self = Self::new(HorizontalAlignment::Center, VerticalAlignment::Top);
-    /// The bottom edge, centered horizontally.
     pub const BOTTOM: Self = Self::new(HorizontalAlignment::Center, VerticalAlignment::Bottom);
-    /// The top leading corner.
     pub const TOP_LEADING: Self = Self::new(HorizontalAlignment::Leading, VerticalAlignment::Top);
-    /// The top trailing corner.
     pub const TOP_TRAILING: Self = Self::new(HorizontalAlignment::Trailing, VerticalAlignment::Top);
-    /// The bottom leading corner.
     pub const BOTTOM_LEADING: Self =
         Self::new(HorizontalAlignment::Leading, VerticalAlignment::Bottom);
-    /// The bottom trailing corner.
     pub const BOTTOM_TRAILING: Self =
         Self::new(HorizontalAlignment::Trailing, VerticalAlignment::Bottom);
-    /// The full box on both axes.
     pub const FILL: Self = Self::new(HorizontalAlignment::Fill, VerticalAlignment::Fill);
 
-    /// An alignment from a horizontal and a vertical position.
     pub const fn new(horizontal: HorizontalAlignment, vertical: VerticalAlignment) -> Self {
         Self {
             horizontal,
@@ -107,7 +84,6 @@ impl Alignment {
         }
     }
 
-    /// The overlay alignment of a child: (vertical, horizontal).
     pub(crate) fn items(self) -> (ItemAlign, ItemAlign) {
         (self.vertical.item(), self.horizontal.item())
     }
@@ -119,10 +95,8 @@ impl Default for Alignment {
     }
 }
 
-/// The default distance between stacked children.
 pub(super) const DEFAULT_SPACING: Space = Space::S2;
 
-/// The tokens that apply where a new node mounts, before it exists.
 pub(crate) fn parent_tokens(cx: &Cx) -> DesignTokens {
     cx.inner
         .themes
@@ -130,7 +104,6 @@ pub(crate) fn parent_tokens(cx: &Cx) -> DesignTokens {
         .unwrap_or_else(|_| cx.inner.themes.application())
 }
 
-/// Mounts `children` in a stack node along `axis`.
 fn stack<C: View>(
     cx: &mut Cx,
     axis: Axis,
@@ -145,10 +118,6 @@ fn stack<C: View>(
     node
 }
 
-// The node setup of the containers stays out of line, so that each
-// content type adds only the call that mounts its children.
-
-/// A new stack node along `axis`.
 #[inline(never)]
 pub(super) fn stack_node(
     cx: &mut Cx,
@@ -170,8 +139,6 @@ pub(super) fn stack_node(
     cx.node(style)
 }
 
-/// A row of `children` that starts a new line when the next child does
-/// not fit the width, with `spacing` between children and between lines.
 pub(crate) struct WrapRow<C>(pub(crate) C, pub(crate) Space);
 
 impl<C: View> View for WrapRow<C> {
@@ -191,8 +158,6 @@ fn wrap_node(cx: &mut Cx, spacing: Space) -> NodeId {
     })
 }
 
-/// Places children at their natural size in lines, each child centered
-/// in the height of its line.
 struct WrapLayout {
     gap: f64,
 }
@@ -241,17 +206,6 @@ impl CustomLayout for WrapLayout {
     }
 }
 
-/// Children top to bottom.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::Space;
-/// let view = VStack::new((Text::new("Name"), Text::new("Email")))
-///     .spacing(Space::S2)
-///     .alignment(HorizontalAlignment::Leading);
-/// ```
 pub struct VStack<C> {
     children: C,
     spacing: Metric,
@@ -260,7 +214,6 @@ pub struct VStack<C> {
 }
 
 impl<C: View> VStack<C> {
-    /// A stack of `children`, a view or a tuple of views.
     pub fn new(children: C) -> Self {
         Self {
             children,
@@ -270,21 +223,18 @@ impl<C: View> VStack<C> {
         }
     }
 
-    /// The distance between children.
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.spacing = spacing.into();
         self
     }
 
-    /// Where children sit across the stack.
     #[must_use]
     pub fn alignment(mut self, alignment: HorizontalAlignment) -> Self {
         self.alignment = alignment;
         self
     }
 
-    /// How leftover space is shared along the stack.
     #[must_use]
     pub fn distribution(mut self, distribution: MainAlign) -> Self {
         self.distribution = distribution;
@@ -305,18 +255,6 @@ impl<C: View> View for VStack<C> {
     }
 }
 
-/// Children from the leading edge to the trailing edge; mirrored in
-/// right-to-left layouts.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::Space;
-/// let view = HStack::new((Text::new("Total"), Spacer::new(), Text::new("42")))
-///     .spacing(Space::S4)
-///     .alignment(VerticalAlignment::FirstBaseline);
-/// ```
 pub struct HStack<C> {
     children: C,
     spacing: Metric,
@@ -325,7 +263,6 @@ pub struct HStack<C> {
 }
 
 impl<C: View> HStack<C> {
-    /// A row of `children`, a view or a tuple of views.
     pub fn new(children: C) -> Self {
         Self {
             children,
@@ -335,21 +272,18 @@ impl<C: View> HStack<C> {
         }
     }
 
-    /// The distance between children.
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.spacing = spacing.into();
         self
     }
 
-    /// Where children sit across the row.
     #[must_use]
     pub fn alignment(mut self, alignment: VerticalAlignment) -> Self {
         self.alignment = alignment;
         self
     }
 
-    /// How leftover space is shared along the row.
     #[must_use]
     pub fn distribution(mut self, distribution: MainAlign) -> Self {
         self.distribution = distribution;
@@ -370,22 +304,12 @@ impl<C: View> View for HStack<C> {
     }
 }
 
-/// Children on top of each other, later ones above.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let view = ZStack::new((Text::new("Photo"), Text::new("New")))
-///     .alignment(Alignment::TOP_TRAILING);
-/// ```
 pub struct ZStack<C> {
     children: C,
     alignment: Alignment,
 }
 
 impl<C: View> ZStack<C> {
-    /// A stack of `children`, a view or a tuple of views.
     pub fn new(children: C) -> Self {
         Self {
             children,
@@ -393,7 +317,6 @@ impl<C: View> ZStack<C> {
         }
     }
 
-    /// Where each child sits in the stack.
     #[must_use]
     pub fn alignment(mut self, alignment: Alignment) -> Self {
         self.alignment = alignment;
@@ -409,7 +332,6 @@ impl<C: View> View for ZStack<C> {
     }
 }
 
-/// A new node that places its children on top of each other.
 #[inline(never)]
 pub(super) fn overlay_node(cx: &mut Cx, alignment: Alignment) -> NodeId {
     let style = LayoutStyle {
@@ -421,26 +343,16 @@ pub(super) fn overlay_node(cx: &mut Cx, alignment: Alignment) -> NodeId {
     node
 }
 
-/// Flexible space that takes what is left along a stack.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let toolbar = HStack::new((Text::new("Title"), Spacer::new(), Text::new("Edit")));
-/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Spacer {
     min: f64,
 }
 
 impl Spacer {
-    /// A spacer with no minimum length.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The least space it keeps.
     #[must_use]
     pub fn min_length(mut self, min: f64) -> Self {
         self.min = min.max(0.0);
@@ -471,7 +383,6 @@ impl View for Spacer {
     }
 }
 
-/// The axis of the stack that `parent` lays out, if it is a stack.
 fn stack_axis(inner: &Inner, parent: NodeId) -> Option<Axis> {
     match inner.engine.style(parent).map(|style| &style.kind) {
         Some(LayoutKind::Stack { axis, .. }) => Some(*axis),
@@ -479,30 +390,10 @@ fn stack_axis(inner: &Inner, parent: NodeId) -> Option<Axis> {
     }
 }
 
-/// A thin line across a stack: horizontal in a vertical stack, vertical
-/// in a horizontal one. A horizontal line makes its stack take the width
-/// offered; a vertical line spans the height of its row, but does not
-/// make the row taller.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let view = VStack::new((Text::new("Above"), Divider, Text::new("Below")));
-/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Divider;
 
 impl Divider {
-    /// A divider with `orientation`, in any parent.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::SeparatorOrientation;
-    /// let rule = ZStack::new(Divider::oriented(SeparatorOrientation::Vertical));
-    /// ```
     pub fn oriented(orientation: SeparatorOrientation) -> impl View {
         Oriented(orientation)
     }
@@ -522,7 +413,6 @@ impl View for Divider {
     }
 }
 
-/// A divider with an explicit orientation.
 struct Oriented(SeparatorOrientation);
 
 impl View for Oriented {
@@ -531,8 +421,6 @@ impl View for Oriented {
     }
 }
 
-/// A new separator control across the parent. The `Separator` recipe
-/// gives its thickness and color.
 #[inline(never)]
 fn divider_node(cx: &mut Cx, orientation: SeparatorOrientation) {
     let vertical = orientation == SeparatorOrientation::Vertical;
@@ -544,8 +432,6 @@ fn divider_node(cx: &mut Cx, orientation: SeparatorOrientation) {
     if let Err(error) = cx.inner.engine.set_style(&cx.inner.tree, node, style) {
         cx.inner.report(super::host::ViewError::Layout(error));
     }
-    // A horizontal divider spans its stack, so the stack takes the width
-    // offered. A vertical one stretches to the row height only.
     if !vertical {
         let flex = Flex {
             wide: true,
@@ -555,14 +441,10 @@ fn divider_node(cx: &mut Cx, orientation: SeparatorOrientation) {
     }
 }
 
-/// A column of a [`Grid`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GridItem {
-    /// A fixed width in points.
     Fixed(f64),
-    /// A share of the leftover width, within `min..=max`.
     Flexible { min: f64, max: f64 },
-    /// As wide as its widest cell.
     Fit,
 }
 
@@ -580,19 +462,6 @@ impl GridItem {
     }
 }
 
-/// Children in rows across the given columns, filled row by row.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::Space;
-/// let view = Grid::new(
-///     vec![GridItem::Fit, GridItem::Flexible { min: 80.0, max: 400.0 }],
-///     (Text::new("Name"), Text::new("Ada"), Text::new("Role"), Text::new("Admin")),
-/// )
-/// .spacing(Space::S2);
-/// ```
 pub struct Grid<C> {
     columns: Vec<GridItem>,
     children: C,
@@ -600,7 +469,6 @@ pub struct Grid<C> {
 }
 
 impl<C: View> Grid<C> {
-    /// A grid of `children` in `columns`.
     pub fn new(columns: Vec<GridItem>, children: C) -> Self {
         Self {
             columns,
@@ -609,7 +477,6 @@ impl<C: View> Grid<C> {
         }
     }
 
-    /// The distance between rows and between columns.
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.spacing = spacing.into();
@@ -625,7 +492,6 @@ impl<C: View> View for Grid<C> {
     }
 }
 
-/// A new grid node with `columns`.
 #[inline(never)]
 fn grid_node(cx: &mut Cx, columns: &[GridItem], spacing: Metric) -> NodeId {
     let tokens = parent_tokens(cx);
@@ -638,19 +504,9 @@ fn grid_node(cx: &mut Cx, columns: &[GridItem], spacing: Metric) -> NodeId {
     node
 }
 
-/// Mounts children without a node of its own, so that a modifier can
-/// apply to a group of views.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let view = Group::new((Text::new("One"), Text::new("Two"))).disabled(true);
-/// ```
 pub struct Group<C>(C);
 
 impl<C: View> Group<C> {
-    /// A group of `children`, a view or a tuple of views.
     pub fn new(children: C) -> Self {
         Self(children)
     }
@@ -662,24 +518,15 @@ impl<C: View> View for Group<C> {
     }
 }
 
-/// Scroll state shared between a scroll view's node and its control.
 #[derive(Default)]
 pub(crate) struct ScrollShared {
     pub offset: Cell<Point>,
     pub content: Cell<Size>,
-    /// True in a right-to-left layout, where the horizontal offset runs
-    /// from the right edge.
     pub rtl: Cell<bool>,
 }
 
-/// How far one wheel line or arrow key scrolls, in points.
 const WHEEL_LINE: f64 = 40.0;
 
-/// The control on a scroll view's node. Its [`OverlayScrollBar`] paints
-/// the scroll bar with the `ScrollArea` recipe above the content, and
-/// handles the thumb drag, the track paging, and the thumb hover. The
-/// control also turns the wheel and, while it has focus, the scroll keys
-/// into offsets. It sends each new offset as a `Changed` number.
 struct ScrollControl {
     shared: Rc<ScrollShared>,
     axis: Axis,
@@ -687,14 +534,11 @@ struct ScrollControl {
 }
 
 impl ScrollControl {
-    /// Gives the bar the content length and the offset of the scroll node.
     fn sync(&mut self) {
         let (content, offset) = self.along();
         self.bar.set_scroll(content, offset);
     }
 
-    /// The content length and the offset of the scroll node along the
-    /// axis, as of the last layout or scroll.
     fn along(&self) -> (f64, f64) {
         let (content, offset) = (self.shared.content.get(), self.shared.offset.get());
         match self.axis {
@@ -703,8 +547,6 @@ impl ScrollControl {
         }
     }
 
-    /// Asks the scroll view to move to `offset` along its axis. Returns
-    /// false when the offset stays, for example at a limit.
     fn scroll_to(&self, cx: &mut ControlContext<'_>, offset: f64) -> bool {
         let offset = offset.clamp(0.0, self.bar.maximum());
         let moved = offset != self.bar.offset();
@@ -714,7 +556,6 @@ impl ScrollControl {
         moved
     }
 
-    /// The wheel distance along the axis, in points.
     fn wheel(&self, delta: Point, unit: WheelUnit) -> f64 {
         let scale = match unit {
             WheelUnit::Points => 1.0,
@@ -723,21 +564,16 @@ impl ScrollControl {
         let amount = match self.axis {
             Axis::Vertical => delta.y,
             Axis::Horizontal if delta.x == 0.0 => delta.y,
-            // A sideways wheel moves the content with it; in a
-            // right-to-left layout that is the other way along the offset.
             Axis::Horizontal if self.shared.rtl.get() => -delta.x,
             Axis::Horizontal => delta.x,
         };
         amount * scale
     }
 
-    /// One page: the viewport less one line of overlap.
     fn page(&self) -> f64 {
         (self.bar.length() - WHEEL_LINE).max(WHEEL_LINE)
     }
 
-    /// The offset that `key` moves to, if it scrolls along the axis.
-    /// Shift+Space pages back.
     fn key_target(&self, key: Key, shift: bool) -> Option<f64> {
         let (back, forward) = match self.axis {
             Axis::Vertical => (Key::ArrowUp, Key::ArrowDown),
@@ -758,8 +594,6 @@ impl ScrollControl {
 
     fn pointer(&mut self, cx: &mut ControlContext<'_>, event: &PointerEvent) -> EventReply {
         if let PointerEvent::Wheel { delta, unit, .. } = *event {
-            // The wheel scrolls after the content had its turn. At a limit
-            // the wheel goes on to the outer scroll view.
             let amount = self.wheel(delta, unit);
             if cx.phase() == EventPhase::Capture || amount == 0.0 {
                 return EventReply::Continue;
@@ -770,8 +604,6 @@ impl ScrollControl {
                 EventReply::Continue
             };
         }
-        // The bar is above the content, so it takes the pointer in the
-        // capture phase, before the content under it.
         if cx.phase() == EventPhase::Bubble {
             return EventReply::Continue;
         }
@@ -795,7 +627,6 @@ impl ScrollControl {
         }
     }
 
-    /// Ends a drag and the hover, and gives back the pointer capture.
     fn release(&mut self, cx: &mut ControlContext<'_>) {
         let dragging = self.bar.dragging();
         if self.bar.release() {
@@ -841,20 +672,15 @@ impl CustomControl for ScrollControl {
         }
     }
 
-    /// The layout updates the content size after it arranges the control,
-    /// so paint takes the size and the offset from the scroll node.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let (content, offset) = self.along();
         let mut bar = self.bar.clone();
         bar.set_scroll(content, offset);
         bar.paint(cx);
-        // The `ScrollArea` root rings the viewport on keyboard focus,
-        // inside the bounds that clip the control.
         let root = cx.style(StyleQuery::new(ControlKind::ScrollArea, Slot::Root).state(cx.state));
         cx.ring_inside(cx.bounds, &root);
     }
 
-    /// The value is the position along the axis in whole percent.
     fn semantics(&self) -> SemanticNode {
         let (extent, position) = self.along();
         let range = (extent - self.bar.length()).max(0.0);
@@ -875,7 +701,6 @@ impl CustomControl for ScrollControl {
         }
     }
 
-    /// `Increment` pages forward, and `Decrement` pages back.
     fn perform(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -897,27 +722,12 @@ impl CustomControl for ScrollControl {
     }
 }
 
-/// Content that scrolls along one axis. The wheel and the scroll bar
-/// scroll it, and moving focus to a control out of view scrolls that
-/// control into view. The scroll bar takes its look from the
-/// `ScrollArea` recipe. With `.focusable(true)`, the scroll view takes
-/// focus, and the arrow, page, Home, and End keys scroll it.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let view = ScrollView::new(VStack::new(
-///     (0..100).map(|row| Text::new(format!("Row {row}"))).collect::<Vec<_>>(),
-/// ));
-/// ```
 pub struct ScrollView<C> {
     content: C,
     axis: Axis,
 }
 
 impl<C: View> ScrollView<C> {
-    /// Vertically scrolling content.
     pub fn new(content: C) -> Self {
         Self {
             content,
@@ -925,7 +735,6 @@ impl<C: View> ScrollView<C> {
         }
     }
 
-    /// Content that scrolls along `axis`.
     #[must_use]
     pub fn axis(mut self, axis: Axis) -> Self {
         self.axis = axis;
@@ -943,8 +752,6 @@ impl<C: View> View for ScrollView<C> {
     }
 }
 
-/// A new scroll node along `axis`, and the column node inside it for the
-/// content.
 #[inline(never)]
 fn scroll_nodes(cx: &mut Cx, axis: Axis) -> (NodeId, NodeId) {
     let shared = Rc::new(ScrollShared::default());
@@ -965,8 +772,6 @@ fn scroll_nodes(cx: &mut Cx, axis: Axis) -> (NodeId, NodeId) {
     if let Err(error) = cx.inner.engine.set_style(&cx.inner.tree, node, style) {
         cx.inner.report(super::host::ViewError::Layout(error));
     }
-    // Like SwiftUI, a scroll view takes the space it is offered along
-    // its axis, and a vertical one also takes the full width.
     let flex = match axis {
         Axis::Vertical => Flex::BOTH,
         Axis::Horizontal => Flex {
@@ -991,8 +796,6 @@ fn scroll_nodes(cx: &mut Cx, axis: Axis) -> (NodeId, NodeId) {
             }
         },
     ));
-    // The content is one column, as the scroll container lays out its
-    // first child only.
     let column = LayoutStyle {
         kind: LayoutKind::Stack {
             axis: Axis::Vertical,
@@ -1007,7 +810,6 @@ fn scroll_nodes(cx: &mut Cx, axis: Axis) -> (NodeId, NodeId) {
     (node, content)
 }
 
-/// Moves the scroll node to `offset`, within its content.
 pub(crate) fn set_scroll(inner: &mut Inner, node: NodeId, offset: Point) {
     let bounds = inner.tree.bounds(node).unwrap_or_default();
     let content = inner.engine.content_size(node).unwrap_or(bounds.size);
@@ -1018,7 +820,6 @@ pub(crate) fn set_scroll(inner: &mut Inner, node: NodeId, offset: Point) {
     let clamped = Point::new(offset.x.clamp(0.0, max.x), offset.y.clamp(0.0, max.y));
     if clamped != inner.engine.scroll_offset(node) {
         inner.engine.set_scroll_offset(node, clamped);
-        // The control reads the new offset before the next layout.
         if let Some(shared) = inner.nodes.get(&node).and_then(|data| data.scroll.as_ref()) {
             shared.offset.set(clamped);
         }

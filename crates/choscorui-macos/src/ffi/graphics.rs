@@ -1,5 +1,3 @@
-//! Core Graphics types and functions.
-
 use super::cf::{CFData, CFDictionary, CFString, CfRetained, cf_data, cf_type};
 use super::geometry::{CGAffineTransform, NSPoint, NSRect};
 use super::sdk::{c_functions, sdk_const};
@@ -18,12 +16,9 @@ cf_type!(
 );
 
 sdk_const! {
-    /// RGBA bytes with premultiplied alpha.
     pub(crate) PREMULTIPLIED_RGBA: u32 = 1 | (4 << 12),
         sdk = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big;
-    /// Straight (non-premultiplied) RGBA pixels.
     pub(crate) STRAIGHT_RGBA: u32 = 3, sdk = kCGImageAlphaLast;
-    /// A gradient that extends past both ends.
     pub(crate) GRADIENT_EXTEND: u32 = 1 | 2,
         sdk = kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation;
     RENDERING_INTENT_DEFAULT: i32 = 0, sdk = kCGRenderingIntentDefault;
@@ -37,7 +32,6 @@ sdk_const! {
     INTERPOLATION_HIGH: i32 = 3, sdk = kCGInterpolationHigh;
 }
 
-/// `CGLineCap`.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum LineCap {
@@ -46,7 +40,6 @@ pub(crate) enum LineCap {
     Square = LINE_CAP_SQUARE,
 }
 
-/// `CGLineJoin`.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum LineJoin {
@@ -55,7 +48,6 @@ pub(crate) enum LineJoin {
     Bevel = LINE_JOIN_BEVEL,
 }
 
-/// `CGInterpolationQuality`.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Interpolation {
@@ -63,7 +55,6 @@ pub(crate) enum Interpolation {
     High = INTERPOLATION_HIGH,
 }
 
-/// The enums cross the boundary as their `i32` values.
 #[cfg(test)]
 macro_rules! enum_shape {
     ($($name:ident),*) => {$(
@@ -214,28 +205,19 @@ c_functions! {
     }
 }
 
-/// The process-wide sRGB color space, created once and kept for the life
-/// of the process.
 pub(crate) fn srgb() -> Option<&'static CGColorSpace> {
-    /// The address of the leaked color space, which any thread may use.
     static SPACE: OnceLock<Option<usize>> = OnceLock::new();
     let address = (*SPACE.get_or_init(|| {
         CGColorSpaceCreateWithName(kCGColorSpaceSRGB)
             .map(|space| space.into_raw().as_ptr() as usize)
     }))?;
-    // SAFETY: the address holds a color space whose reference is never
-    // released. Color spaces are immutable and thread-safe.
     Some(unsafe { &*(address as *const CGColorSpace) })
 }
 
-/// A new sRGB color with red, green, blue, and alpha components.
 pub(crate) fn srgb_color(components: [f64; 4]) -> Option<CfRetained<CGColor>> {
-    // SAFETY: sRGB has three color components plus alpha, so the color
-    // reads the four values of the array.
     unsafe { CGColorCreate(srgb()?, components.as_ptr()) }
 }
 
-/// A new sRGB gradient with four components per location.
 pub(crate) fn srgb_gradient(
     components: &[f64],
     locations: &[f64],
@@ -243,8 +225,6 @@ pub(crate) fn srgb_gradient(
     if components.len() != locations.len().checked_mul(4)? {
         return None;
     }
-    // SAFETY: the arrays hold four components and one location for each
-    // of the `locations.len()` stops.
     unsafe {
         CGGradientCreateWithColorComponents(
             srgb()?,
@@ -255,7 +235,6 @@ pub(crate) fn srgb_gradient(
     }
 }
 
-/// The 8-bit, 32-bit-per-pixel layout of an image.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PixelLayout {
     pub(crate) width: usize,
@@ -265,8 +244,6 @@ pub(crate) struct PixelLayout {
     pub(crate) interpolate: bool,
 }
 
-/// A new image with a copy of `pixels`, or `None` when the pixels are
-/// shorter than `layout` needs.
 pub(crate) fn image_from_pixels(
     pixels: &[u8],
     layout: PixelLayout,
@@ -278,8 +255,6 @@ pub(crate) fn image_from_pixels(
     }
     let data = cf_data(pixels)?;
     let provider = CGDataProviderCreateWithCFData(&data)?;
-    // SAFETY: the provider holds `bytes_per_row * height` bytes of 8-bit
-    // RGBA pixels, and a null decode array selects the default.
     unsafe {
         CGImageCreate(
             layout.width,
@@ -297,15 +272,11 @@ pub(crate) fn image_from_pixels(
     }
 }
 
-/// A new 8-bit RGBA sRGB bitmap context whose memory Core Graphics
-/// allocates.
 pub(crate) fn bitmap_context(
     width: usize,
     height: usize,
     bitmap_info: u32,
 ) -> Option<CfRetained<CGContext>> {
-    // SAFETY: null data makes Core Graphics allocate and own the memory,
-    // and a zero row length lets it choose the row length.
     unsafe {
         CGBitmapContextCreate(
             std::ptr::null_mut(),
@@ -319,7 +290,6 @@ pub(crate) fn bitmap_context(
     }
 }
 
-/// The memory layout of a bitmap context.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BitmapLayout {
     pub(crate) width: usize,
@@ -331,8 +301,6 @@ pub(crate) struct BitmapLayout {
 }
 
 impl CGContext {
-    /// The memory layout, or `None` when the context is not a bitmap
-    /// context.
     pub(crate) fn bitmap_layout(&self) -> Option<BitmapLayout> {
         if CGBitmapContextGetData(self).is_null() {
             return None;
@@ -347,14 +315,10 @@ impl CGContext {
         })
     }
 
-    /// The color space of a bitmap context.
     pub(crate) fn bitmap_color_space(&self) -> Option<&CGColorSpace> {
         CGBitmapContextGetColorSpace(self)
     }
 
-    /// Appends bytes `columns` of each row in `rows` of the bitmap memory
-    /// to `out`. Returns `false`, and appends nothing, when the range is
-    /// outside the bitmap or the context is not a bitmap context.
     pub(crate) fn copy_bitmap_rows(
         &self,
         rows: Range<usize>,
@@ -377,22 +341,14 @@ impl CGContext {
         out.reserve(rows.len().saturating_mul(columns.len()));
         for row in rows {
             let start = row * layout.bytes_per_row + columns.start;
-            // SAFETY: the bitmap holds `bytes_per_row * height` bytes, and
-            // the row and the columns are inside it.
             let first = unsafe { data.as_ptr().add(start) };
-            // SAFETY: `columns.len()` bytes from `first` are inside the
-            // bitmap. No drawing happens while the bytes are copied.
             let bytes = unsafe { std::slice::from_raw_parts(first, columns.len()) };
             out.extend_from_slice(bytes);
         }
         true
     }
 
-    /// Sets the dash pattern of strokes; an empty pattern draws solid
-    /// lines.
     pub(crate) fn set_line_dash(&self, lengths: &[f64]) {
-        // SAFETY: the pointer and the count describe `lengths`, which Core
-        // Graphics copies.
         unsafe { CGContextSetLineDash(self, 0.0, lengths.as_ptr(), lengths.len()) }
     }
 }

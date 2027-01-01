@@ -1,6 +1,3 @@
-//! The dock in a control host: tab stops, splitter and tab drags with
-//! drop targets, floating panels, tab close buttons, and paint.
-
 use super::{
     DockArea, DockArrangement, DockFocus, DockLayout, DockTarget, KEY_STEP, MIN_EXTENT, PanelId,
     PanelLocation, inside,
@@ -16,18 +13,12 @@ use choscorui_core::{
     SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size,
 };
 
-/// The side of the square close button in a tab.
 const CLOSE: f64 = 16.0;
-/// The inset of a panel text from the edges of the panel content.
 const TEXT_INSET: f64 = 8.0;
-/// How far the pointer moves before a press on a tab becomes a drag.
 const DRAG_SLOP: f64 = 4.0;
-/// The depth of the drop zone along each edge of the dock.
 const EDGE: f64 = 24.0;
-/// The smallest size of a panel that a drag makes float.
 const FLOAT_MIN: Size = Size::new(160.0, 120.0);
 
-/// A part of the dock that shows hover and press.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Part {
     Tab(PanelId),
@@ -35,46 +26,29 @@ pub(super) enum Part {
     Splitter(DockArea),
 }
 
-/// A pointer drag in a control host.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Drag {
-    /// A splitter: its area, the pointer position along the drag axis at
-    /// the press, and the area's extent then.
     Splitter(DockArea, f64, f64),
-    /// A tab, or the title bar of a floating panel.
     Panel {
         panel: PanelId,
-        /// The pointer at the press.
         start: Point,
-        /// The offset of the pointer from the origin of the floating frame.
         grab: Point,
-        /// The size of the panel when the drop makes it float.
         size: Size,
-        /// Whether the pointer moved past the drag slop.
         moved: bool,
-        /// The drop target under the pointer, with the rectangle that
-        /// shows it.
         target: Option<(DockTarget, Rect)>,
     },
 }
 
-/// The dock's focus, drags, and geometry in a control host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct HostState {
-    /// The tab stop that has keyboard focus.
     focus: DockFocus,
     drag: Option<Drag>,
-    /// The bounds and the direction from the last arrange.
     pub(super) bounds: Rect,
     rtl: bool,
-    /// The extent of each area before a double click on its splitter
-    /// collapsed it, by area index.
     collapsed: [Option<f64>; 4],
-    /// Hover and press of the tabs, close buttons, and splitters.
     parts: Parts<Part>,
 }
 
-/// The title bar of a floating panel at `rect`.
 fn title_bar(rect: Rect, tab_height: f64) -> Rect {
     Rect::new(
         rect.origin,
@@ -83,8 +57,6 @@ fn title_bar(rect: Rect, tab_height: f64) -> Rect {
 }
 
 impl DockLayout {
-    /// The close button of the tab of `panel` at `tab`: a square at the
-    /// end of the tab, for a closable panel in a tab that has room.
     fn close_rect(&self, tab: Rect, panel: PanelId, rtl: bool) -> Option<Rect> {
         let closable = self.panel(panel).is_some_and(|panel| panel.closable);
         if !closable || tab.size.width < CLOSE * 3.0 || tab.size.height < CLOSE {
@@ -102,8 +74,6 @@ impl DockLayout {
         ))
     }
 
-    /// Each tab of `arrangement` with its rectangle: the docked tabs, then
-    /// the title bar of each floating panel.
     fn tab_rects(&self, arrangement: &DockArrangement, rtl: bool) -> Vec<(PanelId, Rect)> {
         let docked = arrangement.groups.iter().flat_map(|group| {
             (0..group.tabs.len()).map(move |index| (group.tabs[index], group.tab_rect(index, rtl)))
@@ -115,8 +85,6 @@ impl DockLayout {
         docked.chain(floating).collect()
     }
 
-    /// The part under `point`. A floating panel covers the parts below
-    /// it, and the last floating panel is on top.
     fn part_at(&self, point: Point) -> Option<Part> {
         let arrangement = self.arrange(self.hosted.bounds);
         let rtl = self.hosted.rtl;
@@ -147,9 +115,6 @@ impl DockLayout {
             .map(|(area, _)| Part::Splitter(*area))
     }
 
-    /// The tab stops of `arrangement` in reading order: the active tab of
-    /// each group and each splitter, by their position, then each
-    /// floating panel.
     fn stops(arrangement: &DockArrangement, rtl: bool) -> Vec<DockFocus> {
         let mut docked: Vec<(Rect, DockFocus)> = arrangement
             .groups
@@ -181,8 +146,6 @@ impl DockLayout {
             .collect()
     }
 
-    /// The focused stop in `bounds`, or the first one when the focused
-    /// part is gone.
     fn host_focus(&self, bounds: Rect) -> DockFocus {
         let arrangement = self.arrange(bounds);
         let stops = Self::stops(&arrangement, self.hosted.rtl);
@@ -200,14 +163,12 @@ impl DockLayout {
         focus.or_else(|| stops.first().copied()).unwrap_or_default()
     }
 
-    /// Asks the host to lay out, paint, and publish the dock again.
     fn refresh(cx: &mut ControlContext<'_>) {
         cx.request_layout();
         cx.request_paint();
         cx.request_semantics();
     }
 
-    /// Selects `panel` and reports it when it was not active.
     fn host_activate(&mut self, cx: &mut ControlContext<'_>, panel: PanelId) {
         self.hosted.focus = DockFocus::Tab(panel);
         cx.request_paint();
@@ -218,8 +179,6 @@ impl DockLayout {
         }
     }
 
-    /// Closes `panel` when it is closable, moves focus to the tab that
-    /// becomes active, and sends `Dismissed`.
     fn host_close(&mut self, cx: &mut ControlContext<'_>, panel: PanelId) -> bool {
         let Ok(next) = self.close(panel) else {
             return false;
@@ -231,8 +190,6 @@ impl DockLayout {
         true
     }
 
-    /// Collapses `area` to the minimum extent, or restores the extent that
-    /// it had before a collapse.
     fn toggle_collapse(&mut self, cx: &mut ControlContext<'_>, area: DockArea) {
         let current = self.extent(area);
         let saved = &mut self.hosted.collapsed[area.index()];
@@ -247,14 +204,12 @@ impl DockLayout {
         self.host_resize(cx, area, target);
     }
 
-    /// Sets the extent of `area` and reports a change.
     fn host_resize(&mut self, cx: &mut ControlContext<'_>, area: DockArea, extent: f64) {
         let before = self.extent(area);
         self.set_extent(area, extent);
         self.report_extent(cx, area, before);
     }
 
-    /// Sends the extent that the dock shows when it is no longer `before`.
     fn report_extent(&mut self, cx: &mut ControlContext<'_>, area: DockArea, before: f64) {
         if self.extent(area) != before {
             Self::refresh(cx);
@@ -264,8 +219,6 @@ impl DockLayout {
         }
     }
 
-    /// Ends a drag without a change: a splitter gets its extent from the
-    /// press back, and a tab stays where it is.
     fn cancel_drag(&mut self, cx: &mut ControlContext<'_>) -> bool {
         let Some(drag) = self.hosted.drag.take() else {
             return false;
@@ -340,10 +293,6 @@ impl DockLayout {
         }
     }
 
-    /// Where a drop of `panel` at `point` puts it, with the rectangle
-    /// that shows the target. An edge zone of the dock starts a new group
-    /// in that area, a group adds a tab, and any other place makes the
-    /// panel float with its frame at `point - grab`.
     fn drop_target(
         &self,
         panel: PanelId,
@@ -382,7 +331,6 @@ impl DockLayout {
             .iter()
             .find(|group| group.rect.contains(point))
         {
-            // Dropping the only tab of a group on its own group does nothing.
             let alone = group.tabs == [panel];
             let target = DockTarget::Tab {
                 area: group.area,
@@ -411,8 +359,6 @@ impl DockLayout {
         Some((DockTarget::Floating(stored), shown))
     }
 
-    /// Starts a drag of `panel` from a press at `position` on a tab at
-    /// `tab`, or on the title bar of a floating panel at `frame`.
     fn start_panel_drag(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -449,7 +395,6 @@ impl DockLayout {
             .rposition(|(_, rect)| rect.contains(position))
         {
             let (panel, rect) = arrangement.floating[index];
-            // A press raises the floating panel above the others.
             if let Some(stored) = self.floating.iter().position(|(id, _)| *id == panel) {
                 let entry = self.floating.remove(stored);
                 self.floating.push(entry);
@@ -576,13 +521,6 @@ impl DockLayout {
         }
     }
 
-    /// Paints the groups, splitters, and floating panels of `arrangement`.
-    /// Each group gets the `Dock` frame and a line-variant `Tabs` bar; the
-    /// active tab is underlined, and a closable panel's tab has a close
-    /// button. Splitters use the `Resizable` handle. A floating panel gets
-    /// the `Dock` `Panel` frame with its title as a tab. While a tab drag
-    /// is over a drop target, the `Dock` `Indicator` shows the target.
-    /// The host paints the center and the panel contents.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -592,10 +530,6 @@ impl DockLayout {
         self.paint_parts(cx, arrangement, focus, &mut |_, _, _| {});
     }
 
-    /// Paints the dock as a control host does, and calls `content` with
-    /// the content rectangle of each shown panel: the active tab of each
-    /// group, then each floating panel just after its frame. Thus a
-    /// floating panel covers the docked content below it.
     pub fn paint_hosted(
         &self,
         cx: &mut PaintContext<'_>,
@@ -659,7 +593,6 @@ impl DockLayout {
         }
     }
 
-    /// Paints the line under a tab bar.
     fn paint_bar_line(&self, cx: &mut PaintContext<'_>, bar: Rect) {
         let border = cx
             .style(StyleQuery::new(ControlKind::Separator, Slot::Root))
@@ -671,7 +604,6 @@ impl DockLayout {
         fill_area(cx.list, line, cx.rtl, &border);
     }
 
-    /// Paints the tab of `panel` at `rect`, with its close button.
     fn paint_tab(
         &self,
         cx: &mut PaintContext<'_>,
@@ -696,7 +628,6 @@ impl DockLayout {
         cx.slot(rect, &trigger, |cx, inner| {
             let mut label = inner;
             if close.is_some() {
-                // The title keeps clear of the close button.
                 let room = CLOSE + (rect.size.height - CLOSE) / 2.0;
                 label.size.width = (label.size.width - room).max(0.0);
                 if cx.rtl {
@@ -719,10 +650,6 @@ impl DockLayout {
     }
 }
 
-/// In a control host the dock's node covers its whole area. It paints the
-/// group frames, the tab bars, the splitters, and the floating panel
-/// frames, and the view layer places the center and the panel contents in
-/// the frames that [`DockLayout::arrange`] returns for the node's bounds.
 impl crate::CustomControl for DockLayout {
     fn measure(&mut self, cx: &crate::MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max;
@@ -776,9 +703,6 @@ impl crate::CustomControl for DockLayout {
         }
     }
 
-    /// Paints the dock, the center text in the middle of the center, and
-    /// the text of each shown panel at the top of its content, with the
-    /// `Card` description look.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let style = cx.style(StyleQuery::new(ControlKind::Card, Slot::Description));
         if !self.center_text.is_empty() {
@@ -805,7 +729,6 @@ impl crate::CustomControl for DockLayout {
         self.semantics_in(Localizer::builtin())
     }
 
-    /// A `Group` with the actions of the focused part.
     fn semantics_in(&self, strings: &Localizer) -> SemanticNode {
         let mut actions = match self.host_focus(self.hosted.bounds) {
             DockFocus::Tab(panel) => self
@@ -820,9 +743,6 @@ impl crate::CustomControl for DockLayout {
         crate::hosted::node(SemanticRole::Group, "", actions)
     }
 
-    /// A `Tab` part for each tab and floating title bar, selected while its
-    /// panel is active, and a `Slider` part for each splitter with its
-    /// range. The focused tab or splitter is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let arrangement = self.arrange(self.hosted.bounds);
         let focus = self.host_focus(self.hosted.bounds);
@@ -872,8 +792,6 @@ impl crate::CustomControl for DockLayout {
         }
     }
 
-    /// Takes the saved text of an arrangement, as [`DockLayout::save`]
-    /// gives it. Text that does not restore keeps the arrangement.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Text(saved) = value else {
             return false;

@@ -78,7 +78,6 @@ fn placement_flips_clamps_and_mirrors() {
     );
 }
 
-/// A window and a 200 x 150 popup, placed from an anchor near each edge.
 fn near(anchor: Rect, preferred: Placement) -> choscorui_controls::PopupPlacement {
     let window = popup_bounds(rect(0.0, 0.0, 800.0, 600.0), &DesignTokens::light());
     assert_eq!(window, rect(8.0, 8.0, 784.0, 584.0), "an 8 pt margin");
@@ -212,7 +211,6 @@ fn tooltips_wait_warm_up_and_hide_on_interrupt() {
     assert_eq!(tips.pending(), None, "a shown tooltip waits for nothing");
     assert_eq!(tips.visible().unwrap().text, "Lưu");
     assert!(tips.semantics().is_some());
-    // Moving to another target shows its tip immediately.
     tips.hover(b, "Mở", rect(20.0, 0.0, 10.0, 10.0), ms(700));
     assert_eq!(tips.visible().unwrap().target, b);
     tips.interrupt(ms(800));
@@ -250,21 +248,17 @@ fn a_focus_tooltip_shows_at_once_and_a_hover_does_not_hide_it() {
     let mut tips = TooltipController::new();
     tips.focus(a, "Lưu", rect(0.0, 0.0, 10.0, 10.0), ms(0));
     assert_eq!(tips.visible().unwrap().target, a, "no delay for focus");
-    // The pointer passes over b and leaves: a's tooltip shows again.
     tips.hover(b, "Mở", rect(20.0, 0.0, 10.0, 10.0), ms(100));
     assert_eq!(tips.visible().unwrap().target, b);
     tips.leave(ms(200));
     assert_eq!(tips.visible().unwrap().target, a);
-    // The pointer leaves a while it has focus: the tooltip stays.
     tips.hover(a, "Lưu", rect(0.0, 0.0, 10.0, 10.0), ms(300));
     tips.leave(ms(400));
     assert_eq!(tips.visible().unwrap().target, a);
-    // A blur of another target leaves it, and a blur of a hides it.
     tips.blur(b, ms(500));
     assert!(tips.visible().is_some());
     tips.blur(a, ms(600));
     assert!(tips.visible().is_none());
-    // A hover tooltip stays when focus leaves another target.
     tips.hover(b, "Mở", rect(20.0, 0.0, 10.0, 10.0), ms(5_000));
     tips.focus(a, "Lưu", rect(0.0, 0.0, 10.0, 10.0), ms(5_100));
     tips.hover(b, "Mở", rect(20.0, 0.0, 10.0, 10.0), ms(5_100));
@@ -310,7 +304,6 @@ fn a_tooltip_takes_a_side_and_points_its_arrow_at_the_anchor() {
             &mut PaintContext::new(&mut list, placed.rect, &tokens, &styles, &EstimatedText),
             placed.placement,
         );
-        // The arrow tip lies in the gap toward the anchor.
         let tip_point = list
             .commands()
             .iter()
@@ -388,7 +381,6 @@ fn dropdown_menu_keyboard_skips_disabled_opens_submenus_and_type_selects() {
         MenuResponse::Closed
     );
 
-    // Pointer: release over a disabled item does nothing.
     let panel = Rect::new(Point::new(0.0, 0.0), menu.level_size(0, 200.0));
     let center = |index| {
         let row = menu.item_rect(0, panel, index).unwrap();
@@ -426,21 +418,18 @@ fn a_menu_keeps_its_root_on_arrow_left_and_types_a_prefix() {
     assert_eq!(menu.highlighted(), Some(2), "the next item with c");
     menu.handle_key_at(Key::Character('c'), &commands, 10.1);
     assert_eq!(menu.highlighted(), Some(1), "a repeated letter cycles");
-    // "co" typed within the type-ahead time finds Copy.
     menu.handle_key_at(Key::Character('c'), &commands, 20.0);
     assert_eq!(menu.highlighted(), Some(2));
     menu.handle_key_at(Key::Character('o'), &commands, 20.1);
     assert_eq!(menu.highlighted(), Some(1), "the prefix co");
     menu.handle_key_at(Key::Character('p'), &commands, 25.0);
     assert_eq!(menu.highlighted(), Some(3), "a late key starts again");
-    // The heading is static text, not an item.
     let mut parts = SemanticParts::new();
     let panel = Rect::new(Point::new(0.0, 0.0), menu.level_size(0, 200.0));
     menu.semantic_parts(0, &commands, panel, None, &mut parts);
     let roles: Vec<_> = parts.parts().iter().map(|part| part.node.role).collect();
     assert_eq!(roles[0], SemanticRole::StaticText);
     assert_eq!(roles[1], SemanticRole::MenuItem);
-    // The heading paints muted, and Paste paints its icon.
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
     let mut list = DisplayList::new();
     menu.paint(
@@ -492,7 +481,6 @@ fn hovering_a_separator_or_a_disabled_row_clears_the_highlight() {
     menu.pointer(0, panel.origin, cut, false, &commands);
     menu.pointer(0, panel.origin, rule, false, &commands);
     assert_eq!(menu.highlighted(), None, "a separator clears it");
-    // Hovering the row of an open submenu again keeps its highlight.
     menu.pointer(0, panel.origin, export, false, &commands);
     assert_eq!(menu.depth(), 2);
     menu.handle_key(Key::ArrowDown, &commands);
@@ -530,7 +518,6 @@ fn editable_combo_completes_and_keeps_highlight_through_async_updates() {
         alt: false,
     });
     assert_eq!(combo.highlighted(), Some(text_key("Hải Phòng")));
-    // Results refresh while open: the highlighted key survives.
     combo.set_items(items(&["Hải Dương", "Hải Phòng", "Hà Nội", "Hà Giang"]));
     assert_eq!(combo.highlighted(), Some(text_key("Hải Phòng")));
     assert_eq!(
@@ -648,7 +635,6 @@ fn dropdown_menu_takes_metrics_and_look_from_the_menu_recipe() {
     let tokens = DesignTokens::light();
     let styles = Styles::new();
     menu.set_metrics(&styles, &tokens);
-    // Rows are 32 pt, the separator 9 pt, and the panel inset 4 pt.
     let panel = Rect::new(Point::new(0.0, 0.0), menu.level_size(0, 200.0));
     assert_eq!(panel.size.height, 4.0 * 32.0 + 9.0 + 8.0);
     assert_eq!(
@@ -685,7 +671,6 @@ fn dropdown_menu_takes_metrics_and_look_from_the_menu_recipe() {
     assert_eq!(fills(tokens.color(ColorRole::Popover)), 1, "one panel");
     let highlight = tokens.color(ColorRole::Destructive).with_alpha(0.1);
     assert_eq!(fills(highlight), 1, "the destructive row is highlighted");
-    // Only the checked radio item draws its 8 pt dot.
     let dot = list.commands().iter().filter(|command| {
         matches!(command, DisplayCommand::FillRoundedRect { rect, .. }
             if rect.size == Size::new(8.0, 8.0))
@@ -725,7 +710,6 @@ fn combobox_paints_trigger_and_popup_from_the_recipe() {
     assert!(paint(&combo, anchor, true).commands().is_empty(), "closed");
 
     combo.handle(ComboInput::Press);
-    // Rows are 32 pt with a 4 pt inset, below a 4 pt gap.
     let popup = combo.popup_rect(anchor, 6, rect(0.0, 0.0, 800.0, 600.0));
     assert_eq!(popup, rect(0.0, 40.0, 200.0, 3.0 * 32.0 + 8.0));
     assert_eq!(
@@ -758,7 +742,6 @@ fn an_invalid_combobox_shows_the_destructive_border_and_reports_it() {
     assert!(!combo.visual_state(VisualState::NONE).invalid());
     assert!(!combo.semantics().state.invalid);
     assert!(!paint(&combo));
-    // The host's invalid flag stays when the combobox is valid.
     assert!(combo.visual_state(VisualState::INVALID).invalid());
 
     combo.set_invalid(true);

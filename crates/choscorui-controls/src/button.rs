@@ -1,6 +1,3 @@
-//! The button: momentary activation by pointer, Enter, Space, or an
-//! assistive action, painted by the button recipe.
-
 use crate::style::{
     ButtonVariant, Content, ControlKind, ControlSize, PaintContext, Slot, StyleQuery, Styles,
     TextAlign, TextMeasure, VisualState,
@@ -55,8 +52,6 @@ impl ButtonSemantics {
     }
 }
 
-/// Momentary button behavior. The caller owns command execution; the
-/// button recipe owns the look.
 pub struct Button {
     label: String,
     command: CommandId,
@@ -70,11 +65,8 @@ pub struct Button {
     leading: Option<Icon>,
     trailing: Option<Icon>,
     expanded: bool,
-    /// Whether the button shows a turning loader and ignores activation.
     loading: bool,
-    /// The byte offset in the label of the mnemonic to underline.
     mnemonic: Option<usize>,
-    /// The spinner turn time from the recipe, in milliseconds.
     turn_ms: Cell<u32>,
 }
 
@@ -99,9 +91,6 @@ impl Button {
         }
     }
 
-    /// Reads the label as a label with an `&` mnemonic marker, as
-    /// [`parse_mnemonic`](crate::parse_mnemonic) does. The button shows
-    /// the label without the marker and underlines the mnemonic.
     #[must_use]
     pub fn with_mnemonic(mut self) -> Self {
         let parsed = crate::parse_mnemonic(&self.label);
@@ -110,9 +99,6 @@ impl Button {
         self
     }
 
-    /// The loading state: the leading icon becomes a turning loader, the
-    /// button looks disabled, and it ignores activation until the
-    /// loading ends. With reduced motion, the loader does not turn.
     #[must_use]
     pub fn with_loading(mut self, loading: bool) -> Self {
         self.loading = loading;
@@ -123,7 +109,6 @@ impl Button {
         self.loading
     }
 
-    /// Whether the button takes activation: enabled and not loading.
     fn active(&self) -> bool {
         self.enabled && !self.loading
     }
@@ -140,14 +125,12 @@ impl Button {
         self
     }
 
-    /// An icon before the label, or the only content of an icon size.
     #[must_use]
     pub fn with_icon(mut self, icon: Icon) -> Self {
         self.leading = Some(icon);
         self
     }
 
-    /// An icon after the label.
     #[must_use]
     pub fn with_trailing_icon(mut self, icon: Icon) -> Self {
         self.trailing = Some(icon);
@@ -174,14 +157,10 @@ impl Button {
         self.enabled
     }
 
-    /// Marks that the button's popup is open; the button keeps its open
-    /// look and does not move down while pressed.
     pub fn set_expanded(&mut self, expanded: bool) {
         self.expanded = expanded;
     }
 
-    /// Projects the application's command state into this control after a
-    /// command change. Call before dispatching input or exporting semantics.
     pub fn sync_command(
         &mut self,
         tree: &mut Tree,
@@ -195,8 +174,6 @@ impl Button {
             .map_err(CommandSyncError::Tree)
     }
 
-    /// Dispatches using the current application command state. A disabled
-    /// command cancels any outstanding press before processing this input.
     pub fn handle_with_commands(
         &mut self,
         tree: &mut Tree,
@@ -339,13 +316,10 @@ impl Button {
         Ok(activated.then_some(self.command))
     }
 
-    /// True while a hosted button shows the pressed look: a press whose
-    /// pointer is still inside, or Space held down.
     pub(crate) fn is_pressed(&self) -> bool {
         self.active() && ((self.pointer_armed && self.pointer_inside) || self.space_armed)
     }
 
-    /// The flags the button recipe reads.
     pub fn visual_state(&self, tree: &Tree, id: NodeId) -> VisualState {
         let pressed = self.active()
             && ((self.pointer_armed && self.pointer_inside && tree.pointer_capture() == Some(id))
@@ -370,7 +344,6 @@ impl Button {
         }
     }
 
-    /// The style query of the button in `state`.
     pub fn query(&self, state: VisualState) -> StyleQuery {
         StyleQuery::new(ControlKind::Button, Slot::Root)
             .variant(self.variant)
@@ -390,27 +363,20 @@ impl Button {
         }
     }
 
-    /// The natural size of the button: its label, icons, and padding, at
-    /// least the recipe's height.
     pub fn measure(&self, styles: &Styles, tokens: &DesignTokens, text: &dyn TextMeasure) -> Size {
         let style = styles.resolve(tokens, self.query(VisualState::NONE));
         self.content().size(&style, text)
     }
 
-    /// Paints the button in the context's bounds.
     pub fn paint(&self, cx: &mut PaintContext<'_>, tree: &Tree, id: NodeId) {
         let state = self.visual_state(tree, id);
         self.paint_state(cx, state);
     }
 
-    /// Paints the button in an explicit visual state, for previews and
-    /// tests.
     pub fn paint_state(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let style = cx.style(self.query(state));
         let bounds = cx.bounds;
         let content = self.content();
-        // The motion comes from the paint, so a reduced-motion change
-        // stops the turn without a new arrange.
         let turn_ms = self.loading.then(|| {
             let motion = cx
                 .style(StyleQuery::new(ControlKind::Spinner, Slot::Root))

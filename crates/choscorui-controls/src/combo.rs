@@ -1,9 +1,3 @@
-//! Combobox with completion, and a font chooser built on it.
-//!
-//! Items carry stable [`ItemKey`]s, so the selection and the highlighted
-//! suggestion survive item lists that update while the popup is open
-//! (for example asynchronous search results).
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -21,7 +15,6 @@ use choscorui_core::{
     fold_for_search, grapheme_boundaries,
 };
 
-/// The most suggestions that the hosted popup shows.
 const POPUP_ROWS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,31 +25,19 @@ pub struct ComboItem {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompletionMode {
-    /// Suggestions start with the typed text; inline completion offered.
     Prefix,
-    /// Suggestions contain the typed text anywhere.
     Contains,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComboInput {
-    Key {
-        key: Key,
-        alt: bool,
-    },
-    /// Text typed into an editable combo (already composed by the IME).
+    Key { key: Key, alt: bool },
     Text(String),
-    /// Replaces the editable text (paste, accessibility, field sync).
     SetText(String),
-    /// Click on the control: toggles the popup.
     Press,
-    /// Click on suggestion `index` in the open popup.
     Choose(usize),
     Semantic(SemanticAction, Option<String>),
-    /// Outside press or window deactivation.
     Dismiss,
-    /// Focus loss: closes the popup. An editable combo commits the item
-    /// that matches its text, or else restores the last committed text.
     Blur,
 }
 
@@ -67,11 +48,9 @@ pub enum ComboChange {
     Closed,
     Highlighted,
     TextChanged,
-    /// The selection was committed (None: free text with no matching item).
     Committed(Option<ItemKey>),
 }
 
-/// Row height and popup inset, read from the `Combobox` recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ComboMetrics {
     row: f64,
@@ -91,54 +70,36 @@ impl ComboMetrics {
     }
 }
 
-/// A text field or a button with a filterable list of suggestions in a
-/// popover. The editable text uses the editing model of [`TextField`]:
-/// caret, selection, editing keys, the clipboard, and input methods.
 pub struct Combobox {
     name: String,
     editable: bool,
     mode: CompletionMode,
     items: Vec<ComboItem>,
     selected: Option<ItemKey>,
-    /// The text, its caret, and its selection.
     editor: TextField,
     placeholder: String,
     open: bool,
-    /// Indexes into `items` shown in the popup.
     matches: Vec<usize>,
     highlighted: Option<ItemKey>,
-    /// The text and the selection of the last commit. Escape and a blur
-    /// without a match restore them.
     committed: (String, Option<ItemKey>),
     invalid: bool,
     enabled: bool,
     metrics: ComboMetrics,
-    /// The popup animation, its duration, and the trigger bounds in a
-    /// control host.
     reveal: Reveal,
     motion_ms: u32,
     anchor: Rect,
-    /// The text area and the chevron of the hosted trigger.
     text_rect: Rect,
     chevron: Rect,
-    /// The area that the hosted popup fits in.
     bounds: Rect,
-    /// The index in `matches` of the first suggestion that the popup
-    /// shows, and the most rows that it shows at a time.
     first: usize,
     page: usize,
-    /// The popup width that shows the widest suggestion whole.
     list_width: f64,
-    /// The width of the widest item in each text style, measured once
-    /// for each item list.
     widest: Vec<(TypeSpec, f64)>,
 }
 
-/// Deprecated name of [`Combobox`].
 #[deprecated(since = "0.1.0", note = "renamed to `Combobox`")]
 pub type ComboBox = Combobox;
 
-/// The text area and the chevron inside a trigger at `bounds`.
 fn trigger_parts(bounds: Rect, trigger: &ResolvedStyle, rtl: bool) -> (Rect, Rect) {
     let inner = content_rect(bounds, trigger, rtl);
     let icon_width = trigger.icon_size.min(inner.size.width);
@@ -187,7 +148,6 @@ impl Combobox {
         }
     }
 
-    /// The text the trigger shows in muted color while the text is empty.
     #[must_use]
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.set_placeholder(placeholder);
@@ -203,7 +163,6 @@ impl Combobox {
         &self.placeholder
     }
 
-    /// Reads the suggestion row height and the popup inset from `styles`.
     pub fn set_metrics(&mut self, styles: &Styles, tokens: &DesignTokens) {
         self.metrics = ComboMetrics::resolve(styles, tokens);
     }
@@ -219,7 +178,6 @@ impl Combobox {
         }
     }
 
-    /// The combobox with the invalid state from the start.
     #[must_use]
     pub fn with_invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
@@ -245,7 +203,6 @@ impl Combobox {
     pub fn highlighted(&self) -> Option<ItemKey> {
         self.highlighted
     }
-    /// Suggestions currently shown, in order.
     pub fn suggestions(&self) -> Vec<&ComboItem> {
         self.matches
             .iter()
@@ -253,7 +210,6 @@ impl Combobox {
             .collect()
     }
 
-    /// Inline completion: the rest of the first prefix suggestion.
     pub fn completion_suffix(&self) -> Option<&str> {
         if !self.editable || self.mode != CompletionMode::Prefix || self.text().is_empty() {
             return None;
@@ -264,7 +220,6 @@ impl Combobox {
         Some(&item.text[boundary..])
     }
 
-    /// Replaces the item list, keeping selection and highlight by key.
     pub fn set_items(&mut self, items: Vec<ComboItem>) {
         self.items = items;
         self.widest.clear();
@@ -284,7 +239,6 @@ impl Combobox {
         self.refilter();
     }
 
-    /// Selects `key` without opening the popup. `None` clears the text.
     pub fn select(&mut self, key: Option<ItemKey>) {
         self.selected = key.filter(|key| self.items.iter().any(|item| item.key == *key));
         let text = self
@@ -305,7 +259,6 @@ impl Combobox {
         self.editor.replace_value(text);
     }
 
-    /// The item whose text matches `text`, ignoring case and accents.
     fn find_text(&self, text: &str) -> Option<ItemKey> {
         let folded = fold_for_search(text);
         self.items
@@ -347,7 +300,6 @@ impl Combobox {
         self.reveal_highlight();
     }
 
-    /// Scrolls the popup rows so that the highlighted suggestion shows.
     fn reveal_highlight(&mut self) {
         let page = self.page.max(1);
         let position = self.highlighted.and_then(|key| {
@@ -365,8 +317,6 @@ impl Combobox {
         self.first = self.first.min(self.matches.len().saturating_sub(page));
     }
 
-    /// Scrolls the popup rows by `rows`, within the suggestions. Returns
-    /// true when the first row changed.
     fn scroll_rows(&mut self, rows: isize) -> bool {
         let last = self.matches.len().saturating_sub(self.page.max(1));
         let first = self.first.saturating_add_signed(rows).min(last);
@@ -375,7 +325,6 @@ impl Combobox {
         changed
     }
 
-    /// The suggestion rows that fit in `popup`.
     fn rows_in(&self, popup: Rect) -> usize {
         let inner = (popup.size.height - 2.0 * self.metrics.inset).max(0.0);
         (inner / self.metrics.row).floor() as usize
@@ -428,8 +377,6 @@ impl Combobox {
         ComboChange::Highlighted
     }
 
-    /// Commits the item `key`. Without a key, an editable combo commits
-    /// its text and the item that matches it, if any.
     fn commit_key(&mut self, key: Option<ItemKey>) -> ComboChange {
         self.open = false;
         match key.and_then(|key| self.items.iter().find(|item| item.key == key)) {
@@ -446,8 +393,6 @@ impl Combobox {
         ComboChange::Committed(self.selected)
     }
 
-    /// Restores the text and the selection of the last commit, and closes
-    /// the popup.
     fn revert(&mut self) -> ComboChange {
         let (text, selected) = self.committed.clone();
         let edited = text != self.text() || selected != self.selected;
@@ -460,8 +405,6 @@ impl Combobox {
         }
     }
 
-    /// A blur commits the matching item of an editable combo, and else
-    /// restores the last commit. Empty text commits no item.
     fn blur(&mut self) -> ComboChange {
         if !self.editable {
             return self.close();
@@ -530,9 +473,6 @@ impl Combobox {
         }
     }
 
-    /// After a text edit: the selection clears until the user commits a
-    /// match, and the popup opens on the suggestions, or on its "No
-    /// results" row.
     fn after_edit(&mut self) -> ComboChange {
         self.highlighted = None;
         self.selected = None;
@@ -544,12 +484,10 @@ impl Combobox {
     }
 
     fn handle_key(&mut self, key: Key, alt: bool) -> ComboChange {
-        // In editable text, Home and End move the caret.
         let edge = !self.editable && matches!(key, Key::Home | Key::End);
         match (key, self.open) {
             (Key::ArrowDown, false) if alt || self.editable => self.open_popup(),
             (Key::ArrowDown | Key::ArrowUp, false) => {
-                // Closed, non-editable: step the selection directly.
                 let delta = if key == Key::ArrowDown { 1 } else { -1 };
                 self.highlighted = self.selected;
                 match self.move_highlight(delta) {
@@ -568,7 +506,6 @@ impl Combobox {
                 self.commit_key(self.highlighted)
             }
             (Key::Enter, false) if self.editable => self.commit_key(None),
-            // Tab accepts the highlighted row, and the focus moves on.
             (Key::Tab, true) if self.highlighted.is_some() => self.commit_key(self.highlighted),
             (Key::Escape, _) if self.editable => self.revert(),
             (Key::Escape, true) => self.close(),
@@ -576,18 +513,12 @@ impl Combobox {
         }
     }
 
-    /// The flags the trigger recipe reads, from the host's focus, hover,
-    /// and invalid flags in `host`. The invalid state of the combobox
-    /// adds to the host's.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(VisualState::OPEN, self.open)
             .set(VisualState::DISABLED, !self.enabled)
             .set(VisualState::INVALID, host.invalid() || self.invalid)
     }
 
-    /// Paints the trigger in the context's bounds: the field box, the text
-    /// or `placeholder`, the inline completion while focused, and a chevron.
-    /// Editable text shows its caret and selection while focused.
     pub fn paint(&self, cx: &mut PaintContext<'_>, host: VisualState, placeholder: &str) {
         let state = self.visual_state(host);
         let query = |slot| StyleQuery::new(ControlKind::Combobox, slot).state(state);
@@ -646,12 +577,6 @@ impl Combobox {
         }
     }
 
-    /// The popup below `anchor`, as wide as the anchor or as the widest
-    /// suggestion when that is wider, showing at most `max_rows`
-    /// suggestions, or one "No results" row. [`place_popup`] keeps it
-    /// inside `bounds` (from [`crate::popup_bounds`]): it opens above the
-    /// anchor when only that side fits, and else it shrinks and its rows
-    /// scroll.
     pub fn popup_rect(&self, anchor: Rect, max_rows: usize, bounds: Rect) -> Rect {
         let rows = self.matches.len().clamp(1, max_rows.max(1)) as f64;
         let size = Size::new(
@@ -662,8 +587,6 @@ impl Combobox {
         place_popup(anchor, size, bounds, Placement::Below, LayoutDirection::Ltr).rect
     }
 
-    /// The suggestion under `point` in a popup at `popup`, as an index in
-    /// [`Combobox::suggestions`].
     pub fn suggestion_at(&self, popup: Rect, point: Point) -> Option<usize> {
         if !popup.contains(point) {
             return None;
@@ -677,16 +600,12 @@ impl Combobox {
         (index < self.matches.len()).then_some(index)
     }
 
-    /// Paints the open popup in the context's bounds, from
-    /// [`Combobox::popup_rect`]. Paint it above other content.
     pub fn paint_popup(&self, cx: &mut PaintContext<'_>) {
         if self.open {
             self.paint_rows(cx);
         }
     }
 
-    /// Paints the popup box and its rows in the context's bounds. With no
-    /// suggestion, the popup shows one muted "No results" row.
     fn paint_rows(&self, cx: &mut PaintContext<'_>) {
         let popup = cx.bounds;
         let query = |slot| StyleQuery::new(ControlKind::Combobox, slot);
@@ -723,7 +642,6 @@ impl Combobox {
                 cx.label(text, &item.text, &style, TextAlign::Start);
             });
             if state.selected() {
-                // The check sits in the end padding, like the reference.
                 let width = indicator.min_width;
                 let x = if cx.rtl {
                     row.origin.x + style.padding.inline_start
@@ -760,9 +678,6 @@ impl Combobox {
         }
     }
 
-    /// Adds the open popup at `popup` as a `List` part with a `ListItem`
-    /// part for each suggestion in view. The highlighted suggestion has
-    /// the focus, as the active descendant.
     pub fn suggestion_parts(&self, popup: Rect, parts: &mut SemanticParts) {
         if !self.open {
             return;
@@ -795,8 +710,6 @@ impl Combobox {
     }
 }
 
-/// Stable key for a text item (FNV-1a), so items rebuilt from strings keep
-/// their identity.
 pub fn text_key(text: &str) -> ItemKey {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
@@ -806,11 +719,6 @@ pub fn text_key(text: &str) -> ItemKey {
     ItemKey(hash)
 }
 
-/// Font family chooser. Families come from the platform (for example
-/// `choscorui_macos::available_font_families`); a typed family that is not
-/// installed resolves to the fallback and is reported as missing. Empty
-/// text means the fallback, and is not missing. The resolved family
-/// follows only committed text, so typing does not change it.
 pub struct FontChooser {
     combo: Combobox,
     fallback: String,
@@ -818,7 +726,6 @@ pub struct FontChooser {
 
 impl FontChooser {
     pub fn new(families: Vec<String>, current: &str, fallback: impl Into<String>) -> Self {
-        // The semantics name the chooser in the user's language.
         let mut combo = Combobox::new("", true);
         combo.set_items(
             families
@@ -836,7 +743,6 @@ impl FontChooser {
             fallback: fallback.into(),
         }
     }
-    /// Sets the accessible name of the chooser. It is "Font" until set.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.combo.name = name.into();
@@ -848,13 +754,10 @@ impl FontChooser {
     pub fn handle(&mut self, input: ComboInput) -> ComboChange {
         self.combo.handle(input)
     }
-    /// True when the committed text names a family that is not installed.
     pub fn is_missing(&self) -> bool {
         let (text, key) = &self.combo.committed;
         key.is_none() && !text.trim().is_empty()
     }
-    /// The family to render with: the committed installed family, or the
-    /// fallback when the committed family is missing or empty.
     pub fn resolved_family(&self) -> &str {
         self.combo
             .committed
@@ -862,7 +765,6 @@ impl FontChooser {
             .and_then(|key| self.combo.items().iter().find(|item| item.key == key))
             .map_or(self.fallback.as_str(), |item| item.text.as_str())
     }
-    /// The semantics, named and described in the language of `strings`.
     pub fn semantics(&self, strings: &Localizer) -> SemanticNode {
         let mut node = self.combo.semantics();
         if node.name.is_empty() {
@@ -878,19 +780,15 @@ impl FontChooser {
 }
 
 impl Combobox {
-    /// The index of the selected item in `items`.
     fn selected_index(&self) -> Option<usize> {
         let key = self.selected?;
         self.items.iter().position(|item| item.key == key)
     }
 
-    /// The hosted popup below the trigger.
     fn hosted_popup(&self) -> Rect {
         self.popup_rect(self.anchor, POPUP_ROWS, self.bounds)
     }
 
-    /// Reports the changes since `before` (text and selection) and the
-    /// open state to the host.
     fn report(&mut self, cx: &mut ControlContext<'_>, before: (String, Option<ItemKey>)) {
         let (text, selected) = before;
         if self.editable && self.text() != text {
@@ -911,8 +809,6 @@ impl Combobox {
         cx.request_semantics();
     }
 
-    /// Maps a pointer event to an input, and replies. A press in editable
-    /// text goes to the editing model; only the chevron toggles the popup.
     fn pointer_input(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -969,8 +865,6 @@ impl Combobox {
         }
     }
 
-    /// Gives `event` to the editing model of editable text, and reports
-    /// a text change as an edit.
     fn edit_event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         if !self.editable || !self.enabled {
             return EventReply::Continue;
@@ -984,8 +878,6 @@ impl Combobox {
         reply
     }
 
-    /// The width of the widest item in `spec`, measured once for each
-    /// item list and text style.
     fn widest_item(&mut self, cx: &MeasureContext<'_>, spec: TypeSpec) -> f64 {
         if let Some((_, width)) = self.widest.iter().find(|(known, _)| *known == spec) {
             return *width;
@@ -1023,7 +915,6 @@ impl CustomControl for Combobox {
         self.list_width = widest + item.padding.horizontal() + content.padding.horizontal();
         let trigger = cx.style(query(Slot::Trigger));
         (self.text_rect, self.chevron) = trigger_parts(bounds, &trigger, cx.rtl());
-        // The rows that fit when the popup has all of its rows.
         let full = place_popup(
             gap_anchor(bounds, self.metrics.inset, None),
             Size::new(
@@ -1055,7 +946,6 @@ impl CustomControl for Combobox {
                 (Some(input), EventReply::Continue)
             }
             ControlEvent::Dismiss | ControlEvent::FocusChanged(false) => {
-                // The editing model ends a composition and a drag first.
                 self.edit_event(cx, event);
                 let input = if matches!(event, ControlEvent::Dismiss) {
                     ComboInput::Dismiss
@@ -1069,8 +959,6 @@ impl CustomControl for Combobox {
         if let Some(input) = input {
             let before = (self.text().to_owned(), self.selected);
             let tab = matches!(input, ComboInput::Key { key: Key::Tab, .. });
-            // Escape, an outside press, and focus loss close without a
-            // choice.
             let dismiss = matches!(
                 input,
                 ComboInput::Dismiss
@@ -1086,7 +974,6 @@ impl CustomControl for Combobox {
                 if dismiss && change == ComboChange::Closed {
                     cx.emit(ControlMessage::Dismissed);
                 }
-                // Tab commits and still moves the focus.
                 return if tab {
                     EventReply::Continue
                 } else {
@@ -1217,7 +1104,6 @@ impl CustomControl for FontChooser {
         self.combo.event(cx, event)
     }
 
-    /// The trigger shows the invalid look while the family is missing.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state.set(
             VisualState::INVALID,

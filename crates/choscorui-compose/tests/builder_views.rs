@@ -1,8 +1,3 @@
-//! Headless tests of the view builders: `.range`, `.step`, `.page`, and
-//! `.maximum` set the limits, and an invalid option or value clamps to the
-//! nearest valid value and reports one `ViewError::Clamped`. A disabled
-//! option that cannot apply stays enabled and reports one too.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     AnyView, Cx, Dial, Env, Progress, RadioGroup, RangeSlider, Slider, SpinBox, State, Tabs, View,
@@ -15,7 +10,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// A component whose body `build` makes.
 struct Screen<F>(F);
 
 impl<F: Fn(&mut Cx) -> AnyView + 'static> View for Screen<F> {
@@ -38,7 +32,6 @@ fn host(build: impl Fn(&mut Cx) -> AnyView + 'static) -> ViewHost {
     host
 }
 
-/// A slot that hands a component's state to the test.
 type Slot<T> = Rc<Cell<Option<State<T>>>>;
 
 fn slot<T>() -> Slot<T> {
@@ -54,7 +47,6 @@ fn node(host: &mut ViewHost, name: &str) -> (NodeId, SemanticNode) {
     (node, host.semantic(node).expect("the control is published"))
 }
 
-/// The one clamp report that the host has, and no other error.
 fn one_clamp(host: &mut ViewHost) -> String {
     match host.take_errors().as_slice() {
         [ViewError::Clamped(reason)] => reason.clone(),

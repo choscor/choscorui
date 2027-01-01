@@ -1,9 +1,3 @@
-//! Moves a real window between connected displays and checks that a
-//! backing-scale change arrives as `ScaleChanged`, keeps the logical content
-//! size, and triggers a repaint. Needs two displays with different scale
-//! factors (for example a Retina panel and a standard external monitor), so
-//! it runs only with `CHOSCORUI_RUN_MACOS_DISPLAYS=1`.
-
 #[cfg(target_os = "macos")]
 use choscorui_core::{Color, DisplayList, Point, Rect, Size, WindowGeometry};
 #[cfg(target_os = "macos")]
@@ -45,8 +39,6 @@ fn main() {
         }
     };
     let mut scales = Vec::new();
-    // Visit every screen, then return to the first so the last hop crosses a
-    // scale boundary in the opposite direction.
     let order: Vec<usize> = (0..screens.len()).chain(std::iter::once(0)).collect();
     for (step, &index) in order.iter().enumerate() {
         let screen = screens[index];

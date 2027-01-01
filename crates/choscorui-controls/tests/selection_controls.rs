@@ -133,7 +133,6 @@ fn tabs_select_panels_and_expose_bidirectional_relationships() {
     assert_eq!(tabs.selected_panel(), third_panel);
     assert_eq!(tree.focus(), Some(third_tab));
 
-    // ArrowDown does nothing in a horizontal list.
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowDown), None);
     let tab = tabs.tab_semantics(third_tab).unwrap();
     assert_eq!(tab.role, SemanticRole::Tab);
@@ -196,14 +195,12 @@ fn vertical_tabs_navigate_with_the_vertical_arrows_and_home_and_end() {
     tabs.install(&mut tree).unwrap();
     tree.set_focus(Some(a)).unwrap();
 
-    // ArrowDown skips the disabled tab; ArrowUp wraps from the first tab.
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowDown), Some(c));
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowDown), Some(d));
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowDown), Some(a));
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowUp), Some(d));
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowUp), Some(c));
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowUp), Some(a));
-    // The arrows across a vertical list do nothing.
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowRight), None);
     assert_eq!(press(&mut tabs, &mut tree, Key::ArrowLeft), None);
     assert_eq!(press(&mut tabs, &mut tree, Key::End), Some(d));
@@ -212,7 +209,6 @@ fn vertical_tabs_navigate_with_the_vertical_arrows_and_home_and_end() {
 
     assert_eq!(tabs.selected_panel(), a_panel);
     assert_eq!(tree.focus(), Some(a));
-    // Roving focus: the selected tab is the only tab stop.
     assert_eq!(tree.focus_next(false), Some(a));
     assert_eq!(tree.focus_next(true), Some(a));
     assert_eq!(tabs.group_semantics().role, SemanticRole::TabList);
@@ -383,8 +379,6 @@ mod painting {
         );
     }
 
-    /// The line indicator that `tabs` paints for the selected tab at
-    /// (3, 3, 80, 30).
     fn indicator(tabs: &Tabs, tree: &Tree, tab: choscorui_core::NodeId, rtl: bool) -> Rect {
         let tokens = DesignTokens::light();
         let styles = Styles::new();
@@ -419,14 +413,11 @@ mod painting {
             .with_variant(TabsVariant::Line)
             .with_orientation(Orientation::Vertical);
 
-        // A 2 pt line along the full tab height, 4 pt outside the right edge.
         let ltr = indicator(&tabs, &tree, tab, false);
         assert_eq!(ltr, rect(85.0, 3.0, 2.0, 30.0));
-        // Right-to-left layouts mirror it to 4 pt outside the left edge.
         let rtl = indicator(&tabs, &tree, tab, true);
         assert_eq!(rtl, rect(-1.0, 3.0, 2.0, 30.0));
 
-        // The default variant draws no indicator in either orientation.
         let tokens = DesignTokens::light();
         let styles = Styles::new();
         let mut list = DisplayList::new();

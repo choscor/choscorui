@@ -1,6 +1,3 @@
-//! The input filters: what fields let the user type, paste, commit from
-//! an input method, or set, and the beep of a refused edit.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -21,7 +18,6 @@ fn locale(tag: &str) -> Locale {
     Locale::parse(tag).unwrap()
 }
 
-/// A feedback backend that counts the beeps.
 #[derive(Default)]
 struct Beeps(Cell<usize>);
 
@@ -31,7 +27,6 @@ impl Feedback for Beeps {
     }
 }
 
-/// A harness for `control` whose host counts the beeps.
 fn beeping(control: impl choscorui_controls::CustomControl + 'static) -> (Harness, Rc<Beeps>) {
     let mut h = Harness::new(control);
     let beeps = Rc::new(Beeps::default());
@@ -202,7 +197,6 @@ fn a_text_field_filters_keys_pastes_input_methods_and_set_value() {
         TextFieldChange::Rejected
     );
     assert_eq!(field.value(), "12");
-    // A refused edit adds no undo step: undo removes the accepted edit.
     send(&mut field, TextFieldInput::Undo);
     assert_eq!(field.value(), "");
 }
@@ -286,7 +280,6 @@ fn a_decimal_spin_box_reports_a_bad_range() {
     assert!(matches!(new((5.0, 1.0), 0.5), Err(RangeError::Reversed)));
     assert!(matches!(new((0.0, 1.0), 0.0), Err(RangeError::ZeroStep)));
     assert!(matches!(new((0.0, 1.0), -1.0), Err(RangeError::ZeroStep)));
-    // The value is rounded first and then clamped, so it stays in range.
     let spin = DecimalSpinBox::new("Amount", locale("en"), (0.0, 9.99), 0.1, 1, 9.99).unwrap();
     assert!(spin.value() <= 9.99, "{}", spin.value());
 }
@@ -375,7 +368,6 @@ fn validation_errors_speak_the_user_language() {
     );
 }
 
-/// A to-do row with one bool column.
 struct Done(bool);
 
 impl ItemData for Done {
@@ -414,7 +406,6 @@ fn a_bool_cell_edits_with_a_checkbox() {
     assert_eq!(store.data(key, 0, Role::Edit), Value::Bool(false));
 }
 
-/// A row with one date column, kept as ISO 8601 text.
 struct Due(String);
 
 impl ItemData for Due {
