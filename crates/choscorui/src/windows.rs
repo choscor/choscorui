@@ -5,7 +5,7 @@ use crate::scene::Parent;
 use crate::{AppError, CloseReply, Scene, WindowId};
 use choscorui_compose::view::{AppAction, ViewError, ViewHost, WindowAction, WindowActions};
 use choscorui_core::{
-    LogLevel, LogRecord, Rect, WindowCommand, WindowGeometry, WindowOptions, WindowState,
+    LogLevel, LogRecord, RecipeSet, Rect, WindowCommand, WindowGeometry, WindowOptions, WindowState,
 };
 use std::time::Instant;
 
@@ -48,6 +48,10 @@ impl AppContext {
             self.text.clone(),
         );
         host.set_feedback(self.platform.feedback());
+        for (kind, recipe) in &self.recipes {
+            host.styles_mut()
+                .set_recipe(RecipeSet::DEFAULT, *kind, recipe.clone());
+        }
         host.set_accessibility(self.appearance.get_untracked().accessibility);
         native.set_color_scheme(self.current.scheme);
         host.mount(root());

@@ -1,5 +1,5 @@
 use super::Delivery;
-use crate::AppError;
+use crate::{AppError, Waker};
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
@@ -63,6 +63,10 @@ impl Platform {
 
     pub(crate) fn wait(&self, timeout: Duration) {
         std::thread::sleep(timeout);
+    }
+
+    pub(crate) fn waker(&self) -> Waker {
+        Waker::new(|| {})
     }
 
     pub(crate) fn activate(&self) {}

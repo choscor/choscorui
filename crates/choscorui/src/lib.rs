@@ -21,7 +21,7 @@ mod scene;
 mod windows;
 pub use app::{App, AppError};
 pub use backend::platform;
-pub use context::AppContext;
+pub use context::{AppContext, Waker};
 pub use scene::{CloseReply, Scene, WindowEnv, WindowId};
 
 pub use choscorui_core::{BackendCapabilities, Condition, Support};
