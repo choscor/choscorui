@@ -370,6 +370,7 @@ export type AppOptions = {
 	theme: Live<Theme>?,
 	onClose: (() -> boolean?)?,
 	onNotification: ((event: NotificationEvent) -> ())?,
+	onOpen: ((opened: { files: { string }, links: { string } }) -> ())?,
 	onSleep: (() -> ())?,
 	onWake: (() -> ())?,
 	developerTools: boolean?,

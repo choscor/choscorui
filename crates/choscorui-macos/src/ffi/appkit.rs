@@ -1,3 +1,4 @@
+use super::block::Block;
 use super::class::{Obj, Sel, objc_class, objc_protocol};
 use super::foundation::{
     NSAppleEventDescriptor, NSArray, NSData, NSDate, NSDictionary, NSNotification, NSObject,
@@ -218,6 +219,9 @@ messages! {
     pub(crate) SHARED_WORKSPACE: class NSWorkspace, c"sharedWorkspace", () -> Shared<NSWorkspace>;
     pub(crate) URL_FOR_APPLICATION_TO_OPEN_URL: instance NSWorkspace,
         c"URLForApplicationToOpenURL:", (&Obj<NsUrl>) -> Autoreleased<NsUrl>;
+    pub(crate) SET_DEFAULT_APPLICATION_FOR_SCHEME: instance NSWorkspace,
+        c"setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:",
+        (&Obj<NsUrl>, &Obj<NSString>, Option<&Block<(Option<&Obj<NSObject>>,)>>) -> ();
     pub(crate) WORKSPACE_OPEN_URL: instance NSWorkspace, c"openURL:", (&Obj<NsUrl>) -> bool;
     pub(crate) REVEAL_URLS: instance NSWorkspace, c"activateFileViewerSelectingURLs:",
         (&Obj<NSArray>) -> ();

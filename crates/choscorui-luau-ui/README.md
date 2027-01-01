@@ -37,6 +37,7 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 |---|---|
 | `copy(text)`, `paste()` | Write and read the text of the clipboard |
 | `open(url)` | Open an `http`, `https`, or `mailto` link |
+| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. Rust gives the permission with `Permissions::allow(Feature::Links)`. |
 | `reveal(path)` | Show a file that the app can read in the file manager |
 | `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
@@ -62,6 +63,7 @@ After the user chooses a file or a folder, the app can read and change it until 
 
 - `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The app stays open if it returns `false`.
 - `onNotification` gets the `id`, the `action`, and the `reply` when the user answers a notification. The action of a click on the notification is `open`.
+- `onOpen` gets the `files` and the `links` that the user opens with the app. The app can read and change these files.
 - `onSleep` and `onWake` run when the computer sleeps and wakes.
 - `developerTools = true` lets Command-Option-I open the view inspector and the frame times.
 

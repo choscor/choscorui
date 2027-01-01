@@ -3,6 +3,7 @@ mod application;
 mod dbusmenu;
 mod file_chooser;
 mod introspect;
+mod links;
 mod mimeapps;
 mod notifications;
 mod portal;
@@ -656,6 +657,21 @@ impl ServiceBackend for NativeServices {
                 )
             })
         }))
+    }
+
+    fn claim_links(&self, scheme: &str) -> Result<(), ServiceError> {
+        if self.options.flatpak {
+            return Err(ServiceError::Unsupported(Service::OpenUrls));
+        }
+        let program =
+            std::env::current_exe().map_err(|_| ServiceError::Failed(Service::OpenUrls))?;
+        let app = &self.options.app_id;
+        links::claim_links_in(&XdgDirs::from_env(), app, &program, scheme).map_err(open_error)
+    }
+
+    fn claims_links(&self, scheme: &str) -> Result<bool, ServiceError> {
+        let app = &self.options.app_id;
+        links::claims_links_in(&XdgDirs::from_env(), app, scheme).map_err(open_error)
     }
 
     fn open_url(&self, url: &str) -> Result<(), ServiceError> {

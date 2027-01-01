@@ -9,7 +9,7 @@ use choscorui::core::{
     NotificationAction, NotificationSound, ServiceError, Services, SystemNotification,
 };
 use choscorui_luau::mlua::{self, Function, Table, Value};
-use choscorui_luau::{Fault, Kind, Module, Runtime, TaskHandle};
+use choscorui_luau::{Fault, Feature, Kind, Module, Runtime, TaskHandle};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -24,6 +24,7 @@ type Show = Box<dyn FnOnce(&Desktop, &Runtime)>;
 #[derive(Default)]
 pub(crate) struct Reactions {
     pub on_notification: Option<Function>,
+    pub on_open: Option<Function>,
     pub on_sleep: Option<Function>,
     pub on_wake: Option<Function>,
 }
@@ -63,6 +64,12 @@ impl Desktop {
                 reply,
             } => react(|on| &on.on_notification, &|script, act| {
                 activated(script, act, identifier, action, reply.as_deref());
+            }),
+            DesktopEvent::OpenFiles(files) => react(|on| &on.on_open, &|script, act| {
+                opened(script, act, files, &[]);
+            }),
+            DesktopEvent::OpenUrls(links) => react(|on| &on.on_open, &|script, act| {
+                opened(script, act, &[], links);
             }),
             DesktopEvent::Sleeping => react(|on| &on.on_sleep, &|script, act| {
                 script.act(act, ());
@@ -168,6 +175,24 @@ impl Desktop {
     }
 }
 
+fn opened(script: &Script, act: &Function, files: &[PathBuf], links: &[String]) {
+    if let Some(permissions) = script.permissions() {
+        for file in files {
+            permissions.allow_chosen(file);
+        }
+    }
+    let files: Vec<_> = files.iter().map(|file| file.to_string_lossy()).collect();
+    let event = script.table().and_then(|event| {
+        event.raw_set("files", files)?;
+        event.raw_set("links", links.to_vec())?;
+        Ok(event)
+    });
+    match event {
+        Ok(event) => script.act(act, event),
+        Err(error) => script.fail(&error),
+    }
+}
+
 fn activated(script: &Script, act: &Function, id: &str, action: &str, reply: Option<&str>) {
     let event = script.table().and_then(|event| {
         event.raw_set("id", id)?;
@@ -211,6 +236,21 @@ fn natives(runtime: &Runtime, desktop: &Rc<Desktop>) -> mlua::Result<Table> {
         runtime.function("desktop.open", move |_, url: String| {
             openable(&url)?;
             at.services()?.open_url(&url).map_err(refused)
+        })?,
+    )?;
+    let (at, allowed) = (desktop.clone(), runtime.permissions());
+    table.raw_set(
+        "claimLinks",
+        runtime.function("desktop.claimLinks", move |_, scheme: String| {
+            allowed.feature(Feature::Links)?;
+            at.services()?.claim_links(&scheme).map_err(refused)
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "claimsLinks",
+        runtime.function("desktop.claimsLinks", move |_, scheme: String| {
+            at.services()?.claims_links(&scheme).map_err(refused)
         })?,
     )?;
     let (at, paths) = (desktop.clone(), runtime.permissions());

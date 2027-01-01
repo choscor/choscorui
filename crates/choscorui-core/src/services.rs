@@ -325,6 +325,16 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::OpenUrls))
     }
 
+    fn claim_links(&self, scheme: &str) -> Result<(), ServiceError> {
+        let _ = scheme;
+        Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
+    fn claims_links(&self, scheme: &str) -> Result<bool, ServiceError> {
+        let _ = scheme;
+        Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
     fn open_url(&self, url: &str) -> Result<(), ServiceError> {
         let _ = url;
         Err(ServiceError::Unsupported(Service::OpenUrls))
@@ -681,6 +691,14 @@ impl Services {
 
     pub fn image_decoder(&self) -> Option<ImageDecoder> {
         self.backend.image_decoder()
+    }
+
+    pub fn claim_links(&self, scheme: &str) -> Result<(), ServiceError> {
+        self.check(Service::OpenUrls)?.claim_links(scheme)
+    }
+
+    pub fn claims_links(&self, scheme: &str) -> Result<bool, ServiceError> {
+        self.check(Service::OpenUrls)?.claims_links(scheme)
     }
 
     pub fn open_url(&self, url: &str) -> Result<(), ServiceError> {

@@ -221,6 +221,7 @@ impl Options {
             "theme",
             "onClose",
             "onNotification",
+            "onOpen",
             "onSleep",
             "onWake",
             "developerTools",
@@ -274,6 +275,7 @@ impl Options {
             reactions: RefCell::new(Reactions {
                 on_notification: field(&content, "onNotification", parse::function)
                     .map_err(fail)?,
+                on_open: field(&content, "onOpen", parse::function).map_err(fail)?,
                 on_sleep: field(&content, "onSleep", parse::function).map_err(fail)?,
                 on_wake: field(&content, "onWake", parse::function).map_err(fail)?,
             }),

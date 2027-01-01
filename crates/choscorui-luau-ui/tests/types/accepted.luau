@@ -198,6 +198,10 @@ end
 return ui.App({
 	title = "Todos",
 	developerTools = true,
+	onOpen = function(opened)
+		print(opened.files[1], opened.links[1], desktop.claimsLinks("notes"))
+		desktop.claimLinks("notes")
+	end,
 	onSleep = function() end,
 	theme = theme,
 	window = { titleBar = "overlay", backdrop = "sidebar" },
