@@ -1,6 +1,3 @@
-//! An alert dialog as the whole content of its own alert window, for a
-//! desktop without an alert service.
-
 mod hosted;
 
 use choscorui_controls::{AlertDialog, ControlMessage, DialogButton, DialogButtonRole, Styles};
@@ -31,11 +28,9 @@ fn an_alert_window_fills_its_node_and_reports_its_button() {
     for text in ["Delete file?", "This cannot be undone.", "Cancel", "Delete"] {
         assert!(painted.contains(&text.to_owned()), "{text}: {painted:?}");
     }
-    // The window is the modal surface, so the host keeps no modal node.
     assert_eq!(h.host.modal(&h.tree), None);
     assert!(h.host.get(h.node).unwrap().focusable());
     h.focus();
-    // The first button has the focus, and Enter runs it.
     h.key(Key::Enter);
     assert_eq!(
         h.messages(),

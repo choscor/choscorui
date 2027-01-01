@@ -1,5 +1,3 @@
-//! Window lifecycle on a real display server. The tests run only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside `scripts/linux/headless-session.sh`.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
@@ -13,7 +11,6 @@ fn enabled() -> bool {
     std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
 }
 
-/// The display server that `CHOSCORUI_BACKEND` requests.
 fn requested_backend() -> Option<BackendKind> {
     match std::env::var("CHOSCORUI_BACKEND").ok()?.as_str() {
         "wayland" => Some(BackendKind::Wayland),
@@ -22,7 +19,6 @@ fn requested_backend() -> Option<BackendKind> {
     }
 }
 
-/// Dispatches events until `done` is true, for at most five seconds.
 fn pump_until(application: &Application, mut done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
@@ -36,9 +32,6 @@ fn pump_until(application: &Application, mut done: impl FnMut() -> bool) -> bool
     done()
 }
 
-/// Checks the painter of a new window against `CHOSCORUI_PAINTER` and
-/// `gpu_painting`. On Wayland and on Xvfb, Mesa's llvmpipe gives the
-/// GLES painter.
 fn check_painter(painter: Painter) {
     let gpu = capabilities().gpu_painting;
     if std::env::var("CHOSCORUI_PAINTER").is_ok_and(|value| value == "cairo") {
@@ -73,7 +66,6 @@ fn a_window_shows_paints_retitles_and_closes() {
     assert!(pump_until(&application, || window.paint_count() > 0));
     assert!(window.is_visible());
     assert!(window.content_size().width > 0.0);
-    // The capture renders the display list with Cairo, for both painters.
     let image = window.capture().unwrap();
     let scale = window.backing_scale_factor();
     let at = ((20.0 * scale) as usize * image.width() as usize + (20.0 * scale) as usize) * 4;
@@ -84,8 +76,6 @@ fn a_window_shows_paints_retitles_and_closes() {
             .iter()
             .any(|event| matches!(event, WindowEvent::Resized { .. }))
     );
-    // A change paints again after the first image is released: on X11
-    // with MIT-SHM, after its completion event.
     let mut list = DisplayList::new();
     list.fill_rect(
         Rect::new(Point::new(20.0, 20.0), Size::new(50.0, 50.0)),
@@ -96,7 +86,6 @@ fn a_window_shows_paints_retitles_and_closes() {
     window.set_title("Renamed").unwrap();
     assert_eq!(window.title(), "Renamed");
     assert!(window.set_title("bad\0title").is_err());
-    // The bell request must not break the connection.
     application.beep();
     application
         .dispatch_next_event(Duration::from_millis(10))
@@ -137,7 +126,6 @@ fn a_window_repaints_each_change() {
         window.set_display_list(list);
         assert!(pump_until(&application, || window.paint_count() > before));
     }
-    // No GPU failure switched the window.
     check_painter(window.painter());
     window.close();
 }
@@ -164,7 +152,6 @@ fn posted_work_and_timers_run_on_the_ui_thread() {
         .unwrap();
     assert!(pump_until(&application, || fired.get() >= 3
         && receiver.try_recv().is_ok()));
-    // A panic in posted work stops at the boundary and is counted.
     application
         .poster()
         .post(|| panic!("posted panic"))
@@ -172,7 +159,6 @@ fn posted_work_and_timers_run_on_the_ui_thread() {
     assert!(pump_until(&application, || application
         .posted_panic_count()
         == 1));
-    // After the application drops, posting fails.
     let poster = application.poster();
     drop(application);
     assert!(poster.post(|| {}).is_err());
@@ -185,9 +171,6 @@ fn x11_geometry_round_trips_on_an_unmapped_window() {
     }
     let application = Application::new().unwrap();
     assert_eq!(application.backend(), BackendKind::X11);
-    // Xvfb runs no window manager. The window stays unmapped, so the
-    // server applies the position and the size, and the state goes to
-    // the `_NET_WM_STATE` property directly.
     let window = application
         .create_window(WindowOptions::new("Geometry", 320.0, 200.0))
         .unwrap();
@@ -213,13 +196,11 @@ fn x11_geometry_round_trips_on_an_unmapped_window() {
         resized
     }));
     assert_eq!(window.content_size(), Size::new(400.0, 300.0));
-    // The screen of Xvfb is 1280 x 800 at scale 1.
     assert!(
         application
             .screens()
             .contains(&Rect::new(Point::new(0.0, 0.0), Size::new(1280.0, 800.0)))
     );
-    // Named and custom cursors apply; the image becomes a RENDER cursor.
     window.set_cursor(CursorShape::IBeam).unwrap();
     let image = Image::from_fn(16, 16, |x, _| [255, 0, 0, if x < 8 { 255 } else { 128 }]);
     window
@@ -234,15 +215,10 @@ fn x11_geometry_round_trips_on_an_unmapped_window() {
         .unwrap();
 }
 
-/// The name of the test that runs in child processes with a broken
-/// `DISPLAY`.
 const WITHOUT_DISPLAY: &str = "x11_without_a_display_fails_with_no_display";
 
 #[test]
 fn x11_without_a_display_fails_with_no_display() {
-    // The environment of a process is global, so each case runs in a
-    // child process: one without `DISPLAY`, and one whose `DISPLAY`
-    // names no server.
     let Some(case) = std::env::var_os("CHOSCORUI_TEST_DISPLAY_CASE") else {
         for case in ["unset", "missing"] {
             let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -273,7 +249,6 @@ fn x11_without_a_display_fails_with_no_display() {
     }
 }
 
-/// The name of the test that runs in a child process on a private Xvfb.
 const SCALE: &str = "x11_scale_follows_the_physical_size_then_xft_dpi";
 
 #[test]
@@ -286,16 +261,11 @@ fn x11_scale_follows_the_physical_size_then_xft_dpi() {
     if !enabled() || requested_backend() != Some(BackendKind::X11) {
         return;
     }
-    // 192 DPI gives a physical scale. Above 480 DPI, the physical size is
-    // not usable, so `Xft.dpi` applies.
     for dpi in ["192", "600"] {
         scale_on_private_xvfb(dpi);
     }
 }
 
-/// Runs the scale check in a child process on a private Xvfb at `dpi`
-/// without RandR: the physical size of the screen is the only monitor,
-/// and `xrdb` does not change the other tests.
 fn scale_on_private_xvfb(dpi: &str) {
     let number = (200..400)
         .map(|offset| offset + std::process::id() % 200)
@@ -341,10 +311,6 @@ fn scale_on_private_xvfb(dpi: &str) {
     );
 }
 
-/// Checks the scale of a window on the private Xvfb of `display` at
-/// `dpi`. At 192 DPI, `Xft.dpi` is 144 before the application starts, and
-/// the physical scale 2 wins. At 600 DPI, the physical size is not
-/// usable: the scale is 1, and then 1.5 when `Xft.dpi` becomes 144.
 fn check_scale(display: &std::ffi::OsStr, dpi: u32) {
     let physical = dpi == 192;
     if physical {
@@ -360,7 +326,6 @@ fn check_scale(display: &std::ffi::OsStr, dpi: u32) {
     assert!(pump_until(&application, || window.paint_count() > 0));
     assert_eq!(window.backing_scale_factor(), scale);
     assert_eq!(window.content_size(), Size::new(320.0, 200.0));
-    // Each monitor is in its own scale.
     assert_eq!(
         application.screens(),
         vec![Rect::new(
@@ -386,7 +351,6 @@ fn check_scale(display: &std::ffi::OsStr, dpi: u32) {
         events.extend(window.take_events());
         events.iter().any(resized)
     }));
-    // `ScaleChanged` comes first, and the window keeps its logical size.
     let changed = events
         .iter()
         .position(|event| matches!(event, WindowEvent::ScaleChanged { scale } if *scale == 1.5))
@@ -400,7 +364,6 @@ fn check_scale(display: &std::ffi::OsStr, dpi: u32) {
         .unwrap();
 }
 
-/// Sets `Xft.dpi` to 144 in the resource database of `display`.
 fn merge_xft_dpi(display: &std::ffi::OsStr) {
     let mut xrdb = std::process::Command::new("xrdb")
         .arg("-merge")

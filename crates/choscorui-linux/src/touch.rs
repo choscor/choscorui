@@ -1,24 +1,11 @@
-//! Touch input as the primary pointer, for both display servers.
-//!
-//! Core has no touch event type, and the controls handle pointer events
-//! only. Thus, the first touch point that goes down acts as the primary
-//! button of the pointer. The touch points that go down while it is
-//! down have no effect. A cancel of the sequence releases the button
-//! outside the window, so that no control activates.
-
 use choscorui_core::{Point, PointerButton, PointerEvent};
 
-/// Turns the touch points of a seat into the pointer events of one
-/// primary touch point.
 #[derive(Debug, Default)]
 pub(crate) struct TouchPointer {
-    /// The id and the latest position of the primary touch point.
     primary: Option<(u32, Point)>,
 }
 
 impl TouchPointer {
-    /// A touch point `id` goes down at `position`. Gives `Down` when no
-    /// other touch point is the primary one.
     pub(crate) fn down(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
         if self.primary.is_some() {
             return None;
@@ -30,8 +17,6 @@ impl TouchPointer {
         })
     }
 
-    /// The touch point `id` moves to `position`. Gives `Move` for the
-    /// primary touch point when its position changes.
     pub(crate) fn motion(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
         let (primary, latest) = self.primary.as_mut()?;
         if *primary != id || *latest == position {
@@ -41,8 +26,6 @@ impl TouchPointer {
         Some(PointerEvent::Move { position })
     }
 
-    /// The touch point `id` goes up. Gives `Up` at the latest position of
-    /// the primary touch point.
     pub(crate) fn up(&mut self, id: u32) -> Option<PointerEvent> {
         match self.primary {
             Some((primary, position)) if primary == id => {
@@ -56,10 +39,6 @@ impl TouchPointer {
         }
     }
 
-    /// The display server cancels all touch points of the seat, as when
-    /// it takes the sequence for a gesture. Gives `Up` far outside the
-    /// window: a control that captured the pointer releases it, but the
-    /// release does not hit a control and thus activates nothing.
     pub(crate) fn cancel(&mut self) -> Option<PointerEvent> {
         self.primary.take()?;
         Some(PointerEvent::Up {
@@ -68,14 +47,11 @@ impl TouchPointer {
         })
     }
 
-    /// True while the primary touch point is down.
     pub(crate) fn is_down(&self) -> bool {
         self.primary.is_some()
     }
 }
 
-/// The release position of a cancelled touch sequence. It is finite, so
-/// the arithmetic of a control stays defined, and no window is this large.
 fn cancelled_position() -> Point {
     Point::new(-1.0e9, -1.0e9)
 }
@@ -134,8 +110,6 @@ mod tests {
                 button: PRIMARY,
             })
         );
-        // A touch point that went down while another was primary does
-        // not become primary later.
         assert_eq!(touch.motion(2, at(70.0, 70.0)), None);
         assert!(
             touch.down(3, at(8.0, 8.0)).is_some(),

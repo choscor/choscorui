@@ -1,5 +1,3 @@
-//! Platform-independent contracts for the retained desktop UI tree.
-
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
 mod input;
@@ -138,8 +136,6 @@ pub use animation::{
 
 use std::collections::HashMap;
 
-/// A position in logical points. Platform backends apply display scale only at
-/// the boundary where they paint or receive device coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -147,13 +143,11 @@ pub struct Point {
 }
 
 impl Point {
-    /// A point at `x` and `y`.
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
 }
 
-/// An extent in logical points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
     pub width: f64,
@@ -161,13 +155,11 @@ pub struct Size {
 }
 
 impl Size {
-    /// A size of `width` by `height`.
     pub const fn new(width: f64, height: f64) -> Self {
         Self { width, height }
     }
 }
 
-/// A half-open rectangle in logical points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub origin: Point,
@@ -175,13 +167,10 @@ pub struct Rect {
 }
 
 impl Rect {
-    /// A rectangle at `origin` with `size`.
     pub const fn new(origin: Point, size: Size) -> Self {
         Self { origin, size }
     }
 
-    /// Whether `point` is inside the rectangle. An empty rectangle
-    /// contains no point.
     pub fn contains(self, point: Point) -> bool {
         self.size.width > 0.0
             && self.size.height > 0.0
@@ -192,7 +181,6 @@ impl Rect {
     }
 }
 
-/// A stable identity for a node during its lifetime. IDs are never reused by a tree.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct NodeId(u64);
 
@@ -223,7 +211,6 @@ impl std::fmt::Display for TreeError {
 
 impl std::error::Error for TreeError {}
 
-/// A logical pointer button. Backends map OS-specific button numbers here.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PointerButton {
     Primary,
@@ -232,16 +219,12 @@ pub enum PointerButton {
     Other(usize),
 }
 
-/// Units for wheel displacement. Controls resolve line units using their
-/// current text metrics; precise devices report logical points directly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WheelUnit {
     Points,
     Lines,
 }
 
-/// Owned pointer data in logical points. Backends convert device coordinates
-/// before creating an event.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointerEvent {
     Down {
@@ -257,7 +240,6 @@ pub enum PointerEvent {
     },
     Wheel {
         position: Point,
-        /// Positive values request scrolling right or down.
         delta: Point,
         unit: WheelUnit,
     },
@@ -274,7 +256,6 @@ impl PointerEvent {
     }
 }
 
-/// Logical keys used for control navigation. Text entry is a separate IME path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Key {
     Tab,
@@ -291,21 +272,13 @@ pub enum Key {
     PageDown,
     Backspace,
     Delete,
-    /// A function key by number: `F(1)` is F1.
     F(u8),
-    /// The Menu key of a PC keyboard, which opens a context menu.
     ContextMenu,
-    /// A printable key, lowercased and independent of modifiers, from the
-    /// active keyboard layout (so shortcuts follow AZERTY or Dvorak).
     Character(char),
-    /// Platform key code for keys without a portable name.
     Other(u32),
 }
 
 impl Key {
-    /// The key in reading order: in a right-to-left layout, ArrowLeft and
-    /// ArrowRight swap, so ArrowRight always moves toward the end of the
-    /// reading order. Other keys do not change.
     #[must_use]
     pub const fn in_reading_order(self, rtl: bool) -> Self {
         match self {
@@ -335,7 +308,6 @@ pub enum EventReply {
     Stop,
 }
 
-/// Work pending for a node. A layout change also requires repainting.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Dirty(u8);
 
@@ -349,7 +321,6 @@ impl Dirty {
         self.0 & other.0 == other.0
     }
 
-    /// The work of both values.
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -367,18 +338,13 @@ struct Node {
     dirty: Dirty,
     focusable: bool,
     visible: bool,
-    /// Whether hit testing can find the node and its subtree.
     hit_testable: bool,
-    /// Changes when the children or the visibility of a child change.
     revision: u64,
 }
 
-/// Retained ownership and geometry. Bounds are absolute logical coordinates;
-/// children are clipped to every ancestor's bounds during hit testing.
 pub struct Tree {
     root: NodeId,
     next_id: u64,
-    /// The last value given to a [`Node::revision`].
     revisions: u64,
     nodes: HashMap<NodeId, Node>,
     focus: Option<NodeId>,
@@ -386,8 +352,6 @@ pub struct Tree {
     pointer_capture: Option<NodeId>,
 }
 
-/// The kind of input that last moved or used focus. Focus that keyboard
-/// input caused shows a focus ring; focus from a pointer press does not.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum InputModality {
     #[default]
@@ -434,7 +398,6 @@ impl Tree {
         self.nodes.get(&id).and_then(|node| node.parent)
     }
 
-    /// True when `id` is `ancestor` or lies in its subtree.
     pub fn is_within(&self, id: NodeId, ancestor: NodeId) -> bool {
         let mut current = Some(id);
         while let Some(node) = current {
@@ -450,8 +413,6 @@ impl Tree {
         self.nodes.get(&id).map(|node| node.children.as_slice())
     }
 
-    /// Places an attached node at `index` under `parent`, preserving its
-    /// identity and subtree. All validation completes before mutation.
     pub fn place_child(
         &mut self,
         parent: NodeId,
@@ -582,8 +543,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Places a node as the result of layout. Unlike [`Tree::set_bounds`],
-    /// this does not request layout again; it requests paint and semantics.
     pub fn set_layout_bounds(&mut self, id: NodeId, bounds: Rect) -> Result<(), TreeError> {
         let node = self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?;
         if node.bounds != bounds {
@@ -593,9 +552,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Moves a node and every descendant in the same logical coordinate
-    /// space. Geometry is validated before any node changes, so a failed move
-    /// leaves bounds, focus, and dirty flags untouched.
     pub fn translate_subtree(&mut self, id: NodeId, delta: Point) -> Result<(), TreeError> {
         if !self.contains(id) {
             return Err(TreeError::MissingNode);
@@ -645,7 +601,6 @@ impl Tree {
         Ok(std::mem::replace(&mut node.dirty, Dirty::NONE))
     }
 
-    /// Requests work for this node and its ancestors without changing geometry.
     pub fn invalidate(&mut self, id: NodeId, dirty: Dirty) -> Result<(), TreeError> {
         if !self.contains(id) {
             return Err(TreeError::MissingNode);
@@ -658,8 +613,6 @@ impl Tree {
         self.focus
     }
 
-    /// True when `id` has focus and the last input was the keyboard: the
-    /// control shows its focus ring.
     pub fn focus_visible(&self, id: NodeId) -> bool {
         self.focus == Some(id) && self.modality == InputModality::Keyboard
     }
@@ -668,8 +621,6 @@ impl Tree {
         self.modality
     }
 
-    /// Records the kind of the latest input. A change repaints the focused
-    /// node, because its ring appears or disappears.
     pub fn set_input_modality(&mut self, modality: InputModality) {
         if self.modality != modality {
             self.modality = modality;
@@ -679,7 +630,6 @@ impl Tree {
         }
     }
 
-    /// Focuses `id` because of a pointer press: no focus ring shows.
     pub fn focus_by_pointer(&mut self, id: NodeId) -> Result<(), TreeError> {
         self.set_focus(Some(id))?;
         self.set_input_modality(InputModality::Pointer);
@@ -726,10 +676,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Sets whether pointer hit testing can find the node and its
-    /// subtree. The nodes still paint, for example while a closed panel
-    /// fades out, and presses go to the nodes below them. Pointer
-    /// capture inside the subtree ends.
     pub fn set_hit_testable(&mut self, id: NodeId, hit_testable: bool) -> Result<(), TreeError> {
         let node = self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?;
         node.hit_testable = hit_testable;
@@ -743,8 +689,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Marks a node for keyboard traversal. Traversal follows depth-first
-    /// child order and wraps; containers remain skipped unless opted in.
     pub fn set_focusable(&mut self, id: NodeId, focusable: bool) -> Result<(), TreeError> {
         let node = self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?;
         if node.focusable != focusable {
@@ -757,15 +701,10 @@ impl Tree {
         Ok(())
     }
 
-    /// Moves focus to the next (or previous) opted-in node, wrapping at ends.
     pub fn focus_next(&mut self, reverse: bool) -> Option<NodeId> {
         self.focus_next_within(self.root, reverse)
     }
 
-    /// Moves focus to the next (or previous) opted-in node inside the
-    /// subtree of `scope`, wrapping at its ends. A modal overlay uses its
-    /// own node as the scope, so traversal stays inside it. Focus outside
-    /// the scope moves to its first (or last) node.
     pub fn focus_next_within(&mut self, scope: NodeId, reverse: bool) -> Option<NodeId> {
         if !self.contains(scope) {
             return None;
@@ -835,7 +774,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Gives `id` a new children revision.
     fn revise(&mut self, id: NodeId) {
         self.revisions += 1;
         if let Some(node) = self.nodes.get_mut(&id) {
@@ -843,15 +781,10 @@ impl Tree {
         }
     }
 
-    /// A value that changes when the children of `id` or the visibility of
-    /// one of them change. Layout uses it to keep the measurements of a
-    /// stack.
     pub(crate) fn children_revision(&self, id: NodeId) -> Option<u64> {
         self.nodes.get(&id).map(|node| node.revision)
     }
 
-    /// The visibility flag of `id` alone. [`Tree::visible`] also looks at
-    /// the ancestors.
     pub(crate) fn own_visible(&self, id: NodeId) -> Option<bool> {
         self.nodes.get(&id).map(|node| node.visible)
     }
@@ -869,11 +802,6 @@ impl Tree {
         self.hit_node(self.root, point)
     }
 
-    /// Dispatches one pointer event synchronously. Capture uses the path from
-    /// root to the target's parent, then target, then bubbles back to root.
-    /// A stopped event or removed target ends dispatch. Reentrant dispatch is
-    /// depth-first: a nested event completes before the outer path resumes.
-    /// An outer path skips nodes detached by a nested event.
     pub fn dispatch_pointer(
         &mut self,
         event: PointerEvent,
@@ -891,9 +819,6 @@ impl Tree {
         self.dispatch_path(target, event, &mut handler);
     }
 
-    /// Dispatches one pointer event along the path to `target`, which the
-    /// caller chose, for example a control host that routes overlays and
-    /// modal scopes first. A missing target is ignored.
     pub fn dispatch_pointer_to(
         &mut self,
         target: NodeId,
@@ -905,8 +830,6 @@ impl Tree {
         }
     }
 
-    /// Sends navigation keys to the focused node. Character insertion and IME
-    /// composition use a separate text-input contract, not key events.
     pub fn dispatch_key(
         &mut self,
         event: KeyEvent,

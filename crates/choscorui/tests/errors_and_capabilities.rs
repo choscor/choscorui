@@ -1,6 +1,3 @@
-//! Every public error type reports through `std::error::Error`, and the
-//! backend answers capability queries.
-
 use choscorui::compose::view::StorageError;
 use choscorui::compose::{ComposeError, ReactiveError, StateError};
 use choscorui::controls::{
@@ -88,9 +85,6 @@ fn capabilities_describe_the_running_backend() {
         assert_eq!(capabilities.backend, "macos");
         assert!(capabilities.multiple_windows.is_supported());
         assert!(capabilities.accessibility.is_supported());
-        // Windows paint with Metal when the Mac has a Metal device that
-        // runs the painter, which a virtual machine may lack. The
-        // environment can select Core Graphics instead.
         let core_graphics =
             std::env::var("CHOSCORUI_PAINTER").is_ok_and(|painter| painter == "core-graphics");
         if core_graphics {
@@ -101,8 +95,6 @@ fn capabilities_describe_the_running_backend() {
                 choscorui::Support::Supported | choscorui::Support::Unsupported
             ));
         }
-        // Test binaries are not app bundles, so notifications are
-        // conditional here.
         assert!(matches!(
             capabilities.notifications,
             choscorui::Support::Conditional(_) | choscorui::Support::Supported
@@ -117,13 +109,8 @@ fn capabilities_describe_the_running_backend() {
     }
 }
 
-/// The capabilities table of `docs/platform-linux.md`, in the headless
-/// session of `scripts/linux/headless-session.sh`. The session runs sway,
-/// Xvfb, Mesa, and the AT-SPI registry. The desktop services can be
-/// absent, so those fields take one of the two values of their rule.
 fn linux_session(capabilities: &choscorui::BackendCapabilities) {
     use choscorui::{Condition, KeyConvention, Support};
-    // The backend follows CHOSCORUI_BACKEND, and Wayland is the default.
     let wayland = std::env::var("CHOSCORUI_BACKEND").as_deref() != Ok("x11");
     assert_eq!(
         capabilities.backend,
@@ -143,18 +130,12 @@ fn linux_session(capabilities: &choscorui::BackendCapabilities) {
     ] {
         assert_eq!(support, Support::Supported, "{name}");
     }
-    // Context menus show in `xdg_popup` on Wayland, and in
-    // override-redirect windows on X11.
     assert_eq!(capabilities.context_menus, Support::Supported);
-    // sway has text-input-v3. On X11, an input method opens only
-    // through XMODIFIERS.
     if wayland {
         assert_eq!(capabilities.input_methods, Support::Supported);
     } else if std::env::var_os("XMODIFIERS").is_none() {
         assert_eq!(capabilities.input_methods, Support::Unsupported);
     }
-    // Mesa paints with GLES on Wayland and on Xvfb, unless the
-    // environment selects Cairo.
     let cairo = std::env::var("CHOSCORUI_PAINTER").is_ok_and(|painter| painter == "cairo");
     let gpu = if !cairo {
         Support::Supported

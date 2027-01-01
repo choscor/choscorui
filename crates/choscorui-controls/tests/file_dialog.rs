@@ -1,7 +1,3 @@
-//! The file dialog that the toolkit draws: listing, filters, hidden
-//! files, keyboard navigation, the outcomes of each kind, the overwrite
-//! confirmation, semantics, and the right-to-left layout.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -18,17 +14,13 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The fixture directory: `Documents/notes.txt`, `readme.txt`,
-/// `report.md`, and `.hidden`.
 const FILES: &str = "tests/catalog/files";
 
-/// How long a test waits for a listing thread before it fails.
 const LISTING: Duration = Duration::from_secs(10);
 
 struct Dialog {
     h: Harness,
     result: FileDialogResult,
-    /// A message for each listing that the dialog starts after its first.
     ready: Receiver<()>,
 }
 
@@ -57,8 +49,6 @@ impl Dialog {
         Self::new(dialog, LayoutDirection::Ltr)
     }
 
-    /// Waits for the listing that the last action started, and lets the
-    /// host merge it.
     fn settle(&mut self) {
         self.ready
             .recv_timeout(LISTING)
@@ -74,7 +64,6 @@ impl Dialog {
         self.h.parts().parts().to_vec()
     }
 
-    /// The names of the rows in view.
     fn rows(&self) -> Vec<String> {
         self.parts()
             .into_iter()
@@ -99,15 +88,11 @@ impl Dialog {
         self.h.click(at);
     }
 
-    /// Lays the dialog out again, as the host does before the next
-    /// frame.
     fn relayout(&mut self) {
         let bounds = self.h.bounds();
         self.h.place(bounds);
     }
 
-    /// Focuses the dialog and moves to the list, the second stop. The
-    /// list has no current row yet, so the list part has the focus.
     fn focus_list(&mut self) {
         self.h.focus();
         self.h.key(Key::Tab);
@@ -173,7 +158,6 @@ fn enter_opens_a_directory_and_backspace_goes_back() {
     d.h.key(Key::Backspace);
     d.settle();
     assert_eq!(d.rows(), ["Documents", "readme.txt", "report.md"]);
-    // Alt+Up goes to the parent from any stop.
     d.h.key(Key::ArrowDown);
     d.h.key(Key::Enter);
     d.settle();
@@ -200,7 +184,6 @@ fn a_typed_location_opens_its_directory() {
     assert_eq!(d.h.focused_part(), "Location");
     d.h.host
         .dispatch_edit(&mut d.h.tree, EditCommand::SelectAll);
-    // A relative location is relative to the shown directory.
     d.h.text("Documents");
     d.h.key(Key::Enter);
     d.settle();
@@ -305,7 +288,6 @@ fn the_parts_follow_the_focus_order() {
     assert_eq!(list.collection.map(|each| each.item_count), Some(3));
     let folder = d.part(SemanticRole::ListItem, "Documents");
     assert_eq!(folder.node.description, "Folder");
-    // Nothing is selected, so Open is disabled.
     assert!(d.part(SemanticRole::Button, "Open").node.state.disabled);
 }
 
@@ -324,7 +306,6 @@ fn a_right_to_left_dialog_mirrors_its_layout() {
     );
 }
 
-/// A new empty directory under the system temporary directory.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "choscorui-file-dialog-{name}-{}",
@@ -346,7 +327,6 @@ fn save_dialog(dir: &Path, name: &str) -> Dialog {
     Dialog::new(dialog, LayoutDirection::Ltr)
 }
 
-/// Moves the focus to the name field: the third stop.
 fn focus_name(d: &mut Dialog) {
     d.h.focus();
     d.h.key(Key::Tab);
@@ -382,7 +362,6 @@ fn a_save_over_a_file_asks_first() {
     let alert = d.part(SemanticRole::Dialog, "“a.txt” already exists");
     assert!(alert.node.state.modal);
     assert_eq!(d.h.focused_part(), "Cancel");
-    // Enter runs Cancel, never Replace.
     d.h.key(Key::Enter);
     assert!(d.result.get().is_none());
     assert!(

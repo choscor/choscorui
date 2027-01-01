@@ -1,7 +1,3 @@
-//! The view runtime: it mounts a view tree on a retained [`Tree`], keeps
-//! live properties up to date, and runs layout, paint, semantics, and
-//! input for it.
-
 use super::View;
 use super::env::{Corner, Elevation, Env, Fill};
 use super::fragment::{FragmentId, Fragments};
@@ -29,7 +25,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-/// What can go wrong while the runtime updates a view tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewError {
     Tree(TreeError),
@@ -37,17 +32,10 @@ pub enum ViewError {
     Theme(ThemeError),
     Semantics(SemanticError),
     Reactive(ReactiveError),
-    /// Two items of a `ForEach` have the same key; the later one is left
-    /// out.
     DuplicateKey(String),
-    /// A control view could not build its control, with the reason.
     Control(String),
-    /// A `.toast` modifier has no `.toaster` above it.
     NoToaster,
-    /// A view option or value was invalid, and the view used the nearest
-    /// valid value instead, with the reason.
     Clamped(String),
-    /// Stored state or the settings behind it had a problem.
     Storage(StorageError),
 }
 
@@ -76,7 +64,6 @@ pub(crate) struct ScopeId(u64);
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct ReactionId(u64);
 
-/// Work that runs again when the state it read changes.
 type ReactionFn = Rc<dyn Fn(&mut Inner)>;
 
 struct Reaction {
@@ -85,7 +72,6 @@ struct Reaction {
     subscription: Option<Subscription>,
 }
 
-/// Runs when a scope unmounts, for example to remove a recipe set.
 type Cleanup = Box<dyn FnOnce(&mut Inner)>;
 
 struct ScopeData {
@@ -96,23 +82,18 @@ struct ScopeData {
     cleanups: Vec<Cleanup>,
 }
 
-/// One painted layer of a view, in modifier order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Layer {
     Background(Fill),
     Border(Fill, f64),
     Shadow(Elevation),
-    /// An outline outside the bounds.
     Ring(Fill, f64),
 }
 
-/// How a node paints around its content.
 #[derive(Clone, Debug)]
 pub(crate) struct Decor {
     pub layers: Vec<Layer>,
     pub radius: Option<Corner>,
-    /// Logical radii of each corner for the clip. When set, the clip uses
-    /// them in place of `radius`.
     pub corners: Option<choscorui_controls::Corners>,
     pub opacity: f64,
     pub offset: Point,
@@ -132,26 +113,17 @@ impl Default for Decor {
     }
 }
 
-/// Accessibility values that replace what the view reports.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Access {
     pub label: Option<String>,
     pub hint: Option<String>,
     pub value: Option<String>,
     pub hidden: bool,
-    /// The text of a `tooltip` modifier, which describes the view when no
-    /// hint does.
     pub tooltip: Option<String>,
-    /// The description or error of the field around a control, which
-    /// describes it when no hint or tooltip does.
     pub field: Option<String>,
-    /// Whether the field around a control shows an error.
     pub invalid: bool,
-    /// Relations from the field around a control to its label and text.
     pub relations: Vec<choscorui_core::SemanticRelation>,
-    /// The role that replaces the role of the view.
     pub role: Option<SemanticRole>,
-    /// Whether the content of the view is still loading.
     pub busy: bool,
 }
 
@@ -170,74 +142,40 @@ impl Access {
     }
 }
 
-/// The rounds of message delivery after one input: a message, and the
-/// messages that its handlers make controls emit.
 const MESSAGE_ROUNDS: usize = 4;
 
-/// A message handler for a control node.
 pub(crate) type Handler = Rc<dyn Fn(&ControlMessage)>;
 
-/// What the runtime keeps for each node it created.
 #[derive(Default)]
 pub(crate) struct NodeData {
     pub decor: Decor,
     pub access: Access,
     pub handlers: Vec<Handler>,
     pub control: bool,
-    /// Theme overrides from environment modifiers.
     pub theme: ThemeOverride,
     pub themed: bool,
-    /// The recipe set of local style modifiers on a control.
     pub instance: Option<RecipeSet>,
-    /// Whether the node is a text leaf.
     pub text: bool,
-    /// The kind whose root slot local style modifiers change.
     pub kind: Option<ControlKind>,
-    /// How children sit in an overlay node: (vertical, horizontal).
     pub child_align: Option<(ItemAlign, ItemAlign)>,
-    /// The column count of a grid node, which places children row by row.
     pub grid_columns: Option<usize>,
-    /// The scroll state of a scroll view node.
     pub scroll: Option<Rc<ScrollShared>>,
-    /// A handler that changes the runtime itself, such as scrolling.
     pub internal: Option<InternalHandler>,
-    /// Width ÷ height that the node keeps.
     pub aspect: Option<f64>,
-    /// The focus binding of a `focused` modifier.
     pub focus_binding: Option<Binding<bool>>,
-    /// Whether the parent's child alignment set this node's alignment.
     pub placed: bool,
-    /// The axes along which the node takes all the space it is offered.
     pub flex: Flex,
-    /// Whether the node draws the focus ring of a descendant, as a
-    /// `FocusFrame` view does.
     pub focus_frame: bool,
-    /// Whether the node publishes no semantic node, as the wrapper of a
-    /// tooltip or a context menu does.
     pub silent: bool,
-    /// The tooltip text of a tooltip wrapper.
     pub tip: Option<Rc<RefCell<String>>>,
-    /// The node of a tooltip wrapper that publishes its tooltip.
     pub bubble: Option<NodeId>,
-    /// The tooltip wrapper and the view whose tooltip this node publishes
-    /// while it shows.
     pub describes: Option<(NodeId, NodeId)>,
-    /// Opens the context menu of the view, for the `ShowMenu` action.
     pub show_menu: Option<MenuOpener>,
-    /// The hover card of a hover card wrapper.
     pub card: Option<Rc<super::hover_card::Card>>,
-    /// The open and close motion of a presented panel, which moves the
-    /// node and its subtree when it paints.
     pub motion: Option<Rc<super::motion::Motion>>,
-    /// The control inside the modifier wrappers of this node. The focus,
-    /// input, and semantic modifiers of an enclosing `Styled` view target
-    /// it.
     pub content: Option<NodeId>,
 }
 
-/// The axes along which a view takes all the space it is offered, as a
-/// scroll view or a frame with an infinite maximum does. A stack or an
-/// overlay with a flexible child is flexible along the same axes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Flex {
     pub wide: bool,
@@ -255,16 +193,12 @@ impl Flex {
     }
 }
 
-/// Opens the context menu of a view.
 pub(crate) type MenuOpener = Rc<dyn Fn(&Inner)>;
 
-/// The context menu that a secondary press opens after dispatch.
 pub(crate) type MenuPress = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
-/// A message handler that changes the runtime.
 pub(crate) type InternalHandler = Rc<dyn Fn(&mut Inner, &ControlMessage)>;
 
-/// A keyboard shortcut declared on a view.
 pub(crate) struct ShortcutEntry {
     pub node: NodeId,
     pub key: Key,
@@ -272,14 +206,11 @@ pub(crate) struct ShortcutEntry {
     pub action: Rc<dyn Fn()>,
 }
 
-/// An action that runs with the position of each primary press in a
-/// view, before the control under the press handles it.
 pub(crate) struct PressEntry {
     pub node: NodeId,
     pub action: Rc<dyn Fn(Point)>,
 }
 
-/// The runtime's state. Live properties change it through reactions.
 pub(crate) struct Inner {
     pub tree: Tree,
     pub engine: LayoutEngine,
@@ -306,47 +237,25 @@ pub(crate) struct Inner {
     pub direction: LayoutDirection,
     pub time: f64,
     pub shortcuts: Vec<ShortcutEntry>,
-    /// Keys that a view takes before the focused control in it.
     pub key_presses: Vec<ShortcutEntry>,
-    /// The press actions of the views.
     pub presses: Vec<PressEntry>,
     errors: Vec<ViewError>,
-    /// Nodes whose children changed, for child alignment and grid cells.
     arrange: BTreeSet<NodeId>,
-    /// Scroll view nodes, whose shared state follows layout.
     pub scrolls: BTreeSet<NodeId>,
-    /// Nodes that keep an aspect ratio.
     pub aspects: BTreeSet<NodeId>,
-    /// The focus that bindings and scroll views last saw.
     focus: Option<NodeId>,
-    /// A focused node to scroll into view after layout.
     reveal: Option<NodeId>,
-    /// Anchored presentation layers and what they sit next to.
     pub anchors: HashMap<NodeId, Anchor>,
-    /// The track nodes of lazy stacks, and the work that mounts their
-    /// visible items after layout.
     pub lazies: BTreeMap<NodeId, LazyHook>,
-    /// The hover and focus tooltips of every tooltip wrapper, shared so
-    /// that a second tooltip follows the first without a delay.
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,
-    /// The node that published the shown tooltip at the last semantics
-    /// update.
     tooltip_node: Option<NodeId>,
-    /// The context menu that the last secondary press opens: the one of
-    /// the innermost view, which sees the press last.
     pub menu_press: MenuPress,
 }
 
-/// The first recipe set that instances use, above any set an
-/// application registers by hand.
 const INSTANCE_SETS: u32 = 1 << 24;
 
-/// The most layout passes in one frame: aspect ratios, scrolling a
-/// focused control into view, and the items that a lazy stack mounts
-/// need another one.
 const LAYOUT_PASSES: usize = 4;
 
-/// The most rounds of reactions in one flush.
 const MAX_ROUNDS: usize = 1_000;
 
 impl Inner {
@@ -354,8 +263,6 @@ impl Inner {
         self.errors.push(error);
     }
 
-    /// Marks `node` changed: it is counted, and the tree and layout
-    /// engine learn what to redo.
     pub(crate) fn touch(&mut self, node: NodeId, dirty: Dirty) {
         if !self.tree.contains(node) {
             return;
@@ -372,15 +279,11 @@ impl Inner {
         self.needs_paint = true;
     }
 
-    /// Records that the children of `parent` changed, so the next layout
-    /// places them in its alignment or grid cells.
     pub(crate) fn children_changed(&mut self, parent: NodeId) {
         self.arrange.insert(parent);
         self.needs_layout = true;
     }
 
-    /// Gives the children of each changed node the node's child alignment
-    /// and grid cells.
     fn arrange_children(&mut self) {
         for parent in std::mem::take(&mut self.arrange) {
             let Some(data) = self.nodes.get(&parent) else {
@@ -421,7 +324,6 @@ impl Inner {
         }
     }
 
-    /// Sets the layout style of `node` when it changed.
     pub(crate) fn set_style(&mut self, node: NodeId, style: LayoutStyle) {
         if self.engine.style(node) == Some(&style) {
             return;
@@ -433,8 +335,6 @@ impl Inner {
         self.needs_layout = true;
     }
 
-    /// Updates scroll views, aspect ratios, and lazy stacks after layout. Returns true
-    /// when the layout has to run again.
     fn after_layout(&mut self) -> bool {
         let mut again = false;
         for node in self.aspects.clone() {
@@ -475,8 +375,6 @@ impl Inner {
         again
     }
 
-    /// Scrolls every scroll view around `node` so that `node` shows.
-    /// Returns true when one moved.
     fn reveal_node(&mut self, node: NodeId) -> bool {
         let Some(target) = self.tree.bounds(node) else {
             return false;
@@ -494,7 +392,6 @@ impl Inner {
                 } else if target.max_y() > view.max_y() {
                     next.y += (target.max_y() - view.max_y()).min(target.min_y() - view.min_y());
                 }
-                // A right-to-left offset runs from the right edge.
                 let rtl = self
                     .nodes
                     .get(&id)
@@ -517,8 +414,6 @@ impl Inner {
         moved
     }
 
-    /// Updates focus bindings after focus moved, and asks layout to show
-    /// the newly focused node.
     fn sync_focus(&mut self) {
         let focus = self.tree.focus();
         if focus == self.focus {
@@ -542,8 +437,6 @@ impl Inner {
         }
     }
 
-    /// Moves layout, paint, and semantics requests that controls made
-    /// into the runtime's flags. Only paths with requests are walked.
     fn sync_control_dirt(&mut self) {
         let root = self.tree.root();
         let mut stack = vec![root];
@@ -572,9 +465,6 @@ impl Inner {
         self.nodes.entry(node).or_default()
     }
 
-    /// Makes `node` take the space it is offered along the axes of `flex`,
-    /// and its stack and overlay ancestors with it, up to an ancestor with
-    /// a fixed size along that axis.
     pub(crate) fn make_flexible(&mut self, node: NodeId, flex: Flex) {
         let root = self.tree.root();
         let (mut node, mut flex) = (node, flex);
@@ -607,8 +497,6 @@ impl Inner {
         }
     }
 
-    /// Gives `node` the alignment and growth of its flexibility in its
-    /// parent.
     pub(crate) fn apply_flex(&mut self, node: NodeId) {
         let flex = self
             .nodes
@@ -636,8 +524,6 @@ impl Inner {
                     style.align_self = Some(ItemAlign::Stretch);
                 }
             }
-            // In an overlay, `align_self` is vertical and `justify_self`
-            // horizontal.
             Some(LayoutKind::Overlay) => {
                 let (vertical, horizontal) = self
                     .nodes
@@ -662,14 +548,12 @@ impl Inner {
         self.set_style(node, style);
     }
 
-    /// A recipe set that no other node uses.
     pub(crate) fn new_recipe_set(&mut self) -> RecipeSet {
         let set = RecipeSet(INSTANCE_SETS + self.next_recipe);
         self.next_recipe += 1;
         set
     }
 
-    /// Applies the node's merged theme overrides to the resolver.
     pub(crate) fn sync_theme(&mut self, node: NodeId) {
         let Some(data) = self.nodes.get(&node) else {
             return;
@@ -732,8 +616,6 @@ impl Inner {
         }
     }
 
-    /// Stops a scope, its nested scopes, and their reactions, and frees
-    /// what they own.
     pub(crate) fn dispose_scope(&mut self, id: ScopeId) {
         let Some(mut data) = self.scopes.remove(&id) else {
             return;
@@ -757,7 +639,6 @@ impl Inner {
         }
     }
 
-    /// Adds work that runs now and again whenever state it read changes.
     pub(crate) fn react(&mut self, scope: ScopeId, run: impl Fn(&mut Inner) + 'static) {
         let id = ReactionId(self.next_reaction);
         self.next_reaction += 1;
@@ -803,7 +684,6 @@ impl Inner {
         }
     }
 
-    /// Detaches `nodes` and everything below them, and forgets them.
     pub(crate) fn remove_nodes(&mut self, nodes: &[NodeId]) {
         let mut removed = Vec::new();
         for node in nodes {
@@ -858,8 +738,6 @@ impl Inner {
     }
 }
 
-/// The mount context. A component's `body` receives it to create state,
-/// memos, and effects, and to read the environment.
 pub struct Cx<'a> {
     pub(crate) inner: &'a mut Inner,
     pub(crate) parent: NodeId,
@@ -869,7 +747,6 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// State that the component owns, starting at `initial`.
     pub fn state<T: Clone + PartialEq + 'static>(&mut self, initial: T) -> State<T> {
         let property = self.inner.runtime.property(initial);
         let id = property.identity();
@@ -882,8 +759,6 @@ impl Cx<'_> {
         state
     }
 
-    /// A value computed from state. It computes again only when a value
-    /// that it read last time changes.
     pub fn memo<T: Clone + PartialEq + 'static>(
         &mut self,
         compute: impl Fn() -> T + 'static,
@@ -899,8 +774,6 @@ impl Cx<'_> {
         memo
     }
 
-    /// Runs `effect` now and after each change of the state it read, until
-    /// the component unmounts.
     pub fn effect(&mut self, effect: impl Fn() + 'static) {
         let subscription = self.inner.runtime.effect(effect);
         self.inner
@@ -909,17 +782,14 @@ impl Cx<'_> {
             .add_effect(&self.inner.runtime, subscription);
     }
 
-    /// The environment at this point of the tree.
     pub fn env(&self) -> &Env {
         &self.env
     }
 
-    /// The reactive runtime of the tree.
     pub fn runtime(&self) -> &Runtime {
         &self.inner.runtime
     }
 
-    /// A context that mounts children of `node`, with `env`.
     pub(crate) fn within(&mut self, node: NodeId, env: Env) -> Cx<'_> {
         let fragment = self.inner.fragments.root_of(node);
         Cx {
@@ -931,8 +801,6 @@ impl Cx<'_> {
         }
     }
 
-    /// Places a freshly attached `node` at the end of this context's
-    /// fragment.
     fn place(&mut self, node: NodeId) {
         let index = self
             .inner
@@ -955,7 +823,6 @@ impl Cx<'_> {
         self.inner.semantic_all = true;
     }
 
-    /// Creates a plain node with `style`.
     pub(crate) fn node(&mut self, style: LayoutStyle) -> NodeId {
         let node = match self.inner.tree.attach(self.parent, Rect::default()) {
             Ok(node) => node,
@@ -971,7 +838,6 @@ impl Cx<'_> {
         node
     }
 
-    /// Mounts `control` on a new node.
     pub(crate) fn control(&mut self, control: Box<dyn CustomControl>) -> NodeId {
         let node = match self
             .inner
@@ -989,8 +855,6 @@ impl Cx<'_> {
         node
     }
 
-    /// Applies `live` through `apply` now, and again whenever the state
-    /// that it read changes.
     pub(crate) fn bind<T: Clone + 'static>(
         &mut self,
         live: Live<T>,
@@ -1005,20 +869,15 @@ impl Cx<'_> {
         }
     }
 
-    /// Runs `run` now and again whenever the state that it read changes.
     pub(crate) fn react(&mut self, run: impl Fn(&mut Inner) + 'static) {
         self.inner.react(self.scope, run);
     }
 
-    /// Mounts `view` here without recording reads in any reaction.
     pub(crate) fn mount<V: View>(&mut self, view: V) {
         Runtime::untracked(|| view.mount(self));
     }
 }
 
-/// Mounts views on a retained tree and runs them: live properties,
-/// layout, paint, semantics, and input. A window backend calls it each
-/// frame; tests drive it headlessly.
 pub struct ViewHost {
     pub(crate) inner: Inner,
     root_scope: Option<ScopeId>,
@@ -1027,9 +886,6 @@ pub struct ViewHost {
 }
 
 impl ViewHost {
-    /// A runtime for a window of `size`, with application `tokens`, the
-    /// root environment `env`, the reactive `runtime` that the window's
-    /// state uses, and `text` measurement.
     pub fn new(
         size: Size,
         tokens: DesignTokens,
@@ -1095,22 +951,14 @@ impl ViewHost {
         if let Err(error) = host.inner.engine.set_style(&host.inner.tree, root, style) {
             host.inner.report(ViewError::Layout(error));
         }
-        // As in SwiftUI, the root view sits in the middle of the window
-        // unless it asks for more space.
         host.inner.data(root).child_align = Some((ItemAlign::Center, ItemAlign::Center));
         host
     }
 
-    /// Calls `waker` whenever state changes outside input handling, so
-    /// the window can schedule a frame.
     pub fn set_waker(&mut self, waker: impl Fn() + 'static) {
         self.inner.waker = Some(Rc::new(waker));
     }
 
-    /// Sets the keyboard conventions of the window: the key that runs
-    /// shortcuts, the editing keys, and the shortcut labels. A new host
-    /// uses [`KeyConvention::Mac`]. A window takes the conventions from
-    /// [`BackendCapabilities::keyboard`](choscorui_core::BackendCapabilities::keyboard).
     pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
         self.inner
             .controls
@@ -1120,28 +968,20 @@ impl ViewHost {
         self.inner.semantic_all = true;
     }
 
-    /// The keyboard conventions of the window.
     pub fn key_convention(&self) -> KeyConvention {
         self.inner.controls.key_convention()
     }
 
-    /// Sends the platform signals of the controls, such as the beep when
-    /// a field refuses a key, through `feedback`. Until then the host
-    /// sends none.
     pub fn set_feedback(&mut self, feedback: Rc<dyn Feedback>) {
         self.inner.controls.set_feedback(feedback);
     }
 
-    /// Returns the announcements of the controls and the views since the
-    /// last call, controls first. The window speaks each one, for example
-    /// with `Window::announce` on macOS.
     pub fn take_announcements(&mut self) -> Vec<(String, AnnouncementPriority)> {
         let mut all = self.inner.controls.take_announcements();
         all.extend(self.env.announcer().take());
         all
     }
 
-    /// Replaces the mounted view with `view`.
     pub fn mount(&mut self, view: impl View) {
         if let Some(scope) = self.root_scope.take() {
             self.inner.dispose_scope(scope);
@@ -1154,7 +994,6 @@ impl ViewHost {
         self.root_scope = Some(scope);
         let env = self.env.clone();
         let root = self.inner.tree.root();
-        // The root follows the environment's layout direction.
         let direction_env = env.clone();
         self.inner.react(scope, move |inner| {
             let direction = direction_env.direction();
@@ -1170,7 +1009,6 @@ impl ViewHost {
             style.direction = Some(direction);
             let _ = inner.engine.set_style(&inner.tree, root, style);
         });
-        // The controls show the messages of the environment's locale.
         let strings_env = env.clone();
         self.inner.react(scope, move |inner| {
             let strings = Rc::new(strings_env.localizer());
@@ -1193,14 +1031,10 @@ impl ViewHost {
         self.flush();
     }
 
-    /// The root environment.
     pub fn env(&self) -> &Env {
         &self.env
     }
 
-    /// Runs the reactions of changed state until nothing changes.
-    /// Returns true when any ran. Focus bindings follow focus that a
-    /// reaction moved, for example through another focus binding.
     pub fn flush(&mut self) -> bool {
         let mut ran = false;
         for _ in 0..MAX_ROUNDS {
@@ -1229,24 +1063,18 @@ impl ViewHost {
         ran
     }
 
-    /// The number of nodes that changed since the last call. A state
-    /// change costs work for its dependents only, so this stays the same
-    /// however large the tree is.
     pub fn take_dirty_count(&mut self) -> usize {
         std::mem::take(&mut self.inner.touched).len()
     }
 
-    /// Errors since the last call.
     pub fn take_errors(&mut self) -> Vec<ViewError> {
         std::mem::take(&mut self.inner.errors)
     }
 
-    /// The retained tree of the mounted views.
     pub fn tree(&self) -> &Tree {
         &self.inner.tree
     }
 
-    /// The size of the root node after the last layout.
     pub fn size(&self) -> Size {
         self.inner
             .tree
@@ -1254,22 +1082,18 @@ impl ViewHost {
             .map_or(Size::ZERO, |bounds| bounds.size)
     }
 
-    /// The host of the mounted controls.
     pub fn controls(&self) -> &ControlHost {
         &self.inner.controls
     }
 
-    /// The layout engine of the tree.
     pub fn layout_engine(&self) -> &LayoutEngine {
         &self.inner.engine
     }
 
-    /// The theme resolver, for accessibility preferences.
     pub fn themes(&self) -> &ThemeResolver {
         &self.inner.themes
     }
 
-    /// Sets the application tokens, for example after a theme change.
     pub fn set_tokens(&mut self, tokens: DesignTokens) {
         match self
             .inner
@@ -1287,8 +1111,6 @@ impl ViewHost {
         }
     }
 
-    /// Applies accessibility preferences, which win over every theme
-    /// layer.
     pub fn set_accessibility(&mut self, preferences: choscorui_core::AccessibilityPreferences) {
         match self
             .inner
@@ -1304,18 +1126,15 @@ impl ViewHost {
         }
     }
 
-    /// The recipe registry that the views paint with.
     pub fn styles(&self) -> &Styles {
         &self.inner.styles
     }
 
-    /// The recipe registry, for application-wide recipes.
     pub fn styles_mut(&mut self) -> &mut Styles {
         self.inner.needs_paint = true;
         &mut self.inner.styles
     }
 
-    /// The tokens that `node` paints with.
     pub fn tokens(&self, node: NodeId) -> DesignTokens {
         self.inner
             .themes
@@ -1323,7 +1142,6 @@ impl ViewHost {
             .unwrap_or_else(|_| self.inner.themes.application())
     }
 
-    /// Resizes the window area.
     pub fn resize(&mut self, size: Size) {
         let root = self.inner.tree.root();
         let bounds = Rect::new(Point::new(0.0, 0.0), size);
@@ -1338,14 +1156,12 @@ impl ViewHost {
         self.inner.needs_paint = true;
     }
 
-    /// Lays the tree out when something changed its size or content.
     pub fn layout(&mut self) {
         if !self.inner.needs_layout {
             return;
         }
         for _ in 0..LAYOUT_PASSES {
             self.layout_pass();
-            // Moved nodes publish their new bounds; the others keep theirs.
             let inner = &mut self.inner;
             inner
                 .semantic_dirty
@@ -1383,23 +1199,18 @@ impl ViewHost {
         }
     }
 
-    /// Lays out if needed and paints the whole tree.
     pub fn paint(&mut self) -> DisplayList {
         let mut list = DisplayList::new();
         self.paint_into(&mut list);
         list
     }
 
-    /// Lays out if needed and paints the whole tree after the commands
-    /// that `list` holds, such as a window frame below the views.
     pub fn paint_into(&mut self, list: &mut DisplayList) {
         self.layout();
         self.inner.needs_paint = false;
         super::paint::paint(&self.inner, list);
     }
 
-    /// The window cursor over the hovered part, from the last paint: the
-    /// cursor of the topmost slot under the pointer that sets one.
     pub fn cursor(&self) -> choscorui_core::CursorShape {
         self.inner
             .controls
@@ -1407,8 +1218,6 @@ impl ViewHost {
             .shape(self.inner.direction == LayoutDirection::Rtl)
     }
 
-    /// Whether the window should draw again: changed state, layout, or
-    /// paint, or a running animation.
     pub fn needs_frame(&self) -> bool {
         self.inner.needs_layout
             || self.inner.needs_paint
@@ -1419,13 +1228,10 @@ impl ViewHost {
                 .animating(&self.inner.tree, self.inner.time)
     }
 
-    /// The earliest time at which a control wants a timer.
     pub fn next_deadline(&self) -> Option<f64> {
         self.inner.controls.next_deadline(&self.inner.tree)
     }
 
-    /// Tells the controls that the window became fully hidden (`false`)
-    /// or visible again (`true`). Toasts pause their time while hidden.
     pub fn set_window_visible(&mut self, visible: bool) {
         self.inner
             .controls
@@ -1434,7 +1240,6 @@ impl ViewHost {
         self.after_input();
     }
 
-    /// Sets the time and fires due control timers.
     pub fn advance(&mut self, time: f64) -> bool {
         self.inner.time = time;
         self.inner.controls.set_time(time);
@@ -1446,11 +1251,7 @@ impl ViewHost {
         fired
     }
 
-    /// Delivers control messages to their handlers, then runs reactions.
     fn after_input(&mut self) {
-        // A handler can make a control emit, as a field label toggles its
-        // checkbox. Those messages go out in a next round. The bound keeps
-        // handlers that answer each other from holding the window.
         for _ in 0..MESSAGE_ROUNDS {
             let messages = self.inner.controls.take_messages();
             if messages.is_empty() {
@@ -1479,13 +1280,10 @@ impl ViewHost {
         self.flush();
     }
 
-    /// Routes a pointer event to the controls, as a single click.
     pub fn pointer(&mut self, event: PointerEvent, modifiers: ShortcutModifiers) {
         self.pointer_with(event, modifiers, PointerDetails::default());
     }
 
-    /// Routes a pointer event with its `details`, such as the click
-    /// count, to the controls.
     pub fn pointer_with(
         &mut self,
         event: PointerEvent,
@@ -1508,8 +1306,6 @@ impl ViewHost {
         self.after_input();
     }
 
-    /// Runs the press action of each view that has the control under
-    /// `position`, with the position from the top-left corner of the view.
     fn observe_press(&mut self, position: Point) {
         if self.inner.presses.is_empty() {
             return;
@@ -1531,8 +1327,6 @@ impl ViewHost {
         }
     }
 
-    /// Routes a trackpad gesture, such as a pinch, to the control under
-    /// it and then its ancestors. Returns true when a control used it.
     pub fn gesture(&mut self, event: GestureEvent, modifiers: ShortcutModifiers) -> bool {
         self.inner.controls.set_modifiers(modifiers);
         self.modifiers = self.inner.controls.modifiers();
@@ -1545,18 +1339,10 @@ impl ViewHost {
         used
     }
 
-    /// Routes a key event: a declared shortcut first, then the focused
-    /// control, then Tab moves focus. Returns true when handled.
-    /// `modifiers` are the physical keys that the backend reports. The
-    /// host maps them for its [`KeyConvention`] with
-    /// [`ShortcutModifiers::logical`], so on `Pc` Ctrl runs a shortcut
-    /// that declares `command`.
     pub fn key(&mut self, event: KeyEvent, modifiers: ShortcutModifiers) -> bool {
         self.inner.controls.set_modifiers(modifiers);
         let modifiers = self.inner.controls.modifiers();
         self.modifiers = modifiers;
-        // A view takes its keys before the focused control in it, unless
-        // the control records every key.
         if let KeyEvent::Down { key, .. } = event
             && modifiers == ShortcutModifiers::default()
             && !self.inner.controls.captures_keys(&self.inner.tree)
@@ -1567,8 +1353,6 @@ impl ViewHost {
             self.after_input();
             return true;
         }
-        // The focused control gets the key first; shortcuts run only for a
-        // key that it refuses, and never for a repeat.
         let mut handled = self
             .inner
             .controls
@@ -1589,7 +1373,6 @@ impl ViewHost {
             && cancels(key, modifiers)
             && let Some(modal) = self.inner.controls.modal(&self.inner.tree)
         {
-            // Escape and Command-period cancel the open modal.
             handled = self.inner.controls.perform(
                 &mut self.inner.tree,
                 modal,
@@ -1610,8 +1393,6 @@ impl ViewHost {
         handled
     }
 
-    /// The action of the shortcut for `key`, preferring the one declared
-    /// closest to the focus.
     fn shortcut(&self, key: Key, modifiers: ShortcutModifiers) -> Option<Rc<dyn Fn()>> {
         let focus = self.inner.tree.focus();
         let matching = self
@@ -1631,7 +1412,6 @@ impl ViewHost {
         best.map(|(entry, _)| entry.action.clone())
     }
 
-    /// The action of the view closest to the focus that takes `key`.
     fn key_press(&self, key: Key) -> Option<Rc<dyn Fn()>> {
         let focus = self.inner.tree.focus()?;
         (self.inner.key_presses.iter())
@@ -1653,7 +1433,6 @@ impl ViewHost {
         usize::MAX - 1
     }
 
-    /// Delivers committed text to the focused control.
     pub fn text(&mut self, text: &str) -> bool {
         let handled = self
             .inner
@@ -1664,8 +1443,6 @@ impl ViewHost {
         handled
     }
 
-    /// Performs the edit `command`, such as Copy from the Edit menu, on
-    /// the focused control. Returns true when the control used it.
     pub fn edit(&mut self, command: EditCommand) -> bool {
         let handled = self
             .inner
@@ -1676,8 +1453,6 @@ impl ViewHost {
         handled
     }
 
-    /// Delivers an input method composition `event` to the focused
-    /// control. Returns true when the control used it.
     pub fn composition(&mut self, event: CompositionEvent) -> bool {
         let handled = self
             .inner
@@ -1688,20 +1463,14 @@ impl ViewHost {
         handled
     }
 
-    /// The selection, the marked text, and the caret of the focused text
-    /// control, for the input method of the window.
     pub fn text_input(&self) -> Option<TextInputInfo> {
         self.inner.controls.text_input(&self.inner.tree)
     }
 
-    /// True while the focused control takes every key, before the menu
-    /// shortcuts of the window, for example while a `KeySequenceEdit`
-    /// records.
     pub fn captures_keys(&self) -> bool {
         self.inner.controls.captures_keys(&self.inner.tree)
     }
 
-    /// Performs an assistive action on `node`.
     pub fn perform(&mut self, node: NodeId, action: SemanticAction, value: Option<&str>) -> bool {
         let opener = self
             .inner
@@ -1726,8 +1495,6 @@ impl ViewHost {
         handled
     }
 
-    /// Performs an assistive action on part `part` of `node`, a child node
-    /// that the control publishes. See [`ControlHost::perform_part`].
     pub fn perform_part(&mut self, node: NodeId, part: u64, action: SemanticAction) -> bool {
         let handled = self
             .inner
@@ -1738,7 +1505,6 @@ impl ViewHost {
         handled
     }
 
-    /// Moves keyboard focus to `node`.
     pub fn focus(&mut self, node: Option<NodeId>) {
         self.inner.controls.move_focus(&mut self.inner.tree, node);
         self.inner.needs_paint = true;
@@ -1746,7 +1512,6 @@ impl ViewHost {
         self.after_input();
     }
 
-    /// Moves keyboard focus forward or back.
     pub fn focus_next(&mut self, reverse: bool) -> Option<NodeId> {
         self.inner.tree.set_input_modality(InputModality::Keyboard);
         let next = self
@@ -1759,8 +1524,6 @@ impl ViewHost {
         next
     }
 
-    /// Updates the semantic tree and returns its snapshot with the
-    /// changes since the last call.
     pub fn semantics(&mut self) -> (Vec<SemanticEntry>, Vec<SemanticChange>) {
         self.layout();
         let mut changes = Vec::new();
@@ -1811,8 +1574,6 @@ impl ViewHost {
         (self.inner.semantics.snapshot(&self.inner.tree), changes)
     }
 
-    /// Marks the nodes that publish the shown tooltip, before and now,
-    /// when it changed.
     fn sync_tooltip_node(&mut self) {
         let inner = &mut self.inner;
         let shown = inner
@@ -1828,7 +1589,6 @@ impl ViewHost {
         inner.semantic_dirty.extend(before.into_iter().chain(shown));
     }
 
-    /// The semantic node that `node` publishes, if any.
     fn semantic_node(&self, node: NodeId) -> Option<SemanticNode> {
         let data = self.inner.nodes.get(&node)?;
         if data.silent || data.access.hidden || self.hidden_by_ancestor(node) {
@@ -1908,8 +1668,6 @@ impl ViewHost {
         false
     }
 
-    /// The first published semantic node named `name`, for tests and
-    /// scripted checks.
     pub fn find(&mut self, name: &str) -> Option<NodeId> {
         let (snapshot, _) = self.semantics();
         snapshot
@@ -1918,13 +1676,10 @@ impl ViewHost {
             .map(|entry| entry.id)
     }
 
-    /// The control kind of the control view on `node`, for tests and
-    /// scripted checks that look for a control type.
     pub fn control_kind(&self, node: NodeId) -> Option<ControlKind> {
         self.inner.nodes.get(&node).and_then(|data| data.kind)
     }
 
-    /// The published semantic node of `node`.
     pub fn semantic(&mut self, node: NodeId) -> Option<SemanticNode> {
         let (snapshot, _) = self.semantics();
         snapshot
@@ -1933,16 +1688,12 @@ impl ViewHost {
             .map(|entry| entry.node)
     }
 
-    /// Ends pointer capture and hover, for example when the window loses
-    /// focus.
     pub fn cancel_interaction(&mut self) {
         let _ = self.inner.tree.set_pointer_capture(None);
         self.inner.needs_paint = true;
     }
 }
 
-/// True for the keys that cancel a dialog: Escape and Command-period
-/// (Ctrl-period on `Pc`).
 fn cancels(key: Key, modifiers: ShortcutModifiers) -> bool {
     match key {
         Key::Escape => !modifiers.command && !modifiers.control && !modifiers.option,

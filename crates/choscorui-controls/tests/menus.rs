@@ -1,5 +1,3 @@
-//! ContextMenu and Menubar through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -60,8 +58,6 @@ fn press(h: &mut Harness, at: Point, button: PointerButton) {
     );
 }
 
-/// The center of row `index` of a panel whose top-start corner is `at`.
-/// Rows are 32 pt high below a 4 pt inset.
 fn row(at: Point, index: usize) -> Point {
     Point::new(at.x + 40.0, at.y + 4.0 + 32.0 * index as f64 + 16.0)
 }
@@ -86,7 +82,6 @@ fn a_secondary_click_opens_the_menu_at_the_pointer() {
             ControlMessage::OpenChanged(false),
         ]
     );
-    // Control-click opens it too.
     h.modifiers(ShortcutModifiers {
         control: true,
         ..ShortcutModifiers::default()
@@ -94,7 +89,6 @@ fn a_secondary_click_opens_the_menu_at_the_pointer() {
     press(&mut h, at, PointerButton::Primary);
     assert!(h.host.get(h.node).unwrap().overlay().is_some());
     h.modifiers(ShortcutModifiers::default());
-    // A press outside closes it.
     h.click(Point::new(790.0, 590.0));
     assert!(h.host.get(h.node).unwrap().overlay().is_none());
 }
@@ -108,7 +102,6 @@ fn shift_f10_and_the_menu_key_open_the_menu_at_the_center() {
     let mut h = Harness::new(area());
     h.focus();
     let center = h.bounds().center();
-    // F10 alone and Shift-Command-F10 are not the open key.
     h.key(Key::F(10));
     h.modifiers(ShortcutModifiers {
         command: true,
@@ -143,7 +136,6 @@ fn keys_move_the_highlight_and_checks_follow_their_kind() {
     h.key(Key::Enter);
     assert_eq!(h.semantics().state.expanded, Some(true));
     assert_eq!(h.focused_part(), "Back", "the first item");
-    // Skip the separators to the checkbox item.
     for _ in 0..3 {
         h.key(Key::ArrowDown);
     }
@@ -176,7 +168,6 @@ fn keys_move_the_highlight_and_checks_follow_their_kind() {
     );
 }
 
-/// The vertical centers of the 8 pt radio dots in `list`.
 fn dots(list: &choscorui_core::DisplayList) -> Vec<f64> {
     let tokens = DesignTokens::light();
     rounded_fills(list, tokens.color(ColorRole::PopoverForeground))
@@ -249,12 +240,9 @@ fn the_pointer_crosses_rows_toward_an_open_submenu() {
     let more = row(at, 2);
     h.hover(more);
     let both = h.host.get(h.node).unwrap().overlay().unwrap();
-    // Down and toward the submenu, over the separator: it stays open.
     h.hover(Point::new(root.max_x() - 10.0, more.y + 20.0));
     assert_eq!(h.selected_part(), "More Tools");
     assert_eq!(h.host.get(h.node).unwrap().overlay().unwrap(), both);
-    // Straight down, away from the submenu: the row under the pointer
-    // takes the highlight, and the submenu closes.
     h.hover(Point::new(root.max_x() - 10.0, more.y + 40.0));
     assert_eq!(h.focused_part(), "Show Bookmarks");
     assert_eq!(h.host.get(h.node).unwrap().overlay().unwrap(), root);
@@ -271,7 +259,6 @@ fn the_pointer_off_the_panels_clears_the_highlight() {
     assert_eq!(h.focused_part(), "", "off the panel");
     h.key(Key::ArrowDown);
     assert_eq!(h.focused_part(), "Back");
-    // ArrowLeft at the root keeps the menu open.
     h.key(Key::ArrowLeft);
     assert!(h.host.get(h.node).unwrap().overlay().is_some());
 }
@@ -340,7 +327,6 @@ fn menubar_titles_rove_and_open_their_menus() {
     assert_eq!(menu.node.role, SemanticRole::Menu);
     assert_eq!(parts.parts()[menu.parent.unwrap()].node.name, "Edit");
     assert_eq!(parts.parts()[1].node.state.expanded, Some(true));
-    // Right at the root moves the open menu to the next title.
     h.key(Key::ArrowRight);
     assert_eq!(h.focused_part(), "Reload");
     h.key(Key::ArrowRight);
@@ -374,7 +360,6 @@ fn menubar_mnemonics_open_their_menus() {
     assert!(h.messages().is_empty(), "an unknown letter does nothing");
 }
 
-/// The title of the open menu.
 fn open_title(h: &Harness) -> String {
     let parts = h.parts();
     parts
@@ -389,7 +374,6 @@ fn open_title(h: &Harness) -> String {
 fn menubar_pointer_opens_switches_and_activates() {
     let mut h = Harness::new(bar());
     let bounds = h.bounds();
-    // Titles start after the 4 pt bar padding.
     let file = Point::new(bounds.origin.x + 10.0, bounds.center().y);
     h.click(file);
     let frame = h.host.get(h.node).unwrap().overlay().expect("open");
@@ -418,7 +402,6 @@ fn menubar_pointer_opens_switches_and_activates() {
     assert!(frame.max_x() <= bounds.max_x(), "File is at the right end");
 }
 
-/// A context menu area that fills the 800 x 600 window.
 #[test]
 fn a_hovered_menubar_title_fills_muted() {
     let mut h = Harness::new(bar());
@@ -426,7 +409,6 @@ fn a_hovered_menubar_title_fills_muted() {
     assert!(rounded_fills(&h.paint(), muted).is_empty());
     let bounds = h.bounds();
     h.hover(Point::new(bounds.origin.x + 10.0, bounds.center().y));
-    // The hover color eases in.
     h.paint();
     h.set_time(1.0);
     let fills = rounded_fills(&h.paint(), muted);

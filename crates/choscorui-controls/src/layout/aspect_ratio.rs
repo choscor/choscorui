@@ -1,6 +1,3 @@
-//! A box with a fixed ratio of width to height, filled with an image or
-//! a child view.
-
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted;
 use crate::style::{ControlKind, PaintContext, Slot, StyleQuery};
@@ -8,11 +5,6 @@ use choscorui_core::{
     EventReply, Image, ImageSampling, Measured, Path, Rect, SemanticNode, SemanticRole, Size,
 };
 
-/// A box with a fixed ratio of width to height, as large as fits in the
-/// offered width and height. An image covers the box and is cropped at
-/// the center; without one, the box shows its muted placeholder. It takes
-/// no focus. Only a box with an image is an `Image` for assistive
-/// technology; the placeholder is a `Group`.
 pub struct AspectRatio {
     name: String,
     ratio: f64,
@@ -20,8 +12,6 @@ pub struct AspectRatio {
 }
 
 impl AspectRatio {
-    /// A box `ratio` times as wide as it is tall, such as `16.0 / 9.0`.
-    /// A ratio that is not positive counts as 1.
     pub fn new(name: impl Into<String>, ratio: f64) -> Self {
         let ratio = if ratio.is_finite() && ratio > 0.0 {
             ratio
@@ -42,8 +32,6 @@ impl AspectRatio {
     }
 }
 
-/// The rectangle that `image` covers `rect` with, centered, keeping its
-/// own ratio.
 pub(crate) fn cover(image: &Image, rect: Rect) -> Rect {
     let (width, height) = (f64::from(image.width()), f64::from(image.height()));
     if width <= 0.0 || height <= 0.0 {
@@ -62,8 +50,6 @@ pub(crate) fn cover(image: &Image, rect: Rect) -> Rect {
 impl CustomControl for AspectRatio {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max;
-        // The box fits in both bounds; an unbounded box is as wide as a
-        // small container.
         let width = match (max.width.is_finite(), max.height.is_finite()) {
             (true, true) => max.width.min(max.height * self.ratio),
             (true, false) => max.width,

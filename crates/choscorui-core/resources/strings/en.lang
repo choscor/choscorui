@@ -1,7 +1,3 @@
-# The built-in messages of ChoscorUI in English. English is also the
-# fallback of every locale. An application catalog overrides any id.
-
-# Validation messages.
 choscorui.validation.number = Enter a number
 choscorui.validation.whole_number = Enter a whole number
 choscorui.validation.decimals[one] = Use at most {count} decimal place
@@ -22,7 +18,6 @@ choscorui.validation.read_only = This cell is read-only
 choscorui.validation.missing_row = The row no longer exists
 choscorui.validation.rejected = The value was rejected
 
-# Accessibility names and descriptions.
 choscorui.toggle = toggle
 choscorui.dial = Dial
 choscorui.modal = Modal
@@ -87,7 +82,6 @@ choscorui.color.saturation = Saturation
 choscorui.color.brightness = Brightness
 choscorui.color.opacity = Opacity
 
-# Window decorations and the drawn file dialog.
 choscorui.titlebar.close = Close
 choscorui.titlebar.maximize = Maximize
 choscorui.titlebar.restore = Restore
@@ -115,6 +109,5 @@ choscorui.file_dialog.replace = Replace
 choscorui.file_dialog.replace.title = “{name}” already exists
 choscorui.file_dialog.replace.message = Replacing it overwrites its contents.
 
-# Conditions of the backend capabilities.
 choscorui.condition.app_bundle = Needs an app bundle with a bundle identifier
 choscorui.condition.status_notifier_host = Needs a status notifier host

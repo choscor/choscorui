@@ -7,7 +7,6 @@ pub enum Axis {
     Vertical,
 }
 
-/// The reading direction: left-to-right or right-to-left.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayoutDirection {
     Ltr,
@@ -85,10 +84,6 @@ struct Child {
     cross: f64,
 }
 
-/// Experimental linear measure/arrange primitive in logical points. Fixed
-/// children keep their specified main size. Flex children receive remaining
-/// space by weight, capped at max. Insufficient minimum space returns an error
-/// before mutating the retained tree.
 pub struct LinearLayout {
     axis: Axis,
     direction: LayoutDirection,
@@ -164,7 +159,6 @@ impl LinearLayout {
         Ok(())
     }
 
-    /// Returns the minimum intrinsic size needed by all children and spacing.
     pub fn measure(&self) -> Size {
         let main = self
             .children
@@ -350,9 +344,6 @@ struct GridItem {
     column_span: usize,
 }
 
-/// Experimental grid primitive with fixed/flexible tracks and spanning cells.
-/// Tracks have explicit minimums; intrinsic content-driven sizing and form
-/// label alignment are separate follow-up contracts.
 pub struct GridLayout {
     direction: LayoutDirection,
     padding: Insets,
@@ -451,7 +442,6 @@ impl GridLayout {
         Ok(())
     }
 
-    /// Minimum size from explicit track minimums, gaps, and padding.
     pub fn measure(&self) -> Size {
         Size::new(
             self.columns
@@ -639,8 +629,6 @@ struct FormRow {
     height: f64,
 }
 
-/// A two-column form with labels aligned against the field column. Label
-/// widths and row heights come from the caller's text/control measurement.
 pub struct FormLayout {
     direction: LayoutDirection,
     padding: Insets,

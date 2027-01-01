@@ -1,12 +1,5 @@
-//! The boundary scan: FFI stays inside `src/ffi`.
-//!
-//! The `unsafe_code` lint keeps `unsafe` inside `ffi`. This scan finds the
-//! patterns that the lint cannot see: C ABI declarations, symbol lookups,
-//! transmutes, and raw pointer types.
-
 use std::path::{Path, PathBuf};
 
-/// The text that no file outside `src/ffi` contains.
 const OUTSIDE_FFI: &[&str] = &[
     "extern \"C\"",
     "dlsym",
@@ -16,8 +9,6 @@ const OUTSIDE_FFI: &[&str] = &[
     "*mut ",
 ];
 
-/// Checks the sources: each entry is a path relative to the crate root
-/// and the file text.
 fn check_sources<'a>(sources: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<(), String> {
     let mut failures = Vec::new();
     for (path, source) in sources {
@@ -44,7 +35,6 @@ fn check_sources<'a>(sources: impl IntoIterator<Item = (&'a str, &'a str)>) -> R
     }
 }
 
-/// Every `.rs` file under `directory`, sorted.
 fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
         let path = entry?.path();
@@ -58,7 +48,6 @@ fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The path and text of each source file of the crate.
 fn crate_sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();

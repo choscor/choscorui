@@ -1,50 +1,3 @@
-//! The macros that declare the C side of the boundary.
-//!
-//! - `libraries!` declares a shared object, its sonames and headers, and
-//!   the exact C signature of each symbol that the crate loads from it.
-//! - `libc_functions!` declares the C library functions that the crate
-//!   links directly.
-//! - `ffi_struct!` and `ffi_union!` declare `repr(C)` types with their C
-//!   names.
-//! - `ffi_enum!` declares a C enum type as a transparent integer, with its
-//!   constants.
-//! - `c_consts!` declares the values of C macros and enum constants.
-//! - `lookup_functions!` declares extension functions that a library
-//!   returns from a lookup call, with the header typedef of each.
-//! - `callback!` declares a C callback that catches a panic of its body.
-//!
-//! Each macro emits the real declaration and, in tests, a descriptor from
-//! the same tokens. `checks::binding` writes one C file from the
-//! descriptors and compiles it against the system headers, so a
-//! declaration cannot drift from its header.
-
-/// Declares a shared library and the symbols that the crate loads from it.
-///
-/// ```text
-/// libraries! {
-///     /// What the library is for.
-///     pub(crate) struct Cairo {
-///         library: "libcairo",
-///         sonames: ["libcairo.so.2"],
-///         headers: ["cairo.h"],
-///         pkg_config: "cairo",
-///         package: "libcairo2-dev",
-///         functions {
-///             fn cairo_create(target: *mut CairoSurface) -> *mut Cairo_t;
-///         }
-///         optional {
-///             fn cairo_newer_call(cr: *mut Cairo_t);
-///         }
-///         variadic {
-///             fn printf_like(format: *const CChar) -> i32;
-///         }
-///     }
-/// }
-/// ```
-///
-/// `get` loads the table at most one time for each process. It returns a
-/// `LoadError` that names the library and the first missing symbol. An
-/// optional symbol is an `Option`, and a missing one is `None`.
 macro_rules! libraries {
     ($(
         $(#[$meta:meta])*
@@ -86,7 +39,6 @@ macro_rules! libraries {
         }
 
         impl $table {
-            /// The library: its name, sonames, headers, and package.
             pub(crate) const LIBRARY: $crate::ffi::dl::Library = $crate::ffi::dl::Library {
                 name: $library,
                 sonames: &[$($soname),+],
@@ -95,15 +47,12 @@ macro_rules! libraries {
                 package: $package,
             };
 
-            /// The symbol table. The first call loads the library; later
-            /// calls return the same table or the same error.
             pub(crate) fn get() -> Result<&'static Self, $crate::ffi::dl::LoadError> {
                 static TABLE: std::sync::OnceLock<Result<$table, $crate::ffi::dl::LoadError>> =
                     std::sync::OnceLock::new();
                 TABLE.get_or_init(Self::load).as_ref().map_err(Clone::clone)
             }
 
-            /// True when the library and all its required symbols load.
             #[allow(dead_code, reason = "not every library is probed by name")]
             pub(crate) fn available() -> bool {
                 Self::get().is_ok()
@@ -118,9 +67,6 @@ macro_rules! libraries {
                                 &Self::LIBRARY,
                                 concat!(stringify!($name), "\0"),
                             )?;
-                            // SAFETY: the symbol is the C function of this
-                            // name, and the binding check compares the
-                            // declared signature with its header.
                             unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($ty),*) $(-> $ret)?,
@@ -133,7 +79,6 @@ macro_rules! libraries {
                             &Self::LIBRARY,
                             concat!(stringify!($oname), "\0"),
                         ) {
-                            // SAFETY: as for the required symbols above.
                             Ok(symbol) => Some(unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($oty),*) $(-> $oret)?,
@@ -148,7 +93,6 @@ macro_rules! libraries {
                                 &Self::LIBRARY,
                                 concat!(stringify!($vname), "\0"),
                             )?;
-                            // SAFETY: as for the required symbols above.
                             unsafe {
                                 $crate::ffi::dl::function::<
                                     unsafe extern "C" fn($($vty,)* ...) $(-> $vret)?,
@@ -159,7 +103,6 @@ macro_rules! libraries {
                 })
             }
 
-            /// The descriptor of each symbol, for the binding check.
             #[cfg(test)]
             pub(crate) fn check_items() -> $crate::ffi::checks::LibraryItems {
                 use $crate::ffi::ctype::CType;
@@ -202,8 +145,6 @@ macro_rules! libraries {
     (@ret $ret:ty) => { $ret };
 }
 
-/// Declares C library functions that the crate links directly, with the
-/// headers that declare them.
 macro_rules! libc_functions {
     (
         headers: [$($header:literal),* $(,)?];
@@ -219,7 +160,6 @@ macro_rules! libc_functions {
             )*
         }
 
-        /// The descriptor of each function, for the binding check.
         #[cfg(test)]
         pub(crate) fn check_items() -> $crate::ffi::checks::LibraryItems {
             use $crate::ffi::ctype::CType;
@@ -247,9 +187,6 @@ macro_rules! libc_functions {
     (@ret $ret:ty) => { $ret };
 }
 
-/// Declares `repr(C)` structs with the C name of each. The binding check
-/// compares the size, and the offset and size of each field, with the C
-/// type.
 macro_rules! ffi_struct {
     ($(
         $(#[$meta:meta])*
@@ -278,7 +215,6 @@ macro_rules! ffi_struct {
         }
 
         impl $name {
-            /// The layout of the type, for the binding check.
             #[cfg(test)]
             pub(crate) fn layout() -> $crate::ffi::checks::StructItem {
                 $crate::ffi::checks::StructItem {
@@ -297,7 +233,6 @@ macro_rules! ffi_struct {
     )*};
 }
 
-/// Declares `repr(C)` unions with the C name of each, checked as structs.
 macro_rules! ffi_union {
     ($(
         $(#[$meta:meta])*
@@ -326,7 +261,6 @@ macro_rules! ffi_union {
         }
 
         impl $name {
-            /// The layout of the type, for the binding check.
             #[cfg(test)]
             pub(crate) fn layout() -> $crate::ffi::checks::StructItem {
                 $crate::ffi::checks::StructItem {
@@ -345,8 +279,6 @@ macro_rules! ffi_union {
     )*};
 }
 
-/// Declares opaque C types: a pointer to one is a handle, and Rust never
-/// reads through it.
 macro_rules! opaque_types {
     ($($(#[$meta:meta])* $vis:vis $name:ident = $cname:literal;)*) => {$(
         $(#[$meta])*
@@ -365,8 +297,6 @@ macro_rules! opaque_types {
     )*};
 }
 
-/// Declares a C enum type as a transparent integer, and its constants.
-/// The binding check compares each value with the header.
 macro_rules! ffi_enum {
     ($(
         $(#[$meta:meta])*
@@ -392,7 +322,6 @@ macro_rules! ffi_enum {
         }
 
         impl $name {
-            /// The constants, for the binding check.
             #[cfg(test)]
             pub(crate) fn constants() -> Vec<$crate::ffi::checks::ConstItem> {
                 vec![$($crate::ffi::checks::ConstItem {
@@ -404,9 +333,6 @@ macro_rules! ffi_enum {
     )*};
 }
 
-/// Declares the values of C macros and enum constants. The binding check
-/// compares each value with the header. A constant whose C name is not an
-/// upper-case Rust name gives it after `=>`.
 macro_rules! c_consts {
     (
         $(#[$tmeta:meta])*
@@ -428,22 +354,6 @@ macro_rules! c_consts {
     (@name $name:ident $cname:literal) => { $cname };
 }
 
-/// Declares extension functions that a library returns from a lookup
-/// call, such as `eglGetProcAddress`, instead of exporting them. Each
-/// function names the typedef of its header. The binding check converts
-/// a typedef pointer to the declared type, so a declaration cannot drift.
-///
-/// ```text
-/// lookup_functions! {
-///     /// What the extensions are for.
-///     pub(crate) struct EglExtensions in Egl {
-///         fn eglSwapBuffersWithDamageKHR(dpy: *mut c_void) -> u32
-///             = "PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC";
-///     }
-/// }
-/// ```
-///
-/// `load` asks `lookup` for each name. A null address is `None`.
 macro_rules! lookup_functions {
     (
         $(#[$meta:meta])*
@@ -463,13 +373,6 @@ macro_rules! lookup_functions {
         }
 
         impl $table {
-            /// Looks up each function. `lookup` returns the address of a
-            /// NUL-terminated name, or null when the function is missing.
-            ///
-            /// # Safety
-            ///
-            /// A non-null address that `lookup` returns for a name is the
-            /// C function of that name.
             pub(crate) unsafe fn load(lookup: impl Fn(&'static str) -> *mut $crate::ffi::ctypes::c_void) -> Self {
                 Self {
                     $(
@@ -478,9 +381,6 @@ macro_rules! lookup_functions {
                             if symbol.is_null() {
                                 None
                             } else {
-                                // SAFETY: the caller guarantees the function
-                                // of the name, and the binding check compares
-                                // the declared signature with its typedef.
                                 Some(unsafe {
                                     $crate::ffi::dl::function::<
                                         unsafe extern "C" fn($($ty),*) $(-> $ret)?,
@@ -492,7 +392,6 @@ macro_rules! lookup_functions {
                 }
             }
 
-            /// The descriptor of each function, for the binding check.
             #[cfg(test)]
             pub(crate) fn check_items() -> $crate::ffi::checks::LibraryItems {
                 use $crate::ffi::ctype::CType;
@@ -515,22 +414,6 @@ macro_rules! lookup_functions {
     (@ret $ret:ty) => { $ret };
 }
 
-/// Declares a C callback.The body runs inside `catch_unwind`; a panic
-/// writes the boundary name to standard error, and the callback returns
-/// the fallback. A panic never unwinds into C.
-///
-/// ```text
-/// callback! {
-///     /// What C calls it for.
-///     /// # Safety
-///     /// What C guarantees about the arguments.
-///     pub(crate) fn on_event(data: *mut c_void) -> i32
-///         [boundary "wayland dispatcher", fallback -1]
-///     {
-///         ...
-///     }
-/// }
-/// ```
 macro_rules! callback {
     ($(
         $(#[$meta:meta])*

@@ -1,17 +1,4 @@
 #!/bin/sh
-# Reads a running app's accessibility tree from outside the process,
-# through the same macOS accessibility API that VoiceOver uses, and
-# checks that the expected controls are exposed with the right roles and
-# names.
-#
-#   scripts/macos/ax-check.sh            # builds and checks the gallery in English and Vietnamese
-#
-# Needs the terminal (or CI agent) to be allowed under System Settings →
-# Privacy & Security → Accessibility. Without that permission it exits 2.
-#
-# This is an optional diagnostic. It walks `UI elements` recursively,
-# because System Events cannot resolve the items of `entire contents` for
-# the toolkit's accessibility elements.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -62,8 +49,6 @@ on run argv
 end run
 EOF
 
-# Reading another process's UI elements fails ("not allowed assistive access") until the
-# terminal has accessibility access.
 if ! osascript -e 'tell application "System Events" to get windows of (first process whose frontmost is true)' >/dev/null 2>&1; then
     echo "accessibility access is not granted to this terminal" >&2
     echo "allow it in System Settings → Privacy & Security → Accessibility" >&2
@@ -97,7 +82,6 @@ expect() { # description pattern (extended regex over role|description|title)
 }
 
 cargo build --quiet --release -p choscorui-gallery --manifest-path "$root/Cargo.toml"
-# Private settings, so the check neither reads nor changes the user's.
 settings="$work/settings.txt"
 dump "$root/target/release/choscorui-gallery" slider CHOSCORUI_GALLERY_SETTINGS="$settings" \
     CHOSCORUI_GALLERY_AUTOCLOSE_MS=120000 CHOSCORUI_GALLERY_LANG=en

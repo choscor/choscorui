@@ -1,12 +1,6 @@
-//! The hand-written protocol tables. Each table names the protocol XML
-//! file and the version that it follows. The protocol check compares each
-//! table with that file under `/usr/share/wayland-protocols` (and
-//! `wayland.xml`), so a table cannot drift from its protocol.
-
 use super::sys::wl_interfaces;
 
 wl_interfaces! {
-    /// `wl_display` version 1, from `wayland.xml`.
     pub(crate) static WL_DISPLAY = "wl_display" version 1 from "wayland.xml" {
         requests: [
             "sync" "n" [WL_CALLBACK],
@@ -17,7 +11,6 @@ wl_interfaces! {
             "delete_id" "u" [_],
         ],
     }
-    /// `wl_registry` version 1, from `wayland.xml`.
     pub(crate) static WL_REGISTRY = "wl_registry" version 1 from "wayland.xml" {
         requests: [
             "bind" "usun" [_, _, _, _],
@@ -27,7 +20,6 @@ wl_interfaces! {
             "global_remove" "u" [_],
         ],
     }
-    /// `wl_callback` version 1, from `wayland.xml`.
     pub(crate) static WL_CALLBACK = "wl_callback" version 1 from "wayland.xml" {
         requests: [
         ],
@@ -35,7 +27,6 @@ wl_interfaces! {
             destructor "done" "u" [_],
         ],
     }
-    /// `wl_compositor` version 6, from `wayland.xml`.
     pub(crate) static WL_COMPOSITOR = "wl_compositor" version 6 from "wayland.xml" {
         requests: [
             "create_surface" "n" [WL_SURFACE],
@@ -44,7 +35,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wl_shm_pool` version 1, from `wayland.xml`.
     pub(crate) static WL_SHM_POOL = "wl_shm_pool" version 1 from "wayland.xml" {
         requests: [
             "create_buffer" "niiiiu" [WL_BUFFER, _, _, _, _, _],
@@ -54,7 +44,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wl_shm` version 1, from `wayland.xml`.
     pub(crate) static WL_SHM = "wl_shm" version 1 from "wayland.xml" {
         requests: [
             "create_pool" "nhi" [WL_SHM_POOL, _, _],
@@ -63,7 +52,6 @@ wl_interfaces! {
             "format" "u" [_],
         ],
     }
-    /// `wl_buffer` version 1, from `wayland.xml`.
     pub(crate) static WL_BUFFER = "wl_buffer" version 1 from "wayland.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -72,7 +60,6 @@ wl_interfaces! {
             "release" "" [],
         ],
     }
-    /// `wl_data_offer` version 3, from `wayland.xml`.
     pub(crate) static WL_DATA_OFFER = "wl_data_offer" version 3 from "wayland.xml" {
         requests: [
             "accept" "u?s" [_, _],
@@ -87,7 +74,6 @@ wl_interfaces! {
             "action" "3u" [_],
         ],
     }
-    /// `wl_data_source` version 3, from `wayland.xml`.
     pub(crate) static WL_DATA_SOURCE = "wl_data_source" version 3 from "wayland.xml" {
         requests: [
             "offer" "s" [_],
@@ -103,7 +89,6 @@ wl_interfaces! {
             "action" "3u" [_],
         ],
     }
-    /// `wl_data_device` version 3, from `wayland.xml`.
     pub(crate) static WL_DATA_DEVICE = "wl_data_device" version 3 from "wayland.xml" {
         requests: [
             "start_drag" "?oo?ou" [WL_DATA_SOURCE, WL_SURFACE, WL_SURFACE, _],
@@ -119,7 +104,6 @@ wl_interfaces! {
             "selection" "?o" [WL_DATA_OFFER],
         ],
     }
-    /// `wl_data_device_manager` version 3, from `wayland.xml`.
     pub(crate) static WL_DATA_DEVICE_MANAGER = "wl_data_device_manager" version 3 from "wayland.xml" {
         requests: [
             "create_data_source" "n" [WL_DATA_SOURCE],
@@ -128,7 +112,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wl_surface` version 6, from `wayland.xml`.
     pub(crate) static WL_SURFACE = "wl_surface" version 6 from "wayland.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -150,7 +133,6 @@ wl_interfaces! {
             "preferred_buffer_transform" "6u" [_],
         ],
     }
-    /// `wl_seat` version 9, from `wayland.xml`.
     pub(crate) static WL_SEAT = "wl_seat" version 9 from "wayland.xml" {
         requests: [
             "get_pointer" "n" [WL_POINTER],
@@ -163,7 +145,6 @@ wl_interfaces! {
             "name" "2s" [_],
         ],
     }
-    /// `wl_pointer` version 9, from `wayland.xml`.
     pub(crate) static WL_POINTER = "wl_pointer" version 9 from "wayland.xml" {
         requests: [
             "set_cursor" "u?oii" [_, WL_SURFACE, _, _],
@@ -183,7 +164,6 @@ wl_interfaces! {
             "axis_relative_direction" "9uu" [_, _],
         ],
     }
-    /// `wl_keyboard` version 9, from `wayland.xml`.
     pub(crate) static WL_KEYBOARD = "wl_keyboard" version 9 from "wayland.xml" {
         requests: [
             destructor "release" "3" [],
@@ -197,7 +177,6 @@ wl_interfaces! {
             "repeat_info" "4ii" [_, _],
         ],
     }
-    /// `wl_touch` version 9, from `wayland.xml`.
     pub(crate) static WL_TOUCH = "wl_touch" version 9 from "wayland.xml" {
         requests: [
             destructor "release" "3" [],
@@ -212,7 +191,6 @@ wl_interfaces! {
             "orientation" "6if" [_, _],
         ],
     }
-    /// `wl_output` version 4, from `wayland.xml`.
     pub(crate) static WL_OUTPUT = "wl_output" version 4 from "wayland.xml" {
         requests: [
             destructor "release" "3" [],
@@ -226,7 +204,6 @@ wl_interfaces! {
             "description" "4s" [_],
         ],
     }
-    /// `wl_region` version 1, from `wayland.xml`.
     pub(crate) static WL_REGION = "wl_region" version 1 from "wayland.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -236,7 +213,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `xdg_wm_base` version 6, from `xdg-shell.xml`.
     pub(crate) static XDG_WM_BASE = "xdg_wm_base" version 6 from "xdg-shell.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -248,7 +224,6 @@ wl_interfaces! {
             "ping" "u" [_],
         ],
     }
-    /// `xdg_positioner` version 6, from `xdg-shell.xml`.
     pub(crate) static XDG_POSITIONER = "xdg_positioner" version 6 from "xdg-shell.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -265,7 +240,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `xdg_surface` version 6, from `xdg-shell.xml`.
     pub(crate) static XDG_SURFACE = "xdg_surface" version 6 from "xdg-shell.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -278,7 +252,6 @@ wl_interfaces! {
             "configure" "u" [_],
         ],
     }
-    /// `xdg_toplevel` version 6, from `xdg-shell.xml`.
     pub(crate) static XDG_TOPLEVEL = "xdg_toplevel" version 6 from "xdg-shell.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -303,7 +276,6 @@ wl_interfaces! {
             "wm_capabilities" "5a" [_],
         ],
     }
-    /// `xdg_popup` version 6, from `xdg-shell.xml`.
     pub(crate) static XDG_POPUP = "xdg_popup" version 6 from "xdg-shell.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -316,7 +288,6 @@ wl_interfaces! {
             "repositioned" "3u" [_],
         ],
     }
-    /// `wp_viewporter` version 1, from `viewporter.xml`.
     pub(crate) static WP_VIEWPORTER = "wp_viewporter" version 1 from "viewporter.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -325,7 +296,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wp_viewport` version 1, from `viewporter.xml`.
     pub(crate) static WP_VIEWPORT = "wp_viewport" version 1 from "viewporter.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -335,7 +305,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zxdg_decoration_manager_v1` version 1, from `xdg-decoration-unstable-v1.xml`.
     pub(crate) static ZXDG_DECORATION_MANAGER_V1 = "zxdg_decoration_manager_v1" version 1 from "xdg-decoration-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -344,7 +313,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zxdg_toplevel_decoration_v1` version 1, from `xdg-decoration-unstable-v1.xml`.
     pub(crate) static ZXDG_TOPLEVEL_DECORATION_V1 = "zxdg_toplevel_decoration_v1" version 1 from "xdg-decoration-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -355,7 +323,6 @@ wl_interfaces! {
             "configure" "u" [_],
         ],
     }
-    /// `wp_fractional_scale_manager_v1` version 1, from `fractional-scale-v1.xml`.
     pub(crate) static WP_FRACTIONAL_SCALE_MANAGER_V1 = "wp_fractional_scale_manager_v1" version 1 from "fractional-scale-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -364,7 +331,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wp_fractional_scale_v1` version 1, from `fractional-scale-v1.xml`.
     pub(crate) static WP_FRACTIONAL_SCALE_V1 = "wp_fractional_scale_v1" version 1 from "fractional-scale-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -373,7 +339,6 @@ wl_interfaces! {
             "preferred_scale" "u" [_],
         ],
     }
-    /// `wp_cursor_shape_manager_v1` version 1, from `cursor-shape-v1.xml`.
     pub(crate) static WP_CURSOR_SHAPE_MANAGER_V1 = "wp_cursor_shape_manager_v1" version 1 from "cursor-shape-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -383,7 +348,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `wp_cursor_shape_device_v1` version 1, from `cursor-shape-v1.xml`.
     pub(crate) static WP_CURSOR_SHAPE_DEVICE_V1 = "wp_cursor_shape_device_v1" version 1 from "cursor-shape-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -392,7 +356,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zwp_text_input_manager_v3` version 1, from `text-input-unstable-v3.xml`.
     pub(crate) static ZWP_TEXT_INPUT_MANAGER_V3 = "zwp_text_input_manager_v3" version 1 from "text-input-unstable-v3.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -401,7 +364,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zwp_text_input_v3` version 1, from `text-input-unstable-v3.xml`.
     pub(crate) static ZWP_TEXT_INPUT_V3 = "zwp_text_input_v3" version 1 from "text-input-unstable-v3.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -422,7 +384,6 @@ wl_interfaces! {
             "done" "u" [_],
         ],
     }
-    /// `xdg_activation_v1` version 1, from `xdg-activation-v1.xml`.
     pub(crate) static XDG_ACTIVATION_V1 = "xdg_activation_v1" version 1 from "xdg-activation-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -432,7 +393,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `xdg_activation_token_v1` version 1, from `xdg-activation-v1.xml`.
     pub(crate) static XDG_ACTIVATION_TOKEN_V1 = "xdg_activation_token_v1" version 1 from "xdg-activation-v1.xml" {
         requests: [
             "set_serial" "uo" [_, WL_SEAT],
@@ -445,7 +405,6 @@ wl_interfaces! {
             "done" "s" [_],
         ],
     }
-    /// `xdg_wm_dialog_v1` version 1, from `xdg-dialog-v1.xml`.
     pub(crate) static XDG_WM_DIALOG_V1 = "xdg_wm_dialog_v1" version 1 from "xdg-dialog-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -454,7 +413,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `xdg_dialog_v1` version 1, from `xdg-dialog-v1.xml`.
     pub(crate) static XDG_DIALOG_V1 = "xdg_dialog_v1" version 1 from "xdg-dialog-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -464,7 +422,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `xdg_system_bell_v1` version 1, from `xdg-system-bell-v1.xml`.
     pub(crate) static XDG_SYSTEM_BELL_V1 = "xdg_system_bell_v1" version 1 from "xdg-system-bell-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -473,7 +430,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zxdg_output_manager_v1` version 3, from `xdg-output-unstable-v1.xml`.
     pub(crate) static ZXDG_OUTPUT_MANAGER_V1 = "zxdg_output_manager_v1" version 3 from "xdg-output-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -482,7 +438,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zxdg_output_v1` version 3, from `xdg-output-unstable-v1.xml`.
     pub(crate) static ZXDG_OUTPUT_V1 = "zxdg_output_v1" version 3 from "xdg-output-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -495,7 +450,6 @@ wl_interfaces! {
             "description" "2s" [_],
         ],
     }
-    /// `zwp_pointer_gestures_v1` version 3, from `pointer-gestures-unstable-v1.xml`.
     pub(crate) static ZWP_POINTER_GESTURES_V1 = "zwp_pointer_gestures_v1" version 3 from "pointer-gestures-unstable-v1.xml" {
         requests: [
             "get_swipe_gesture" "no" [ZWP_POINTER_GESTURE_SWIPE_V1, WL_POINTER],
@@ -506,7 +460,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zwp_pointer_gesture_swipe_v1` version 2, from `pointer-gestures-unstable-v1.xml`.
     pub(crate) static ZWP_POINTER_GESTURE_SWIPE_V1 = "zwp_pointer_gesture_swipe_v1" version 2 from "pointer-gestures-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -517,7 +470,6 @@ wl_interfaces! {
             "end" "uui" [_, _, _],
         ],
     }
-    /// `zwp_pointer_gesture_pinch_v1` version 2, from `pointer-gestures-unstable-v1.xml`.
     pub(crate) static ZWP_POINTER_GESTURE_PINCH_V1 = "zwp_pointer_gesture_pinch_v1" version 2 from "pointer-gestures-unstable-v1.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -528,7 +480,6 @@ wl_interfaces! {
             "end" "uui" [_, _, _],
         ],
     }
-    /// `zwp_pointer_gesture_hold_v1` version 3, from `pointer-gestures-unstable-v1.xml`.
     pub(crate) static ZWP_POINTER_GESTURE_HOLD_V1 = "zwp_pointer_gesture_hold_v1" version 3 from "pointer-gestures-unstable-v1.xml" {
         requests: [
             destructor "destroy" "3" [],
@@ -538,7 +489,6 @@ wl_interfaces! {
             "end" "3uui" [_, _, _],
         ],
     }
-    /// `zxdg_exporter_v2` version 1, from `xdg-foreign-unstable-v2.xml`.
     pub(crate) static ZXDG_EXPORTER_V2 = "zxdg_exporter_v2" version 1 from "xdg-foreign-unstable-v2.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -547,7 +497,6 @@ wl_interfaces! {
         events: [
         ],
     }
-    /// `zxdg_exported_v2` version 1, from `xdg-foreign-unstable-v2.xml`.
     pub(crate) static ZXDG_EXPORTED_V2 = "zxdg_exported_v2" version 1 from "xdg-foreign-unstable-v2.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -556,7 +505,6 @@ wl_interfaces! {
             "handle" "s" [_],
         ],
     }
-    /// `zwp_tablet_tool_v2` version 1, from `tablet-unstable-v2.xml`.
     pub(crate) static ZWP_TABLET_TOOL_V2 = "zwp_tablet_tool_v2" version 1 from "tablet-unstable-v2.xml" {
         requests: [
             "set_cursor" "u?oii" [_, WL_SURFACE, _, _],
@@ -584,7 +532,6 @@ wl_interfaces! {
             "frame" "u" [_],
         ],
     }
-    /// `zwp_tablet_v2` version 1, from `tablet-unstable-v2.xml`.
     pub(crate) static ZWP_TABLET_V2 = "zwp_tablet_v2" version 1 from "tablet-unstable-v2.xml" {
         requests: [
             destructor "destroy" "" [],
@@ -599,7 +546,6 @@ wl_interfaces! {
     }
 }
 
-/// Every table, for the protocol check.
 #[cfg(test)]
 pub(crate) fn all() -> Vec<&'static super::sys::Interface> {
     vec![

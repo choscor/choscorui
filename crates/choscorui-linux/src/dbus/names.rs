@@ -1,11 +1,5 @@
-//! The rules of the D-Bus specification for names, object paths, and
-//! type signatures. libdbus stops the process when it gets an invalid
-//! name, so the crate checks each name before it reaches libdbus.
-
-/// The longest name or signature that the specification allows.
 const MAX_LENGTH: usize = 255;
 
-/// The deepest nesting of arrays, and of structs, in one signature.
 const MAX_NESTING: usize = 32;
 
 fn element_ok(element: &str, first: impl Fn(u8) -> bool, rest: impl Fn(u8) -> bool) -> bool {
@@ -21,7 +15,6 @@ fn word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// True for an object path, such as `/org/example/Item`.
 pub fn is_object_path(path: &str) -> bool {
     if path == "/" {
         return true;
@@ -32,7 +25,6 @@ pub fn is_object_path(path: &str) -> bool {
     })
 }
 
-/// True for an interface name, such as `org.freedesktop.Notifications`.
 pub fn is_interface_name(name: &str) -> bool {
     name.len() <= MAX_LENGTH
         && name.split('.').count() >= 2
@@ -41,18 +33,14 @@ pub fn is_interface_name(name: &str) -> bool {
             .all(|element| element_ok(element, word_start, word))
 }
 
-/// True for an error name. Error names follow the interface rules.
 pub fn is_error_name(name: &str) -> bool {
     is_interface_name(name)
 }
 
-/// True for a member name: a method or a signal, such as `Notify`.
 pub fn is_member_name(name: &str) -> bool {
     name.len() <= MAX_LENGTH && element_ok(name, word_start, word)
 }
 
-/// True for a bus name: a unique name such as `:1.42`, or a well-known
-/// name such as `org.kde.StatusNotifierWatcher`.
 pub fn is_bus_name(name: &str) -> bool {
     if name.len() > MAX_LENGTH {
         return false;
@@ -70,14 +58,10 @@ pub fn is_bus_name(name: &str) -> bool {
             .all(|element| element_ok(element, |byte| word_start(byte) || byte == b'-', dash_word))
 }
 
-/// True for a basic type code: the types that a dictionary key can have.
 pub fn is_basic_type(code: u8) -> bool {
     b"ybnqiuxtdsogh".contains(&code)
 }
 
-/// The length of the single complete type at the start of `signature`,
-/// or `None` when it does not start with one. `arrays` and `structs`
-/// count the enclosing containers.
 fn complete_type(signature: &[u8], arrays: usize, structs: usize) -> Option<usize> {
     let (&code, rest) = signature.split_first()?;
     match code {
@@ -87,7 +71,6 @@ fn complete_type(signature: &[u8], arrays: usize, structs: usize) -> Option<usiz
                 return None;
             }
             if rest.first() == Some(&b'{') {
-                // A dictionary entry: a basic key and one value type.
                 let key = *rest.get(1)?;
                 if !is_basic_type(key) {
                     return None;
@@ -114,7 +97,6 @@ fn complete_type(signature: &[u8], arrays: usize, structs: usize) -> Option<usiz
     }
 }
 
-/// True for a signature: zero or more single complete types.
 pub fn is_signature(signature: &str) -> bool {
     let bytes = signature.as_bytes();
     if bytes.len() > MAX_LENGTH {
@@ -130,7 +112,6 @@ pub fn is_signature(signature: &str) -> bool {
     true
 }
 
-/// True for a signature of exactly one complete type, such as `a{sv}`.
 pub fn is_single_type(signature: &str) -> bool {
     signature.len() <= MAX_LENGTH
         && complete_type(signature.as_bytes(), 0, 0) == Some(signature.len())

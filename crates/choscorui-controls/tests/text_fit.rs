@@ -1,7 +1,3 @@
-//! Text that does not fit: one-line labels truncate with an ellipsis that
-//! follows the reading order, paragraphs wrap and grow taller, and
-//! measures honor their constraints.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -18,12 +14,10 @@ use choscorui_core::{
 };
 use hosted::{Harness, rect, texts};
 
-/// The type of a default label: 14 pt, regular.
 fn spec() -> TypeSpec {
     DesignTokens::light().text(TextSize::Sm, FontWeight::NORMAL)
 }
 
-/// The text runs of `list` with their baseline x.
 fn runs(list: &DisplayList) -> Vec<(String, f64)> {
     list.commands()
         .iter()
@@ -51,12 +45,10 @@ fn long_text_ends_in_an_ellipsis_inside_the_width() {
     assert!(text.ends_with(ELLIPSIS), "{text}");
     assert!(long.starts_with(text.trim_end_matches(ELLIPSIS)));
     assert!(drawn <= 100.0);
-    // One more grapheme does not fit.
     let kept = text.trim_end_matches(ELLIPSIS).chars().count();
     let next: String = long.chars().take(kept + 1).collect();
     let wider = format!("{}{ELLIPSIS}", next.trim_end());
     assert!(EstimatedText.width(&wider, &spec) > 100.0 || next.ends_with(' '));
-    // No space before the ellipsis, and cuts fall between graphemes.
     assert!(!text.contains(&format!(" {ELLIPSIS}")));
     let (cut, _) = truncate_end("Hà Nội và Đà Lạt", &spec, 50.0, &EstimatedText);
     assert!(cut.ends_with(ELLIPSIS), "{cut}");
@@ -88,15 +80,12 @@ fn the_ellipsis_mirrors_in_right_to_left_text_and_a_clip_cuts_at_the_edges() {
         let drawn = draw_text(&mut list, bounds, &line, &EstimatedText);
         (list, drawn)
     };
-    // Start-aligned text sits at the start in each direction, so the
-    // ellipsis is at the left end in right-to-left text.
     let (ltr, drawn) = draw(false, TextOverflow::Ellipsis);
     assert_eq!(runs(&ltr)[0].1, bounds.origin.x);
     assert!(drawn.max_x() <= bounds.max_x());
     let (rtl, drawn) = draw(true, TextOverflow::Ellipsis);
     assert!(runs(&rtl)[0].0.ends_with(ELLIPSIS));
     assert!((drawn.max_x() - bounds.max_x()).abs() < 1e-9);
-    // A clip keeps every character and cuts the run at the rectangle.
     let (clipped, drawn) = draw(false, TextOverflow::Clip);
     assert_eq!(runs(&clipped)[0].0, long);
     assert!(clipped.commands().iter().any(|command| matches!(
@@ -127,7 +116,6 @@ fn a_long_select_value_truncates_before_the_chevron() {
         let (value, x) = &painted[0];
         assert!(value.ends_with(ELLIPSIS), "{value}");
         let width = EstimatedText.width(value, &spec());
-        // The text stays clear of the chevron, which takes the end.
         if direction == LayoutDirection::Ltr {
             assert!(x + width <= trigger.max_x() - 16.0 - 12.0);
         } else {
@@ -262,7 +250,6 @@ fn a_long_alert_message_wraps_and_the_measured_height_grows() {
     assert!(runs(&list).len() >= 4, "{:?}", runs(&list));
 }
 
-/// The measured size of `control` in `constraints`.
 fn measure_in(control: impl CustomControl + 'static, constraints: Constraints) -> Size {
     let themes = ThemeResolver::new(DesignTokens::light());
     let styles = Styles::new();
@@ -315,7 +302,6 @@ fn a_narrow_breadcrumb_truncates_its_labels_inside_its_bounds() {
     }
 }
 
-/// The text runs of `list` with their font size and their end.
 fn sized_runs(list: &DisplayList) -> Vec<(String, f64, f64)> {
     list.commands()
         .iter()

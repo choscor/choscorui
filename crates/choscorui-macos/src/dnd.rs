@@ -1,7 +1,3 @@
-//! Native drag-and-drop for the content view: NSDraggingDestination
-//! callbacks that filter formats and negotiate operations, and an
-//! NSDraggingSource that starts drags from Rust payloads.
-
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
@@ -82,8 +78,6 @@ fn drag_position(view: &Obj<NSView>, info: &Obj<NSDraggingInfo>) -> Point {
     Point::new(point.x, point.y)
 }
 
-/// Formats offered by the drag that the window accepts, plus the chosen
-/// operation, or `None` when the drag is unacceptable.
 fn evaluate(
     state: &PaintState,
     info: &Obj<NSDraggingInfo>,
@@ -247,9 +241,6 @@ pub(crate) fn view_drag_ended(
 }
 
 impl Window {
-    /// Makes the content view a drop target for `formats`. An empty list or
-    /// no operations stops accepting drops. Route the resulting
-    /// [`WindowEvent::Drag`] events through [`choscorui_core::DropRouter`].
     pub fn accept_drops(
         &self,
         formats: &[DragFormat],
@@ -278,9 +269,6 @@ impl Window {
         Ok(())
     }
 
-    /// Starts dragging `items` from the content view. Call it while
-    /// handling the pointer-down or pointer-move that began the gesture.
-    /// `position` is the drag image's center in logical view coordinates.
     pub fn begin_drag(
         &self,
         items: &[DragItem],
@@ -343,7 +331,6 @@ impl Window {
         let objects: Vec<&Obj<NSObject>> = dragging.iter().map(|item| item.upcast()).collect();
         let array = ffi::foundation::ns_array(&objects)?;
         self.paint.lock().unwrap().source_operations = allowed;
-        // The content view is the dragging source.
         let session = BEGIN_DRAGGING_SESSION.send(view, (&array, event, view.upcast()));
         if session.is_none() {
             self.paint.lock().unwrap().source_operations = DragOperations::NONE;
@@ -352,8 +339,6 @@ impl Window {
         Ok(())
     }
 
-    /// Drives the real destination callbacks with a synthetic
-    /// NSDraggingInfo from another application. Test support only.
     #[doc(hidden)]
     pub fn simulate_external_drag(
         &self,
@@ -385,16 +370,12 @@ impl Window {
                 mask: mask_from_operations(source),
             };
         });
-        // The view callbacks read the fake info synchronously, before this
-        // call returns.
         let result = simulate_phase(view, phase);
         FAKE_INFO.with(|fake| fake.borrow_mut().pasteboard = None);
         result
     }
 }
 
-/// Sends the destination message of `phase` to `view` with a simulated
-/// dragging info.
 fn simulate_phase(view: &Obj<NSView>, phase: SimulatedDragPhase) -> DragOperation {
     if ChoscoruiV2SimulatedDraggingInfo::register().is_err() {
         return DragOperation::None;
@@ -440,7 +421,6 @@ pub enum SimulatedDragPhase {
     Drop,
 }
 
-/// The answers of the simulated dragging info.
 struct FakeInfo {
     pasteboard: Option<Retained<NSPasteboard>>,
     location: NSPoint,

@@ -1,8 +1,3 @@
-//! `set_value` and `set_open` from the application on every hosted
-//! control that reports a value or opens a popup, dialog, or disclosure.
-//! A value or an open state set this way changes semantics and emits no
-//! message.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -16,14 +11,12 @@ use choscorui_controls::{
 use choscorui_core::{CivilDate, Icon, ItemData, ListStore, Locale, Role, SemanticRole, Value};
 use hosted::Harness;
 
-/// Sets `value` and checks that no message is emitted.
 fn take(h: &mut Harness, value: ControlValue) -> bool {
     let taken = h.host.set_value(&mut h.tree, h.node, &value);
     assert!(h.messages().is_empty(), "set_value emits no message");
     taken
 }
 
-/// Opens or closes the control and checks that no message is emitted.
 fn open(h: &mut Harness, open: bool) -> bool {
     let taken = h.host.set_open(&mut h.tree, h.node, open);
     assert!(h.messages().is_empty(), "set_open emits no message");
@@ -132,7 +125,6 @@ fn picker(mode: CalendarMode) -> DatePicker {
         .with_placeholder("Pick a date")
 }
 
-/// The trigger value of a picker of `mode` with `dates` chosen.
 fn picker_value(mode: CalendarMode, dates: &[CivilDate]) -> Option<String> {
     let mut expected = picker(mode);
     expected.set_dates(dates);

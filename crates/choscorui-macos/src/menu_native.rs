@@ -29,9 +29,6 @@ fn bindings() -> &'static Mutex<HashMap<usize, TargetBinding>> {
     BINDINGS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Counts a panic of the menu callback of a target while it unwinds, for
-/// [`MainMenu::callback_panic_count`]. The callback then reports the panic
-/// as every callback does.
 struct PanicCount(usize);
 
 impl Drop for PanicCount {
@@ -46,7 +43,6 @@ impl Drop for PanicCount {
     }
 }
 
-/// Queues the command of the activated item.
 pub(crate) fn activate_menu_item(target: &Obj<ChoscorMenuTarget>, sender: Option<&Obj<NSObject>>) {
     let _count = PanicCount(target.addr());
     let bindings = bindings().lock().unwrap();
@@ -59,7 +55,6 @@ pub(crate) fn activate_menu_item(target: &Obj<ChoscorMenuTarget>, sender: Option
     binding.activations.lock().unwrap().push_back(*command);
 }
 
-/// Main-thread AppKit menu ownership and command activation queue.
 pub struct MainMenu {
     root: Retained<NSMenu>,
     target: Retained<ChoscorMenuTarget>,
@@ -72,8 +67,6 @@ pub struct MainMenu {
 
 impl MainMenu {
     pub(super) fn install(model: MenuBarModel) -> Result<Self, MenuError> {
-        // setMainMenu: autoreleases objects that retain every open window;
-        // without a pool here they were never released.
         let _pool = Pool::new();
         let root = owned_menu("")?;
         let target = new_target()?;
@@ -81,8 +74,6 @@ impl MainMenu {
         let mut commands = HashMap::new();
         for menu in model.menus() {
             let submenu = owned_menu(&menu.title)?;
-            // Items keep their own enabled state instead of AppKit's
-            // responder-chain validation.
             SET_AUTOENABLES_ITEMS.send(&submenu, (false,));
             let parent_item = owned_menu_item(&menu.title, None)?;
             SET_SUBMENU.send(&parent_item, (Some(&submenu),));
@@ -129,8 +120,6 @@ impl MainMenu {
         self.activations.lock().unwrap().drain(..).collect()
     }
 
-    /// Invokes the same Objective-C target/action path as a native selection.
-    /// This is useful for application automation and native smoke tests.
     pub fn perform_action(&self, command: MenuCommandId) -> Result<bool, MenuError> {
         let _pool = Pool::new();
         if !self.model.state(command)?.enabled {
@@ -148,10 +137,6 @@ impl MainMenu {
         *self.panics.lock().unwrap()
     }
 
-    /// Sends a key-down event of `key` with `modifiers` to the menu bar,
-    /// as the keyboard does, and returns whether an item took it. The
-    /// item's command then waits in [`MainMenu::take_activations`]. This
-    /// is for application automation and native smoke tests.
     pub fn perform_key_equivalent(
         &self,
         key: &str,
@@ -179,7 +164,6 @@ impl MainMenu {
     }
 }
 
-/// The shared `NSApplication`.
 fn shared_application() -> Result<&'static Obj<crate::ffi::appkit::NSApplication>, MenuError> {
     SHARED_APPLICATION
         .class_send(())
@@ -188,13 +172,11 @@ fn shared_application() -> Result<&'static Obj<crate::ffi::appkit::NSApplication
         .ok_or(MenuError::Unavailable)
 }
 
-/// A new instance of the target class.
 fn new_target() -> Result<Retained<ChoscorMenuTarget>, MenuError> {
     ChoscorMenuTarget::register().map_err(|_| MenuError::Unavailable)?;
     alloc_init::<ChoscorMenuTarget>().map_err(|_| MenuError::Unavailable)
 }
 
-/// Adds `entries` to `menu`, wiring command items to `target`.
 fn populate(
     menu: &Obj<NSMenu>,
     entries: &[MenuEntry],
@@ -237,9 +219,6 @@ fn populate(
     Ok(())
 }
 
-/// A native `NSMenu` shown at a point in a window (right click, ⌃-click,
-/// Shift-F10, or the accessibility ShowMenu action). Activations use the
-/// same target/action path as the main menu.
 pub struct ContextMenu {
     menu: Retained<NSMenu>,
     target: Retained<ChoscorMenuTarget>,
@@ -250,13 +229,10 @@ pub struct ContextMenu {
 }
 
 impl ContextMenu {
-    /// Builds the menu. Call on the main thread after `Application::new`.
     pub fn new(spec: MenuSpec) -> Result<Self, MenuError> {
         let _pool = Pool::new();
         let model = MenuBarModel::new(vec![spec])?;
         let menu = owned_menu(&model.menus()[0].title)?;
-        // Items keep their own enabled state instead of AppKit's
-        // responder-chain validation.
         SET_AUTOENABLES_ITEMS.send(&menu, (false,));
         let target = new_target()?;
         let mut items = HashMap::new();
@@ -291,7 +267,6 @@ impl ContextMenu {
         &self.model.menus()[0]
     }
 
-    /// Number of native items, separators included.
     pub fn item_count(&self) -> usize {
         let _pool = Pool::new();
         usize::try_from(NUMBER_OF_ITEMS.send(&self.menu, ())).unwrap_or(0)
@@ -311,7 +286,6 @@ impl ContextMenu {
         self.activations.lock().unwrap().drain(..).collect()
     }
 
-    /// Activates `command` as if chosen (automation and smoke tests).
     pub fn perform_action(&self, command: MenuCommandId) -> Result<bool, MenuError> {
         let _pool = Pool::new();
         if !self.model.state(command)?.enabled {
@@ -386,7 +360,6 @@ fn apply_state(item: &Obj<NSMenuItem>, state: &MenuItemState) -> Result<(), Menu
     Ok(())
 }
 
-/// The AppKit modifier flags of `modifiers`.
 fn modifier_mask(modifiers: MenuShortcutModifiers) -> usize {
     [
         (modifiers.shift, MODIFIER_SHIFT),

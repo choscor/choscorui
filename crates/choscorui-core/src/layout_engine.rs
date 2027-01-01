@@ -1,22 +1,7 @@
-//! Constraint-based measure and arrange over the retained tree.
-//!
-//! Every laid-out node has a [`LayoutStyle`]. Containers (stack, grid,
-//! overlay, scroll) size themselves from their children; leaves ask a
-//! [`LeafMeasure`] implementation for intrinsic content size, which is how
-//! text reports wrapped height for a given width. Results are cached per
-//! node and constraint, and invalidated explicitly when content or style
-//! changes, so an unchanged subtree is never remeasured.
-//!
-//! Layout cannot re-enter itself: a [`LeafMeasure`] receives no access to
-//! the engine or tree, so the borrow checker rejects measurement code that
-//! would request layout recursively. Tree structure is acyclic by
-//! construction ([`Tree::place_child`] rejects cycles).
-
 use crate::{CrossAlign, Insets, LayoutDirection, NodeId, Point, Rect, Size, Tree};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Minimum and maximum size a parent offers a child. `max` may be infinite.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Constraints {
     pub min: Size,
@@ -60,11 +45,9 @@ impl Constraints {
     }
 }
 
-/// Result of measuring one node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measured {
     pub size: Size,
-    /// Distance from the top edge to the first text baseline, if any.
     pub baseline: Option<f64>,
 }
 
@@ -77,7 +60,6 @@ impl Measured {
     }
 }
 
-/// Supplies intrinsic sizes for leaves (text, images, custom controls).
 pub trait LeafMeasure {
     fn measure(
         &mut self,
@@ -98,10 +80,8 @@ impl<F: FnMut(NodeId, Constraints, LayoutDirection) -> Measured> LeafMeasure for
     }
 }
 
-/// A preferred dimension.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
-    /// Size to content.
     #[default]
     Auto,
     Points(f64),
@@ -116,8 +96,6 @@ pub enum MainAlign {
     SpaceBetween,
 }
 
-/// Cross-axis alignment for a stack child or grid cell, extending
-/// [`CrossAlign`] with first-baseline alignment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ItemAlign {
     Start,
@@ -138,18 +116,11 @@ impl From<CrossAlign> for ItemAlign {
     }
 }
 
-/// A grid row or column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Track {
     Fixed(f64),
-    /// Largest content of single-span cells in the track.
     Auto,
-    /// Share of remaining space by weight, within `min..=max`.
-    Flex {
-        weight: f64,
-        min: f64,
-        max: f64,
-    },
+    Flex { weight: f64, min: f64, max: f64 },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,31 +151,17 @@ impl GridPlacement {
     }
 }
 
-/// Measures the children of a [`LayoutKind::Custom`] node for its
-/// [`CustomLayout`].
 pub trait ChildMeasure {
-    /// The number of children that take part in layout.
     fn len(&self) -> usize;
 
-    /// True when no child takes part in layout.
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Measures child `index` within `constraints`. An index out of range
-    /// measures as zero.
     fn measure(&mut self, index: usize, constraints: Constraints) -> Measured;
 }
 
-/// A layout that the built-in containers cannot express, such as a stack
-/// that changes its axis with the width it gets.
 pub trait CustomLayout {
-    /// Measures the children through `children` and places them in a
-    /// content box that `space` limits. Returns the content size and one
-    /// rectangle for each child, relative to the content box origin.
-    /// While a parent measures, `space.max` can be infinite. When the
-    /// engine arranges the node, `space` is tight. The layout mirrors
-    /// itself in a right-to-left `direction`.
     fn layout(
         &self,
         space: Constraints,
@@ -213,8 +170,6 @@ pub trait CustomLayout {
     ) -> (Size, Vec<Rect>);
 }
 
-/// A [`CustomLayout`] that a [`LayoutStyle`] can hold. Two are equal when
-/// they share the same layout object.
 #[derive(Clone)]
 pub struct SharedLayout(Rc<dyn CustomLayout>);
 
@@ -238,9 +193,7 @@ impl std::fmt::Debug for SharedLayout {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayoutKind {
-    /// Sized by [`LeafMeasure`]; children, if any, are not laid out.
     Leaf,
-    /// Children in a row (`Horizontal`) or column (`Vertical`).
     Stack {
         axis: crate::Axis,
         spacing: f64,
@@ -253,16 +206,13 @@ pub enum LayoutKind {
         column_gap: f64,
         row_gap: f64,
     },
-    /// Every child receives the full content box, aligned per child.
     Overlay,
-    /// One content child measured unbounded along `axis` and offset by the
-    /// node's scroll offset.
-    Scroll { axis: crate::Axis },
-    /// Children that a [`CustomLayout`] measures and places.
+    Scroll {
+        axis: crate::Axis,
+    },
     Custom(SharedLayout),
 }
 
-/// Per-node layout input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutStyle {
     pub kind: LayoutKind,
@@ -271,19 +221,11 @@ pub struct LayoutStyle {
     pub min: Size,
     pub max: Size,
     pub padding: Insets,
-    /// Share of the parent stack's remaining main-axis space. Zero keeps the
-    /// measured size.
     pub grow: f64,
-    /// Whether the child may shrink below its measured size, down to `min`,
-    /// when the parent stack overflows.
     pub shrink: bool,
     pub align_self: Option<ItemAlign>,
-    /// Inline-axis alignment inside a grid cell or an overlay: `Start` is
-    /// the leading edge (left in LTR, right in RTL). A grid cell defaults
-    /// to `Stretch`; an overlay child defaults to its `align_self`.
     pub justify_self: Option<ItemAlign>,
     pub grid: GridPlacement,
-    /// `None` inherits the parent's direction.
     pub direction: Option<LayoutDirection>,
 }
 
@@ -347,8 +289,6 @@ impl LayoutStyle {
         }
     }
 
-    /// Two-column form: labels sized to content and trailing-aligned beside
-    /// growing fields, one row per pair, with baseline-aligned rows.
     pub fn form(rows: usize, column_gap: f64, row_gap: f64) -> Self {
         Self {
             kind: LayoutKind::Grid {
@@ -398,15 +338,12 @@ impl LayoutStyle {
         self
     }
 
-    /// Form label in `row`: trailing-aligned toward its field, baseline
-    /// aligned with it.
     pub fn form_label(row: usize) -> Self {
         Self::leaf()
             .with_cell(GridPlacement::cell(row, 0))
             .with_justify(ItemAlign::End)
     }
 
-    /// Form field in `row`, filling the growing second column.
     pub fn form_field(row: usize) -> Self {
         Self::leaf().with_cell(GridPlacement::cell(row, 1))
     }
@@ -476,9 +413,7 @@ impl LayoutStyle {
 pub enum EngineError {
     MissingNode(NodeId),
     InvalidStyle,
-    /// A child's minimum size cannot fit; reported only in strict mode.
     Unsatisfiable(NodeId),
-    /// A grid child is placed outside the declared tracks.
     InvalidPlacement(NodeId),
     InvalidBounds,
 }
@@ -503,26 +438,19 @@ impl std::fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
-/// Counters for the most recent [`LayoutEngine::layout`] call.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutStats {
     pub leaf_measurements: usize,
     pub cache_hits: usize,
-    /// Nodes whose children did not fit; content overflows and is clipped.
     pub overflowed: Vec<NodeId>,
 }
 
 #[derive(Default)]
 struct NodeCache {
-    /// Measurements by constraints and direction. An invalidation
-    /// empties them.
     entries: Vec<([u64; 4], u8, Measured)>,
-    /// The kept work of a stack, which an invalidation of a child keeps.
     stack: Option<Box<StackMemo>>,
 }
 
-/// The inputs of the first measuring pass of a stack, other than its
-/// children.
 #[derive(Clone, Copy, PartialEq)]
 struct StackKey {
     horizontal: bool,
@@ -533,42 +461,25 @@ struct StackKey {
     shown: bool,
 }
 
-/// The first measuring pass of a stack for one [`StackKey`].
 struct StackPass {
     key: StackKey,
-    /// The natural size of each laid-out child, in child order. Empty
-    /// when the pass must run again for all children.
     items: Vec<StackItem>,
-    /// Children to measure again.
     remeasure: Vec<NodeId>,
 }
 
-/// What a stack keeps between layouts, so that a change to one child
-/// measures and arranges only that child.
 struct StackMemo {
-    /// The [`Tree::children_revision`] of the stack.
     revision: u64,
-    /// The most recent passes. A parent can measure a stack in other
-    /// constraints than the stack gets when it is arranged.
     passes: Vec<StackPass>,
-    /// The direction and the children with their rectangles from the last
-    /// arrangement. Empty before the first arrangement.
     rects: Vec<(NodeId, Rect)>,
     direction: LayoutDirection,
-    /// Children to arrange again.
     rearrange: Vec<NodeId>,
 }
 
-/// More stale children than this make a stack measure or arrange all of
-/// its children again.
 const STALE_LIMIT: usize = 32;
 
-/// The number of passes that a stack keeps.
 const STACK_PASSES: usize = 2;
 
 impl StackMemo {
-    /// Records that `child` lost its measurement (`measure`) or only its
-    /// arrangement.
     fn stale(&mut self, child: NodeId, measure: bool) {
         if measure {
             for pass in &mut self.passes {
@@ -583,8 +494,6 @@ impl StackMemo {
     }
 }
 
-/// Adds `child` to `stale`. Past [`STALE_LIMIT`] children, it empties
-/// `stale` and returns false: then the next pass visits every child.
 fn add_stale(stale: &mut Vec<NodeId>, child: NodeId) -> bool {
     if stale.contains(&child) {
         return true;
@@ -597,18 +506,12 @@ fn add_stale(stale: &mut Vec<NodeId>, child: NodeId) -> bool {
     true
 }
 
-/// Owns layout styles, caches, and scroll offsets for one retained tree.
 pub struct LayoutEngine {
     styles: HashMap<NodeId, LayoutStyle>,
     cache: HashMap<NodeId, NodeCache>,
-    /// The bounds and direction that each node's subtree was last arranged
-    /// in. A clean node that gets the same again keeps its subtree as is.
     arranged: HashMap<NodeId, (Rect, u8)>,
-    /// The nodes that the last layout placed.
     placed: Vec<NodeId>,
     scroll_offsets: HashMap<NodeId, Point>,
-    /// Scroll nodes whose offset changed since the last layout. The next
-    /// layout arranges the path from the root to each of them again.
     scrolled: Vec<NodeId>,
     content_sizes: HashMap<NodeId, Size>,
     strict: bool,
@@ -624,8 +527,6 @@ impl Default for LayoutEngine {
 const CACHE_SLOTS: usize = 4;
 
 impl LayoutEngine {
-    /// Strict mode (unsatisfiable constraints become errors) is the default
-    /// in debug builds; release builds overflow and report in stats.
     pub fn new() -> Self {
         Self {
             styles: HashMap::new(),
@@ -644,7 +545,6 @@ impl LayoutEngine {
         self.strict = strict;
     }
 
-    /// Sets a node's style and invalidates it and its ancestors.
     pub fn set_style(
         &mut self,
         tree: &Tree,
@@ -666,7 +566,6 @@ impl LayoutEngine {
         self.styles.get(&node)
     }
 
-    /// Drops state for nodes no longer in the tree.
     pub fn prune(&mut self, tree: &Tree) {
         self.styles.retain(|node, _| tree.contains(*node));
         self.cache.retain(|node, _| tree.contains(*node));
@@ -675,9 +574,6 @@ impl LayoutEngine {
         self.content_sizes.retain(|node, _| tree.contains(*node));
     }
 
-    /// Content of `node` changed (text, font, metric). Clears cached
-    /// measurements for the node and every ancestor. A stack ancestor
-    /// keeps the measurements of its other children.
     pub fn invalidate(&mut self, tree: &Tree, node: NodeId) {
         self.cache.remove(&node);
         self.arranged.remove(&node);
@@ -694,8 +590,6 @@ impl LayoutEngine {
         }
     }
 
-    /// Tells the stack that holds `node`, and each stack above it, that
-    /// the arrangement on the path to `node` must run again.
     fn unarrange_path(&mut self, tree: &Tree, node: NodeId) {
         let mut child = node;
         while let Some(parent) = tree.parent(child) {
@@ -707,12 +601,10 @@ impl LayoutEngine {
         }
     }
 
-    /// The kept work of the stack `node`, if any.
     fn stack_memo(&mut self, node: NodeId) -> Option<&mut StackMemo> {
         self.cache.get_mut(&node)?.stack.as_deref_mut()
     }
 
-    /// Forgets every arrangement, for example after a failed pass.
     fn unarrange_all(&mut self) {
         self.arranged.clear();
         for cache in self.cache.values_mut() {
@@ -720,7 +612,6 @@ impl LayoutEngine {
         }
     }
 
-    /// A theme metric, scale, or locale change invalidates everything.
     pub fn invalidate_all(&mut self) {
         self.cache.clear();
         self.unarrange_all();
@@ -730,8 +621,6 @@ impl LayoutEngine {
         self.scroll_offsets.get(&node).copied().unwrap_or_default()
     }
 
-    /// Scrolling changes placement only; cached measurements stay valid.
-    /// The next layout arranges the scroll node and its ancestors again.
     pub fn set_scroll_offset(&mut self, node: NodeId, offset: Point) {
         if self.scroll_offsets.insert(node, offset) != Some(offset) {
             self.arranged.remove(&node);
@@ -739,7 +628,6 @@ impl LayoutEngine {
         }
     }
 
-    /// Content size of a scroll node from the last layout.
     pub fn content_size(&self, node: NodeId) -> Option<Size> {
         self.content_sizes.get(&node).copied()
     }
@@ -748,7 +636,6 @@ impl LayoutEngine {
         &self.stats
     }
 
-    /// Measures without arranging.
     pub fn measure(
         &mut self,
         tree: &Tree,
@@ -761,9 +648,6 @@ impl LayoutEngine {
         self.measure_node(tree, node, constraints, direction, leaves)
     }
 
-    /// Measures `root` against tight `bounds` and writes absolute bounds to
-    /// the tree. Placement uses [`Tree::set_layout_bounds`] so layout does
-    /// not mark itself dirty again.
     pub fn layout(
         &mut self,
         tree: &mut Tree,
@@ -776,11 +660,6 @@ impl LayoutEngine {
         Ok(&self.stats)
     }
 
-    /// Measures and arranges `root` in `bounds` without changing the tree,
-    /// and returns the bounds to give each node. Only invalidated nodes and
-    /// nodes whose bounds change are arranged again, so the work follows
-    /// what changed, not the size of the tree. Give the result to
-    /// [`LayoutEngine::place`].
     pub fn plan(
         &mut self,
         tree: &Tree,
@@ -795,8 +674,6 @@ impl LayoutEngine {
         for node in std::mem::take(&mut self.scrolled) {
             self.unarrange_path(tree, node);
         }
-        // A root below a stack gets an arrangement that the stack did not
-        // give it.
         if let Some(memo) = tree.parent(root).and_then(|parent| self.stack_memo(parent)) {
             memo.stale(root, false);
         }
@@ -814,14 +691,12 @@ impl LayoutEngine {
                 self.arrange_node(tree, root, bounds, direction, leaves, &mut placements)
             });
         if let Err(error) = result {
-            // A failed pass leaves some subtrees unarranged.
             self.unarrange_all();
             return Err(error);
         }
         Ok(placements)
     }
 
-    /// Writes the bounds that [`LayoutEngine::plan`] returned to the tree.
     pub fn place(
         &mut self,
         tree: &mut Tree,
@@ -838,8 +713,6 @@ impl LayoutEngine {
         Ok(())
     }
 
-    /// The nodes that the last layout placed. The other nodes kept their
-    /// bounds and the arrangement of their subtrees.
     pub fn placed(&self) -> &[NodeId] {
         &self.placed
     }
@@ -859,8 +732,6 @@ impl LayoutEngine {
         self.styles.get(&node).cloned().unwrap_or_default()
     }
 
-    /// The visible children of `node`. A child is visible when its own
-    /// flag is set and `node` is visible.
     fn laid_out_children(&self, tree: &Tree, node: NodeId) -> Vec<NodeId> {
         if tree.visible(node) != Some(true) {
             return Vec::new();
@@ -974,7 +845,6 @@ impl LayoutEngine {
                         .measure_node(tree, child, child_constraints, direction, leaves)?
                         .size;
                 }
-                // A scroll view does not grow with its content along the axis.
                 match axis {
                     crate::Axis::Vertical => size.height = inner.min.height,
                     crate::Axis::Horizontal => size.width = inner.min.width,
@@ -1029,7 +899,6 @@ impl LayoutEngine {
         let max_main = main_of(inner.max);
         let max_cross = cross_of(inner.max);
         let min_cross = cross_of(inner.min);
-        // Pass 1: natural sizes with unbounded main axis.
         let key = StackKey {
             horizontal,
             cross_align,
@@ -1061,7 +930,6 @@ impl LayoutEngine {
                 self.stats.overflowed.push(node);
             }
         }
-        // Pass 2: re-measure items whose main size changed, at that size.
         let mut cross = 0.0f64;
         let mut ascent = 0.0f64;
         let mut descent = 0.0f64;
@@ -1105,9 +973,6 @@ impl LayoutEngine {
         })
     }
 
-    /// Pass 1 of [`LayoutEngine::plan_stack`]: the natural size of each
-    /// laid-out child of `node`. The stack keeps the result, so that the
-    /// next call measures only the children that changed.
     fn stack_items(
         &mut self,
         tree: &Tree,
@@ -1168,7 +1033,6 @@ impl LayoutEngine {
         Ok(items)
     }
 
-    /// Measures one child of a stack along an unbounded main axis.
     fn stack_item(
         &mut self,
         tree: &Tree,
@@ -1248,7 +1112,6 @@ impl LayoutEngine {
             }
             cells.push((child, p, child_style.align_self, child_style.justify_self));
         }
-        // Columns: fixed and auto sizes from single-span cell content.
         let mut col_sizes = base_track_sizes(columns);
         for (child, p, _, _) in &cells {
             if p.column_span == 1 && columns[p.column] == Track::Auto {
@@ -1273,7 +1136,6 @@ impl LayoutEngine {
         }
         let width_budget = inner.max.width.is_finite().then_some(inner.max.width);
         let overflow_x = resolve_flex(&mut col_sizes, columns, *column_gap, width_budget);
-        // Rows: measure each cell at its resolved column width.
         let mut row_sizes = base_track_sizes(rows);
         let mut measured = Vec::with_capacity(cells.len());
         for (child, p, _, _) in &cells {
@@ -1548,9 +1410,6 @@ impl LayoutEngine {
                     );
                     let offset = Point::new(offset.x.clamp(0.0, max.x), offset.y.clamp(0.0, max.y));
                     self.scroll_offsets.insert(node, offset);
-                    // The horizontal offset is in reading order: a
-                    // right-to-left scroll starts at the right edge of
-                    // its content.
                     let x = if direction == LayoutDirection::Rtl {
                         content.max_x() - size.width + offset.x
                     } else {
@@ -1582,9 +1441,6 @@ impl LayoutEngine {
         Ok(())
     }
 
-    /// Arranges each child of the stack `node` in its rectangle. A child
-    /// that keeps its rectangle and its arrangement is not visited, so a
-    /// change to one child of a long stack arranges only that child.
     fn arrange_stack(
         &mut self,
         tree: &Tree,
@@ -1613,9 +1469,6 @@ impl LayoutEngine {
         Ok(())
     }
 
-    /// Runs a custom layout over `children` within `space`. A size that
-    /// is not finite becomes zero, and the first failed child measure is
-    /// the error.
     fn run_custom(
         &mut self,
         tree: &Tree,
@@ -1642,7 +1495,6 @@ impl LayoutEngine {
     }
 }
 
-/// The children of a custom layout node, measured through the engine.
 struct Children<'a, 'b> {
     engine: &'a mut LayoutEngine,
     tree: &'a Tree,
@@ -1674,8 +1526,6 @@ impl ChildMeasure for Children<'_, '_> {
     }
 }
 
-/// The start and extent of an overlay child along one axis. `Start` is
-/// the leading edge, which is the right edge when `mirrored`.
 fn overlay_axis(align: ItemAlign, start: f64, space: f64, size: f64, mirrored: bool) -> (f64, f64) {
     let end = start + space - size;
     match align {
@@ -1754,7 +1604,6 @@ struct GridPlan {
     baseline: Option<f64>,
 }
 
-/// Distributes positive free space by grow weight, respecting max sizes.
 fn distribute_grow(items: &mut [StackItem], mut free: f64) {
     for _ in 0..items.len() {
         let weight: f64 = items
@@ -1779,8 +1628,6 @@ fn distribute_grow(items: &mut [StackItem], mut free: f64) {
     }
 }
 
-/// Shrinks growable items, then `shrink` items, toward their minimum.
-/// Returns the overflow that could not be absorbed.
 fn shrink_items(items: &mut [StackItem], mut deficit: f64) -> f64 {
     for pass in [true, false] {
         let candidates =
@@ -1836,7 +1683,6 @@ fn starts(sizes: &[f64], gap: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Grows auto tracks (else flex tracks) evenly so a spanning cell fits.
 fn widen_span(
     sizes: &mut [f64],
     tracks: &[Track],
@@ -1868,8 +1714,6 @@ fn widen_span(
     }
 }
 
-/// Assigns remaining budget to flex tracks by weight. Returns true when
-/// even minimum sizes exceed the budget.
 fn resolve_flex(sizes: &mut [f64], tracks: &[Track], gap: f64, budget: Option<f64>) -> bool {
     let Some(budget) = budget else {
         return false;

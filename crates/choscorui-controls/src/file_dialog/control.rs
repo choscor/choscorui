@@ -1,5 +1,3 @@
-//! Input handling of the file dialog and its place in a control host.
-
 use super::browse::Row;
 use super::confirm::{CANCEL, Confirm, REPLACE};
 use super::geometry::{Geometry, NATURAL};
@@ -15,8 +13,6 @@ use choscorui_core::{
 };
 use std::path::PathBuf;
 
-/// Which rows the selection takes: directories in a directory dialog,
-/// files in the other dialogs.
 fn selectable(kind: FileDialogKind) -> fn(&Row) -> bool {
     if kind == FileDialogKind::Directory {
         |row| row.is_dir
@@ -26,7 +22,6 @@ fn selectable(kind: FileDialogKind) -> fn(&Row) -> bool {
 }
 
 impl FileDialog {
-    /// The focus stops, in Tab order.
     fn stops(&self) -> Vec<Stop> {
         let mut stops = vec![Stop::Location, Stop::List];
         if self.kind == FileDialogKind::Save {
@@ -36,8 +31,6 @@ impl FileDialog {
         stops
     }
 
-    /// True when the accept button can run: a file dialog needs a row,
-    /// and a save dialog needs a name.
     pub(super) fn accept_enabled(&self) -> bool {
         match self.kind {
             FileDialogKind::Open | FileDialogKind::OpenMany => {
@@ -53,7 +46,6 @@ impl FileDialog {
         cx.request_semantics();
     }
 
-    /// Shows the directory `path`.
     fn open_directory(&mut self, cx: &mut ControlContext<'_>, path: PathBuf) {
         self.browse.navigate(path);
         self.location.replace_value(&self.browse.path_text());
@@ -72,7 +64,6 @@ impl FileDialog {
         }
     }
 
-    /// Scrolls the list so that row `index` shows.
     fn scroll_to(&mut self, index: usize) {
         let g = self.geometry;
         let max = g.max_scroll(self.browse.rows().len());
@@ -86,9 +77,6 @@ impl FileDialog {
         *scroll = scroll.clamp(0.0, max);
     }
 
-    /// Makes row `index` current. `extend` grows the selection of a
-    /// dialog for several files from its anchor; otherwise the row is the
-    /// whole selection. A save dialog copies the name of a file row.
     fn move_to(&mut self, index: usize, extend: bool) {
         let rule = selectable(self.kind);
         if extend && self.kind == FileDialogKind::OpenMany {
@@ -106,7 +94,6 @@ impl FileDialog {
         self.scroll_to(index);
     }
 
-    /// Opens a directory row, or accepts a file row.
     fn activate_row(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         let Some(row) = self.browse.row(index).cloned() else {
             return;
@@ -121,7 +108,6 @@ impl FileDialog {
         }
     }
 
-    /// Runs the accept button.
     fn accept(&mut self, cx: &mut ControlContext<'_>) {
         match self.kind {
             FileDialogKind::Open | FileDialogKind::OpenMany => {
@@ -153,8 +139,6 @@ impl FileDialog {
         }
     }
 
-    /// Saves to the typed name: opens a directory of that name, asks
-    /// before it replaces a file, and else accepts the path.
     fn save(&mut self, cx: &mut ControlContext<'_>) {
         let name = self.name.value().trim().to_owned();
         if name.is_empty() {
@@ -179,8 +163,6 @@ impl FileDialog {
         self.finish(cx, FileDialogOutcome::Cancelled);
     }
 
-    /// Goes to the typed location: a directory opens, and an existing file
-    /// of an open dialog is the outcome.
     fn go_to_location(&mut self, cx: &mut ControlContext<'_>) {
         let typed = PathBuf::from(self.location.value().trim());
         let path = if typed.is_relative() {
@@ -215,7 +197,6 @@ impl FileDialog {
         Self::changed(cx);
     }
 
-    /// Runs the button-like part `part`.
     fn run(&mut self, cx: &mut ControlContext<'_>, part: Part) {
         match part {
             Part::Parent => self.go_parent(cx),
@@ -228,7 +209,6 @@ impl FileDialog {
         }
     }
 
-    /// Closes the overwrite confirmation with `button`.
     fn answer(&mut self, cx: &mut ControlContext<'_>, button: usize) {
         let Some(confirm) = self.confirm.take() else {
             return;
@@ -258,7 +238,6 @@ impl FileDialog {
         .map(|(_, part)| part)
     }
 
-    /// The stop that a press on `part` focuses.
     fn stop_of(part: Part) -> Option<Stop> {
         match part {
             Part::Filter => Some(Stop::Filter),
@@ -282,7 +261,6 @@ impl FileDialog {
                 };
                 Self::changed(cx);
             }
-            // Enter never runs Replace, the destructive button.
             Key::Enter if !repeat && confirm.focus == CANCEL => self.answer(cx, CANCEL),
             Key::Space if !repeat => {
                 let focus = confirm.focus;
@@ -293,7 +271,6 @@ impl FileDialog {
         }
     }
 
-    /// The keys of the list.
     fn list_key(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -351,8 +328,6 @@ impl FileDialog {
         }
     }
 
-    /// The keys of the stop that has the focus, after the keys of the
-    /// whole dialog.
     fn key(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         let modifiers = cx.modifiers();
         let (key, repeat) = match event {
@@ -433,9 +408,6 @@ impl FileDialog {
         }
     }
 
-    /// Enter and Space on a button-like stop. Space shows the press and
-    /// runs on its release. Enter runs Cancel or accept; on the filter
-    /// and the checkbox, it runs the accept button as the default button.
     fn button_key(&mut self, cx: &mut ControlContext<'_>, key: Key, repeat: bool) -> EventReply {
         match key {
             Key::Space => {
@@ -478,7 +450,6 @@ impl FileDialog {
         EventReply::Stop
     }
 
-    /// Gives `event` to the field that has the focus.
     fn editor_event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         match self.focus {
             Stop::Location => {
@@ -493,8 +464,6 @@ impl FileDialog {
         }
     }
 
-    /// A press in the list: selects, extends, or toggles the row, and a
-    /// double click opens or accepts it.
     fn press_row(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         let modifiers = cx.modifiers();
         if cx.click_count() >= 2 {
@@ -582,16 +551,12 @@ impl FileDialog {
         }
     }
 
-    /// Gives a pointer move or release to the fields, for a drag that
-    /// selects text.
     fn drag_editors(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) {
         let g = self.geometry;
         self.location.hosted_event(cx, event, g.location_text);
         self.name.hosted_event(cx, event, g.name_text);
     }
 
-    /// Typed text: the focused field takes it, and the list finds the
-    /// first row that starts with it.
     fn text(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         if self.confirm.is_some() {
             return EventReply::Stop;
@@ -772,12 +737,10 @@ impl CustomControl for FileDialog {
         }
     }
 
-    /// Takes `Text` as the name of a save dialog.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         self.kind == FileDialogKind::Save && self.name.take_text(value)
     }
 
-    /// The next poll while the listing loads.
     fn deadline(&self) -> Option<f64> {
         self.browse.is_loading().then_some(self.next_poll)
     }

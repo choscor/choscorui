@@ -22,13 +22,10 @@ use choscorui_core::{
 };
 
 thread_local! {
-    /// Decoded `CGImage` objects keyed by core image identity. Bounded so
-    /// a stream of distinct images cannot grow memory without limit.
     static IMAGES: RefCell<HashMap<u64, CfRetained<CGImage>>> = RefCell::new(HashMap::new());
 }
 const IMAGE_CACHE_LIMIT: usize = 256;
 
-/// Creates a `CGImage` for straight-alpha sRGB RGBA8 pixels.
 pub(crate) fn cg_image(image: &Image) -> Option<CfRetained<CGImage>> {
     let width = image.width() as usize;
     image_from_pixels(
@@ -58,21 +55,16 @@ fn with_cached_image<R>(image: &Image, draw: impl FnOnce(&CGImage) -> R) -> Opti
     })
 }
 
-/// Drops cached native images; called when a window tears down.
 pub(crate) fn clear_image_cache() {
     IMAGES.with(|cache| cache.borrow_mut().clear());
     SHADOW_MASKS.with(|cache| cache.borrow_mut().clear());
 }
 
-/// Paints a logical top-left display list into a context already configured
-/// with top-left, y-down coordinates. Every push maps to exactly one
-/// graphics-state save, and all saves are balanced before returning.
 pub(super) fn paint_commands(context: &CGContext, dirty: NSRect, list: &DisplayList) -> bool {
     CGContextSaveGState(context);
     CGContextClipToRect(context, dirty);
-    // Glyphs go at their exact positions, as the Metal painter puts them.
     CGContextSetShouldSubpixelQuantizeFonts(context, false);
-    let mut stack: Vec<bool> = Vec::new(); // true = transparency layer
+    let mut stack: Vec<bool> = Vec::new();
     let mut success = true;
     for command in list.commands() {
         match command {
@@ -220,7 +212,6 @@ fn with_color(color: Color, apply: impl FnOnce(&ffi::graphics::CGColor)) {
         channel(color.blue),
         channel(color.alpha),
     ];
-    // The context retains its own reference to the color.
     if let Some(cg) = srgb_color(components) {
         apply(&cg);
     }
@@ -253,7 +244,6 @@ pub(crate) fn add_path(context: &CGContext, path: &Path) {
     }
 }
 
-/// Fills the current clip with a gradient.
 fn draw_gradient(context: &CGContext, paint: &Paint) {
     let (stops, linear) = match paint {
         Paint::Solid(_) => return,
@@ -363,8 +353,6 @@ fn draw_image(context: &CGContext, image: &Image, rect: Rect, sampling: ImageSam
         return;
     }
     with_cached_image(image, |cg| {
-        // The context is flipped (y down); CGContextDrawImage draws y-up,
-        // so flip locally around the destination rectangle.
         CGContextSaveGState(context);
         CGContextSetInterpolationQuality(
             context,
@@ -393,15 +381,10 @@ fn draw_image(context: &CGContext, image: &Image, rect: Rect, sampling: ImageSam
 const SHADOW_CACHE_LIMIT: usize = 128;
 
 thread_local! {
-    /// Blurred masks by everything but position: a mask is translation
-    /// invariant, and recomputing it per pixel each frame dominated replay
-    /// of shadowed controls.
     static SHADOW_MASKS: RefCell<HashMap<[u64; 13], Image>> = RefCell::new(HashMap::new());
 }
 
 fn draw_shadow(context: &CGContext, rect: Rect, radii: [f64; 4], shadow: Shadow) {
-    // The user-to-device transform includes the backing scale and every
-    // pushed transform, so the mask stays sharp on 2x displays.
     let scale = device_scale(context).max(1.0);
     let color = shadow.color;
     let key = [

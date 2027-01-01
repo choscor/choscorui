@@ -1,5 +1,3 @@
-//! ImageIO types and functions.
-
 use super::cf::{CFData, CFDictionary, CFMutableData, CFString, CfRetained, cf_type};
 use super::graphics::CGImage;
 use super::sdk::c_functions;

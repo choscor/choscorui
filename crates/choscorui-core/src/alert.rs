@@ -1,8 +1,3 @@
-//! The platform-neutral alert contract: the spec of a modal alert, its
-//! validation, and its response. Each backend shows the alert its own
-//! way: AppKit runs an `NSAlert`, and Linux draws an alert window.
-
-/// Why a native dialog could not show or returned no usable result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DialogError {
     EmptyMessage,
@@ -12,7 +7,6 @@ pub enum DialogError {
     WrongThread,
     AppKitUnavailable,
     InvalidResult,
-    /// The display server could not open the dialog window.
     Unavailable,
 }
 
@@ -60,8 +54,6 @@ pub enum AlertStyle {
     Critical,
 }
 
-/// A modal alert: a message, an optional detail, and the buttons in
-/// order. The first button is the default button.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AlertSpec {
     message: String,
@@ -124,8 +116,6 @@ impl AlertSpec {
     }
 }
 
-/// The button that closed an alert, by index into its buttons, or a
-/// close without a button.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlertResponse {
     Button(usize),
@@ -133,13 +123,8 @@ pub enum AlertResponse {
 }
 
 impl AlertResponse {
-    /// The AppKit modal response code of the first button
-    /// (`NSAlertFirstButtonReturn`).
     pub const FIRST_BUTTON_CODE: isize = 1000;
 
-    /// The response of an AppKit modal response `code` for an alert with
-    /// `button_count` buttons. A code below the first button code is a
-    /// cancel; a code past the last button is `None`.
     pub fn from_native_code(code: isize, button_count: usize) -> Option<Self> {
         if code < Self::FIRST_BUTTON_CODE {
             return Some(Self::Cancelled);
@@ -149,7 +134,6 @@ impl AlertResponse {
     }
 }
 
-/// Fails on an interior NUL character, which no native toolkit takes.
 fn validate_text(value: &str) -> Result<(), DialogError> {
     if value.contains('\0') {
         Err(DialogError::InvalidText)

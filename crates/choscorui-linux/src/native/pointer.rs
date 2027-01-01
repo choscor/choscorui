@@ -1,23 +1,15 @@
-//! Click counting, scroll conversion, pinch conversion, and the details
-//! of touch events, for both display servers.
-
 use choscorui_core::{Point, PointerButton, PointerDetails, PointerEvent, PointerKind};
 use std::time::{Duration, Instant};
 
-/// The longest time between the presses of one multi-click.
 const CLICK_INTERVAL: Duration = Duration::from_millis(400);
-/// The farthest distance, in points, between the presses of one
-/// multi-click.
 const CLICK_DISTANCE: f64 = 4.0;
 
-/// Counts the presses of a multi-click.
 #[derive(Default)]
 pub(crate) struct ClickCounter {
     last: Option<(Instant, Point, PointerButton, u32)>,
 }
 
 impl ClickCounter {
-    /// The click count of a press at `position`.
     pub(crate) fn press(&mut self, now: Instant, position: Point, button: PointerButton) -> u32 {
         let count = match self.last {
             Some((time, at, last_button, count))
@@ -34,7 +26,6 @@ impl ClickCounter {
         count
     }
 
-    /// The click count of the release that follows a press.
     pub(crate) fn release(&self) -> u32 {
         self.last.map_or(1, |(.., count)| count)
     }
@@ -44,26 +35,16 @@ impl ClickCounter {
     }
 }
 
-/// Converts the cumulative scale of a touchpad pinch into the scale
-/// change of each event. `GestureEvent::Magnify` carries the change since
-/// the previous event, as on macOS, where it is one plus the AppKit
-/// magnification. The Wayland pinch reports the scale since the start of
-/// the gesture.
 #[derive(Default)]
 pub(crate) struct PinchScale {
-    /// The cumulative scale of the previous event, while a pinch is active.
     last: Option<f64>,
 }
 
 impl PinchScale {
-    /// Starts a pinch at scale 1.
     pub(crate) fn begin(&mut self) {
         self.last = Some(1.0);
     }
 
-    /// The scale change of an update with the cumulative `scale`. Returns
-    /// `None` outside a pinch, for an invalid scale, and when the scale
-    /// did not change.
     pub(crate) fn update(&mut self, scale: f64) -> Option<f64> {
         let last = self.last?;
         if !scale.is_finite() || scale <= 0.0 {
@@ -74,14 +55,11 @@ impl PinchScale {
         (change.is_finite() && change != 1.0).then_some(change)
     }
 
-    /// Ends or cancels the pinch. The changes already sent stay.
     pub(crate) fn end(&mut self) {
         self.last = None;
     }
 }
 
-/// The details of a pointer event of the primary touch point: the touch
-/// kind, and the click count of a press or a release, as for the mouse.
 pub(crate) fn touch_details(
     clicks: &mut ClickCounter,
     now: Instant,
@@ -99,14 +77,11 @@ pub(crate) fn touch_details(
     }
 }
 
-/// The core button of a Linux input button code (`BTN_*`).
 pub(crate) fn button(code: u32) -> PointerButton {
     match code {
         0x110 => PointerButton::Primary,
         0x111 => PointerButton::Secondary,
         0x112 => PointerButton::Middle,
-        // BTN_SIDE, BTN_EXTRA, and the others follow macOS numbering:
-        // 3 and up.
         code => PointerButton::Other(usize::try_from(code.saturating_sub(0x110)).unwrap_or(3)),
     }
 }

@@ -194,13 +194,11 @@ fn undo_history_stores_deltas_and_round_trips_long_documents() {
     assert_eq!(text.as_str(), edited);
     assert_eq!(text.selection(), 4..4);
 
-    // Replacing a selection with identical text and caret is not a step.
     let mut same = TextBuffer::new("ab");
     same.set_selection(1, 1).unwrap();
     same.replace_selection("");
     assert!(!same.undo());
 
-    // History is bounded: the oldest steps are dropped.
     let mut bounded = TextBuffer::new("");
     for step in 0..UNDO_LIMIT + 5 {
         let all = bounded.grapheme_count();

@@ -1,11 +1,7 @@
-//! Guards that each page shows the public control it documents, and a
-//! disabled instance of it.
-
 use super::tests::Harness;
 use choscorui::controls::ControlKind;
 use choscorui::core::NodeId;
 
-/// Each page and the kind of control that it shows disabled.
 const PAGES: &[(&str, ControlKind)] = &[
     ("switch", ControlKind::Switch),
     ("toggle", ControlKind::Toggle),
@@ -45,7 +41,6 @@ const PAGES: &[(&str, ControlKind)] = &[
     ("tooltip", ControlKind::Button),
 ];
 
-/// Every node under `node`, depth first.
 fn walk(harness: &Harness, node: NodeId, nodes: &mut Vec<NodeId>) {
     nodes.push(node);
     let children = harness

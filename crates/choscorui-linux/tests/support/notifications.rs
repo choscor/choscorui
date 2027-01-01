@@ -1,5 +1,3 @@
-//! A fake `org.freedesktop.Notifications` server.
-
 use super::fake::{Emit, FakeService, Object};
 use choscorui_linux::dbus::{Reply, Value};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -7,8 +5,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub const NAME: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
 
-/// The fake server. `Notify` returns the `replaces_id`, or a new id;
-/// `CloseNotification` sends `NotificationClosed`.
 pub struct FakeNotifications {
     pub service: FakeService,
 }
@@ -55,7 +51,6 @@ impl FakeNotifications {
         Self { service }
     }
 
-    /// Sends `ActionInvoked`, as after a click on the notification `id`.
     pub fn invoke(&self, id: u32, action: &str) {
         self.service.emit(Emit::new(
             PATH,
@@ -65,7 +60,6 @@ impl FakeNotifications {
         ));
     }
 
-    /// Sends `NotificationClosed` for `id`.
     pub fn close(&self, id: u32) {
         self.service.emit(Emit::new(
             PATH,

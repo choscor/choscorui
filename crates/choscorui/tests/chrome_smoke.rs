@@ -1,10 +1,3 @@
-//! The chrome that the toolkit draws on Wayland, driven with the virtual
-//! keyboard and pointer of `scripts/linux/headless-session.sh`: the
-//! in-window menu bar, its shortcuts and keys, a context menu in a popup,
-//! and, with `CHOSCORUI_DECORATIONS=client`, the title bar and the frame
-//! around the content. On X11, XTEST drives the pointer cases of the
-//! context menu. It runs only with `CHOSCORUI_RUN_LINUX_SMOKE=1`.
-
 #[cfg(target_os = "linux")]
 fn main() {
     if std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1") {
@@ -31,7 +24,6 @@ mod smoke {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    // Linux input event codes.
     const ENTER: u32 = 28;
     const CTRL: u32 = 29;
     const F: u32 = 33;
@@ -43,9 +35,7 @@ mod smoke {
     const LEFT_BUTTON: u32 = 272;
     const RIGHT_BUTTON: u32 = 273;
 
-    /// Where sway puts the window, in screen points.
     const ORIGIN: Point = Point::new(100.0, 100.0);
-    /// The height of the output of the headless session.
     const SCREEN_HEIGHT: f64 = 800.0;
 
     pub fn run() {
@@ -80,7 +70,6 @@ mod smoke {
             .unwrap()
             .has_server_decorations();
 
-        // The bar shows the menu below the title bar.
         let file = bounds(&mut running, window, "File");
         if csd {
             let close = bounds(&mut running, window, "Close");
@@ -93,24 +82,20 @@ mod smoke {
             "the content is below the bars"
         );
 
-        // Focus the window, then press Ctrl+K: the shortcut runs.
         click(&mut running, content.center());
         chord(&mut running, &[CTRL, K]);
         assert_eq!(count.get(), 1, "Ctrl+K runs the command");
 
-        // A click on the title and then on the item runs it.
         click(&mut running, file.center());
         let item = bounds(&mut running, window, "Count");
         assert!(item.max_y() <= 300.0, "the menu shows in the window");
         click(&mut running, item.center());
         assert_eq!(count.get(), 2, "a click runs the command");
 
-        // Alt+F opens the menu with its first row highlighted.
         chord(&mut running, &[ALT, F]);
         chord(&mut running, &[ENTER]);
         assert_eq!(count.get(), 3, "Alt+F, Enter runs the command");
 
-        // F10 focuses the bar, and ArrowDown opens the menu.
         chord(&mut running, &[F10]);
         chord(&mut running, &[DOWN]);
         chord(&mut running, &[ENTER]);
@@ -122,8 +107,6 @@ mod smoke {
         }
     }
 
-    /// A context menu returns the chosen command and queues it; Escape
-    /// and a click outside return nothing.
     fn context_menus(running: &mut AppContext, window: WindowId) {
         let command =
             |id, title: &str| MenuEntry::command(MenuCommandId(id), MenuItemState::new(title));
@@ -134,7 +117,6 @@ mod smoke {
         .unwrap();
         let at = Point::new(50.0, 80.0);
 
-        // The keyboard chooses the second row.
         press_in_window(running, at);
         later(&[
             "key 108 1",
@@ -157,9 +139,6 @@ mod smoke {
         assert_eq!(running.show_context_menu(window, &menu, at), None);
         assert!(menu.take_activations().is_empty());
 
-        // A menu taller than the screen gets the height of the screen,
-        // and its rows scroll: End shows the last row at the bottom, and
-        // a click there chooses it.
         let long = ContextMenu::new(MenuSpec::new(
             "Long",
             (1..=60)
@@ -183,8 +162,6 @@ mod smoke {
         );
     }
 
-    /// The context menu on X11. Xvfb runs no window manager, and XTEST
-    /// has no virtual keyboard here, so the pointer chooses the row.
     pub fn run_x11() {
         let app = App::new();
         let mut running = app
@@ -212,8 +189,6 @@ mod smoke {
         ))
         .unwrap();
         let at = Point::new(50.0, 80.0);
-        // The popup opens below the point. The second row starts after
-        // the panel inset and the first row of the `Menu` recipe.
         let styles = Styles::new();
         let tokens = DesignTokens::light();
         let style = |slot| styles.resolve(&tokens, StyleQuery::new(ControlKind::Menu, slot));
@@ -226,14 +201,12 @@ mod smoke {
             origin.y + at.y + 1.0 + panel.padding.block_start + row * 1.5,
         );
 
-        // A click on the second row chooses it.
         let input = click_later(&running, beta);
         let chosen = running.show_context_menu(window, &menu, at);
         drop(input);
         assert_eq!(chosen, Some(MenuCommandId(2)));
         assert_eq!(menu.take_activations(), vec![MenuCommandId(2)]);
 
-        // A click outside the popup closes it without a choice.
         let input = click_later(&running, Point::new(1000.0, 700.0));
         assert_eq!(running.show_context_menu(window, &menu, at), None);
         drop(input);
@@ -241,10 +214,6 @@ mod smoke {
         assert!(running.pump(), "the window stays open");
     }
 
-    /// Clicks at `point` on the screen through XTEST after the popup
-    /// opens. A hidden window at the screen origin sends the input, so
-    /// its content points are screen points. The returned timer must
-    /// live until the click.
     fn click_later(running: &AppContext, point: Point) -> Timer {
         let application = running.native_application();
         let sender = application
@@ -258,8 +227,6 @@ mod smoke {
             .unwrap()
     }
 
-    /// The drawn title bar moves the window and closes it. The frame
-    /// around the content resizes it.
     fn title_bar(running: &mut AppContext, window: WindowId) {
         let before = sway_rect("Chrome").origin.x;
         let title = bounds(running, window, "Chrome");
@@ -295,10 +262,6 @@ mod smoke {
         }
     }
 
-    /// The window geometry is the content, without the margin of the
-    /// shadow. A drag that starts on the resize band at the left edge
-    /// resizes the window. Sway sends a floating window no input outside
-    /// its geometry, so the drag starts on the inner part of the band.
     fn frame(running: &mut AppContext, window: WindowId) {
         let size = running.native_window(window).unwrap().content_size();
         let margin = running.native_window(window).unwrap().frame_margin();
@@ -330,8 +293,6 @@ mod smoke {
         assert_eq!(sway_rect("Chrome").size, wider);
     }
 
-    /// Presses and releases the right button at `at` in the window: the
-    /// popup's grab takes the serial of the press.
     fn press_in_window(running: &mut AppContext, at: Point) {
         let point = screen(at);
         virtual_input(&format!("move {} {}", point.x, point.y));
@@ -340,7 +301,6 @@ mod smoke {
         pump(running, Duration::from_millis(200));
     }
 
-    /// Sends `commands` to the virtual input after the popup opens.
     fn later(commands: &[&str]) {
         let commands: Vec<String> = commands.iter().map(|&command| command.to_owned()).collect();
         std::thread::spawn(move || {
@@ -356,7 +316,6 @@ mod smoke {
         Point::new((ORIGIN.x + point.x).round(), (ORIGIN.y + point.y).round())
     }
 
-    /// The bounds of the semantic node named `name`, in window points.
     fn bounds(running: &mut AppContext, window: WindowId, name: &str) -> Rect {
         let host = running.host(window).unwrap();
         let (snapshot, _) = host.semantics();
@@ -376,7 +335,6 @@ mod smoke {
         pump(running, Duration::from_millis(200));
     }
 
-    /// Presses `keys` in order and releases them in reverse order.
     fn chord(running: &mut AppContext, keys: &[u32]) {
         for key in keys {
             virtual_input(&format!("key {key} 1"));
@@ -402,7 +360,6 @@ mod smoke {
         }
     }
 
-    /// Moves the window titled `title` to `ORIGIN` in sway.
     fn place(title: &str, running: &mut AppContext) {
         let output = Command::new("swaymsg")
             .arg(format!(
@@ -415,8 +372,6 @@ mod smoke {
         pump(running, Duration::from_millis(300));
     }
 
-    /// The rectangle of the window titled `title` in sway's tree: the
-    /// window geometry of the surface, on the screen.
     fn sway_rect(title: &str) -> Rect {
         let script = format!(
             "import json,sys\n\
@@ -455,7 +410,6 @@ mod smoke {
         Rect::from_xywh(x, y, width, height)
     }
 
-    /// Sends one command to the virtual input of the headless session.
     fn virtual_input(command: &str) {
         use std::io::Write;
         let path = std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh");

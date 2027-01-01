@@ -1,9 +1,3 @@
-//! Opens view-based windows through `App` and drives them: a counter,
-//! the command menus, and window restore. It opens native windows, so it
-//! runs only with `CHOSCORUI_RUN_MACOS_SMOKE=1` on macOS and
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1` on Linux (inside
-//! `scripts/linux/headless-session.sh`).
-
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() {
     let gate = if cfg!(target_os = "macos") {
@@ -52,7 +46,6 @@ mod smoke {
         }
     }
 
-    /// A window counts clicks, and its title follows state.
     pub fn counter(settings: &Path) {
         let app = App::new().settings_path(settings);
         let clicks = app.runtime().property(0_u32);
@@ -79,10 +72,6 @@ mod smoke {
         assert!(!running.pump());
     }
 
-    /// A declared command menu installs; choosing an item runs its
-    /// closure; live labels and check marks update the menu; a shortcut
-    /// runs its item; a panicking action is counted and stays usable. On
-    /// Linux the window draws the menu bar.
     pub fn commands(settings: &Path) {
         let app = App::new().settings_path(settings);
         let runtime = app.runtime().clone();
@@ -217,8 +206,6 @@ mod smoke {
         (opened, closed)
     }
 
-    /// True when the frames match. Wayland clients cannot read or set
-    /// their position, so there only the sizes must match.
     fn near(a: Rect, b: Rect) -> bool {
         let positioned = choscorui::capabilities().backend != "wayland";
         (!positioned
@@ -227,11 +214,8 @@ mod smoke {
             && (a.size.height - b.size.height).abs() < 1.0
     }
 
-    /// An error and the window that reported it.
     type Reported = (Option<WindowId>, ViewError);
 
-    /// A corrupt settings file is moved aside and reported through
-    /// `on_error` without a window; the services reach AppKit.
     pub fn recovery_and_services(settings: &Path) {
         std::fs::write(settings, "not a settings file\n").unwrap();
         let errors: Rc<RefCell<Vec<Reported>>> = Rc::default();
@@ -254,8 +238,6 @@ mod smoke {
             errors.borrow()
         );
         let services = running.services().clone();
-        // The Linux desktop services land with the D-Bus bridge
-        // (milestone M4).
         #[cfg(target_os = "macos")]
         {
             let posted = services.post_notification(&SystemNotification::new(
@@ -290,8 +272,6 @@ mod smoke {
         assert!(!running.pump());
     }
 
-    /// A window with `restore_geometry` reopens at its saved frame, and a
-    /// frame off every screen moves onto one.
     pub fn restore(settings: &Path) {
         let screens = screens();
         let main = screens[0];
@@ -319,7 +299,6 @@ mod smoke {
         choscorui::platform::screen_visible_frames().unwrap()
     }
 
-    /// The screens of the display server.
     #[cfg(target_os = "linux")]
     fn screens() -> Vec<Rect> {
         let running = App::new().start().expect("the app must start");

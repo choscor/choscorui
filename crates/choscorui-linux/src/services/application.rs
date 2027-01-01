@@ -1,7 +1,3 @@
-//! `org.freedesktop.Application`: the desktop activates the running
-//! application and asks it to open files and URLs. Also the files and
-//! URLs of the command line.
-
 use super::introspect;
 use super::urls;
 use crate::dbus::{
@@ -16,15 +12,11 @@ use std::rc::Rc;
 
 pub const INTERFACE: &str = "org.freedesktop.Application";
 
-/// The object path of the application `app_id`, such as
-/// `/org/example/App` for `org.example.App`.
 pub fn object_path(app_id: &str) -> Option<String> {
     let path = format!("/{}", app_id.replace('.', "/").replace('-', "_"));
     names::is_object_path(&path).then_some(path)
 }
 
-/// The events of the files and URLs in `items`: `OpenFiles` for paths and
-/// `file:` URIs, then `OpenUrls` for the other URLs.
 fn open_events(
     items: impl IntoIterator<Item = OsString>,
     current: Option<PathBuf>,
@@ -37,8 +29,6 @@ fn open_events(
                 files.push(path);
                 continue;
             }
-            // A URL has a scheme of two or more characters, so `C:` style
-            // or relative paths with a colon stay paths.
             if urls::scheme(text).is_ok_and(|scheme| scheme.len() > 1) {
                 links.push(text.to_owned());
                 continue;
@@ -60,9 +50,6 @@ fn open_events(
     events
 }
 
-/// The events of the command line arguments `args`, without the program
-/// name. Arguments that start with `-` are options and are skipped;
-/// after `--`, every argument is a file or URL.
 pub fn launch_events(args: impl IntoIterator<Item = OsString>) -> Vec<DesktopEvent> {
     let mut items = Vec::new();
     let mut options = true;
@@ -88,7 +75,6 @@ const INTROSPECTION: &str = r#"<interface name="org.freedesktop.Application">
 <method name="ActivateAction"><arg type="s" direction="in"/><arg type="av" direction="in"/><arg type="a{sv}" direction="in"/></method>
 </interface>"#;
 
-/// The answer to one call of the interface.
 fn handle(
     message: &Message,
     events: &RefCell<VecDeque<DesktopEvent>>,
@@ -119,23 +105,17 @@ fn handle(
                 .extend(open_events(uris.into_iter().map(OsString::from), None));
             Reply::Return(Vec::new())
         }
-        // The application declares no actions.
         Some("ActivateAction") => Reply::Return(Vec::new()),
         _ => Reply::unknown_method(message),
     }
 }
 
-/// The exported interface. Its drop removes the object; the name goes
-/// with the connection.
 pub struct ApplicationService {
     _export: Export,
     primary: bool,
 }
 
 impl ApplicationService {
-    /// Owns `app_id` on the bus and exports the interface. When another
-    /// instance owns the name, the object is still exported, and
-    /// `is_primary` is false.
     pub fn export(
         connection: &Connection,
         app_id: &str,
@@ -161,7 +141,6 @@ impl ApplicationService {
         })
     }
 
-    /// True when this process owns the application name.
     pub fn is_primary(&self) -> bool {
         self.primary
     }

@@ -1,7 +1,3 @@
-//! The `Pc` keyboard conventions through the control host: Ctrl runs the
-//! `command` shortcuts and Super does not, the PC editing keys, and the
-//! PC shortcut labels.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -11,7 +7,6 @@ use choscorui_controls::{
 use choscorui_core::{Icon, Key, KeyConvention, Point, PointerButton, PointerEvent};
 use hosted::{Harness, texts};
 
-/// Ctrl, as a backend reports it.
 const CTRL: ShortcutModifiers = ShortcutModifiers {
     shift: false,
     control: true,
@@ -19,7 +14,6 @@ const CTRL: ShortcutModifiers = ShortcutModifiers {
     command: false,
 };
 
-/// The Super key, as a backend reports it.
 const SUPER: ShortcutModifiers = ShortcutModifiers {
     shift: false,
     control: false,
@@ -39,8 +33,6 @@ const CTRL_SHIFT: ShortcutModifiers = ShortcutModifiers {
     ..CTRL
 };
 
-/// A harness for `control` with the `Pc` conventions, arranged again as
-/// a window does after the change.
 fn pc(control: impl choscorui_controls::CustomControl + 'static) -> Harness {
     let mut h = Harness::new(control);
     h.host.set_key_convention(&mut h.tree, KeyConvention::Pc);
@@ -96,11 +88,9 @@ fn ctrl_arrows_move_by_word_and_home_and_end_go_to_the_line_ends() {
     h.key(Key::End);
     h.text(">");
     assert_eq!(value(&h), "<hello big world>");
-    // Shift extends the word motion: the selection takes "world>".
     h.chord(CTRL_SHIFT, Key::ArrowLeft);
     h.text("all");
     assert_eq!(value(&h), "<hello big all");
-    // Shift extends Home: the selection takes the whole line.
     h.chord(SHIFT, Key::Home);
     h.text("new");
     assert_eq!(value(&h), "new");
@@ -126,11 +116,9 @@ fn ctrl_home_and_ctrl_end_go_to_the_document_ends() {
     h.chord(CTRL, Key::End);
     h.text("]");
     assert_eq!(value(&h), "[line one\nline two]");
-    // Home goes to the start of the line, not of the document.
     h.key(Key::Home);
     h.text(">");
     assert_eq!(value(&h), "[line one\n>line two]");
-    // Shift extends Ctrl+Home to the document start.
     h.chord(CTRL_SHIFT, Key::Home);
     h.text("x");
     assert_eq!(value(&h), "xline two]");
@@ -151,7 +139,6 @@ fn ctrl_z_undoes_and_ctrl_y_and_ctrl_shift_z_redo() {
     h.chord(CTRL, Key::Character('z'));
     h.chord(CTRL_SHIFT, Key::Character('z'));
     assert_eq!(value(&h), "ba");
-    // Super+Z is not an Edit command on Pc.
     h.chord(SUPER, Key::Character('z'));
     assert_eq!(value(&h), "ba");
 }

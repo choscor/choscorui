@@ -1,7 +1,3 @@
-//! The D-Bus binding against a private `dbus-daemon`: calls, replies,
-//! errors, signals, exported objects, value marshaling, and the poll
-//! loop integration.
-
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code, reason = "each test binary uses a part of the shared fakes")]
@@ -22,7 +18,6 @@ const NAME: &str = "org.choscorui.Test";
 const PATH: &str = "/org/choscorui/Test";
 const INTERFACE: &str = "org.choscorui.Test";
 
-/// Every kind of value, nested.
 fn sample() -> Vec<Value> {
     vec![
         Value::Byte(7),
@@ -73,7 +68,6 @@ fn echo_service(bus: &TestBus) -> FakeService {
                     ));
                     Reply::Return(Vec::new())
                 }
-                // No reply: the caller times out.
                 "Silent" => Reply::Sent,
                 _ => Reply::error("org.freedesktop.DBus.Error.UnknownMethod", "no such method"),
             }),
@@ -133,7 +127,6 @@ fn an_async_call_queues_its_reply_and_times_out() {
         .wait_reply(first, Some(Duration::from_secs(5)))
         .unwrap();
     assert_eq!(reply.args().unwrap(), vec![Value::from(1u32)]);
-    // The libdbus timeout of a call fires through the poll loop.
     let silent = connection
         .call_async(call("Silent", &[]), Duration::from_millis(100))
         .unwrap();
@@ -181,8 +174,6 @@ fn a_signal_queued_by_a_blocking_call_ends_the_next_turn() {
     connection
         .call(call("Ping", &[]), Duration::from_secs(5))
         .unwrap();
-    // `Pinged` comes before the reply of `Echo`, so libdbus queues it
-    // while the call blocks.
     connection
         .call(call("Echo", &[]), Duration::from_secs(5))
         .unwrap();
@@ -234,7 +225,6 @@ fn an_exported_object_answers_calls() {
         },
     );
     let export = server.export_fallback(PATH, handler).unwrap();
-    // Both loops turn while the client waits for the reply.
     let pending = client
         .call_async(
             Message::method_call(Some(NAME), &format!("{PATH}/child"), Some(INTERFACE), "Add")
@@ -278,12 +268,9 @@ fn the_watches_join_an_outside_poll_loop() {
     let pending = connection
         .call_async(call("Echo", &[Value::from("x")]), Duration::from_secs(5))
         .unwrap();
-    // A pending call arms a libdbus timeout.
     assert!(connection.next_timeout().is_some());
     let reply = connection
         .run_until(Some(Duration::from_secs(5)), |connection| {
-            // What a backend loop does: wait on the descriptors, handle
-            // what is ready, then dispatch.
             for watch in connection.watches() {
                 connection.handle(
                     &watch,

@@ -5,9 +5,6 @@ use choscorui_core::{
 };
 use std::collections::HashMap;
 
-/// Deterministic text stand-in: each character is `7 * scale` wide, lines
-/// are `16 * scale` tall with the baseline at 80%, and text wraps at the
-/// offered maximum width.
 struct FakeText {
     texts: HashMap<NodeId, String>,
     scale: f64,
@@ -120,7 +117,6 @@ fn nested_flexible_rows_and_columns_share_space_by_weight() {
         Rect::from_xywh(5.0, 45.0, 790.0, 550.0)
     );
     assert_eq!(tree.bounds(sidebar).unwrap().size.width, 120.0);
-    // 790 - 120 - 8 = 662; inspector caps at 100, main takes the rest.
     assert_eq!(tree.bounds(inspector).unwrap().size.width, 100.0);
     assert_eq!(
         tree.bounds(main).unwrap(),
@@ -151,14 +147,13 @@ fn tiny_window_shrinks_to_minimums_then_reports_overflow() {
             .with_shrink(true)
             .with_min(Size::new(20.0, 0.0)),
     );
-    text.texts.insert(label, "a fairly long label".into()); // 133 wide
+    text.texts.insert(label, "a fairly long label".into());
     run(&mut tree, &mut engine, &mut text, Size::new(100.0, 20.0));
     assert_eq!(tree.bounds(a).unwrap().size.width, 50.0);
     assert_eq!(tree.bounds(label).unwrap().size.width, 50.0);
     assert!(engine.stats().overflowed.is_empty());
     run(&mut tree, &mut engine, &mut text, Size::new(40.0, 20.0));
     assert_eq!(engine.stats().overflowed, [root]);
-    // Strict (debug default) fails predictably instead of overflowing.
     engine.set_strict(true);
     engine.invalidate_all();
     let mut measure = |node, c, _| text.measure(node, c);
@@ -221,9 +216,8 @@ fn long_labels_wrap_at_the_offered_width() {
         .set_style(&tree, root, LayoutStyle::column(0.0))
         .unwrap();
     let paragraph = add(&mut tree, &mut engine, root, LayoutStyle::leaf());
-    text.texts.insert(paragraph, "x".repeat(100)); // 700 natural
+    text.texts.insert(paragraph, "x".repeat(100));
     run(&mut tree, &mut engine, &mut text, Size::new(140.0, 600.0));
-    // 20 characters per line → 5 lines.
     assert_eq!(
         tree.bounds(paragraph).unwrap(),
         Rect::from_xywh(0.0, 0.0, 140.0, 80.0)
@@ -276,12 +270,11 @@ fn rtl_mirrors_rows_and_grids_and_is_inherited() {
     let form = add(&mut tree, &mut engine, root, LayoutStyle::form(1, 8.0, 4.0));
     let label = add(&mut tree, &mut engine, form, LayoutStyle::form_label(0));
     let field = add(&mut tree, &mut engine, form, LayoutStyle::form_field(0));
-    text.texts.insert(label, "Name".into()); // 28 wide
+    text.texts.insert(label, "Name".into());
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 300.0));
     assert_eq!(tree.bounds(first).unwrap().origin.x, 350.0);
     assert_eq!(tree.bounds(second).unwrap().origin.x, 310.0);
     assert_eq!(tree.bounds(ltr_child).unwrap().origin.x, 0.0);
-    // RTL form: label column on the right, field fills the left.
     assert_eq!(tree.bounds(label).unwrap().origin.x, 372.0);
     assert_eq!(tree.bounds(field).unwrap().origin.x, 0.0);
     assert_eq!(tree.bounds(field).unwrap().size.width, 364.0);
@@ -310,7 +303,7 @@ fn form_rows_align_baselines_and_labels_trail_toward_fields() {
     let field = add(&mut tree, &mut engine, root, LayoutStyle::form_field(1));
     text.texts.insert(short, "Id".into());
     text.texts.insert(tall_field, "value".into());
-    text.texts.insert(long, "Description".into()); // 77 wide → column width
+    text.texts.insert(long, "Description".into());
     text.texts.insert(field, "v".into());
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 200.0));
     let short_rect = tree.bounds(short).unwrap();
@@ -321,10 +314,8 @@ fn form_rows_align_baselines_and_labels_trail_toward_fields() {
     );
     assert_eq!(tree.bounds(long).unwrap().origin.x, 0.0);
     assert_eq!(tree.bounds(field).unwrap().origin.x, 85.0);
-    // Field baseline = 10 + 12.8; label baseline = 12.8 → label moves down 10.
     assert_eq!(short_rect.origin.y, 10.0);
     assert_eq!(tree.bounds(tall_field).unwrap().origin.y, 0.0);
-    // Row 0 height 30 + gap 6.
     assert_eq!(tree.bounds(long).unwrap().origin.y, 36.0);
 }
 
@@ -404,11 +395,10 @@ fn grid_auto_tracks_size_to_content_and_spans_widen_them() {
         root,
         LayoutStyle::leaf().with_cell(GridPlacement::cell(1, 2)),
     );
-    text.texts.insert(a, "aa".into()); // 14
-    text.texts.insert(b, "bbbb".into()); // 28
-    text.texts.insert(span, "s".repeat(12)); // 84 > 14 + 10 + 28
+    text.texts.insert(a, "aa".into());
+    text.texts.insert(b, "bbbb".into());
+    text.texts.insert(span, "s".repeat(12));
     run(&mut tree, &mut engine, &mut text, Size::new(300.0, 100.0));
-    // Spanning cell adds 32 split across both auto columns: 30, 44.
     assert_eq!(tree.bounds(a).unwrap().size.width, 30.0);
     assert_eq!(
         tree.bounds(b).unwrap(),
@@ -464,20 +454,16 @@ fn dynamic_type_scaling_remeasures_only_after_invalidation() {
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 300.0));
     assert_eq!(tree.bounds(title).unwrap().size, Size::new(35.0, 16.0));
     let calls = text.calls;
-    // Unchanged inputs: a second layout is served entirely from cache.
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 300.0));
     assert_eq!(text.calls, calls);
     assert!(engine.stats().cache_hits > 0);
-    // Larger text without invalidation keeps the stale cached size...
     text.scale = 1.5;
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 300.0));
     assert_eq!(tree.bounds(title).unwrap().size, Size::new(35.0, 16.0));
-    // ...and a metric change invalidates everything.
     engine.invalidate_all();
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 300.0));
     assert_eq!(tree.bounds(title).unwrap().size, Size::new(52.5, 24.0));
     assert_eq!(tree.bounds(body).unwrap().origin.y, 24.0);
-    // Changing one label's content invalidates only that path.
     text.texts.insert(body, "Longer body".into());
     engine.invalidate(&tree, body);
     let before = text.calls;
@@ -621,24 +607,18 @@ fn layout_places_only_what_changed() {
         .collect();
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 3000.0));
     assert_eq!(engine.placed().len(), 201);
-    // Nothing changed, so nothing moves.
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 3000.0));
     assert!(engine.placed().is_empty());
-    // A longer label in the last row moves only that row's nodes and the
-    // root.
     text.texts.insert(rows[99], "Row ninety-nine".into());
     engine.invalidate(&tree, rows[99]);
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 3000.0));
     assert!(engine.placed().len() <= 3, "{:?}", engine.placed());
     assert_eq!(tree.bounds(rows[99]).unwrap().size.width, 105.0);
-    // A metric change arranges everything again.
     engine.invalidate_all();
     run(&mut tree, &mut engine, &mut text, Size::new(400.0, 3000.0));
     assert_eq!(engine.placed().len(), 201);
 }
 
-/// Children in a row at `breakpoint` points wide or more, and in a column
-/// below. The row mirrors in right-to-left layouts.
 struct Switching {
     breakpoint: f64,
 }
@@ -711,7 +691,6 @@ fn a_custom_layout_places_children_and_follows_the_width() {
     );
     assert_eq!(tree.bounds(node).unwrap().size, Size::new(380.0, 16.0));
 
-    // Narrower than the breakpoint, the same children stack.
     run(&mut tree, &mut engine, &mut text, Size::new(250.0, 300.0));
     assert_eq!(
         tree.bounds(first),
@@ -723,7 +702,6 @@ fn a_custom_layout_places_children_and_follows_the_width() {
     );
     assert_eq!(tree.bounds(node).unwrap().size, Size::new(230.0, 32.0));
 
-    // The layout gets the direction and mirrors itself.
     let mut style = engine.style(root).cloned().unwrap();
     style.direction = Some(LayoutDirection::Rtl);
     engine.set_style(&tree, root, style).unwrap();
@@ -766,7 +744,6 @@ fn shared_layouts_are_equal_only_to_themselves() {
     assert_ne!(layout, SharedLayout::new(Switching { breakpoint: 1.0 }));
 }
 
-/// xorshift64*: a deterministic random source without a dependency.
 struct Rng(u64);
 
 impl Rng {
@@ -778,7 +755,6 @@ impl Rng {
     }
 }
 
-/// Every node of `tree`, in depth-first order.
 fn all_nodes(tree: &Tree) -> Vec<NodeId> {
     let mut nodes = Vec::new();
     let mut stack = vec![tree.root()];
@@ -789,8 +765,6 @@ fn all_nodes(tree: &Tree) -> Vec<NodeId> {
     nodes
 }
 
-/// A random style for a stack child: a row, a column, or a leaf, with
-/// random alignment, growth, and padding.
 fn random_style(rng: &mut Rng) -> LayoutStyle {
     let mut style = match rng.below(3) {
         0 => LayoutStyle::row(rng.below(3) as f64 * 2.0),
@@ -810,7 +784,6 @@ fn random_style(rng: &mut Rng) -> LayoutStyle {
     style
 }
 
-/// A column of stacks and text leaves, with a scrolling list.
 struct RandomTree {
     tree: Tree,
     engine: LayoutEngine,
@@ -857,7 +830,6 @@ impl RandomTree {
         }
     }
 
-    /// Makes one random change and returns the new window size.
     fn change(&mut self, rng: &mut Rng, size: Size) -> Size {
         let Self {
             tree,
@@ -979,8 +951,6 @@ fn a_change_to_one_row_of_a_long_column_measures_and_places_only_that_row() {
         engine.invalidate(&tree, label);
         text.calls = 0;
         run(&mut tree, &mut engine, &mut text, size);
-        // The row and its two leaves, in the measuring and the arranging
-        // constraints: not one measure or cache hit for each other row.
         let stats = engine.stats();
         assert!(text.calls <= 8, "{} leaf measures", text.calls);
         assert!(

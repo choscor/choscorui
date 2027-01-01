@@ -1,7 +1,3 @@
-//! The semantics scenario: controls with large models publish their
-//! parts. A key step and the semantics read after it must not scale with
-//! the model, and the published entries stay bounded by the view.
-
 use crate::platform::Shaper;
 use crate::scenarios::ms;
 use crate::stats::Results;
@@ -17,11 +13,9 @@ use std::time::Instant;
 
 static SHAPER: Shaper = Shaper;
 
-/// The commands, list rows, and canvas items of the large models.
 const COMMANDS: usize = 10_000;
 const ROWS: usize = 100_000;
 const ITEMS: usize = 20_000;
-/// The key steps that each case times.
 const STEPS: usize = 60;
 
 fn mount(size: Size, view: AnyView) -> ViewHost {
@@ -41,7 +35,6 @@ fn mount(size: Size, view: AnyView) -> ViewHost {
     host
 }
 
-/// The name of the focused part of `node`.
 fn focused_part(host: &mut ViewHost, node: choscorui_core::NodeId) -> Option<String> {
     let (snapshot, _) = host.semantics();
     snapshot
@@ -50,10 +43,6 @@ fn focused_part(host: &mut ViewHost, node: choscorui_core::NodeId) -> Option<Str
         .map(|entry| entry.node.name)
 }
 
-/// Focuses the node named `name`, then presses `key` `STEPS` times and
-/// reads the semantics after each press. Records the step times, the
-/// most entries that one read published, and how many steps moved the
-/// focused part, as `semantics.<case>_*`.
 fn run(results: &mut Results, case: &str, mut host: ViewHost, name: &str, key: Key) {
     let node = host.find(name).expect("the control is mounted");
     host.perform(node, SemanticAction::Focus, None);
@@ -78,7 +67,6 @@ fn run(results: &mut Results, case: &str, mut host: ViewHost, name: &str, key: K
     results.metric(format!("semantics.{case}_errors"), errors as f64);
 }
 
-/// A list of `ROWS` rows that owns its selection.
 struct Rows;
 
 impl View for Rows {
@@ -92,7 +80,6 @@ impl View for Rows {
     }
 }
 
-/// A canvas of `ITEMS` named squares on a grid.
 fn canvas(size: Size) -> AnyView {
     let viewport = Rect::from_xywh(0.0, 0.0, size.width, size.height);
     Configured::custom(ControlKind::Canvas, move |_| {

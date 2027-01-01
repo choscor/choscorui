@@ -1,16 +1,9 @@
-//! Locales, plural rules, message catalogs, and locale-aware numbers.
-//!
-//! The toolkit ships formatting data for a documented set of languages and
-//! falls back to the root locale (ISO dates, `.` decimal separator) for the
-//! rest. Applications supply translations as [`Catalog`] entries.
-
 use crate::LayoutDirection;
 use crate::order::stable_order;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-/// A parsed BCP 47 language tag, reduced to language and optional region.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Locale {
     language: String,
@@ -44,7 +37,6 @@ impl fmt::Display for LocaleError {
 
 impl std::error::Error for LocaleError {}
 
-/// Order of numeric date fields in short dates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DateOrder {
     DayMonthYear,
@@ -52,17 +44,14 @@ pub enum DateOrder {
     YearMonthDay,
 }
 
-/// Formatting conventions resolved for a locale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocaleData {
     pub decimal: char,
-    /// Grouping separator; `None` disables grouping.
     pub group: Option<char>,
     pub date_order: DateOrder,
     pub date_separator: char,
     pub hour_cycle_24: bool,
     pub direction: LayoutDirection,
-    /// 0 = Sunday, 1 = Monday.
     pub first_weekday: u8,
 }
 
@@ -77,8 +66,6 @@ const ROOT_DATA: LocaleData = LocaleData {
 };
 
 impl Locale {
-    /// Parses tags such as `en`, `en-US`, `vi_VN`, or `zh-Hant-TW`. Script
-    /// subtags are accepted and ignored; extensions are rejected.
     pub fn parse(tag: &str) -> Result<Self, LocaleError> {
         let invalid = || LocaleError::InvalidTag(tag.to_owned());
         let mut parts = tag.split(['-', '_']);
@@ -95,7 +82,7 @@ impl Locale {
             let alphabetic = part.chars().all(|c| c.is_ascii_alphabetic());
             let numeric = part.chars().all(|c| c.is_ascii_digit());
             match part.len() {
-                4 if alphabetic && region.is_none() => {} // script
+                4 if alphabetic && region.is_none() => {}
                 2 if alphabetic && region.is_none() => region = Some(part.to_ascii_uppercase()),
                 3 if numeric && region.is_none() => region = Some(part.to_owned()),
                 _ => return Err(invalid()),
@@ -107,7 +94,6 @@ impl Locale {
         })
     }
 
-    /// The root locale, `und`, with no language data.
     pub fn root() -> Self {
         Self {
             language: "und".into(),
@@ -115,17 +101,14 @@ impl Locale {
         }
     }
 
-    /// The lowercase language code, for example `en`.
     pub fn language(&self) -> &str {
         &self.language
     }
 
-    /// The uppercase region code, for example `US`, when the locale has one.
     pub fn region(&self) -> Option<&str> {
         self.region.as_deref()
     }
 
-    /// The BCP 47 tag, for example `en-US`.
     pub fn tag(&self) -> String {
         match &self.region {
             Some(region) => format!("{}-{region}", self.language),
@@ -133,7 +116,6 @@ impl Locale {
         }
     }
 
-    /// Lookup chain from most to least specific, ending at the root.
     pub fn fallback_chain(&self) -> Vec<Locale> {
         let mut chain = vec![self.clone()];
         if self.region.is_some() {
@@ -148,12 +130,10 @@ impl Locale {
         chain
     }
 
-    /// The layout direction of the language.
     pub fn direction(&self) -> LayoutDirection {
         self.data().direction
     }
 
-    /// The number, date, and calendar conventions of the locale.
     pub fn data(&self) -> LocaleData {
         let region = self.region.as_deref();
         let dmy = |decimal, group, separator| LocaleData {
@@ -210,12 +190,10 @@ impl Locale {
         }
     }
 
-    /// The plural category of `count` in the language.
     pub fn plural(&self, count: u64) -> PluralCategory {
         plural_category(&self.language, count)
     }
 
-    /// Categories a complete translation must provide for this language.
     pub fn plural_categories(&self) -> BTreeSet<PluralCategory> {
         use PluralCategory::*;
         match plural_family(&self.language) {
@@ -228,7 +206,6 @@ impl Locale {
         }
     }
 
-    /// Formats a signed integer with locale grouping.
     pub fn format_integer(&self, value: i64) -> String {
         let data = self.data();
         let digits = value.unsigned_abs().to_string();
@@ -239,8 +216,6 @@ impl Locale {
         grouped
     }
 
-    /// Formats a decimal with exactly `fraction_digits` digits, rounding
-    /// half away from zero.
     pub fn format_decimal(
         &self,
         value: f64,
@@ -264,9 +239,6 @@ impl Locale {
         Ok(out)
     }
 
-    /// Parses user input. Group separators are optional but, when present,
-    /// must separate groups of three digits. ASCII `.` is accepted as the
-    /// decimal separator only when it is not this locale's group separator.
     pub fn parse_decimal(&self, input: &str) -> Result<f64, LocaleError> {
         let data = self.data();
         let text = input.trim();
@@ -311,7 +283,6 @@ impl Locale {
         Ok(if negative { -value } else { value })
     }
 
-    /// Parses an integer in this locale, rejecting fractions.
     pub fn parse_integer(&self, input: &str) -> Result<i64, LocaleError> {
         let value = self.parse_decimal(input)?;
         if value.fract() != 0.0 || value.abs() > 9.007_199_254_740_992e15 {
@@ -341,7 +312,6 @@ fn group_digits(digits: &str, group: Option<char>) -> String {
     out
 }
 
-/// CLDR plural category for cardinal integer counts.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PluralCategory {
     Zero,
@@ -434,14 +404,12 @@ fn plural_category(language: &str, n: u64) -> PluralCategory {
     }
 }
 
-/// One translatable message, optionally with plural variants.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     Text(String),
     Plural(BTreeMap<PluralCategory, String>),
 }
 
-/// A problem found by [`Catalog::validate`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CatalogIssue {
     MissingMessage {
@@ -463,28 +431,16 @@ pub enum CatalogIssue {
     },
 }
 
-/// Translations keyed by locale tag and message id.
-///
-/// Messages use `{name}` placeholders. `{{` and `}}` are literal braces.
-/// Plural messages select a variant with [`Catalog::plural`] and receive the
-/// formatted count as `{count}`.
-/// A clone shares the messages until one of the catalogs changes.
 #[derive(Clone, Debug, Default)]
 pub struct Catalog {
     messages: Arc<HashMap<String, BTreeMap<String, Message>>>,
 }
 
 impl Catalog {
-    /// An empty catalog.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The built-in messages of the toolkit, with `choscorui.*` ids, in
-    /// English and Vietnamese. The English messages are also the messages
-    /// of the root locale, so every other locale falls back to them.
-    /// [`Localizer`] uses them for each id that the application catalog
-    /// does not define.
     pub fn builtin() -> &'static Catalog {
         static BUILTIN: OnceLock<Catalog> = OnceLock::new();
         BUILTIN.get_or_init(|| {
@@ -493,8 +449,6 @@ impl Catalog {
             let mut catalog = Catalog::new();
             for (tag, source) in [("und", ENGLISH), ("en", ENGLISH), ("vi", VIETNAMESE)] {
                 if let Ok(locale) = Locale::parse(tag) {
-                    // The files are part of the crate, and a test loads
-                    // each one without an error.
                     let _ = catalog.load_str(&locale, source);
                 }
             }
@@ -502,7 +456,6 @@ impl Catalog {
         })
     }
 
-    /// Adds the text of message `id` in `locale`.
     pub fn insert(&mut self, locale: &Locale, id: impl Into<String>, text: impl Into<String>) {
         Arc::make_mut(&mut self.messages)
             .entry(locale.tag())
@@ -510,7 +463,6 @@ impl Catalog {
             .insert(id.into(), Message::Text(text.into()));
     }
 
-    /// Adds the plural variants of message `id` in `locale`.
     pub fn insert_plural(
         &mut self,
         locale: &Locale,
@@ -527,8 +479,6 @@ impl Catalog {
             .insert(id.into(), Message::Plural(variants));
     }
 
-    /// Parses `id = text` lines. Blank lines and `#` comments are ignored.
-    /// Plural variants use `id[one] = text`. Values may use `\n` escapes.
     pub fn load_str(&mut self, locale: &Locale, source: &str) -> Result<usize, (usize, String)> {
         let mut count = 0;
         for (index, raw) in source.lines().enumerate() {
@@ -583,7 +533,6 @@ impl Catalog {
         })
     }
 
-    /// Resolves a plain message through the locale fallback chain.
     pub fn text(
         &self,
         locale: &Locale,
@@ -604,8 +553,6 @@ impl Catalog {
         substitute(id, template, args)
     }
 
-    /// Resolves a plural message for `count` using the plural rules of the
-    /// locale that supplied the translation.
     pub fn plural(
         &self,
         locale: &Locale,
@@ -631,14 +578,10 @@ impl Catalog {
         substitute(id, template, &all)
     }
 
-    /// The tags of the locales that have messages.
     pub fn locales(&self) -> impl Iterator<Item = &str> {
         self.messages.keys().map(String::as_str)
     }
 
-    /// Compares every locale against `reference`: each reference id must
-    /// exist with the same placeholders, plural messages must cover the
-    /// language's categories, and extra ids are reported as unknown.
     pub fn validate(&self, reference: &Locale) -> Vec<CatalogIssue> {
         let mut issues = Vec::new();
         let empty = BTreeMap::new();
@@ -752,14 +695,10 @@ fn substitute(id: &str, template: &str, args: &[(&str, &str)]) -> Result<String,
     Ok(out)
 }
 
-/// Locale-aware string ordering for model views.
 pub trait Collator {
     fn compare(&self, a: &str, b: &str) -> std::cmp::Ordering;
 }
 
-/// Portable collator: compares base letters first (ignoring case and Latin
-/// diacritics, including Vietnamese), then diacritics, then case, then code
-/// points. Platform backends may provide a full CLDR collator.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BasicCollator;
 
@@ -776,13 +715,10 @@ impl Collator for BasicCollator {
     }
 }
 
-/// Lowercased text with Latin diacritics removed, for search and filtering
-/// ("Việt Nam" folds to "viet nam").
 pub fn fold_for_search(text: &str) -> String {
     text.chars().map(|c| fold_base(c).0).collect()
 }
 
-/// Lowercase base letter and whether the character carried a diacritic.
 fn fold_base(c: char) -> (char, bool) {
     const GROUPS: &[(char, &str)] = &[
         ('a', "àáâãäåāăąǎạảấầẩẫậắằẳẵặ"),
@@ -807,7 +743,6 @@ fn fold_base(c: char) -> (char, bool) {
     (lower, false)
 }
 
-/// The active language plus the catalog, switched at runtime.
 pub struct Localizer {
     locale: Locale,
     catalog: Catalog,
@@ -831,13 +766,10 @@ impl Localizer {
         &self.catalog
     }
 
-    /// Increments on every language switch so views can re-resolve text.
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// Switches language. Returns true when the direction also changed,
-    /// which requires mirrored layout in addition to new measurements.
     pub fn set_locale(&mut self, locale: Locale) -> bool {
         let flipped = locale.direction() != self.locale.direction();
         if locale != self.locale {
@@ -847,16 +779,11 @@ impl Localizer {
         flipped
     }
 
-    /// A localizer of the root locale with no application messages: it
-    /// gives the built-in English messages.
     pub fn builtin() -> &'static Localizer {
         static BUILTIN: OnceLock<Localizer> = OnceLock::new();
         BUILTIN.get_or_init(|| Localizer::new(Locale::root(), Catalog::new()))
     }
 
-    /// The message `id` of the application catalog, or else of
-    /// [`Catalog::builtin`]. A message that neither catalog has is
-    /// [`LocaleError::MissingMessage`].
     pub fn text(&self, id: &str, args: &[(&str, &str)]) -> Result<String, LocaleError> {
         match self.catalog.text(&self.locale, id, args) {
             Err(LocaleError::MissingMessage { .. }) => {
@@ -866,8 +793,6 @@ impl Localizer {
         }
     }
 
-    /// The plural message `id` for `count`, from the application catalog
-    /// or else from [`Catalog::builtin`], as [`text`](Self::text) does.
     pub fn plural(
         &self,
         id: &str,
@@ -882,8 +807,6 @@ impl Localizer {
         }
     }
 
-    /// The message `id`, or `id` itself when no catalog has it. Controls
-    /// show their built-in messages with it.
     pub fn message(&self, id: &str, args: &[(&str, &str)]) -> String {
         self.text(id, args).unwrap_or_else(|_| id.to_owned())
     }

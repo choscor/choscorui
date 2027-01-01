@@ -1,29 +1,3 @@
-/*
- * A virtual keyboard and pointer for the headless sway session of the
- * Linux tests. The seat then has a keyboard and a pointer, so windows get
- * the focus, and tests can press keys and buttons.
- *
- *   virtual-input FIFO
- *
- * Each line of FIFO is one command. Positions are output pixels of the
- * 1280x800 layout; codes are evdev codes (BTN_LEFT is 272).
- *
- *   move X Y          moves the pointer
- *   button CODE 0|1   releases or presses a button
- *   key CODE 0|1      releases or presses a key, and sends the modifier
- *                     state that follows, so Ctrl and Alt chords work
- *   wheel DY          scrolls DY wheel steps (positive is down)
- *
- * The helper is also the input method of the seat. These commands send a
- * group of changes to the focused text input:
- *
- *   preedit TEXT      shows TEXT as marked text, with the cursor at its end
- *   commit TEXT       commits TEXT
- *   delete B A        deletes B bytes before and A bytes after the cursor
- *
- * The helper appends what the text input reports to FIFO.log, one line
- * each: "activate", "deactivate", and "surrounding TEXT|CURSOR|ANCHOR".
- */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -46,13 +20,10 @@ static struct zwp_virtual_keyboard_manager_v1 *keyboard_manager;
 static struct zwlr_virtual_pointer_manager_v1 *pointer_manager;
 static struct zwp_input_method_manager_v2 *input_method_manager;
 static struct zwp_input_method_v2 *input_method;
-/* The number of done events, which each commit names. */
 static uint32_t done_count;
 static FILE *log_file;
-/* The state of the current group, logged at done. */
 static char surrounding[8192];
 static int surrounding_changed;
-/* The state of the keymap, for the modifiers that the keys change. */
 static struct xkb_state *key_state;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
@@ -149,7 +120,6 @@ static uint32_t now_ms(void) {
     return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
-/* Sends the default US keymap to the keyboard, and keeps its state. */
 static int send_keymap(struct zwp_virtual_keyboard_v1 *keyboard) {
     struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!context) {
@@ -193,7 +163,6 @@ static void run(const char *line, struct zwp_virtual_keyboard_v1 *keyboard,
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (sscanf(line, "key %u %u", &a, &b) == 2) {
         zwp_virtual_keyboard_v1_key(keyboard, now_ms(), a, b);
-        /* XKB key codes are evdev codes plus 8. */
         xkb_state_update_key(key_state, a + 8, b ? XKB_KEY_DOWN : XKB_KEY_UP);
         zwp_virtual_keyboard_v1_modifiers(
             keyboard, xkb_state_serialize_mods(key_state, XKB_STATE_MODS_DEPRESSED),
@@ -226,7 +195,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s FIFO\n", argv[0]);
         return 2;
     }
-    /* Read and write, so the FIFO never reaches its end between writers. */
     int fifo = open(argv[1], O_RDWR | O_CLOEXEC);
     if (fifo < 0) {
         perror("virtual-input: open");

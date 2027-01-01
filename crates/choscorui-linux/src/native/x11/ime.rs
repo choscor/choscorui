@@ -1,19 +1,3 @@
-//! Input methods with XIM, on-the-spot.
-//!
-//! The input method runs on the Xlib display of the connection (see
-//! `ffi::xlib`). A window has an input context while its text input state
-//! is active. The context has the focus while the window has it, and its
-//! spot is the bottom-left corner of the caret. Each key of such a window
-//! goes to the input method first. The keys that it does not use come
-//! back through the Xlib queue, with the committed text. The preedit
-//! callbacks give the marked text. `Composition` turns these events into
-//! `ImeEvent`s with UTF-16 ranges.
-//!
-//! When the input method stops, the marked text ends with `Unmark` and
-//! the contexts go. The display then waits for an input method again.
-//! When one opens, each window with an active text input state gets a
-//! new context.
-
 use super::{Client, X11Surface};
 use crate::ffi::xlib::{self, ImEvent, InputContext, InputMethod, Opened, PreeditChange, XimWatch};
 use crate::ffi::xlib_xcb::{SharedDisplay, XlibEvent};
@@ -22,22 +6,17 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
-/// The input context of a window, and whether it has the focus.
 struct Context {
     context: InputContext,
     focused: bool,
 }
 
-/// The marked text of each window, in characters. It turns the events of
-/// the input method into `ImeEvent`s, without calls into Xlib.
 #[derive(Default)]
 pub(crate) struct Composition {
     marked: HashMap<u32, Vec<char>>,
 }
 
 impl Composition {
-    /// The `ImeEvent` of an event of the input method, and its window.
-    /// A key gives none, because it goes to the keyboard.
     pub(crate) fn convert(&mut self, event: ImEvent) -> Option<(u32, ImeEvent)> {
         match event {
             ImEvent::Key { .. } => None,
@@ -60,8 +39,6 @@ impl Composition {
                 length,
                 text,
             }) => {
-                // A draw that clears the marked text after a commit or
-                // after the end changes nothing.
                 if text.is_empty() && !self.marked.contains_key(&window) {
                     return None;
                 }
@@ -80,13 +57,10 @@ impl Composition {
         }
     }
 
-    /// Ends the marked text of `window`: `Unmark` when a composition is in
-    /// progress.
     pub(crate) fn end(&mut self, window: u32) -> Option<ImeEvent> {
         self.marked.remove(&window).map(|_| ImeEvent::Unmark)
     }
 
-    /// Ends the marked text of every window, by window id.
     pub(crate) fn end_all(&mut self) -> Vec<(u32, ImeEvent)> {
         let mut windows: Vec<u32> = self.marked.drain().map(|(window, _)| window).collect();
         windows.sort_unstable();
@@ -97,8 +71,6 @@ impl Composition {
     }
 }
 
-/// Applies a preedit draw to `marked`, and returns the marked text and
-/// the UTF-16 offset of the caret.
 fn draw(
     marked: &mut Vec<char>,
     (caret, first, length): (usize, usize, usize),
@@ -114,18 +86,12 @@ fn draw(
     (marked.iter().collect(), caret)
 }
 
-/// What an instantiate callback opened.
 enum Instantiated {
-    /// The callback did not run, or no input method opened.
     Nothing,
-    /// An input method with preedit callbacks.
     Method,
-    /// An input method without preedit callbacks, which closed again.
     Unusable,
 }
 
-/// The input method, its instantiate callback, and the input contexts of
-/// the windows.
 pub(crate) struct Ime {
     display: Rc<SharedDisplay>,
     watch: XimWatch,
@@ -135,10 +101,6 @@ pub(crate) struct Ime {
 }
 
 impl Ime {
-    /// Opens the input method of `XMODIFIERS` on `display`. Without an
-    /// input method, the display waits for one. Returns None without a
-    /// UTF-8 locale, and when the input method takes no preedit callbacks,
-    /// as the local input method of Xlib.
     pub(crate) fn open(display: &Rc<SharedDisplay>) -> Option<Self> {
         let watch = XimWatch::new(display);
         if !watch.watch() {
@@ -157,8 +119,6 @@ impl Ime {
         }
     }
 
-    /// Opens the input method after the instantiate callback ran. The
-    /// registration ends when an input method opens.
     fn instantiate(&mut self) -> Instantiated {
         if self.method.is_some() || !self.watch.take_instantiable() {
             return Instantiated::Nothing;
@@ -186,8 +146,6 @@ impl Client {
             .is_some_and(|ime| ime.method.is_some())
     }
 
-    /// Creates, focuses, places, or destroys the input context of
-    /// `window` after a change of its text input state.
     pub(crate) fn text_input_changed(&self, window: &X11Surface) {
         let state = window.shared.text_input.borrow().clone();
         let focused = window.shared.focused.get();
@@ -200,7 +158,6 @@ impl Client {
             let unmark = ime.composition.end(window.id);
             drop(slot);
             drop(removed);
-            // The destroyed context may still report its last changes.
             xlib::take_preedit_changes();
             if let Some(event) = unmark {
                 window.shared.push(WindowEvent::Ime(event));
@@ -235,7 +192,6 @@ impl Client {
         ));
     }
 
-    /// Gives the focus to the input context of `id`, or takes it away.
     pub(crate) fn ime_focus(&self, id: u32, focused: bool) {
         if let Some(context) = self
             .ime
@@ -249,7 +205,6 @@ impl Client {
         }
     }
 
-    /// Drops the input context of a closed window.
     pub(crate) fn ime_forget(&self, id: u32) {
         let removed = self.ime.borrow_mut().as_mut().map(|ime| {
             ime.composition.end(id);
@@ -259,9 +214,6 @@ impl Client {
         xlib::take_preedit_changes();
     }
 
-    /// Gives a key event to the input method. When the input context of
-    /// `window` has the focus, the event goes to that window first.
-    /// Returns true when the input method took it.
     pub(crate) fn ime_filter_key(&self, window: u32, event: &mut XlibEvent) -> bool {
         let focused = self
             .ime
@@ -275,9 +227,6 @@ impl Client {
         self.ime_filter(event)
     }
 
-    /// Gives an event to the filters of Xlib, and handles the preedit
-    /// changes of the callbacks that ran. Returns true when a filter took
-    /// the event.
     pub(crate) fn ime_filter(&self, event: &mut XlibEvent) -> bool {
         let taken = self.display.filter(event);
         for change in xlib::take_preedit_changes() {
@@ -286,8 +235,6 @@ impl Client {
         taken
     }
 
-    /// Handles an event that the input method put back into the queue: a
-    /// key that it did not use, or committed text.
     pub(crate) fn ime_put_back(&self, event: &XlibEvent) {
         let put_back = self.display.put_back(event, &|window| {
             self.ime
@@ -308,8 +255,6 @@ impl Client {
         }
     }
 
-    /// Gives the `ImeEvent` of an event of the input method to its
-    /// window.
     fn ime_push(&self, event: ImEvent) {
         let converted = self
             .ime
@@ -323,11 +268,6 @@ impl Client {
         }
     }
 
-    /// Ends the marked text and drops the contexts after the input method
-    /// stopped. Opens the input method when the instantiate callback ran,
-    /// and gives each window with an active text input a context. Returns
-    /// true when the input method stopped or opened: the calls of Xlib can
-    /// then have read more events.
     pub(crate) fn ime_refresh(&self) -> bool {
         let (lost, unmarks, stopped, instantiated) = {
             let mut slot = self.ime.borrow_mut();
@@ -338,13 +278,9 @@ impl Client {
             let mut unmarks = Vec::new();
             let stopped = ime.method.as_ref().is_some_and(|method| !method.is_alive());
             if stopped {
-                // Xlib destroyed the method and its contexts, so the drops
-                // call no Xlib function.
                 lost = std::mem::take(&mut ime.contexts);
                 ime.method = None;
                 unmarks = ime.composition.end_all();
-                // Without a registration, the client stays without an
-                // input method.
                 ime.watch.watch();
             }
             (lost, unmarks, stopped, ime.instantiate())
@@ -374,7 +310,6 @@ mod tests {
         let mut marked = Vec::new();
         assert_eq!(draw(&mut marked, (2, 0, 0), "xin"), ("xin".to_owned(), 2));
         assert_eq!(draw(&mut marked, (4, 1, 2), "👩a"), ("x👩a".to_owned(), 4));
-        // A change past the end clamps to it.
         assert_eq!(draw(&mut marked, (9, 7, 4), "!"), ("x👩a!".to_owned(), 5));
         assert_eq!(draw(&mut marked, (0, 0, 9), ""), (String::new(), 0));
     }
@@ -397,7 +332,6 @@ mod tests {
             vec![(4, ImeEvent::Unmark), (9, ImeEvent::Unmark)]
         );
         assert!(composition.end_all().is_empty());
-        // The end of a window without a composition gives nothing.
         assert_eq!(composition.end(4), None);
         assert_eq!(
             composition.convert(ImEvent::Preedit(PreeditChange::Done(4))),

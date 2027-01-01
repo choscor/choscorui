@@ -1,19 +1,12 @@
-//! The default application of a MIME type, after the XDG "Association
-//! between MIME types and applications" specification: `mimeapps.list`
-//! files, then `mimeinfo.cache`. Also the MIME type of a file name from
-//! the `globs2` files of the shared MIME database.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// The XDG base directories and the desktop names of the session.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct XdgDirs {
     pub config_home: Option<PathBuf>,
     pub config_dirs: Vec<PathBuf>,
     pub data_home: Option<PathBuf>,
     pub data_dirs: Vec<PathBuf>,
-    /// `XDG_CURRENT_DESKTOP` in lower case, such as `gnome`.
     pub desktops: Vec<String>,
 }
 
@@ -37,8 +30,6 @@ fn env_list(name: &str, default: &str) -> Vec<PathBuf> {
 }
 
 impl XdgDirs {
-    /// The directories from the environment, with the defaults of the
-    /// specification.
     pub fn from_env() -> Self {
         let home = env_path("HOME");
         Self {
@@ -57,12 +48,10 @@ impl XdgDirs {
         }
     }
 
-    /// The data directories, the user's first.
     fn data(&self) -> impl Iterator<Item = &PathBuf> {
         self.data_home.iter().chain(&self.data_dirs)
     }
 
-    /// The `mimeapps.list` files in the order of precedence.
     fn list_files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
         let mut add = |directory: &Path| {
@@ -80,9 +69,6 @@ impl XdgDirs {
         files
     }
 
-    /// The installed desktop file of the desktop file id `id`, such as
-    /// `firefox.desktop`. An id with dashes can name a file in a
-    /// subdirectory: `kde-okular.desktop` is `kde/okular.desktop`.
     pub fn desktop_file(&self, id: &str) -> Option<PathBuf> {
         for directory in self.data() {
             let applications = directory.join("applications");
@@ -101,8 +87,6 @@ impl XdgDirs {
     }
 }
 
-/// The entries of one group of a desktop-entry style file: each line
-/// `key=value` under `[group]`.
 fn group_entries(text: &str, group: &str) -> Vec<(String, String)> {
     let mut inside = false;
     let mut entries = Vec::new();
@@ -125,7 +109,6 @@ fn group_entries(text: &str, group: &str) -> Vec<(String, String)> {
     entries
 }
 
-/// The desktop file ids that `group` of `text` lists for `mime`.
 fn listed(text: &str, group: &str, mime: &str) -> Vec<String> {
     group_entries(text, group)
         .into_iter()
@@ -141,14 +124,12 @@ fn listed(text: &str, group: &str, mime: &str) -> Vec<String> {
         .collect()
 }
 
-/// The desktop file of the default application for `mime`.
 pub fn default_application(dirs: &XdgDirs, mime: &str) -> Option<PathBuf> {
     let files: Vec<String> = dirs
         .list_files()
         .iter()
         .filter_map(|path| std::fs::read_to_string(path).ok())
         .collect();
-    // 1. The first installed default, in the order of precedence.
     for text in &files {
         for id in listed(text, "Default Applications", mime) {
             if let Some(path) = dirs.desktop_file(&id) {
@@ -156,8 +137,6 @@ pub fn default_application(dirs: &XdgDirs, mime: &str) -> Option<PathBuf> {
             }
         }
     }
-    // 2. The added associations, without those that a file of higher
-    // precedence removed.
     let mut removed = HashSet::new();
     for text in &files {
         for id in listed(text, "Added Associations", mime) {
@@ -169,7 +148,6 @@ pub fn default_application(dirs: &XdgDirs, mime: &str) -> Option<PathBuf> {
         }
         removed.extend(listed(text, "Removed Associations", mime));
     }
-    // 3. The applications that declare the type, from the caches.
     for directory in dirs.data() {
         let cache = directory.join("applications/mimeinfo.cache");
         let Ok(text) = std::fs::read_to_string(cache) else {
@@ -186,7 +164,6 @@ pub fn default_application(dirs: &XdgDirs, mime: &str) -> Option<PathBuf> {
     None
 }
 
-/// The `Name` of a desktop file, or `None` when it has none.
 pub fn application_name(desktop_file: &Path) -> Option<String> {
     let text = std::fs::read_to_string(desktop_file).ok()?;
     group_entries(&text, "Desktop Entry")
@@ -195,8 +172,6 @@ pub fn application_name(desktop_file: &Path) -> Option<String> {
         .map(|(_, value)| value)
 }
 
-/// The MIME type of `file_name` from the `mime/globs2` files: the match
-/// with the highest weight, then the longest pattern.
 pub fn mime_type_of(dirs: &XdgDirs, file_name: &str) -> Option<String> {
     let lower = file_name.to_lowercase();
     let mut best: Option<(u32, usize, String)> = None;
@@ -214,7 +189,6 @@ pub fn mime_type_of(dirs: &XdgDirs, file_name: &str) -> Option<String> {
             let Ok(weight) = weight.parse::<u32>() else {
                 continue;
             };
-            // Only the simple `*.ext` patterns, which match most files.
             let Some(suffix) = pattern.strip_prefix('*') else {
                 continue;
             };
@@ -236,7 +210,6 @@ pub fn mime_type_of(dirs: &XdgDirs, file_name: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// A directory tree under the system temporary directory.
     struct Tree(PathBuf);
 
     impl Tree {

@@ -1,12 +1,3 @@
-//! Lays out a `RichDocument` with any `TextShaper`: each run is shaped in
-//! word-sized pieces with its own style, pieces wrap greedily at spaces,
-//! and lines align per block. Painting emits glyph runs (or text commands
-//! when a shaper supplies no glyphs), underlines, and strikethroughs.
-//!
-//! Limits: a word wider than the width overflows instead of breaking
-//! mid-word, and bidirectional reordering happens within pieces only; a
-//! right-to-left block places its pieces from the right.
-
 use crate::{
     BlockAlignment, BlockKind, Color, DisplayList, DisplayListError, FontSlant, FontWeight, Point,
     Rect, RichDocument, RichPosition, Size, SpanFormat, TextLayout, TextLayoutError, TextShaper,
@@ -23,7 +14,6 @@ pub struct RichTheme {
     pub link: Color,
     pub quote: Color,
     pub code_background: Color,
-    /// Space after each block, as a multiple of the base size.
     pub block_spacing: f64,
     pub indent: f64,
 }
@@ -74,18 +64,14 @@ impl RichTheme {
     }
 }
 
-/// One shaped piece of a run on a line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RichPiece {
     pub block: usize,
-    /// Byte range within the block text.
     pub range: std::ops::Range<usize>,
-    /// Top-left of the piece's line box.
     pub origin: Point,
     pub layout: Arc<TextLayout>,
     pub color: Color,
     pub format: SpanFormat,
-    /// List markers are decoration, not document text.
     pub marker: bool,
 }
 
@@ -95,7 +81,6 @@ pub struct RichLine {
     pub top: f64,
     pub baseline: f64,
     pub height: f64,
-    /// Indexes into `pieces`.
     pub pieces: std::ops::Range<usize>,
 }
 
@@ -103,7 +88,6 @@ pub struct RichLine {
 pub struct RichLayout {
     pub pieces: Vec<RichPiece>,
     pub lines: Vec<RichLine>,
-    /// Background rects for code blocks and quote bars.
     pub decorations: Vec<(Rect, Color)>,
     pub size: Size,
 }
@@ -148,7 +132,6 @@ impl RichLayout {
             let rtl = first_strong_is_rtl(&block.text()).unwrap_or(false);
             let block_top = top;
             let available = (width - indent).max(1.0);
-            // Collect pieces: word plus trailing spaces, per run.
             let mut words: Vec<(std::ops::Range<usize>, &SpanFormat, &str)> = Vec::new();
             for (span, run) in block.spans() {
                 let mut start = 0;
@@ -212,7 +195,6 @@ impl RichLayout {
                 .max(0.0);
                 let baseline = *top + ascent;
                 let first = layout.pieces.len();
-                // RTL blocks place the first piece at the right.
                 let mut cursor = 0.0;
                 for mut piece in pieces.drain(..) {
                     let piece_width = piece.layout.size().width;
@@ -287,7 +269,6 @@ impl RichLayout {
                 });
             }
             flush(&mut line_pieces, &mut top, &mut layout)?;
-            // Align the list marker with the first line's baseline.
             if let Some(index) = marker_index {
                 let baseline = layout.lines[first_line].baseline;
                 let marker = &mut layout.pieces[index];
@@ -322,7 +303,6 @@ impl RichLayout {
         Ok(layout)
     }
 
-    /// The document position nearest `point` (layout coordinates).
     pub fn hit_test(&self, point: Point) -> RichPosition {
         let Some(line) = self
             .lines
@@ -354,7 +334,6 @@ impl RichLayout {
         best.1
     }
 
-    /// Caret rectangle for a document position.
     pub fn caret_rect(&self, position: RichPosition) -> Option<Rect> {
         let mut fallback = None;
         for line in self
@@ -374,7 +353,6 @@ impl RichLayout {
                         grapheme_for_byte(piece.layout.text(), position.offset - piece.range.start);
                     let rect = piece.layout.caret_rect(grapheme)?;
                     let at_end = position.offset == piece.range.end;
-                    // Prefer the next piece's start for a boundary between pieces.
                     if at_end && fallback.is_none() {
                         fallback = Some(Rect::new(
                             Point::new(rect.origin.x + piece.origin.x, line.top),
@@ -435,7 +413,6 @@ impl RichLayout {
         Ok(())
     }
 
-    /// The link under `point`, for pointer activation and cursors.
     pub fn link_at(&self, point: Point) -> Option<&str> {
         self.pieces.iter().find_map(|piece| {
             let rect = Rect::new(piece.origin, piece.layout.size());
@@ -453,7 +430,6 @@ fn trailing_space(piece: Option<&RichPiece>) -> f64 {
     piece.map_or(0.0, |piece| space_width(piece.layout.text(), &piece.layout))
 }
 
-/// Width of trailing spaces, from the layout's caret stops.
 fn space_width(text: &str, layout: &TextLayout) -> f64 {
     let trimmed = text.trim_end_matches(' ');
     if trimmed.len() == text.len() {

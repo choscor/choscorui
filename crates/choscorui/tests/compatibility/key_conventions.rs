@@ -1,8 +1,3 @@
-//! The keyboard conventions of a control host: the shortcut labels of a
-//! menu and a shortcut field, and the editing keys of a text input and a
-//! text area. Each record plays the same physical keys on `Mac` and on
-//! `Pc`, so the golden file shows how the two conventions differ.
-
 use super::{mount_hosted, write_parts};
 use choscorui::controls::{
     CommandId, ContextMenu, ControlHost, ControlValue, CustomControl, EstimatedText, HostEnv,
@@ -16,8 +11,6 @@ use std::fmt::Write;
 
 const CONVENTIONS: [KeyConvention; 2] = [KeyConvention::Mac, KeyConvention::Pc];
 
-/// The modifiers that a backend reports: `control` is Ctrl, `option` is
-/// Alt or Option, and `command` is Command or the Super key.
 const fn held(shift: bool, control: bool, option: bool, command: bool) -> ShortcutModifiers {
     ShortcutModifiers {
         shift,
@@ -35,18 +28,14 @@ const ALT: ShortcutModifiers = held(false, false, true, false);
 const META: ShortcutModifiers = held(false, false, false, true);
 const META_SHIFT: ShortcutModifiers = held(true, false, false, true);
 
-/// A step: its name, the physical modifiers, and the key or the typed
-/// text.
 type Step = (&'static str, ShortcutModifiers, Play);
 
-/// A key press or typed text.
 #[derive(Clone, Copy)]
 enum Play {
     Key(Key),
     Text(&'static str),
 }
 
-/// The keys that a single-line input plays, from the end of its text.
 const LINE_STEPS: &[Step] = &[
     ("Ctrl+Left", CTRL, Play::Key(Key::ArrowLeft)),
     ("Alt+Left", ALT, Play::Key(Key::ArrowLeft)),
@@ -69,7 +58,6 @@ const LINE_STEPS: &[Step] = &[
     ("Meta+A", META, Play::Key(Key::Character('a'))),
 ];
 
-/// The keys that a text area plays, from the start of its text.
 const AREA_STEPS: &[Step] = &[
     ("Ctrl+End", CTRL, Play::Key(Key::End)),
     ("Meta+Down", META, Play::Key(Key::ArrowDown)),
@@ -83,8 +71,6 @@ const AREA_STEPS: &[Step] = &[
     ("Alt+Backspace", ALT, Play::Key(Key::Backspace)),
 ];
 
-/// Mounts the control that `build` makes with `convention` and settles
-/// it again, as a window does after the change.
 fn mount(
     build: impl FnOnce(&mut Tree) -> Box<dyn CustomControl>,
     convention: KeyConvention,
@@ -98,8 +84,6 @@ fn mount(
     (tree, host, node)
 }
 
-/// The text runs that `host` paints, with their places.
-/// The time is past the opening motion of a menu.
 fn write_text(out: &mut String, tree: &Tree, host: &ControlHost, env: &HostEnv<'_>) {
     let mut list = DisplayList::new();
     host.paint(tree, &mut list, &env.time(10.0));
@@ -110,8 +94,6 @@ fn write_text(out: &mut String, tree: &Tree, host: &ControlHost, env: &HostEnv<'
     }
 }
 
-/// A context menu with shortcut texts, open, and a shortcut field with a
-/// sequence: the painted labels and the semantic parts.
 fn labels(out: &mut String, themes: &ThemeResolver, styles: &Styles) {
     let env = HostEnv::new(themes, styles, &EstimatedText);
     for convention in CONVENTIONS {
@@ -158,8 +140,6 @@ fn labels(out: &mut String, themes: &ThemeResolver, styles: &Styles) {
     }
 }
 
-/// Plays `steps` in the focused text control that `build` makes, and
-/// writes the value and the selection after each step.
 fn editing(
     out: &mut String,
     name: &str,
@@ -204,7 +184,6 @@ fn editing(
     }
 }
 
-/// Writes the label records and the editing records.
 pub fn record(out: &mut String) {
     let themes = ThemeResolver::new(DesignTokens::light());
     let styles = Styles::new();

@@ -1,6 +1,3 @@
-//! `wl_touch`: the first touch point that goes down acts as the primary
-//! button of the pointer, as `crate::touch` decides.
-
 use super::{Client, Role, Seat, WaylandWindow};
 use crate::InputEvent;
 use crate::ffi::wayland::{Arg, Event, Proxy};
@@ -17,8 +14,6 @@ const TOUCH_MOTION: u16 = 2;
 const TOUCH_CANCEL: u16 = 4;
 
 impl Client {
-    /// Gets the `wl_touch` of `seat_proxy` when the seat has touch, and
-    /// drops it when the seat loses touch.
     pub(super) fn update_touch(&self, seat_proxy: &Proxy, touch: bool) {
         let mut seat = self.seat.borrow_mut();
         if touch && seat.touch_proxy.is_none() {
@@ -31,14 +26,10 @@ impl Client {
             }
         } else if !touch && seat.touch_proxy.take().is_some() {
             drop(seat);
-            // A removed device cannot leave the button down.
             self.touch_pointer(|seat| seat.touch.cancel(), None);
         }
     }
 
-    /// Handles an event of `wl_touch`. Each event applies at once, so
-    /// `frame` needs no action. The shape and the orientation of a touch
-    /// point have no use.
     pub(super) fn touch_event(&self, event: &Event) {
         match event.opcode {
             TOUCH_DOWN => {
@@ -59,9 +50,6 @@ impl Client {
                         };
                         seat.input.dispatch(touch).ok()?;
                         let down = seat.touch.down(id.cast_unsigned(), position)?;
-                        // A touch-down serial moves, resizes, and
-                        // activates windows, and grabs popups, as a
-                        // button press does.
                         seat.input_serial = serial;
                         seat.press_serial = Some(serial);
                         seat.touch_focus = Some(focus);
@@ -91,7 +79,6 @@ impl Client {
         }
     }
 
-    /// The window of the primary touch point.
     fn touch_window(&self) -> Option<Rc<WaylandWindow>> {
         self.seat
             .borrow()
@@ -100,9 +87,6 @@ impl Client {
             .and_then(Weak::upgrade)
     }
 
-    /// Applies `change` to the touch state of the seat, and sends the pointer
-    /// event that it gives to `window`, or to the window of the touch
-    /// point. A release also ends the focus of the touch point.
     fn touch_pointer(
         &self,
         change: impl FnOnce(&mut Seat) -> Option<PointerEvent>,

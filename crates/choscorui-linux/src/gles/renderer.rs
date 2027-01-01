@@ -1,19 +1,3 @@
-//! Paints a display list with OpenGL ES 3.0, command by command as the
-//! Cairo painter does.
-//!
-//! - Rectangles under an axis-aligned transform have exact coverage in
-//!   the shader. Cairo rasterizes the coverage of other paths and
-//!   strokes into masks (`crate::paint::mask`), which the painter keeps
-//!   while they repeat.
-//! - Glyphs come from the atlas, rasterized by Cairo with the faces of
-//!   the Cairo painter.
-//! - A clip is a scissor rectangle. A clip that is not pixel-aligned also
-//!   renders its coverage, times the outer clip, into a coverage texture.
-//! - An opacity push draws into a layer texture, which the pop composites
-//!   with the opacity.
-//! - Backdrop blur reads the base target back and blurs it with the core
-//!   blur, as the other painters do.
-
 use super::atlas::{Atlas, Full, PHASES, RunKey, Slot};
 use super::shaders;
 use crate::ffi::gles::{
@@ -32,15 +16,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 const MASK_LIMIT: usize = 512;
 const IMAGE_LIMIT: usize = 256;
 const SHADOW_LIMIT: usize = 128;
-/// The side of the glyph atlas, when the GPU allows it.
 const ATLAS_SIZE: u32 = 2048;
-/// The entries of the gradient ramp.
 const RAMP: u32 = 256;
 
-/// Device pixels `[x0, y0, x1, y1]`, y down from the top edge.
 pub(crate) type Area = [i32; 4];
 
-/// An affine map `[a, b, c, d, tx, ty]`, as `Transform` names its fields.
 type Matrix = [f64; 6];
 
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -58,7 +38,6 @@ fn is_empty(area: Area) -> bool {
     area[2] <= area[0] || area[3] <= area[1]
 }
 
-/// `m` after `t`: `t` maps first.
 fn concat(m: Matrix, t: Transform) -> Matrix {
     let [a, b, c, d, tx, ty] = m;
     [
@@ -94,12 +73,10 @@ fn axis_aligned(m: Matrix) -> bool {
     m[1] == 0.0 && m[2] == 0.0
 }
 
-/// The scale from user space to device pixels.
 fn device_scale([a, b, c, d, _, _]: Matrix) -> f64 {
     (a * d - b * c).abs().sqrt()
 }
 
-/// The device box of `rect` under `m`, as `[x0, y0, x1, y1]`.
 fn device_box(m: Matrix, rect: Rect) -> [f64; 4] {
     let corners = [
         apply(m, rect.min_x(), rect.min_y()),
@@ -118,9 +95,7 @@ fn device_box(m: Matrix, rect: Rect) -> [f64; 4] {
     )
 }
 
-/// The pixels that touch a device box.
 fn round_out([x0, y0, x1, y1]: [f64; 4]) -> Area {
-    // Clamp far outside any target, so the casts stay in range.
     let pixel = |value: f64| value.clamp(-1.0e7, 1.0e7) as i32;
     if !(x0 <= x1 && y0 <= y1) {
         return [0; 4];
@@ -143,7 +118,6 @@ fn premultiplied(color: Color) -> [f32; 4] {
     ]
 }
 
-/// The bytes of a premultiplied color.
 fn premultiplied_bytes(color: Color) -> [u8; 4] {
     let a = u32::from(color.alpha);
     let mul = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
@@ -155,7 +129,6 @@ fn premultiplied_bytes(color: Color) -> [u8; 4] {
     ]
 }
 
-/// Straight-alpha RGBA8 as premultiplied RGBA8.
 fn premultiply(pixels: &[u8]) -> Vec<u8> {
     pixels
         .as_chunks::<4>()
@@ -165,7 +138,6 @@ fn premultiply(pixels: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// A matrix as the column-major floats of a `mat3`.
 fn mat3([a, b, c, d, tx, ty]: Matrix) -> [f32; 9] {
     [a, b, 0.0, c, d, 0.0, tx, ty, 1.0].map(|value| value as f32)
 }
@@ -200,7 +172,6 @@ fn hash_path(hasher: &mut DefaultHasher, path: &Path) {
     }
 }
 
-/// The cache key of a fill or a stroke mask.
 fn mask_key(shape: &Shape<'_>, matrix: Matrix, area: Area) -> Option<u64> {
     let mut hasher = DefaultHasher::new();
     match shape {
@@ -224,7 +195,6 @@ fn mask_key(shape: &Shape<'_>, matrix: Matrix, area: Area) -> Option<u64> {
     Some(hasher.finish())
 }
 
-/// A uniform of each name of the program.
 struct Uniforms {
     target: Uniform,
     paint: Uniform,
@@ -237,19 +207,14 @@ struct Uniforms {
     clip: Uniform,
 }
 
-/// The paint of a draw.
 #[derive(Clone, Copy)]
 enum Fill {
     Solid([f32; 4]),
-    /// The ramp holds the stops; `geometry` is the start and the end, or
-    /// the center and the radius.
     Gradient {
         linear: bool,
         geometry: [f32; 4],
         inverse: Matrix,
     },
-    /// `rect` is the image rectangle in the space that `inverse` maps
-    /// device pixels to.
     Image {
         texture: Texture,
         linear: bool,
@@ -263,34 +228,25 @@ enum Fill {
     },
 }
 
-/// The coverage of a draw.
 #[derive(Clone, Copy)]
 enum Cover {
     Whole,
-    /// A device box with fractional edges.
     Rect([f64; 4]),
-    /// A mask texture at `[x, y, width, height]`.
     Mask(Texture, Area),
-    /// Glyph quads with atlas coordinates.
     Atlas,
 }
 
-/// A cached mask: its texture and its pixels, or `None` without
-/// coverage.
 struct CachedMask {
     texture: Option<(Texture, Area)>,
     frame: u64,
 }
 
-/// A clip: the device pixels it may touch, and the depth of its coverage
-/// texture.
 #[derive(Clone, Copy)]
 struct Clip {
     area: Area,
     mask: Option<usize>,
 }
 
-/// What a push saved.
 enum Saved {
     State {
         matrix: Matrix,
@@ -304,7 +260,6 @@ enum Saved {
     },
 }
 
-/// Where a paint draws: a framebuffer, or the window surface.
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
     pub(crate) framebuffer: Option<Framebuffer>,
@@ -312,12 +267,9 @@ pub(crate) struct Target {
     pub(crate) height: u32,
 }
 
-/// Why a paint was not complete.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PaintIssue {
-    /// A text command was not drawn, because its face did not open.
     Text,
-    /// OpenGL ES reported an error.
     Gl(u32),
 }
 
@@ -331,7 +283,6 @@ pub(crate) struct Renderer {
     masks: HashMap<u64, CachedMask>,
     images: HashMap<u64, (Texture, u64)>,
     shadows: HashMap<[u64; 13], (Texture, u64)>,
-    /// Layer and clip textures of the target size, by depth.
     layers: Vec<(Texture, Framebuffer)>,
     clips: Vec<(Texture, Framebuffer)>,
     pool_size: (u32, u32),
@@ -340,8 +291,6 @@ pub(crate) struct Renderer {
 }
 
 impl Renderer {
-    /// Compiles the program and makes the shared resources. The context
-    /// must be current.
     pub(crate) fn new(gl: Gl) -> Result<Self, String> {
         let program = gl.program(
             shaders::VERTEX,
@@ -395,7 +344,6 @@ impl Renderer {
         })
     }
 
-    /// The largest target side.
     pub(crate) fn max_texture(&self) -> u32 {
         self.max_texture
     }
@@ -404,9 +352,6 @@ impl Renderer {
         self.gl
     }
 
-    /// Paints `list` at `scale` into `target`, inside `area` (the whole
-    /// target for `None`). The pixels of the area are cleared first. The
-    /// context must be current.
     pub(crate) fn paint(
         &mut self,
         list: &DisplayList,
@@ -417,9 +362,6 @@ impl Renderer {
         self.paint_at(list, target, scale, Point::new(0.0, 0.0), area)
     }
 
-    /// Paints `list` as [`Renderer::paint`] does, with the point (0, 0)
-    /// of the list at `origin` points from the top-left corner of the
-    /// target.
     pub(crate) fn paint_at(
         &mut self,
         list: &DisplayList,
@@ -429,7 +371,6 @@ impl Renderer {
         area: Option<Area>,
     ) -> Result<(), PaintIssue> {
         let gl = self.gl;
-        // Errors of earlier calls are not this paint's.
         while failed(gl.error()) {}
         self.frame += 1;
         if self.pool_size != (target.width, target.height) {
@@ -488,8 +429,6 @@ impl Renderer {
         }
     }
 
-    /// Deletes the cached textures that the last frames did not use, when
-    /// a cache is over its limit.
     fn evict(&mut self) {
         let (gl, frame) = (self.gl, self.frame);
         if self.masks.len() > MASK_LIMIT {
@@ -516,8 +455,6 @@ impl Renderer {
         }
     }
 
-    /// A texture of the target size and its framebuffer, from `pool` at
-    /// `depth`.
     fn pooled(&mut self, layers: bool, depth: usize) -> Option<(Texture, Framebuffer)> {
         let (width, height) = self.pool_size;
         let gl = self.gl;
@@ -543,12 +480,10 @@ impl Renderer {
     }
 }
 
-/// The state of one paint.
 struct Painter<'r> {
     r: &'r mut Renderer,
     target: Target,
     full: Area,
-    /// The framebuffer that draws go to: the target or a layer.
     current: Option<Framebuffer>,
     matrix: Matrix,
     clip: Clip,
@@ -558,7 +493,6 @@ struct Painter<'r> {
 }
 
 impl Painter<'_> {
-    /// The scissor box of `area`, with y up from the bottom edge.
     fn scissor(&self, [x0, y0, x1, y1]: Area) -> [i32; 4] {
         let height = self.full[3];
         [x0, height - y1, x1 - x0, y1 - y0]
@@ -571,8 +505,6 @@ impl Painter<'_> {
         gl.blend(Blend::Over);
     }
 
-    /// Draws `quad`, inside the clip, with `fill` and `cover`. Atlas
-    /// draws pass their glyph vertices.
     fn draw(&mut self, quad: Area, fill: Fill, cover: Cover, glyphs: Option<&[f32]>) {
         let area = intersect(quad, self.clip.area);
         if is_empty(area) {
@@ -770,11 +702,7 @@ impl Painter<'_> {
         }
     }
 
-    /// The fill of `paint`, or `None` for a gradient without stops or a
-    /// singular transform.
     fn paint(&mut self, paint: &Paint) -> Option<Fill> {
-        // The ramp samples the gradient along a line from `from`, where
-        // `t` is 0, by `step` for each unit of `t`.
         let (linear, geometry, from, step) = match paint {
             Paint::Solid(color) => return Some(Fill::Solid(premultiplied(*color))),
             Paint::LinearGradient { start, end, stops } => {
@@ -843,7 +771,6 @@ impl Painter<'_> {
         self.masked(&Shape::Stroke(path, style), area, fill);
     }
 
-    /// Draws `fill` through the Cairo coverage of `shape` in `area`.
     fn masked(&mut self, shape: &Shape<'_>, area: Area, fill: Fill) {
         if is_empty(intersect(area, self.clip.area)) {
             return;
@@ -853,7 +780,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The cached coverage texture of `shape` in `area`, and its pixels.
     fn mask(&mut self, shape: &Shape<'_>, area: Area) -> Option<(Texture, Area)> {
         let key = mask_key(shape, self.matrix, area)?;
         let frame = self.r.frame;
@@ -892,7 +818,6 @@ impl Painter<'_> {
         ))
     }
 
-    /// The texture of `image`, premultiplied.
     fn image_texture(&mut self, image: &Image) -> Option<Texture> {
         let frame = self.r.frame;
         if let Some((texture, used)) = self.r.images.get_mut(&image.id()) {
@@ -914,8 +839,6 @@ impl Painter<'_> {
         Some(texture)
     }
 
-    /// Draws `texture` scaled to fill `rect`, as the Cairo painter draws
-    /// an image: edge pixels repeat outside it.
     fn textured(&mut self, texture: Texture, rect: Rect, linear: bool) {
         let Some(inverse) = inverse(self.matrix) else {
             return;
@@ -945,8 +868,6 @@ impl Painter<'_> {
         }
     }
 
-    /// Draws the core shadow mask of `rect` like an image, at the device
-    /// resolution.
     fn shadow(&mut self, rect: Rect, radii: [f64; 4], shadow: Shadow) {
         let scale = device_scale(self.matrix).max(1.0);
         let color = shadow.color;
@@ -992,10 +913,6 @@ impl Painter<'_> {
         self.textured(texture, shadow.bounds(rect), true);
     }
 
-    /// Blurs the target under `rect`, rounded with `radii`, with a
-    /// Gaussian of standard deviation `blur` points. It reads the target
-    /// beneath any open layer, as the Cairo painter reads its base
-    /// surface.
     fn backdrop_blur(&mut self, rect: Rect, radii: [f64; 4], blur: f64) {
         let sigma = blur * device_scale(self.matrix);
         let margin = if sigma.is_finite() {
@@ -1027,7 +944,6 @@ impl Painter<'_> {
         if pixels.len() != columns * rows * 4 {
             return;
         }
-        // The rows come from the bottom up.
         let flipped: Vec<u8> = pixels
             .chunks_exact(columns * 4)
             .rev()
@@ -1063,12 +979,9 @@ impl Painter<'_> {
             };
             self.draw(area, fill, Cover::Mask(mask, mask_area), None);
         }
-        // The draw keeps its source until it runs.
         gl.delete_texture(texture);
     }
 
-    /// Draws a glyph run with its baseline origin at `origin`, from the
-    /// atlas.
     fn glyph_run(&mut self, origin: Point, run: &GlyphRun, color: Color) {
         if run.glyphs.is_empty() {
             return;
@@ -1085,7 +998,6 @@ impl Painter<'_> {
             size: run.size.to_bits(),
             matrix: [a, b, c, d].map(f64::to_bits),
         };
-        // The canvas that a glyph is rasterized on, and its origin pixel.
         let pad = (em.ceil() as i32 + 2, (em * 2.0).ceil() as i32 + 2);
         let canvas = [
             0,
@@ -1105,8 +1017,6 @@ impl Painter<'_> {
             let slot = match self.r.atlas.get(&key, glyph_key) {
                 Some(slot) => slot,
                 None => {
-                    // Rasterize at the middle of the phase, so Cairo rounds
-                    // the position as it rounds every position of the phase.
                     let at = (
                         f64::from(pad.0) + (px + 0.5) / PHASES,
                         f64::from(pad.1) + (py + 0.5) / PHASES,
@@ -1141,8 +1051,6 @@ impl Painter<'_> {
         self.flush_glyphs(&mut batch);
     }
 
-    /// Adds a glyph to the atlas. A full atlas draws the pending glyphs
-    /// and starts over. `None` is a glyph larger than the atlas.
     fn insert_glyph(
         &mut self,
         key: &RunKey,
@@ -1172,9 +1080,7 @@ impl Painter<'_> {
         *batch = GlyphBatch::new(batch.fill);
     }
 
-    /// Draws a run too large for the atlas through one Cairo mask.
     fn large_run(&mut self, origin: Point, run: &GlyphRun, fill: Fill) {
-        // Ink may reach past the typographic box.
         let bounds = run.bounds.translate(origin.x, origin.y).inset(-run.size);
         let area = intersect(round_out(device_box(self.matrix, bounds)), self.full);
         if is_empty(intersect(area, self.clip.area)) {
@@ -1227,7 +1133,6 @@ impl Painter<'_> {
         }
         match self.mask(&Shape::Fill(path, FillRule::NonZero), area) {
             Some((texture, mask_area)) => self.mask_clip(area, Cover::Mask(texture, mask_area)),
-            // Nothing is covered.
             None => {
                 self.clip = Clip {
                     area: [0; 4],
@@ -1237,8 +1142,6 @@ impl Painter<'_> {
         }
     }
 
-    /// Narrows the clip to `cover` inside `area`: renders the coverage,
-    /// times the outer clip, into the next clip texture.
     fn mask_clip(&mut self, area: Area, cover: Cover) {
         let inner = intersect(area, self.clip.area);
         if is_empty(inner) {
@@ -1250,7 +1153,6 @@ impl Painter<'_> {
         }
         let depth = self.clip.mask.map_or(0, |depth| depth + 1);
         let Some((_, framebuffer)) = self.r.pooled(false, depth) else {
-            // Without a texture, the clip keeps its box.
             self.clip.area = inner;
             return;
         };
@@ -1283,7 +1185,6 @@ impl Painter<'_> {
                     self.clear_area(self.clip.area);
                 }
             }
-            // Without a layer, the group draws nothing.
             None => {
                 self.current = None;
                 self.clip.area = [0; 4];
@@ -1322,7 +1223,6 @@ impl Painter<'_> {
         }
     }
 
-    /// Closes every push that the list left open.
     fn unwind(&mut self) {
         while !self.stack.is_empty() {
             self.pop();
@@ -1330,7 +1230,6 @@ impl Painter<'_> {
     }
 }
 
-/// The glyph quads of a run that wait for one draw.
 struct GlyphBatch {
     fill: Fill,
     vertices: Vec<f32>,
@@ -1346,7 +1245,6 @@ impl GlyphBatch {
         }
     }
 
-    /// Adds the two triangles of a glyph whose origin pixel is `(x, y)`.
     fn push(&mut self, slot: Slot, x: f64, y: f64) {
         let left = (x as i32).saturating_add(slot.left);
         let top = (y as i32).saturating_add(slot.top);

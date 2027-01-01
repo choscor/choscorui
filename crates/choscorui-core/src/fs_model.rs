@@ -1,9 +1,3 @@
-//! Lazy filesystem model. Directory listings run on worker threads and are
-//! merged on the UI thread by [`FileSystemModel::poll`], so a slow volume
-//! never blocks event handling. Refreshing a directory diffs the new
-//! listing against the old one by name, keeping item keys (and therefore
-//! selection and expansion) for entries that still exist.
-
 use crate::order::stable_order;
 use crate::{
     BasicCollator, Collator, ItemData, ItemKey, ItemModel, ModelChange, ModelError, Role,
@@ -25,7 +19,6 @@ pub struct FileEntry {
     pub path: PathBuf,
     pub is_dir: bool,
     pub size: u64,
-    /// Seconds since the Unix epoch.
     pub modified: Option<u64>,
 }
 
@@ -52,7 +45,6 @@ impl ItemData for FileEntry {
     }
 }
 
-/// Byte count with binary units ("1.5 KiB").
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut value = bytes as f64;
@@ -78,27 +70,18 @@ pub enum DirectoryState {
 
 type Listing = Result<Vec<FileEntry>, String>;
 type Waker = Arc<dyn Fn() + Send + Sync>;
-/// Listings that the worker threads finished, in arrival order.
 type Arrivals = Mutex<Vec<(Option<ItemKey>, u64, Listing)>>;
 
 pub struct FileSystemModel {
     root: PathBuf,
     store: TreeStore<FileEntry>,
-    /// The state of each requested directory, and the generation of its
-    /// last request. A listing of an older generation is dropped, and a
-    /// directory with no entry is unloaded.
     states: HashMap<Option<ItemKey>, (DirectoryState, u64)>,
-    /// The workers hold a weak reference, so a listing that ends after
-    /// the model is gone neither stays nor wakes the event loop.
     arrivals: Arc<Arrivals>,
     waker: Option<Waker>,
     show_hidden: bool,
 }
 
 impl FileSystemModel {
-    /// Browses `root`; nothing is read until [`fetch_more`] is called.
-    ///
-    /// [`fetch_more`]: crate::EditableModel::fetch_more
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
@@ -110,8 +93,6 @@ impl FileSystemModel {
         }
     }
 
-    /// Called from the worker thread when a listing is ready, typically to
-    /// wake the event loop (for example a `WorkSender` or `Poster`).
     pub fn set_waker(&mut self, waker: Option<Waker>) {
         self.waker = waker;
     }
@@ -141,7 +122,6 @@ impl FileSystemModel {
         }
     }
 
-    /// Starts (or restarts) a background listing of `directory`.
     pub fn refresh(&mut self, directory: Option<ItemKey>) -> Result<(), ModelError> {
         let path = self
             .directory_path(directory)
@@ -170,7 +150,6 @@ impl FileSystemModel {
         Ok(())
     }
 
-    /// Merges finished listings. Returns how many directories changed.
     pub fn poll(&mut self) -> usize {
         let arrived =
             std::mem::take(&mut *self.arrivals.lock().unwrap_or_else(PoisonError::into_inner));
@@ -195,8 +174,6 @@ impl FileSystemModel {
         merged
     }
 
-    /// Blocks until pending listings arrive or `timeout` passes (tests and
-    /// command-line tools; UI code uses the waker and `poll`).
     pub fn wait(&mut self, timeout: std::time::Duration) -> usize {
         let deadline = std::time::Instant::now() + timeout;
         let mut merged = 0;
@@ -229,7 +206,6 @@ impl FileSystemModel {
             .filter_map(|row| self.store.key(directory, row))
             .filter_map(|key| self.store.get(key).map(|entry| (entry.name.clone(), key)))
             .collect();
-        // Each listed entry takes its old key; the keys left are gone.
         let kept: Vec<Option<ItemKey>> = entries
             .iter()
             .map(|entry| existing.remove(&entry.name))
@@ -254,7 +230,6 @@ impl FileSystemModel {
                     }
                 }
                 None => {
-                    // A new directory has no state yet: it is unloaded.
                     let _ = self.store.insert(directory, row, [entry]);
                 }
             }
@@ -273,7 +248,6 @@ impl FileSystemModel {
     }
 }
 
-/// Queues a finished listing. False when the model is gone.
 fn deliver(arrivals: &Weak<Arrivals>, arrival: (Option<ItemKey>, u64, Listing)) -> bool {
     let Some(arrivals) = arrivals.upgrade() else {
         return false;
@@ -359,7 +333,6 @@ impl crate::EditableModel for FileSystemModel {
     fn set_data(&mut self, _: ItemKey, _: usize, _: Role, _: Value) -> Result<(), ModelError> {
         Err(ModelError::ReadOnly)
     }
-    /// Starts a background listing when the directory has not been loaded.
     fn fetch_more(&mut self, parent: Option<ItemKey>) {
         if self.can_fetch_more(parent) {
             let _ = self.refresh(parent);

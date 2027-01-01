@@ -1,11 +1,3 @@
-//! The protocol check: every hand-written `wl_interface` table compared
-//! with its protocol XML file.
-//!
-//! A table may follow an older version than the XML file. Then it must
-//! hold exactly the messages of the file up to its version. Each message
-//! must have the name, the signature, the argument interfaces, and the
-//! destructor type of the XML.
-
 use crate::ffi::wayland::protocols;
 use crate::ffi::wayland::sys::{Interface, WlMessage};
 use crate::ffi::wayland::table;
@@ -13,7 +5,6 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
-/// One message of an XML file.
 #[derive(Debug, Default, PartialEq)]
 struct XmlMessage {
     name: String,
@@ -23,7 +14,6 @@ struct XmlMessage {
     types: Vec<Option<String>>,
 }
 
-/// One interface of an XML file.
 #[derive(Debug, Default)]
 struct XmlInterface {
     version: u32,
@@ -31,8 +21,6 @@ struct XmlInterface {
     events: Vec<XmlMessage>,
 }
 
-/// One tag of an XML file: its name, whether it closes or is empty, and
-/// its attributes.
 struct Tag {
     name: String,
     closing: bool,
@@ -40,7 +28,6 @@ struct Tag {
     attributes: HashMap<String, String>,
 }
 
-/// The tags of `text`, without comments and character data.
 fn tags(text: &str) -> Vec<Tag> {
     let mut tags = Vec::new();
     let mut rest = text;
@@ -87,7 +74,6 @@ fn tags(text: &str) -> Vec<Tag> {
     tags
 }
 
-/// The interfaces of a protocol XML file.
 fn parse(text: &str) -> HashMap<String, XmlInterface> {
     let mut interfaces = HashMap::new();
     let mut current: Option<(String, XmlInterface)> = None;
@@ -174,35 +160,29 @@ fn finish(current: &mut Option<(String, XmlInterface)>, request: bool, message: 
     }
 }
 
-/// The messages of a table, in the form of the XML messages.
 fn table_messages(
     messages: *const WlMessage,
     count: i32,
     destructors: Option<&[bool]>,
 ) -> Vec<XmlMessage> {
     let count = usize::try_from(count).unwrap_or(0);
-    // SAFETY: a table holds `count` messages.
     let messages = unsafe { table(messages, count) };
     messages
         .iter()
         .enumerate()
         .map(|(index, message)| {
-            // SAFETY: the tables hold NUL-terminated literals.
             let name = unsafe { CStr::from_ptr(message.name.cast()) };
-            // SAFETY: as above.
             let signature = unsafe { CStr::from_ptr(message.signature.cast()) };
             let signature = signature.to_string_lossy().into_owned();
             let arguments = signature
                 .chars()
                 .filter(|c| c.is_ascii_alphabetic())
                 .count();
-            // SAFETY: the types table has one entry per argument.
             let types = unsafe { table(message.types, arguments) };
             let types = types
                 .iter()
                 .map(|&typed| {
                     (!typed.is_null()).then(|| {
-                        // SAFETY: a non-null type is a static table.
                         let interface = unsafe { &*typed.cast::<Interface>() };
                         interface.name.to_owned()
                     })
@@ -225,8 +205,6 @@ fn table_messages(
         .collect()
 }
 
-/// The path of the XML file `file`: `wayland.xml` from the wayland data
-/// directory, others from the wayland-protocols tree.
 fn find(file: &str) -> Option<PathBuf> {
     if file == "wayland.xml" {
         return [
@@ -253,7 +231,6 @@ fn find(file: &str) -> Option<PathBuf> {
     search(Path::new("/usr/share/wayland-protocols"), file)
 }
 
-/// Compares one table with its XML interface.
 fn compare(table: &Interface, xml: &XmlInterface, failures: &mut Vec<String>) {
     let name = table.name;
     let version = u32::try_from(table.c.version).unwrap_or(0);

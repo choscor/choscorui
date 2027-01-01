@@ -1,6 +1,3 @@
-//! Select through the control host: pointer, keys, type-ahead, scrolling,
-//! the open animation, and semantics.
-
 mod hosted;
 
 use choscorui_controls::{ControlMessage, ControlSize, ControlValue, ListEntry, Select};
@@ -48,7 +45,6 @@ fn click_opens_the_list_below_and_a_click_on_an_option_chooses_it() {
     assert_eq!(frame.origin.x, bounds.origin.x);
     assert!(frame.size.width >= bounds.size.width);
 
-    // The open animation has finished one second later.
     h.set_time(1.0);
     let painted = texts(&h.paint());
     assert_eq!(
@@ -64,7 +60,6 @@ fn click_opens_the_list_below_and_a_click_on_an_option_chooses_it() {
             "Carrot",
         ]
     );
-    // Rows: content padding 4, group label 28, then 32 pt options.
     let banana = Point::new(frame.center().x, frame.origin.y + 4.0 + 28.0 + 32.0 + 16.0);
     h.click(banana);
     assert_eq!(
@@ -117,7 +112,6 @@ fn type_ahead_chooses_while_closed_and_highlights_while_open() {
     assert_eq!(h.semantics().value.as_deref(), Some("Carrot"));
     h.set_time(5.0);
     h.key(Key::Enter);
-    // A repeated letter cycles through the options that start with it.
     h.text("b");
     assert_eq!(h.focused_part(), "Banana");
     h.text("b");
@@ -165,24 +159,20 @@ fn letters() -> Harness {
     h
 }
 
-/// The first row the list paints.
 fn first_row(h: &Harness) -> String {
     texts(&h.paint())[1].clone()
 }
 
-/// A point on the scroll-down button: the bottom edge of the open list.
 fn down_button(h: &Harness) -> Point {
     let frame = overlay(h).unwrap();
     Point::new(frame.center().x, frame.max_y() - 4.0 - 2.0)
 }
 
-/// A point on the scroll-up button: the top edge of the open list.
 fn up_button(h: &Harness) -> Point {
     let frame = overlay(h).unwrap();
     Point::new(frame.center().x, frame.origin.y + 4.0 + 2.0)
 }
 
-/// Sets the time and fires the control's due deadline.
 fn advance(h: &mut Harness, time: f64) {
     h.set_time(time);
     h.host.advance(&mut h.tree, time);
@@ -225,7 +215,6 @@ fn hovering_a_scroll_button_scrolls_over_time_until_the_end() {
     assert_eq!(painted.last().map(String::as_str), Some("Lima"));
     assert!(!painted.contains(&"Alpha".to_string()));
 
-    // Hovering the scroll-up button scrolls back.
     h.hover(up_button(&h));
     advance(&mut h, time + 1.0);
     let next = h.host.next_deadline(&h.tree).expect("the scroll goes on");
@@ -239,14 +228,12 @@ fn leaving_a_scroll_button_stops_the_scroll() {
     h.hover(down_button(&h));
     advance(&mut h, 1.1);
     let painted = texts(&h.paint());
-    // Moving onto a row stops the scroll.
     let frame = overlay(&h).unwrap();
     h.hover(frame.center());
     assert_eq!(h.host.next_deadline(&h.tree), None);
     advance(&mut h, 5.0);
     assert_eq!(texts(&h.paint()), painted);
 
-    // Leaving the control stops it too.
     h.hover(down_button(&h));
     assert!(h.host.next_deadline(&h.tree).is_some());
     h.hover(Point::new(700.0, 500.0));
@@ -255,7 +242,6 @@ fn leaving_a_scroll_button_stops_the_scroll() {
 
 #[test]
 fn scroll_buttons_show_only_when_the_list_scrolls() {
-    // A short list has no scroll buttons: its last row takes the press.
     let mut h = Harness::new(fruit());
     h.click(h.bounds().center());
     h.set_time(1.0);
@@ -270,7 +256,6 @@ fn scroll_buttons_show_only_when_the_list_scrolls() {
         ControlMessage::Changed(ControlValue::Index(Some(7)))
     );
 
-    // A long list at its top shows only the scroll-down button.
     let mut h = letters();
     h.hover(up_button(&h));
     assert_eq!(h.host.next_deadline(&h.tree), None, "no scroll-up button");

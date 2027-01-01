@@ -1,14 +1,9 @@
-//! Seeded property and fuzz tests at public seams. Each case is
-//! reproducible from its seed. `CHOSCORUI_PROPTEST_CASES` raises the case
-//! count for longer local runs.
-
 use choscorui_core::{
     Color, DisplayList, ItemShape, ItemStyle, Path, Point, Rect, RichDocument, Scene, SceneItem,
     SceneItemId, SettingValue, Settings, SettingsSchema, Size, SvgDocument, TextBuffer, Transform,
     Tree, damage, parse_path_data,
 };
 
-/// xorshift64*; deterministic and dependency-free.
 struct Rng(u64);
 
 impl Rng {
@@ -90,7 +85,6 @@ fn text_buffer_edits_match_a_model_and_undo_restores_every_state() {
                 history.push(buffer.as_str().to_owned());
             }
         }
-        // Undo walks back through every distinct text, newest first.
         let mut seen = vec![buffer.as_str().to_owned()];
         while buffer.undo() {
             if seen.last().map(String::as_str) != Some(buffer.as_str()) {
@@ -137,7 +131,6 @@ fn tree_operations_keep_structure_and_focus_consistent() {
                 }
             }
             nodes.retain(|node| tree.contains(*node));
-            // Structure: every live child points back at its parent.
             for node in &nodes {
                 for child in tree.children(*node).unwrap() {
                     assert_eq!(tree.parent(*child), Some(*node), "seed {seed}");
@@ -266,10 +259,6 @@ fn scene_spatial_queries_match_brute_force() {
             scene.paint(&mut list, query).unwrap();
             assert!(list.is_balanced(), "seed {seed}");
 
-            // A rectangle too large for the grid finds the items without
-            // the grid, and paint culls each one by its bounds. It paints
-            // the same list as a rectangle around all the items, which the
-            // grid finds.
             let all = order
                 .iter()
                 .filter_map(|id| scene.world_bounds(*id))
@@ -352,7 +341,6 @@ fn settings_text_round_trips_and_parser_never_panics() {
             );
         }
 
-        // Mutated files must load or fail cleanly.
         let mut bytes = text.into_bytes();
         for _ in 0..rng.below(6) + 1 {
             let at = rng.below(bytes.len());

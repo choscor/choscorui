@@ -1,6 +1,3 @@
-//! Keys of a style query: which control, which part of it, which variant,
-//! and which size.
-
 macro_rules! named_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident => $text:literal,)* }) => {
         $(#[$meta])*
@@ -10,10 +7,8 @@ macro_rules! named_enum {
         }
 
         impl $name {
-            /// Every value, in declaration order.
             pub const ALL: &'static [$name] = &[$(Self::$variant,)*];
 
-            /// Stable kebab-case name, used by golden files and docs.
             pub const fn name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $text,)*
@@ -24,7 +19,6 @@ macro_rules! named_enum {
 }
 
 named_enum! {
-    /// Every control the default recipe set can paint.
     ControlKind {
         Button => "button",
         ButtonGroup => "button-group",
@@ -102,7 +96,6 @@ named_enum! {
 }
 
 named_enum! {
-    /// A part of a control that a recipe styles on its own.
     Slot {
         Root => "root",
         Track => "track",
@@ -157,8 +150,6 @@ named_enum! {
     }
 }
 
-/// The shared size scale. A control uses the subset its reference
-/// defines; the others resolve like [`ControlSize::Default`].
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ControlSize {
     Xs,
@@ -173,7 +164,6 @@ pub enum ControlSize {
 }
 
 impl ControlSize {
-    /// Every size, the default first.
     pub const ALL: [ControlSize; 8] = [
         Self::Default,
         Self::Xs,
@@ -185,7 +175,6 @@ impl ControlSize {
         Self::IconLg,
     ];
 
-    /// Stable kebab-case name, used by golden files and docs.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Xs => "xs",
@@ -199,7 +188,6 @@ impl ControlSize {
         }
     }
 
-    /// True for the square icon-only sizes.
     pub const fn is_icon(self) -> bool {
         matches!(
             self,
@@ -208,13 +196,9 @@ impl ControlSize {
     }
 }
 
-/// A control's variant, as the index of its own variant enum. Each control
-/// converts its enum (for example `ButtonVariant`) into this key.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Variant(pub u8);
 
-/// Implements the conversion of a control's variant enum into [`Variant`],
-/// with the variant names for docs and golden files.
 macro_rules! variant_enum {
     ($(#[$meta:meta])* $name:ident { $(#[default] $default:ident => $default_text:literal,)? $($variant:ident => $text:literal,)* }) => {
         $(#[$meta])*
@@ -225,10 +209,8 @@ macro_rules! variant_enum {
         }
 
         impl $name {
-            /// Every variant, the default first.
             pub const ALL: &'static [$name] = &[$(Self::$default,)? $(Self::$variant,)*];
 
-            /// Stable kebab-case name, used by golden files and docs.
             pub const fn name(self) -> &'static str {
                 match self {
                     $(Self::$default => $default_text,)?
@@ -236,7 +218,6 @@ macro_rules! variant_enum {
                 }
             }
 
-            /// The variant with this index, as a recipe receives it.
             pub fn from_variant(variant: $crate::style::Variant) -> Self {
                 Self::ALL
                     .get(usize::from(variant.0))
@@ -254,8 +235,6 @@ macro_rules! variant_enum {
 }
 pub(crate) use variant_enum;
 
-/// The main axis of a control that lays out parts in a line, such as tabs,
-/// a toggle group, or a resizable panel group.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Orientation {
     #[default]

@@ -1,6 +1,3 @@
-# Continuous integration: macOS 15 on Apple silicon and on Intel, and
-# Linux (Ubuntu 22.04 image, x86_64 and aarch64) in the container of
-# scripts/linux/Dockerfile.
 name: ci
 
 on:
@@ -18,7 +15,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15: Apple silicon (arm64). macos-15-intel: x86_64.
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
@@ -27,9 +23,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup toolchain install 1.88 --profile minimal
-          # The pinned nightly writes the rustdoc JSON of api-docs/.
           rustup toolchain install "$(grep -v '^#' tools/api-docs/nightly.txt | head -n 1)" --profile minimal --target aarch64-apple-darwin
-          # The portable app layer must build for targets without a backend.
           rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu
       - name: Docs
         run: scripts/check-docs.sh
@@ -47,10 +41,8 @@ jobs:
         run: |
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
-      # dlopen needs no Linux libraries to type-check the Linux backend.
       - name: Linux backend type-checks
         run: cargo check -p choscorui-linux --all-targets --locked --target x86_64-unknown-linux-gnu
-      # The published crates package and build from their own sources.
       - name: Crate packages
         if: matrix.os == 'macos-15'
         run: cargo publish --workspace --dry-run --locked
@@ -63,8 +55,6 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    # A message to a released object crashes with a zombie report, and freed
-    # memory is scribbled, so a memory error is loud.
     env:
       NSZombieEnabled: "YES"
       MallocScribble: "1"
@@ -76,7 +66,6 @@ jobs:
         run: |
           cargo test -p choscorui-macos --test window_smoke --locked
           cargo test -p choscorui-macos --test menu_smoke --locked
-          # The footprint check needs freed memory back, so zombies are freed.
           NSDeallocateZombies=YES cargo test -p choscorui-macos --test lifetime_smoke --locked
           cargo test -p choscorui --test app_smoke --locked
           cargo test -p choscorui --test metal_parity_smoke --locked
@@ -91,8 +80,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ubuntu-22.04: x86_64. ubuntu-24.04-arm: aarch64. Both run the
-        # Ubuntu 22.04 image, the oldest supported system.
         os: [ubuntu-22.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:

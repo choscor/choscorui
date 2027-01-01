@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The client side of input-method-unstable-v2, as wlroots and sway
-     implement it. The test helper is the input method of the seat. -->
 <protocol name="input_method_unstable_v2">
   <interface name="zwp_input_method_v2" version="1">
     <event name="activate"/>

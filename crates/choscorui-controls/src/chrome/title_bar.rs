@@ -1,5 +1,3 @@
-//! The title bar of a window with client-side decorations.
-
 use super::{TitleBarButton, TitleBarHandle, TitleBarRequest};
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts};
@@ -14,42 +12,20 @@ use choscorui_core::{
 };
 use std::sync::OnceLock;
 
-/// The title bar that a window draws without server-side decorations: the
-/// title, and the minimize, maximize or restore, and close buttons. It
-/// makes [`TitleBarRequest`]s, which the backend reads with
-/// [`TitleBarHandle::take_requests`].
-///
-/// - A press and a drag on the title area request `Move`. A double click
-///   requests `ToggleMaximize`. A secondary press requests
-///   `ShowWindowMenu` at the pointer.
-/// - A button requests its action when a press and a release land on it.
-/// - Each button is a tab stop. Enter, or Space on its release,
-///   activates the focused button. Shift+F10 or the Menu key requests
-///   the window menu.
-/// - Each request also reports `Activated`, so that a host that reads
-///   messages knows when to read the queue.
-/// - Right-to-left layouts mirror the order of the buttons.
 pub struct TitleBar {
     handle: TitleBarHandle,
     buttons: Vec<TitleBarButton>,
-    /// The button rectangles, in logical order.
     rects: Vec<(TitleBarButton, Rect)>,
     title: Rect,
-    /// The focused button, by index into `buttons`.
     focus: usize,
     parts: Parts<TitleBarButton>,
-    /// Space holds the focused button down.
     space: bool,
-    /// The point of a primary press on the title area, until the pointer
-    /// moves far enough to start a move.
     drag: Option<Point>,
     enabled: bool,
     rtl: bool,
 }
 
 impl TitleBar {
-    /// A title bar that shows `title`, with every window button. The
-    /// window shares its state through `handle`.
     pub fn new(title: impl Into<String>, handle: TitleBarHandle) -> Self {
         handle.set_title(title);
         Self {
@@ -66,8 +42,6 @@ impl TitleBar {
         }
     }
 
-    /// The title bar with only `buttons`, for example only `Close` for a
-    /// dialog window. The buttons keep their logical order.
     #[must_use]
     pub fn with_buttons(mut self, buttons: &[TitleBarButton]) -> Self {
         self.buttons = TitleBarButton::ALL
@@ -77,22 +51,16 @@ impl TitleBar {
         self
     }
 
-    /// The handle that the window shares with the title bar.
     pub fn handle(&self) -> &TitleBarHandle {
         &self.handle
     }
 
-    /// The height of a title bar, from the `TitleBar` `Root` slot.
     pub fn height(styles: &Styles, tokens: &DesignTokens) -> f64 {
         styles
             .resolve(tokens, StyleQuery::new(ControlKind::TitleBar, Slot::Root))
             .min_height
     }
 
-    /// The rectangle of each of `buttons` in a title bar at `bar`, in
-    /// logical order. The buttons sit at the end of the bar with the close
-    /// button last; right-to-left layouts mirror the row. The facade gives
-    /// them to [`WindowFrame`](super::WindowFrame).
     pub fn button_rects(
         bar: Rect,
         buttons: &[TitleBarButton],
@@ -142,8 +110,6 @@ impl TitleBar {
         cx.emit(ControlMessage::Activated);
     }
 
-    /// The point where a window menu opens from the keyboard: the start
-    /// of the title area, under the bar.
     fn menu_point(&self) -> Point {
         let x = if self.rtl {
             self.title.max_x()
@@ -186,7 +152,6 @@ impl TitleBar {
                 if let Some(start) = self.drag
                     && start.distance(position) > DRAG_THRESHOLD
                 {
-                    // The window system moves the window from here on.
                     self.drag = None;
                     cx.capture_pointer(false);
                     self.request(cx, TitleBarRequest::Move);
@@ -300,8 +265,6 @@ fn query(slot: Slot, state: VisualState) -> StyleQuery {
     StyleQuery::new(ControlKind::TitleBar, slot).state(state)
 }
 
-/// Draws the maximize glyph, a rounded square in the stroke of the
-/// icons, centered in `rect` at the style's icon size.
 fn draw_square(cx: &mut PaintContext<'_>, rect: Rect, style: &ResolvedStyle) {
     static SQUARE: OnceLock<Option<SvgDocument>> = OnceLock::new();
     let document = SQUARE.get_or_init(|| {
@@ -341,8 +304,6 @@ impl CustomControl for TitleBar {
         self.rtl = cx.rtl();
         self.rects = Self::button_rects(bounds, &self.buttons, cx.rtl(), cx.styles, cx.tokens);
         let root = cx.style(query(Slot::Root, VisualState::NONE));
-        // The title centers in the bar. It keeps the width of the buttons
-        // free on both sides, so that it stays centered.
         let row = self
             .rects
             .iter()
@@ -438,8 +399,6 @@ impl CustomControl for TitleBar {
         node
     }
 
-    /// A `Button` part for each window button, named by the built-in
-    /// messages. The focused button is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let maximized = self.maximized();
         for (index, (button, rect)) in self.rects.iter().enumerate() {
@@ -488,7 +447,6 @@ impl CustomControl for TitleBar {
         }
     }
 
-    /// Shows a change of the handle at the next advance.
     fn deadline(&self) -> Option<f64> {
         self.handle.changed().then_some(f64::NEG_INFINITY)
     }

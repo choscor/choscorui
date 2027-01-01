@@ -1,18 +1,8 @@
-//! Image decoding and encoding with the system codec libraries.
-//!
-//! `decode_image` finds the format from the first bytes, decodes it with
-//! its library, and converts the pixels to straight-alpha RGBA8. It also
-//! applies the EXIF orientation of a JPEG file. libheif applies the
-//! rotation and mirror properties of a HEIF file itself.
-
 use crate::ffi::codecs::{self, CodecError, PixelLayout, Raster, gif::GifFrame};
 use choscorui_core::{Image, ImageError, Support};
 
-/// The largest image that `decode_image` accepts, in pixels. It matches
-/// the macOS backend.
 const MAX_PIXELS: usize = 64 * 1024 * 1024;
 
-/// An encoded image format.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Format {
     Png,
@@ -23,14 +13,11 @@ enum Format {
     Heif,
 }
 
-/// The ISO BMFF brands of the HEIF images that libheif decodes.
 const HEIF_BRANDS: &[&[u8; 4]] = &[
     b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"msf1",
     b"avif", b"avis",
 ];
 
-/// True when the `ftyp` box at the start of `bytes` names a HEIF brand,
-/// as the major brand or a compatible brand.
 fn is_heif(bytes: &[u8]) -> bool {
     if bytes.get(4..8) != Some(b"ftyp") {
         return false;
@@ -40,8 +27,6 @@ fn is_heif(bytes: &[u8]) -> bool {
     };
     let size = u32::from_be_bytes([size[0], size[1], size[2], size[3]]) as usize;
     let end = size.min(bytes.len());
-    // The major brand is at 8..12, and the minor version at 12..16. The
-    // compatible brands follow it.
     bytes
         .get(8..12)
         .into_iter()
@@ -50,7 +35,6 @@ fn is_heif(bytes: &[u8]) -> bool {
         .any(|brand| HEIF_BRANDS.contains(&brand))
 }
 
-/// The format of `bytes`, from their signature.
 fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(Format::Png)
@@ -72,8 +56,6 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-/// The error of a failed decode: a missing library makes its format
-/// unsupported.
 fn decode_error(error: CodecError) -> ImageError {
     match error {
         CodecError::Unavailable => ImageError::UnsupportedFormat,
@@ -82,14 +64,6 @@ fn decode_error(error: CodecError) -> ImageError {
     }
 }
 
-/// Decodes PNG, JPEG, GIF (first frame), TIFF, WebP, and HEIC/HEIF into
-/// straight-alpha sRGB RGBA8 pixels, with the EXIF orientation of a JPEG
-/// file applied.
-///
-/// Unknown bytes, and a format whose library is not installed, return
-/// [`ImageError::UnsupportedFormat`]. Damaged data returns
-/// [`ImageError::DecodeFailed`], and an image of more than 64 Mpx returns
-/// [`ImageError::InvalidDimensions`].
 pub fn decode_image(bytes: &[u8]) -> Result<Image, ImageError> {
     let format = sniff(bytes).ok_or(ImageError::UnsupportedFormat)?;
     let raster = match format {
@@ -106,14 +80,11 @@ pub fn decode_image(bytes: &[u8]) -> Result<Image, ImageError> {
     Image::from_rgba8(raster.width, raster.height, pixels)
 }
 
-/// Encodes straight-alpha RGBA8 pixels as an sRGB PNG file.
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, ImageError> {
     codecs::png::encode(image.width(), image.height(), image.pixels())
         .map_err(|_| ImageError::EncodeFailed)
 }
 
-/// `Supported` when libpng and libturbojpeg load, else `Unsupported`. The
-/// other formats depend on their own libraries.
 pub fn image_codecs_support() -> Support {
     if codecs::png::Png::available() && codecs::jpeg::TurboJpeg::available() {
         Support::Supported
@@ -122,7 +93,6 @@ pub fn image_codecs_support() -> Support {
     }
 }
 
-/// Converts pixels in `layout` to straight-alpha RGBA.
 fn straight_rgba(layout: PixelLayout, mut pixels: Vec<u8>) -> Vec<u8> {
     match layout {
         PixelLayout::Rgba => {}
@@ -140,7 +110,6 @@ fn straight_rgba(layout: PixelLayout, mut pixels: Vec<u8>) -> Vec<u8> {
     pixels
 }
 
-/// The straight-alpha value of a premultiplied pixel.
 fn unpremultiply(pixel: [u8; 4]) -> [u8; 4] {
     let alpha = pixel[3];
     if alpha == 0 {
@@ -157,14 +126,11 @@ fn unpremultiply(pixel: [u8; 4]) -> [u8; 4] {
     ]
 }
 
-/// The opaque RGBA value of an inverted CMYK pixel, where 255 is no ink.
 fn inverted_cmyk_to_rgba([cyan, magenta, yellow, black]: [u8; 4]) -> [u8; 4] {
     let channel = |value: u8| ((u16::from(value) * u16::from(black) + 127) / 255) as u8;
     [channel(cyan), channel(magenta), channel(yellow), 255]
 }
 
-/// The first frame of a GIF file on its logical screen. The pixels
-/// outside the frame, and the transparent index, are transparent.
 fn compose(frame: GifFrame) -> Raster {
     let (width, height) = frame.canvas;
     let mut pixels = vec![0_u8; width as usize * height as usize * 4];
@@ -191,9 +157,6 @@ fn compose(frame: GifFrame) -> Raster {
     }
 }
 
-/// The EXIF orientation (1 to 8) of a JPEG file, from the `Orientation`
-/// tag of IFD0 in its APP1 `Exif` segment. A file without a valid tag has
-/// orientation 1.
 fn exif_orientation(jpeg: &[u8]) -> u16 {
     let mut at = 2;
     while at + 4 <= jpeg.len() {
@@ -205,8 +168,6 @@ fn exif_orientation(jpeg: &[u8]) -> u16 {
             at += 1;
             continue;
         }
-        // Start of scan and end of image: the metadata segments are
-        // before them.
         if marker == 0xDA || marker == 0xD9 {
             return 1;
         }
@@ -229,7 +190,6 @@ fn exif_orientation(jpeg: &[u8]) -> u16 {
     1
 }
 
-/// The `Orientation` tag (0x0112) of IFD0 of a TIFF structure.
 fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
     let little = match tiff.get(0..2)? {
         b"II" => true,
@@ -260,14 +220,11 @@ fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
     (0..count)
         .map(|entry| ifd + 2 + entry * 12)
         .find(|&entry| u16_at(entry) == Some(0x0112))
-        // The value of a SHORT tag with one value is in the entry.
         .filter(|&entry| u16_at(entry + 2) == Some(3))
         .and_then(|entry| u16_at(entry + 8))
         .filter(|orientation| (1..=8).contains(orientation))
 }
 
-/// Applies an EXIF orientation to straight or premultiplied RGBA or CMYK
-/// pixels: the result is the image as it shows on the screen.
 fn orient(raster: Raster, orientation: u16) -> Raster {
     if !(2..=8).contains(&orientation) {
         return raster;
@@ -279,7 +236,6 @@ fn orient(raster: Raster, orientation: u16) -> Raster {
     } else {
         (width, height)
     };
-    // The stored pixel that shows at (x, y) of the result.
     let source = |x: usize, y: usize| match orientation {
         2 => (width - 1 - x, y),
         3 => (width - 1 - x, height - 1 - y),
@@ -329,7 +285,6 @@ mod tests {
         assert_eq!(sniff(b""), None);
     }
 
-    /// A 3 x 2 image whose pixel at (x, y) is `[x, y, 0, 255]`.
     fn grid() -> Raster {
         let pixels = (0..2_u8)
             .flat_map(|y| (0..3_u8).flat_map(move |x| [x, y, 0, 255]))
@@ -342,7 +297,6 @@ mod tests {
         }
     }
 
-    /// The stored (x, y) of the pixel at (x, y) of `raster`.
     fn at(raster: &Raster, x: usize, y: usize) -> (u8, u8) {
         let i = (y * raster.width as usize + x) * 4;
         (raster.pixels[i], raster.pixels[i + 1])
@@ -350,8 +304,6 @@ mod tests {
 
     #[test]
     fn orientations_move_the_stored_corners() {
-        // (orientation, result size, stored pixel at the top-left and
-        // top-right corners of the result)
         let cases = [
             (1, (3, 2), (0, 0), (2, 0)),
             (2, (3, 2), (2, 0), (0, 0)),
@@ -374,7 +326,6 @@ mod tests {
         }
     }
 
-    /// A JPEG prefix with an APP0 segment and an APP1 Exif segment.
     fn jpeg_with_exif(tiff: &[u8]) -> Vec<u8> {
         let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0];
         let length = u16::try_from(2 + 6 + tiff.len()).unwrap();
@@ -436,7 +387,6 @@ mod tests {
         let pixel = |x: usize, y: usize| raster.pixels[(y * 3 + x) * 4..][..4].to_vec();
         assert_eq!(pixel(0, 0), [0, 0, 0, 0]);
         assert_eq!(pixel(1, 1), [10, 20, 30, 255]);
-        // Transparent index 1, and index 2 outside the palette.
         assert_eq!(pixel(2, 1), [0, 0, 0, 0]);
     }
 }

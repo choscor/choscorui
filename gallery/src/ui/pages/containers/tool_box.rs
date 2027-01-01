@@ -1,17 +1,13 @@
-//! The tool box page: an accordion of tool pages, one open at a time.
-
 use crate::ui::page::{PageCx, column, section, stateful};
 use choscorui::compose::t;
 use choscorui::compose::view::{AnyView, Binding, Env, Frame, ToolBox, VStack, ViewExt};
 
-/// The title and text keys of each tool page.
 const TOOL_PAGES: [(&str, &str); 3] = [
     ("tool-box.brushes", "tool-box.brushes_text"),
     ("tool-box.layers", "tool-box.layers_text"),
     ("tool-box.history", "tool-box.history_text"),
 ];
 
-/// The title and text of each tool page in `env`.
 fn tool_pages(env: &Env) -> Vec<(String, String)> {
     TOOL_PAGES
         .iter()
@@ -19,8 +15,6 @@ fn tool_pages(env: &Env) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The tool box with the tool pages in `env`, and `open` as the open
-/// page. The tool box paints the text of the open page.
 fn tool_box_pages(open: Binding<usize>) -> ToolBox {
     let titles = |env: &Env| {
         tool_pages(env)
@@ -34,8 +28,6 @@ fn tool_box_pages(open: Binding<usize>) -> ToolBox {
     })
 }
 
-/// An accordion: Up and Down move between headers, Space opens one. The
-/// group reads the open page's title and text.
 pub fn tool_box(_: &PageCx) -> AnyView {
     stateful(|cx| {
         let (open, disabled) = (cx.state(0usize), cx.state(0usize));

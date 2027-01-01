@@ -1,10 +1,3 @@
-//! View constructors for the hosted controls of tool bars, containers,
-//! feedback, and popups: avatar groups, stacks, group boxes, tool boxes,
-//! scroll bars, toasters, tool buttons, command links, alert dialogs,
-//! dropdown menus, and font choosers. Like the views in `widgets`, each
-//! takes its content, a `Binding` where the control edits a value, and
-//! an action where it fires one.
-
 use super::configured::Configured;
 use super::menus::{Actions, MenuChoice};
 use super::state::{Binding, IntoLive};
@@ -18,7 +11,6 @@ use choscorui_controls::{
 };
 use std::rc::Rc;
 
-/// The command id that view buttons report; views run closures instead.
 const NO_COMMAND: CommandId = CommandId(0);
 
 fn as_number(value: &ControlValue) -> Option<f64> {
@@ -35,27 +27,9 @@ fn as_bool(value: &ControlValue) -> Option<bool> {
     }
 }
 
-/// Overlapping avatars named `name`, for example the members of a team.
-/// Use `.with(|group| group.with_count("+3"))` for a count after them and
-/// `.with(|group| group.with_size(size))` for their size.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{AvatarGroup, View};
-/// use choscorui_controls::Avatar;
-///
-/// fn team() -> impl View {
-///     AvatarGroup::new(
-///         "Team",
-///         vec![Avatar::new("Ana Lee", "AL"), Avatar::new("Bao Tran", "BT")],
-///     )
-/// }
-/// ```
 pub type AvatarGroup = Configured<controls::AvatarGroup>;
 
 impl Configured<controls::AvatarGroup> {
-    /// A group named `name` that shows `avatars` in an overlapped row.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         avatars: impl Items<controls::Avatar>,
@@ -67,29 +41,9 @@ impl Configured<controls::AvatarGroup> {
     }
 }
 
-/// Pages under stacked headers, with one page open; `open` edits the
-/// index of the open page. Up and Down move between the headers, and
-/// Space or Return opens one. The tool box paints the headers and leaves
-/// the open page's area for the application.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Cx, ToolBox, View};
-///
-/// struct Settings;
-///
-/// impl View for Settings {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let open = cx.state(0_usize);
-///         ToolBox::new(vec!["General".to_owned(), "Advanced".to_owned()], open.binding())
-///     }
-/// }
-/// ```
 pub type ToolBox = Configured<controls::ToolBox>;
 
 impl Configured<controls::ToolBox> {
-    /// A tool box with a page for each title, and `open` as the open page.
     pub fn new(titles: impl Items<String>, open: Binding<usize>) -> Self {
         Configured::custom(ControlKind::Accordion, move |env| {
             controls::ToolBox::new(titles.items(env))
@@ -98,30 +52,9 @@ impl Configured<controls::ToolBox> {
     }
 }
 
-/// A standalone scroll bar named `name` over `content` points, of which
-/// `viewport` show; `offset` edits the scroll position. The arrow keys
-/// move one line, 16 points until `.line_step` changes it.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Cx, ScrollBar, View};
-/// use choscorui_controls::ScrollOrientation;
-///
-/// struct Log;
-///
-/// impl View for Log {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let top = cx.state(0.0);
-///         ScrollBar::new("Log", ScrollOrientation::Vertical, 1000.0, 200.0, top.binding())
-///             .line_step(20.0)
-///     }
-/// }
-/// ```
 pub type ScrollBar = Configured<controls::ScrollBar>;
 
 impl Configured<controls::ScrollBar> {
-    /// A scroll bar named `name` for `content` in a `viewport`, with its position in `offset`.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         orientation: ScrollOrientation,
@@ -138,7 +71,6 @@ impl Configured<controls::ScrollBar> {
         .bind(offset, ControlValue::Number, as_number)
     }
 
-    /// The distance of one arrow key.
     #[must_use]
     pub fn line_step(self, step: f64) -> Self {
         self.with(move |mut bar| {
@@ -148,26 +80,9 @@ impl Configured<controls::ScrollBar> {
     }
 }
 
-/// The toasts of `toasts` in a stack at a corner of this view, named
-/// `name`. Each toast has a close button labeled `close`. Use it to show
-/// a queue in one place; the `toaster` modifier puts one above the whole
-/// window instead.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Toaster, View};
-/// use choscorui_controls::{Toast, ToastPosition, Toasts};
-///
-/// fn notifications(toasts: Toasts) -> impl View {
-///     toasts.push(Toast::new("Event created"));
-///     Toaster::new("Notifications", toasts, "Close").position(ToastPosition::BottomEnd)
-/// }
-/// ```
 pub type Toaster = Configured<controls::Toaster>;
 
 impl Configured<controls::Toaster> {
-    /// A toaster named `name` that shows `toasts`, with `close` as the name of each close button.
     pub fn new<M, N>(
         name: impl IntoLive<TextContent, M>,
         toasts: Toasts,
@@ -179,34 +94,15 @@ impl Configured<controls::Toaster> {
         })
     }
 
-    /// The corner of the stack.
     #[must_use]
     pub fn position(self, position: ToastPosition) -> Self {
         self.with(move |toaster| toaster.with_position(position))
     }
 }
 
-/// A tool bar button that runs `action`. `.checked` makes it a toggle,
-/// and `.menu` adds a menu; the button then reports `OpenChanged`.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Cx, ToolButton, View};
-///
-/// struct Format;
-///
-/// impl View for Format {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let bold = cx.state(false);
-///         ToolButton::new("Bold", || {}).checked(bold.binding())
-///     }
-/// }
-/// ```
 pub type ToolButton = Configured<controls::HostedToolButton>;
 
 impl Configured<controls::HostedToolButton> {
-    /// A tool button with `label` that runs `action`.
     pub fn new<M>(label: impl IntoLive<TextContent, M>, action: impl Fn() + 'static) -> Self {
         let label = self::label(label);
         Configured::custom(ControlKind::Toggle, move |env| {
@@ -219,16 +115,12 @@ impl Configured<controls::HostedToolButton> {
         })
     }
 
-    /// Makes the button a toggle whose state `checked` edits.
     #[must_use]
     pub fn checked(self, checked: Binding<bool>) -> Self {
         self.with(|button| button.with_checkable(true))
             .bind(checked, ControlValue::Bool, as_bool)
     }
 
-    /// Gives the button a menu of `items` below it: an instant menu opens
-    /// on a press, and a split menu opens from its arrow or the Down key.
-    /// Escape, a press outside, and focus loss close the menu.
     #[must_use]
     pub fn menu(self, menu: ToolButtonMenu, items: impl Items<MenuChoice>) -> Self {
         let actions: Actions = Rc::default();
@@ -239,7 +131,6 @@ impl Configured<controls::HostedToolButton> {
             *built.borrow_mut() = list;
             let mut button = button.with_menu(menu).with_items(rows);
             for (command, state) in states {
-                // Each row of the menu has a command, so this cannot fail.
                 let _ = button.set_command(command, state);
             }
             button
@@ -254,22 +145,9 @@ impl Configured<controls::HostedToolButton> {
     }
 }
 
-/// A command link: an arrow, a `title`, and a `description` line in one
-/// button, which runs `action`.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{CommandLink, View};
-///
-/// fn install() -> impl View {
-///     CommandLink::new("Install", "Add the app to the dock", || {})
-/// }
-/// ```
 pub type CommandLink = Configured<controls::HostedCommandLink>;
 
 impl Configured<controls::HostedCommandLink> {
-    /// A command link with `title` and `description` that runs `action`.
     pub fn new<M, N>(
         title: impl IntoLive<TextContent, M>,
         description: impl IntoLive<TextContent, N>,
@@ -284,35 +162,9 @@ impl Configured<controls::HostedCommandLink> {
     }
 }
 
-/// A modal alert with a `title`, a `message`, and ordered `buttons`,
-/// open while `presented` is true. The chosen button reports its index
-/// through `.on_item`, and Escape runs `.on_dismiss`; both close the
-/// alert.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{AlertDialog, Cx, View};
-/// use choscorui_controls::{DialogButton, DialogButtonRole};
-///
-/// struct Delete;
-///
-/// impl View for Delete {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let open = cx.state(false);
-///         let buttons = vec![
-///             DialogButton::new("Cancel", DialogButtonRole::Reject),
-///             DialogButton::new("Delete", DialogButtonRole::Destructive),
-///         ];
-///         AlertDialog::new("Delete file?", "You cannot undo this.", buttons, open.binding())
-///             .on_item(|index| println!("chose {index}"))
-///     }
-/// }
-/// ```
 pub type AlertDialog = Configured<controls::HostedAlertDialog>;
 
 impl Configured<controls::HostedAlertDialog> {
-    /// An alert with `title`, `message`, and `buttons` that shows while `presented` is true.
     pub fn new<M, N>(
         title: impl IntoLive<TextContent, M>,
         message: impl IntoLive<TextContent, N>,
@@ -327,10 +179,6 @@ impl Configured<controls::HostedAlertDialog> {
         .open(presented)
     }
 
-    /// An alert with `title`, `message`, and `buttons` that fills its
-    /// node, as the whole content of an alert window. It is open from
-    /// the start, and it reports a choice like the modal alert; the
-    /// window closes on `OpenChanged(false)`.
     pub fn window<M, N>(
         title: impl IntoLive<TextContent, M>,
         message: impl IntoLive<TextContent, N>,
@@ -343,7 +191,6 @@ impl Configured<controls::HostedAlertDialog> {
         })
     }
 
-    /// Informative text under the message.
     #[must_use]
     pub fn detail<M>(self, detail: impl IntoLive<TextContent, M>) -> Self {
         let detail = label(detail);
@@ -351,32 +198,9 @@ impl Configured<controls::HostedAlertDialog> {
     }
 }
 
-/// A button named `name` that opens a menu of `items`. A chosen action
-/// reports its command through `.on_command`. Set the enabled and checked
-/// state of an item with `.with(|menu| …)` and
-/// `HostedDropdownMenu::set_command`.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{DropdownMenu, View};
-/// use choscorui_controls::{CommandId, MenuItem};
-///
-/// fn edit() -> impl View {
-///     DropdownMenu::new(
-///         "Edit",
-///         vec![
-///             MenuItem::action("Copy", CommandId(1)),
-///             MenuItem::action("Paste", CommandId(2)),
-///         ],
-///     )
-///     .on_command(|command| println!("ran {command:?}"))
-/// }
-/// ```
 pub type DropdownMenu = Configured<controls::HostedDropdownMenu>;
 
 impl Configured<controls::HostedDropdownMenu> {
-    /// A menu named `name` that shows `items`.
     pub fn new<M>(name: impl IntoLive<TextContent, M>, items: impl Items<MenuItem>) -> Self {
         let name = label(name);
         Configured::custom(ControlKind::Menu, move |env| {
@@ -385,29 +209,9 @@ impl Configured<controls::HostedDropdownMenu> {
     }
 }
 
-/// A font family combobox over `families`; `selected` edits the index of
-/// the chosen family. A typed family that is not in the list selects
-/// nothing, shows the invalid look, and renders with `fallback`.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Cx, FontChooser, View};
-///
-/// struct Font;
-///
-/// impl View for Font {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let family = cx.state(Some(0_usize));
-///         let families = vec!["Georgia".to_owned(), "Menlo".to_owned()];
-///         FontChooser::new(families, "Helvetica", family.binding())
-///     }
-/// }
-/// ```
 pub type FontChooser = Configured<controls::FontChooser>;
 
 impl Configured<controls::FontChooser> {
-    /// A font list of `families`, with `fallback` as the default family and `selected` as the selected row.
     pub fn new(
         families: impl Items<String>,
         fallback: impl Into<String>,
@@ -416,8 +220,6 @@ impl Configured<controls::FontChooser> {
         let fallback = fallback.into();
         Configured::custom(ControlKind::Combobox, move |env| {
             let families = families.items(env);
-            // The view gives each new chooser the bound value, so the
-            // build does not depend on it.
             let chosen = Runtime::untracked(|| selected.try_get()).ok().flatten();
             let current = chosen
                 .and_then(|index| families.get(index))

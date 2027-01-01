@@ -1,21 +1,3 @@
-//! Compatibility suite: pins focus order, layout geometry, accessibility
-//! semantics, theme resolution, and painted output for fixed scenes
-//! against golden files, so backend additions and refactors cannot
-//! change them silently.
-//!
-//! An intended change is re-recorded with
-//! `CHOSCORUI_BLESS=1 cargo test -p choscorui --test compatibility`;
-//! review the golden diff and note it in the release notes.
-//!
-//! The hosted controls come from the catalog that the controls contract
-//! tests use, so a control added there is pinned here too. The
-//! `painted_slots` module pins the default recipe of every control kind,
-//! the `semantic_states` module pins the child parts of hosted controls
-//! in states that the catalog samples do not reach, the `views` module
-//! pins views mounted through the compose `ViewHost`, and the
-//! `key_conventions` module pins the shortcut labels and the editing keys
-//! of each keyboard convention.
-
 use choscorui::controls::{
     Alert, AlertVariant, Avatar, Badge, BadgeVariant, Bubble, BubbleVariant, Button, ButtonVariant,
     Checkbox, ComboItem, Combobox, CommandId, ControlHost, ControlSize, CustomControl,
@@ -53,8 +35,6 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 
-/// Compares `actual` with `tests/golden/<name>.txt`, or rewrites it when
-/// `CHOSCORUI_BLESS` is set.
 fn golden(name: &str, actual: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
@@ -85,10 +65,6 @@ fn golden(name: &str, actual: &str) {
     }
 }
 
-/// True when two records differ at most in the rounding of their numbers.
-/// The system math libraries of macOS and Linux can round `sin`, `tan`,
-/// and `acos` one unit differently, so a number may differ by a relative
-/// 1e-9. Any other change of text or number is a difference.
 fn same_record(expected: &str, actual: &str) -> bool {
     if expected == actual {
         return true;
@@ -109,7 +85,6 @@ enum Token<'a> {
     Text(&'a str),
 }
 
-/// Splits a record into decimal numbers and the text between them.
 fn tokens(record: &str) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
     let mut rest = record;
@@ -350,8 +325,6 @@ fn control_semantics() {
     golden("control_semantics", &out);
 }
 
-/// One line for each semantic part: its position, parent, role, name, value,
-/// the state flags that are set, and the actions.
 fn write_parts(out: &mut String, parts: &SemanticParts) {
     for (position, part) in parts.parts().iter().enumerate() {
         let node = &part.node;
@@ -402,7 +375,6 @@ fn write_parts(out: &mut String, parts: &SemanticParts) {
     }
 }
 
-/// The shortcut labels and the editing keys on `Mac` and on `Pc`.
 #[test]
 fn key_conventions() {
     let mut out = String::new();
@@ -410,14 +382,11 @@ fn key_conventions() {
     golden("key_conventions", &out);
 }
 
-/// Views mounted through the compose `ViewHost`: modifier order, and a
-/// stack and a form in both directions.
 #[test]
 fn views() {
     golden("views", &views::record());
 }
 
-/// Every token of `tokens`, one per line, colors as `#rrggbbaa`.
 fn describe_tokens(out: &mut String, tokens: &DesignTokens) {
     for role in ColorRole::ALL {
         let c = tokens.color(role);
@@ -563,7 +532,6 @@ fn painted_output() {
     golden("painted_output", &out);
 }
 
-/// Every hosted control variant and size that the catalog does not show.
 fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
     let mut out: Vec<(String, Box<dyn CustomControl>)> = Vec::new();
     for variant in BadgeVariant::ALL {
@@ -604,7 +572,6 @@ fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
         .with_variant(*variant);
         out.push((format!("sidebar {}", variant.name()), Box::new(sidebar)));
     }
-    // A small menu with an outline item and an open sub-menu.
     let menu = Sidebar::new(
         "Navigation",
         "Toggle sidebar",
@@ -648,8 +615,6 @@ fn hosted_variants() -> Vec<(String, Box<dyn CustomControl>)> {
     out
 }
 
-/// Mounts the control that `build` makes at its natural size and settles
-/// it.
 fn mount_hosted(
     build: impl FnOnce(&mut Tree) -> Box<dyn CustomControl>,
     themes: &ThemeResolver,
@@ -687,7 +652,6 @@ fn hosted_controls() {
     for (name, control) in hosted_variants() {
         controls.push((name, control, &[LayoutDirection::Ltr]));
     }
-    // The drawn file dialog lists the fixed directory of the catalog.
     let both: &[LayoutDirection] = &[LayoutDirection::Ltr, LayoutDirection::Rtl];
     controls.push(("file-dialog".to_owned(), builtin("file-dialog"), both));
     for (name, control, directions) in controls {
@@ -716,7 +680,6 @@ fn hosted_controls() {
     golden("hosted_controls", &out);
 }
 
-/// The built-in control `name` of the catalog.
 fn builtin(name: &str) -> Box<dyn CustomControl> {
     let (_, factory) = catalog::builtins()
         .into_iter()
@@ -725,8 +688,6 @@ fn builtin(name: &str) -> Box<dyn CustomControl> {
     factory(&mut Tree::new(rect(0.0, 0.0, 800.0, 600.0)))
 }
 
-/// Tab moves through every hosted control in tree order, and through the
-/// tab stops inside a control that keeps Tab.
 #[test]
 fn hosted_focus_order() {
     let main = catalog::catalog()
@@ -739,8 +700,6 @@ fn hosted_focus_order() {
     golden("hosted_focus_order", &tab_order(main, LayoutDirection::Ltr));
 }
 
-/// The names that Tab and Shift-Tab reach, forward then backward, with
-/// `controls` mounted in a column in `direction`.
 fn tab_order(
     controls: Vec<(&'static str, catalog::AnyFactory)>,
     direction: LayoutDirection,

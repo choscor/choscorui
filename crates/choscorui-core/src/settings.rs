@@ -1,21 +1,3 @@
-//! Persistent per-user application settings.
-//!
-//! Settings are typed key/value pairs stored in a versioned, line-based
-//! UTF-8 file:
-//!
-//! ```text
-//! choscorui-settings 3
-//! window.main.frame = rect:120,80,900,640
-//! editor.font = text:Menlo
-//! recent = list:a.txt,b\,c.txt
-//! ```
-//!
-//! Loading reports, rather than hides, I/O and parse failures. A missing
-//! file yields the schema defaults. Older files are migrated step by step.
-//! A file written by a newer version is refused, so it is never
-//! overwritten with data that newer version cannot read. Saving writes a
-//! temporary sibling, syncs it, and renames it into place.
-
 use crate::{Point, Rect, Size};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 const MAGIC: &str = "choscorui-settings";
 
-/// One stored setting value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingValue {
     Bool(bool),
@@ -47,13 +28,11 @@ pub enum SettingsError {
         line: usize,
         message: String,
     },
-    /// The file was written by a newer schema; it is left untouched.
     FutureVersion {
         found: u32,
         supported: u32,
     },
     InvalidKey(String),
-    /// A migration step is missing between two versions.
     MissingMigration {
         from: u32,
     },
@@ -90,7 +69,6 @@ fn io_error(path: &Path, error: io::Error) -> SettingsError {
     }
 }
 
-/// Keys are non-empty and use ASCII letters, digits, `.`, `_`, `-`, `/`.
 pub fn is_valid_setting_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 256
@@ -99,10 +77,8 @@ pub fn is_valid_setting_key(key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
-/// A migration upgrades values in place from `from` to `from + 1`.
 pub type SettingsMigration = fn(&mut BTreeMap<String, SettingValue>);
 
-/// Current version, defaults, and the migration chain.
 #[derive(Clone, Default)]
 pub struct SettingsSchema {
     pub version: u32,
@@ -111,41 +87,33 @@ pub struct SettingsSchema {
 }
 
 impl SettingsSchema {
-    /// A schema at `version`, with no defaults and no migrations.
     pub fn new(version: u32) -> Self {
         Self {
             version,
             ..Self::default()
         }
     }
-    /// Adds the default value of `key`.
     pub fn with_default(mut self, key: &str, value: SettingValue) -> Self {
         debug_assert!(is_valid_setting_key(key));
         self.defaults.insert(key.to_owned(), value);
         self
     }
-    /// Registers the step that upgrades `from` to `from + 1`.
     pub fn with_migration(mut self, from: u32, migration: SettingsMigration) -> Self {
         self.migrations.insert(from, migration);
         self
     }
-    /// The default value of `key`, when the schema has one.
     pub fn default_value(&self, key: &str) -> Option<&SettingValue> {
         self.defaults.get(key)
     }
 }
 
-/// How a load completed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LoadReport {
-    /// No file existed; defaults are in effect.
     pub created: bool,
     pub migrated_from: Option<u32>,
-    /// A corrupt file was moved aside to this path (`load_or_recover`).
     pub recovered_to: Option<PathBuf>,
 }
 
-/// Settings for one application, backed by a file.
 #[derive(Clone)]
 pub struct Settings {
     schema: SettingsSchema,
@@ -155,7 +123,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// In-memory settings with the schema defaults.
     pub fn new(schema: SettingsSchema) -> Self {
         Self {
             schema,
@@ -165,8 +132,6 @@ impl Settings {
         }
     }
 
-    /// Reads the settings file at `path`, and migrates it to the schema version.
-    /// A file that does not exist gives the defaults.
     pub fn load(
         schema: SettingsSchema,
         path: impl Into<PathBuf>,
@@ -194,8 +159,6 @@ impl Settings {
         Ok((settings, report))
     }
 
-    /// Like `load`, but a corrupt file is renamed to `<name>.corrupt` and
-    /// defaults are used. I/O errors and newer versions still fail.
     pub fn load_or_recover(
         schema: SettingsSchema,
         path: impl Into<PathBuf>,
@@ -221,7 +184,6 @@ impl Settings {
         }
     }
 
-    /// Parses settings text, migrating older versions.
     pub fn read_str(&mut self, text: &str) -> Result<LoadReport, SettingsError> {
         let mut lines = text.lines().enumerate();
         let version = match lines.next() {
@@ -283,7 +245,6 @@ impl Settings {
         })
     }
 
-    /// Serialized form, keys sorted; values equal to defaults are omitted.
     pub fn to_text(&self) -> String {
         let mut out = format!("{MAGIC} {}\n", self.schema.version);
         for (key, value) in &self.values {
@@ -298,7 +259,6 @@ impl Settings {
         out
     }
 
-    /// Atomically writes to the load path (creating parent directories).
     pub fn save(&mut self) -> Result<(), SettingsError> {
         let path = self.path.clone().ok_or_else(|| SettingsError::Io {
             path: PathBuf::new(),
@@ -310,7 +270,6 @@ impl Settings {
         Ok(())
     }
 
-    /// Writes the settings to `path` atomically: a temporary file, a sync, and a rename.
     pub fn save_to(&self, path: &Path) -> Result<(), SettingsError> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
@@ -330,30 +289,24 @@ impl Settings {
         })
     }
 
-    /// The file that `save` writes.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
-    /// Sets the file that `save` writes.
     pub fn set_path(&mut self, path: impl Into<PathBuf>) {
         self.path = Some(path.into());
     }
-    /// True when a value changed after the last load or save.
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
-    /// The schema version of the settings.
     pub fn version(&self) -> u32 {
         self.schema.version
     }
 
-    /// The stored value, else the schema default.
     pub fn get(&self, key: &str) -> Option<&SettingValue> {
         self.values
             .get(key)
             .or_else(|| self.schema.defaults.get(key))
     }
-    /// Stores `value` under `key`. A key that is not valid gives an error.
     pub fn set(&mut self, key: &str, value: SettingValue) -> Result<(), SettingsError> {
         if !is_valid_setting_key(key) {
             return Err(SettingsError::InvalidKey(key.to_owned()));
@@ -364,13 +317,11 @@ impl Settings {
         }
         Ok(())
     }
-    /// Removes a stored value so the default applies again.
     pub fn reset(&mut self, key: &str) -> bool {
         let removed = self.values.remove(key).is_some();
         self.dirty |= removed;
         removed
     }
-    /// Keys with stored values under `prefix` (for example `"dock."`).
     pub fn keys_with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
         self.values
             .keys()
@@ -378,21 +329,18 @@ impl Settings {
             .map(String::as_str)
     }
 
-    /// The value of `key` as a boolean, when it is one.
     pub fn bool(&self, key: &str) -> Option<bool> {
         match self.get(key)? {
             SettingValue::Bool(value) => Some(*value),
             _ => None,
         }
     }
-    /// The value of `key` as an integer, when it is one.
     pub fn integer(&self, key: &str) -> Option<i64> {
         match self.get(key)? {
             SettingValue::Integer(value) => Some(*value),
             _ => None,
         }
     }
-    /// The value of `key` as a float. An integer value converts.
     pub fn float(&self, key: &str) -> Option<f64> {
         match self.get(key)? {
             SettingValue::Float(value) => Some(*value),
@@ -400,21 +348,18 @@ impl Settings {
             _ => None,
         }
     }
-    /// The value of `key` as text, when it is text.
     pub fn text(&self, key: &str) -> Option<&str> {
         match self.get(key)? {
             SettingValue::Text(value) => Some(value),
             _ => None,
         }
     }
-    /// The value of `key` as a list of strings, when it is one.
     pub fn list(&self, key: &str) -> Option<&[String]> {
         match self.get(key)? {
             SettingValue::List(value) => Some(value),
             _ => None,
         }
     }
-    /// The value of `key` as a rectangle, when it is one.
     pub fn rect(&self, key: &str) -> Option<Rect> {
         match self.get(key)? {
             SettingValue::Rect(value) => Some(*value),
@@ -449,7 +394,6 @@ fn encode_value(value: &SettingValue) -> String {
         SettingValue::List(items) => {
             out.push_str("list:");
             if items.len() == 1 && items[0].is_empty() {
-                // Distinguish [""] from [].
                 out.push_str("\\e");
             }
             for (index, item) in items.iter().enumerate() {
@@ -467,7 +411,6 @@ fn encode_value(value: &SettingValue) -> String {
     out
 }
 
-/// Splits on unescaped commas (when `split`) and unescapes.
 fn unescape(text: &str, split: bool) -> Result<Vec<String>, String> {
     let mut parts = vec![String::new()];
     let mut chars = text.chars();
@@ -528,10 +471,6 @@ fn decode_value(text: &str) -> Result<SettingValue, String> {
     }
 }
 
-/// The per-user settings file for `app_id` (a reverse-DNS identifier):
-/// `~/Library/Application Support/<app_id>/settings.txt` on macOS,
-/// `$XDG_CONFIG_HOME/<app_id>/settings.txt` (or `~/.config/...`)
-/// elsewhere. `None` when the home directory is unknown.
 pub fn user_settings_path(app_id: &str) -> Option<PathBuf> {
     if !is_valid_setting_key(app_id) || app_id.contains('/') || app_id.starts_with('.') {
         return None;
@@ -547,10 +486,8 @@ pub fn user_settings_path(app_id: &str) -> Option<PathBuf> {
     Some(base.join(app_id).join("settings.txt"))
 }
 
-/// Saved top-level window placement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowGeometry {
-    /// Frame in screen coordinates (top-left origin).
     pub frame: Rect,
     pub zoomed: bool,
     pub full_screen: bool,
@@ -576,11 +513,6 @@ impl WindowGeometry {
         })
     }
 
-    /// Fits a saved frame onto the current screens (visible frames, the
-    /// first is the main screen). A frame whose title strip is no longer
-    /// reachable (a display was removed) is centered on the main screen;
-    /// an oversized frame shrinks to the screen it is on, never below
-    /// `minimum`.
     pub fn fit_to_screens(&self, screens: &[Rect], minimum: Size) -> Rect {
         let Some(main) = screens.first().copied() else {
             return self.frame;

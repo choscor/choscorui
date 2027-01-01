@@ -1,11 +1,6 @@
-//! Portable descriptions of application windows and the menu bar. A
-//! backend receives them and maps them to native objects; the facade
-//! builds them from the application's declarations.
-
 use crate::Size;
 use std::collections::HashMap;
 
-/// The title and the content size of a window to open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowOptions {
     title: String,
@@ -15,8 +10,6 @@ pub struct WindowOptions {
 }
 
 impl WindowOptions {
-    /// A window titled `title` with a content area of `width` by `height`
-    /// points.
     pub fn new(title: impl Into<String>, width: f64, height: f64) -> Self {
         Self {
             title: title.into(),
@@ -26,40 +19,32 @@ impl WindowOptions {
         }
     }
 
-    /// The smallest size that a restored frame can shrink to when it
-    /// does not fit on the screens.
     #[must_use]
     pub fn minimum_size(mut self, minimum: Size) -> Self {
         self.minimum = minimum;
         self
     }
 
-    /// The title.
     pub fn title(&self) -> &str {
         &self.title
     }
 
-    /// The content width in points.
     pub fn width(&self) -> f64 {
         self.width
     }
 
-    /// The content height in points.
     pub fn height(&self) -> f64 {
         self.height
     }
 
-    /// The smallest size of a restored frame.
     pub fn minimum(&self) -> Size {
         self.minimum
     }
 }
 
-/// Identifies one command item of a menu bar.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct MenuCommandId(pub u64);
 
-/// The modifier keys of a menu shortcut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MenuShortcutModifiers {
     pub shift: bool,
@@ -68,14 +53,12 @@ pub struct MenuShortcutModifiers {
     pub command: bool,
 }
 
-/// The key of a menu item, as one character, and its modifiers.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MenuShortcut {
     pub key: String,
     pub modifiers: MenuShortcutModifiers,
 }
 
-/// What a command item shows.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MenuItemState {
     pub title: String,
@@ -85,7 +68,6 @@ pub struct MenuItemState {
 }
 
 impl MenuItemState {
-    /// An enabled item titled `title`, without a check mark or shortcut.
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -96,14 +78,12 @@ impl MenuItemState {
     }
 }
 
-/// One entry of a menu: a command, a submenu, or a separator.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuEntry {
     Command {
         command: MenuCommandId,
         state: MenuItemState,
     },
-    /// An item that opens `entries` beside the menu.
     Submenu {
         title: String,
         entries: Vec<MenuEntry>,
@@ -112,12 +92,10 @@ pub enum MenuEntry {
 }
 
 impl MenuEntry {
-    /// A command item.
     pub fn command(command: MenuCommandId, state: MenuItemState) -> Self {
         Self::Command { command, state }
     }
 
-    /// A submenu item titled `title`.
     pub fn submenu(title: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
         Self::Submenu {
             title: title.into(),
@@ -125,13 +103,11 @@ impl MenuEntry {
         }
     }
 
-    /// A line between groups of items.
     pub const fn separator() -> Self {
         Self::Separator
     }
 }
 
-/// One menu of the menu bar.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MenuSpec {
     pub title: String,
@@ -139,7 +115,6 @@ pub struct MenuSpec {
 }
 
 impl MenuSpec {
-    /// A menu titled `title` with `entries`.
     pub fn new(title: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
         Self {
             title: title.into(),
@@ -148,13 +123,11 @@ impl MenuSpec {
     }
 }
 
-/// Why a menu bar model or a native menu failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuError {
     DuplicateCommand(MenuCommandId),
     UnknownCommand(MenuCommandId),
     InvalidText,
-    /// The native menu system is not available.
     Unavailable,
 }
 
@@ -173,17 +146,13 @@ impl std::fmt::Display for MenuError {
 
 impl std::error::Error for MenuError {}
 
-/// The menus of a menu bar, with each command's place in them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MenuBarModel {
     menus: Vec<MenuSpec>,
-    /// The menu index, then the entry index at each submenu level.
     locations: HashMap<MenuCommandId, Vec<usize>>,
 }
 
 impl MenuBarModel {
-    /// Checks `menus`: the text has no NUL character and no command id
-    /// appears twice.
     pub fn new(menus: Vec<MenuSpec>) -> Result<Self, MenuError> {
         let mut locations = HashMap::new();
         for (menu_index, menu) in menus.iter().enumerate() {
@@ -193,12 +162,10 @@ impl MenuBarModel {
         Ok(Self { menus, locations })
     }
 
-    /// The menus, in menu bar order.
     pub fn menus(&self) -> &[MenuSpec] {
         &self.menus
     }
 
-    /// The state of `command`.
     pub fn state(&self, command: MenuCommandId) -> Result<&MenuItemState, MenuError> {
         let path = self
             .locations
@@ -210,7 +177,6 @@ impl MenuBarModel {
         }
     }
 
-    /// Replaces the state of `command`.
     pub fn set_state(
         &mut self,
         command: MenuCommandId,
@@ -230,17 +196,12 @@ impl MenuBarModel {
         }
     }
 
-    /// The first command, in menu order, whose shortcut is `shortcut`.
-    /// The keys match without regard to case.
     pub fn command_for_shortcut(&self, shortcut: &MenuShortcut) -> Option<MenuCommandId> {
         self.menus
             .iter()
             .find_map(|menu| shortcut_in(&menu.entries, shortcut))
     }
 
-    /// The first menu, in menu bar order, whose [`menu_mnemonic`] is
-    /// `key`, without regard to case. Alt with that key opens the menu of
-    /// an in-window menu bar.
     pub fn menu_for_mnemonic(&self, key: char) -> Option<usize> {
         let key = key.to_lowercase().next()?;
         self.menus
@@ -248,7 +209,6 @@ impl MenuBarModel {
             .position(|menu| menu_mnemonic(&menu.title) == Some(key))
     }
 
-    /// The first command, in menu order, whose title is `title`.
     pub fn find(&self, title: &str) -> Option<MenuCommandId> {
         let mut found = None;
         for menu in &self.menus {
@@ -313,8 +273,6 @@ fn find_in(entries: &[MenuEntry], title: &str) -> Option<MenuCommandId> {
     })
 }
 
-/// The mnemonic of a menu titled `title`: its first letter or digit, in
-/// lowercase.
 pub fn menu_mnemonic(title: &str) -> Option<char> {
     title
         .chars()

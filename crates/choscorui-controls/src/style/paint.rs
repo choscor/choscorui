@@ -1,5 +1,3 @@
-//! The general slot painter and text helpers that every control uses.
-
 use super::{
     ControlKind, Corners, Cursor, Orientation, ResolvedStyle, Ring, Slot, StyleQuery, Styles,
     Transitions, VisualState,
@@ -13,19 +11,14 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-/// Measures one line of text, for layout and alignment.
 pub trait TextMeasure {
-    /// The advance width of `text` in `spec`.
     fn width(&self, text: &str, spec: &TypeSpec) -> f64;
 
-    /// The advance width of `text` in the font of `run`, which can name
-    /// any family. The default is the estimate of [`EstimatedText`].
     fn run_width(&self, text: &str, run: &TextRun<'_>) -> f64 {
         estimate(text, run.size, run.tracking)
     }
 }
 
-/// 0.55 em for each grapheme of `text`, plus `tracking`.
 fn estimate(text: &str, size: f64, tracking: f64) -> f64 {
     let count = choscorui_core::grapheme_boundaries(text)
         .len()
@@ -33,7 +26,6 @@ fn estimate(text: &str, size: f64, tracking: f64) -> f64 {
     count * (size * 0.55 + tracking)
 }
 
-/// The font of `spec` as a text run.
 fn spec_run(spec: &TypeSpec) -> TextRun<'static> {
     TextRun {
         family: spec.family.name(),
@@ -44,8 +36,6 @@ fn spec_run(spec: &TypeSpec) -> TextRun<'static> {
     }
 }
 
-/// A deterministic estimate (0.55 em per character plus tracking) for
-/// headless hosts and tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EstimatedText;
 
@@ -55,7 +45,6 @@ impl TextMeasure for EstimatedText {
     }
 }
 
-/// Measures with a real shaper and remembers each width.
 pub struct ShapedText<'a> {
     shaper: &'a dyn TextShaper,
     widths: RefCell<HashMap<(String, u64, u16, u64), f64>>,
@@ -106,7 +95,6 @@ impl TextMeasure for ShapedText<'_> {
     }
 }
 
-/// Horizontal placement of a text line in its box, in reading order.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TextAlign {
     #[default]
@@ -119,9 +107,6 @@ fn rounded_path(rect: Rect, corners: &Corners, rtl: bool) -> Path {
     Path::rounded_rect_corners(rect, corners.physical(rtl))
 }
 
-/// `paint` placed on `rect`. A solid paint stays the same. A gradient's
-/// points go from the unit square of the box onto `rect`, with x from the
-/// start side, and a radial radius scales by the longer side.
 pub fn paint_in(paint: &Paint, rect: Rect, rtl: bool) -> Paint {
     let place = |point: Point| {
         let x = if rtl {
@@ -150,8 +135,6 @@ pub fn paint_in(paint: &Paint, rect: Rect, rtl: bool) -> Paint {
     }
 }
 
-/// Fills `rect` with `paint` and the corner radii. A gradient is placed
-/// on `rect` as [`paint_in`] describes.
 pub fn fill_shape(list: &mut DisplayList, rect: Rect, corners: &Corners, rtl: bool, paint: &Paint) {
     if paint.is_transparent() || rect.size.width <= 0.0 || rect.size.height <= 0.0 {
         return;
@@ -173,9 +156,6 @@ pub fn fill_shape(list: &mut DisplayList, rect: Rect, corners: &Corners, rtl: bo
     }
 }
 
-/// Fills the square `rect` with `paint`, for a line or a band of a slot.
-/// A solid paint always emits one rectangle fill, even when it is
-/// transparent.
 pub fn fill_area(list: &mut DisplayList, rect: Rect, rtl: bool, paint: &Paint) {
     match paint.solid_color() {
         Some(color) => list.fill_rect(rect, color),
@@ -183,10 +163,6 @@ pub fn fill_area(list: &mut DisplayList, rect: Rect, rtl: bool, paint: &Paint) {
     }
 }
 
-/// A focus ring that a control inside a focus frame leaves to the frame:
-/// the box that it rings, the physical radius of each corner clockwise
-/// from the top left, and the ring. The frame paints it outside the clip
-/// of the containers between them, so the ring shows once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FramedRing {
     pub rect: Rect,
@@ -195,7 +171,6 @@ pub struct FramedRing {
 }
 
 impl FramedRing {
-    /// Strokes the ring just outside the box, following each corner.
     pub fn paint(&self, list: &mut DisplayList) {
         let [first, ..] = self.radii;
         let (width, color) = (self.ring.width, self.ring.color);
@@ -212,9 +187,6 @@ impl FramedRing {
     }
 }
 
-/// Paints the box of a slot: drop shadows, ring, backdrop blur,
-/// background, inset shadows, then the border inside the box. Shadows,
-/// the ring, and the blur follow the radius of each corner.
 pub fn paint_box(list: &mut DisplayList, rect: Rect, style: &ResolvedStyle, rtl: bool) {
     let radii = clamp_corners(style.radius).physical(rtl);
     let uniform = style.radius.is_uniform();
@@ -260,7 +232,6 @@ pub fn paint_box(list: &mut DisplayList, rect: Rect, style: &ResolvedStyle, rtl:
     }
 }
 
-/// The corner radii with negative values raised to zero.
 fn clamp_corners(corners: Corners) -> Corners {
     Corners {
         top_start: corners.top_start.max(0.0),
@@ -324,9 +295,6 @@ fn paint_border(list: &mut DisplayList, rect: Rect, style: &ResolvedStyle, rtl: 
     }
 }
 
-/// The general slot painter. It applies the slot's opacity and pressed
-/// offset, paints the box, then calls `content` with the box inside the
-/// padding.
 pub fn paint_slot(
     list: &mut DisplayList,
     rect: Rect,
@@ -346,7 +314,6 @@ pub fn paint_slot(
     }
 }
 
-/// The part of `rect` inside the style's padding.
 pub fn content_rect(rect: Rect, style: &ResolvedStyle, rtl: bool) -> Rect {
     let (left, right) = style.padding.left_right(rtl);
     Rect::new(
@@ -361,8 +328,6 @@ pub fn content_rect(rect: Rect, style: &ResolvedStyle, rtl: bool) -> Rect {
     )
 }
 
-/// The x position of a run of `width` in `rect` for the alignment and
-/// direction.
 pub fn align_x(rect: Rect, width: f64, align: TextAlign, rtl: bool) -> f64 {
     let start = match (align, rtl) {
         (TextAlign::Center, _) => return rect.origin.x + (rect.size.width - width) / 2.0,
@@ -376,19 +341,13 @@ pub fn align_x(rect: Rect, width: f64, align: TextAlign, rtl: bool) -> f64 {
     }
 }
 
-/// What [`draw_text`] does with a line that is wider than its rectangle.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TextOverflow {
-    /// Cut the end of the text, and put an ellipsis ("…") in its place.
-    /// The ellipsis follows the text, so it mirrors with the text in
-    /// right-to-left layouts.
     #[default]
     Ellipsis,
-    /// Cut the text at the edges of the rectangle.
     Clip,
 }
 
-/// One line of text and how to place it.
 #[derive(Clone, Copy, Debug)]
 pub struct TextLine<'a> {
     pub text: &'a str,
@@ -397,13 +356,11 @@ pub struct TextLine<'a> {
     pub align: TextAlign,
     pub rtl: bool,
     pub underline: bool,
-    /// The byte offset of one character to underline, such as a mnemonic.
     pub mark: Option<usize>,
     pub overflow: TextOverflow,
 }
 
 impl<'a> TextLine<'a> {
-    /// `text` in the style's type and foreground, at the start.
     pub fn new(text: &'a str, style: &ResolvedStyle, rtl: bool) -> Self {
         Self {
             text,
@@ -417,8 +374,6 @@ impl<'a> TextLine<'a> {
         }
     }
 
-    /// Underlines the character at byte offset `mark`, if the line shows
-    /// it whole.
     #[must_use]
     pub fn mark(mut self, mark: Option<usize>) -> Self {
         self.mark = mark;
@@ -444,17 +399,10 @@ impl<'a> TextLine<'a> {
     }
 }
 
-/// The ellipsis that ends a truncated line.
 pub const ELLIPSIS: &str = "\u{2026}";
 
-/// Rounding room when text is compared with the width it must fit in.
 const FIT_TOLERANCE: f64 = 0.01;
 
-/// `text` cut at the end to fit in `width` in `spec`, with [`ELLIPSIS`] in
-/// place of the rest, and its width. Text that fits comes back whole. When
-/// not even the ellipsis fits, the result is the ellipsis alone. Each cut
-/// falls on a grapheme boundary, and spaces before the ellipsis go away.
-/// The search measures about log2(n) prefixes of an n-grapheme text.
 pub fn truncate_end<'a>(
     text: &'a str,
     spec: &TypeSpec,
@@ -470,7 +418,6 @@ pub fn truncate_end<'a>(
         let end = boundaries[count.min(boundaries.len() - 1)];
         format!("{}{ELLIPSIS}", text[..end].trim_end())
     };
-    // The largest grapheme count whose prefix and ellipsis fit.
     let (mut low, mut high) = (0, boundaries.len().saturating_sub(1));
     while low < high {
         let mid = (low + high).div_ceil(2);
@@ -485,10 +432,6 @@ pub fn truncate_end<'a>(
     (Cow::Owned(cut), cut_width)
 }
 
-/// Draws one line vertically centered in `rect`, with an underline 1 pt
-/// below the baseline when asked. Text wider than `rect` truncates with an
-/// ellipsis or clips, as `line.overflow` says. Returns the drawn
-/// rectangle, inside `rect` across.
 pub fn draw_text(
     list: &mut DisplayList,
     rect: Rect,
@@ -506,7 +449,6 @@ pub fn draw_text(
     };
     let x = align_x(rect, width, line.align, line.rtl);
     let top = rect.origin.y + (rect.size.height - spec.line_height) / 2.0;
-    // Text that still does not fit is cut at the rectangle's edges.
     let clip = width > room + FIT_TOLERANCE;
     if clip {
         list.push_clip(Rect::from_xywh(rect.origin.x, top, room, spec.line_height));
@@ -518,8 +460,6 @@ pub fn draw_text(
         let y = baseline + (spec.size * 0.12).max(1.0);
         list.fill_rect(Rect::from_xywh(x, y, width, 1.0), line.color);
     }
-    // The mark shows only on a whole line. Its offset follows the
-    // logical order of the text.
     let mark = line.mark.filter(|_| matches!(text, Cow::Borrowed(_)));
     if let Some(start) = mark.filter(|start| text.is_char_boundary(*start))
         && let Some(ch) = text[start..].chars().next()
@@ -536,7 +476,6 @@ pub fn draw_text(
     Rect::from_xywh(x, top, width, spec.line_height)
 }
 
-/// Draws `icon` at `size` centered in `rect`.
 pub fn draw_icon(list: &mut DisplayList, rect: Rect, icon: Icon, size: f64, color: Color) {
     if size <= 0.0 || color.alpha == 0 {
         return;
@@ -549,10 +488,6 @@ pub fn draw_icon(list: &mut DisplayList, rect: Rect, icon: Icon, size: f64, colo
     );
 }
 
-/// Everything a control needs to paint one node: the display list, the
-/// node's bounds, the tokens, the style cache, text measurement, the
-/// layout direction, the messages, and the host's view of the node's
-/// state.
 pub struct PaintContext<'a> {
     pub list: &'a mut DisplayList,
     pub bounds: Rect,
@@ -560,33 +495,18 @@ pub struct PaintContext<'a> {
     pub styles: &'a Styles,
     pub text: &'a dyn TextMeasure,
     pub rtl: bool,
-    /// Hover, focus, and focus-visible as the host tracks them.
     pub state: VisualState,
-    /// Monotonic time in seconds, for running animations.
     pub time: f64,
-    /// The messages of the window locale, for the built-in text that a
-    /// control paints.
     pub strings: &'a Localizer,
-    /// The keyboard conventions of the window, for the shortcut labels
-    /// that a control paints.
     pub key_convention: KeyConvention,
     key: u64,
-    /// The host's transition store, when the host eases state changes.
     transitions: Option<&'a Transitions>,
-    /// The pointer position and where the cursor of the slot under it
-    /// goes, while the node is the hovered one.
     pointer: Option<(Point, &'a Cell<Cursor>)>,
-    /// True inside the group opacity of a disabled control.
     dimmed: bool,
-    /// Where the focused node in a focus frame leaves its ring, in place
-    /// of painting it.
     framed: Option<&'a Cell<Option<FramedRing>>>,
 }
 
 impl<'a> PaintContext<'a> {
-    /// A context that paints into `list` inside `bounds`, left-to-right,
-    /// with no visual state, at time zero, with the built-in English
-    /// messages, and with [`KeyConvention::Mac`] shortcut labels.
     pub fn new(
         list: &'a mut DisplayList,
         bounds: Rect,
@@ -613,50 +533,42 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// Sets the right-to-left layout direction.
     #[must_use]
     pub fn rtl(mut self, rtl: bool) -> Self {
         self.rtl = rtl;
         self
     }
 
-    /// Sets the hover, focus, and disabled flags of the node.
     #[must_use]
     pub fn state(mut self, state: VisualState) -> Self {
         self.state = state;
         self
     }
 
-    /// Sets the time in seconds for running animations.
     #[must_use]
     pub fn time(mut self, time: f64) -> Self {
         self.time = time;
         self
     }
 
-    /// Sets the messages of the window locale.
     #[must_use]
     pub fn strings(mut self, strings: &'a Localizer) -> Self {
         self.strings = strings;
         self
     }
 
-    /// Sets the keyboard conventions of the shortcut labels.
     #[must_use]
     pub fn key_convention(mut self, key_convention: KeyConvention) -> Self {
         self.key_convention = key_convention;
         self
     }
 
-    /// Eases the styles that [`PaintContext::style`] returns through the
-    /// host's transition store.
     #[must_use]
     pub(crate) fn transitions(mut self, transitions: &'a Transitions) -> Self {
         self.transitions = Some(transitions);
         self
     }
 
-    /// The same context for another rectangle, such as a child part.
     pub fn at(&mut self, bounds: Rect) -> PaintContext<'_> {
         PaintContext {
             list: self.list,
@@ -677,16 +589,12 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// Leaves the first focus ring of the node in `sink` for its focus
-    /// frame, and paints no ring.
     #[must_use]
     pub(crate) fn framed(mut self, sink: &'a Cell<Option<FramedRing>>) -> Self {
         self.framed = Some(sink);
         self
     }
 
-    /// Leaves `ring` around `rect` to the focus frame, when the node has
-    /// one. Returns true when it did, so the caller paints no ring.
     fn leave_ring(&mut self, rect: Rect, radii: [f64; 4], ring: Ring) -> bool {
         let Some(sink) = self.framed else {
             return false;
@@ -697,8 +605,6 @@ impl<'a> PaintContext<'a> {
         true
     }
 
-    /// Paints the box of a slot like [`paint_box`]. Inside a focus frame,
-    /// the frame paints the ring.
     pub fn paint_box(&mut self, rect: Rect, style: &ResolvedStyle) {
         let ring = style
             .ring
@@ -716,33 +622,24 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// Strokes `ring` just outside `rect` with corner `radius`. Inside a
-    /// focus frame, the frame paints it.
     pub fn ring_around(&mut self, rect: Rect, radius: f64, ring: Ring) {
         if !self.leave_ring(rect, [radius; 4], ring) {
             let _ = self.list.draw_ring(rect, radius, ring.width, ring.color);
         }
     }
 
-    /// Records into `sink` the cursor of each painted slot under `point`,
-    /// so that the host shows the cursor of the hovered part.
     #[must_use]
     pub(crate) fn pointer(mut self, point: Point, sink: &'a Cell<Cursor>) -> Self {
         self.pointer = Some((point, sink));
         self
     }
 
-    /// Marks the context as inside the group opacity of a disabled
-    /// control. Disabled slots then do not fade again.
     #[must_use]
     pub(crate) fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
         self
     }
 
-    /// Shows `cursor` while the pointer is over `rect`, for a part that a
-    /// control paints without [`PaintContext::slot`]. A later part over
-    /// the same point wins. [`Cursor::Auto`] changes nothing.
     pub fn cursor(&self, rect: Rect, cursor: Cursor) {
         if let Some((point, sink)) = self.pointer
             && cursor != Cursor::Auto
@@ -752,9 +649,6 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// The resolved style of `query`, from the cache. While the host eases
-    /// a state change of the node, the colors, ring, shadows, opacity, and
-    /// offset are part of the way from the earlier style.
     pub fn style(&self, query: StyleQuery) -> ResolvedStyle {
         let target = self.styles.resolve_keyed(self.key, self.tokens, query);
         let mut style = match self.transitions {
@@ -764,25 +658,17 @@ impl<'a> PaintContext<'a> {
             None => target,
         };
         if self.dimmed && query.state.disabled() {
-            // The group opacity of the control carries the disabled look.
             style.opacity = 1.0;
         }
         style
     }
 
-    /// Paints the box of a panel at a window edge. A window edge does not
-    /// mirror, so the inline sides of `style` resolve left to right in
-    /// both layout directions: its border stays on the inner edge. With
-    /// `mirror`, they resolve right to left, so a recipe for a left panel
-    /// also serves a right panel.
     pub fn edge_panel(&mut self, rect: Rect, style: &ResolvedStyle, mirror: bool) {
         let rtl = std::mem::replace(&mut self.rtl, mirror);
         self.slot(rect, style, |_, _| {});
         self.rtl = rtl;
     }
 
-    /// Paints a slot box like [`paint_slot`], then calls `content` with
-    /// a context for the box inside the padding.
     pub fn slot(
         &mut self,
         rect: Rect,
@@ -803,10 +689,6 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// Paints the theme focus ring just inside `rect` with corner
-    /// `radius`, while the node shows keyboard focus. The ring is the one
-    /// of a focused `Button` `Root`. It stays inside `rect`, so a control
-    /// that rings its whole bounds is not clipped.
     pub fn focus_ring(&mut self, rect: Rect, radius: f64) {
         if !self.state.focus_visible() {
             return;
@@ -818,9 +700,6 @@ impl<'a> PaintContext<'a> {
         self.ring_inside(rect, &style);
     }
 
-    /// Paints the ring of `style`, if it has one, just inside `rect` with
-    /// the start corner radius of the style. Use it for a ring that the
-    /// clip of the control or a neighbouring part would cut.
     pub fn ring_inside(&mut self, rect: Rect, style: &ResolvedStyle) {
         if let Some(ring) = style.ring.filter(|ring| ring.width > 0.0) {
             let radius = style.radius.top_start;
@@ -828,7 +707,6 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    /// Draws one line of text in the style's type and color.
     pub fn label(
         &mut self,
         rect: Rect,
@@ -840,9 +718,6 @@ impl<'a> PaintContext<'a> {
         draw_text(self.list, rect, &line, self.text)
     }
 
-    /// Draws `trailing` (a shortcut, a count, or a value) at the end of
-    /// `rect` in `trailing_style`, and `text` at the start in `style`. The
-    /// text truncates `style.gap` before the trailing text.
     pub(crate) fn label_and_trailing(
         &mut self,
         rect: Rect,
@@ -863,20 +738,15 @@ impl<'a> PaintContext<'a> {
         self.label(rest, text, style, TextAlign::Start);
     }
 
-    /// Draws an icon centered in `rect` in the style's icon size and color.
     pub fn icon(&mut self, rect: Rect, icon: Icon, style: &ResolvedStyle) {
         draw_icon(self.list, rect, icon, style.icon_size, style.foreground);
     }
 
-    /// The width of `text` in `style`.
     pub fn measure(&self, text: &str, style: &ResolvedStyle) -> f64 {
         self.text.width(text, &style.text)
     }
 }
 
-/// Joins segment `index` of `count` into one bar: inner corners turn
-/// square, and each segment after the first grows back over the border
-/// before it, so neighbors share one line.
 pub(crate) fn join_segment(
     style: &mut ResolvedStyle,
     rect: &mut Rect,
@@ -913,8 +783,6 @@ pub(crate) fn join_segment(
     }
 }
 
-/// The content of a button-like slot: an optional leading icon, a label,
-/// and an optional trailing icon, with the style's gap.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Content<'a> {
     pub leading: Option<Icon>,
@@ -930,7 +798,6 @@ impl<'a> Content<'a> {
         }
     }
 
-    /// The natural width of the content in `style`.
     pub fn width(&self, style: &ResolvedStyle, measure: &dyn TextMeasure) -> f64 {
         let mut parts = Vec::with_capacity(3);
         if self.leading.is_some() {
@@ -946,16 +813,12 @@ impl<'a> Content<'a> {
         parts.iter().sum::<f64>() + gaps
     }
 
-    /// The size of a slot that holds the content: padding, content, and
-    /// the style's minimum size.
     pub fn size(&self, style: &ResolvedStyle, measure: &dyn TextMeasure) -> Size {
         let width = self.width(style, measure) + style.padding.horizontal();
         let height = style.text.line_height.max(style.icon_size) + style.padding.vertical();
         Size::new(width.max(style.min_width), height.max(style.min_height))
     }
 
-    /// Draws the content in `rect`, aligned in reading order. Content
-    /// wider than `rect` keeps its icons, and its label truncates.
     pub fn draw(
         &self,
         cx: &mut PaintContext<'_>,
@@ -966,10 +829,6 @@ impl<'a> Content<'a> {
         self.draw_turning(cx, rect, style, align, None, None);
     }
 
-    /// Draws the content as [`Content::draw`] does. With `turn_ms`, the
-    /// leading icon turns as a spinner with that many milliseconds a turn,
-    /// as in a loading button. With `mark`, the label underlines the
-    /// character at that byte offset.
     pub(crate) fn draw_turning(
         &self,
         cx: &mut PaintContext<'_>,
@@ -982,7 +841,6 @@ impl<'a> Content<'a> {
         let width = self.width(style, cx.text);
         let excess = (width - rect.size.width).max(0.0);
         let mut x = align_x(rect, width - excess, align, cx.rtl);
-        // Each part: its icon, its text, and whether it is the leading icon.
         let mut parts: Vec<(Option<Icon>, &str, bool)> = Vec::with_capacity(3);
         if let Some(icon) = self.leading {
             parts.push((Some(icon), "", true));
@@ -1017,8 +875,6 @@ impl<'a> Content<'a> {
     }
 }
 
-/// The size of a checkbox-like choice of `kind`: the `Root` indicator,
-/// the `Label` gap, and the label.
 pub(crate) fn choice_size(
     kind: ControlKind,
     label: &str,
@@ -1037,9 +893,6 @@ pub(crate) fn choice_size(
     )
 }
 
-/// Paints a checkbox-like choice of `kind`: the `Root` indicator box at
-/// the start of the bounds, `mark` inside its padding, then the label
-/// after the `Label` gap.
 pub(crate) fn paint_choice(
     cx: &mut PaintContext<'_>,
     kind: ControlKind,

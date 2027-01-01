@@ -1,6 +1,3 @@
-//! `LinuxTextShaper` and the Cairo text path, with the fonts of the CI
-//! image: DejaVu (Sans, Sans Mono, Serif) and Liberation (Sans, Serif,
-//! Mono, with italic faces).
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
@@ -128,7 +125,6 @@ fn a_grapheme_wider_than_the_width_gets_its_own_line() {
 
 #[test]
 fn a_missing_glyph_falls_back_per_cluster() {
-    // Liberation Sans has no Arabic; DejaVu Sans has.
     let style = TextStyle::new("Liberation Sans", 14.0);
     let layout = shape("abc مرحبا", &style, None);
     let fonts = layout.fonts();
@@ -140,7 +136,6 @@ fn a_missing_glyph_falls_back_per_cluster() {
     for run in layout.lines().iter().flat_map(|line| &line.runs) {
         assert!(run.glyphs.iter().all(|glyph| *glyph != 0), "{run:?}");
     }
-    // A fallback family of the style comes before the system cascade.
     let mono = style.clone().with_fallback(&["DejaVu Sans Mono"]);
     let layout = shape("مرحبا", &mono, None);
     assert_eq!(layout.fonts(), vec!["DejaVuSansMono"]);
@@ -173,7 +168,6 @@ fn right_to_left_paragraphs_align_right_and_order_runs() {
     let line = &layout.lines()[0];
     assert!(line.right_to_left);
     assert!(line.offset_x > 0.0);
-    // The first Hebrew letter is at the right end of the line.
     let (first_left, first_right) = line.extents[0];
     assert!(
         line.extents
@@ -181,7 +175,6 @@ fn right_to_left_paragraphs_align_right_and_order_runs() {
             .all(|(left, _)| *left <= first_left + 1e-9)
     );
     assert!((line.carets[0].primary - first_right).abs() < 1e-9);
-    // The Latin word reads left to right inside the line.
     let latin = &line.extents[5..8];
     assert!(latin.windows(2).all(|pair| pair[0].0 < pair[1].0));
     assert!(line.runs.iter().any(|run| run.right_to_left));

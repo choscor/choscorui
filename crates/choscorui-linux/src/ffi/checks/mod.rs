@@ -1,13 +1,3 @@
-//! The binding check: every declaration of the `ffi` macros compiled
-//! against the system headers.
-//!
-//! The check writes one C file. It assigns each loaded symbol to a
-//! function pointer of the declared Rust signature, asserts the size and
-//! the field offsets of each struct, and asserts the value of each
-//! constant. It compiles the file with `cc -Werror` and the flags that
-//! `pkg-config` gives for each library. A mismatch fails the test, and the
-//! report names each symbol, struct, or constant on a failing line.
-
 mod boundary;
 mod protocols;
 
@@ -15,49 +5,39 @@ use super::dl::Library;
 use std::fmt::Write as _;
 use std::process::Command;
 
-/// The declarations of one library.
 pub(crate) struct LibraryItems {
     pub(crate) library: Library,
     pub(crate) functions: Vec<FunctionItem>,
 }
 
-/// One declared C function.
 pub(crate) struct FunctionItem {
     pub(crate) name: &'static str,
     pub(crate) ret: String,
     pub(crate) args: Vec<String>,
     pub(crate) variadic: bool,
-    /// The header's function pointer typedef, for a function that a
-    /// lookup call returns instead of a symbol.
     pub(crate) typedef: Option<&'static str>,
 }
 
-/// The layout of one declared struct or union: its C name, its size, and
-/// the C name, offset, and size of each field.
 pub(crate) struct StructItem {
     pub(crate) name: &'static str,
     pub(crate) size: usize,
     pub(crate) fields: Vec<(String, usize, usize)>,
 }
 
-/// One declared constant.
 pub(crate) struct ConstItem {
     pub(crate) name: &'static str,
     pub(crate) value: i128,
 }
 
-/// The C name of a Rust field: a raw identifier loses its `r#`.
 pub(crate) fn c_field(rust: &str) -> String {
     rust.trim_start_matches("r#").to_owned()
 }
 
-/// One line of the generated file and the item that it checks.
 struct Line {
     text: String,
     item: String,
 }
 
-/// The C function pointer declarator of `function`, named `check`.
 fn function_pointer(function: &FunctionItem) -> String {
     let mut args = function.args.join(", ");
     if function.variadic {
@@ -73,25 +53,19 @@ fn function_pointer(function: &FunctionItem) -> String {
     format!("{ret} (*const check_{})({args})", function.name)
 }
 
-/// True when `function` returns a function pointer, such as
-/// `XESetWireToEvent`. A declarator cannot take such a return type after
-/// its name, so the check names it with a typedef.
 fn returns_function_pointer(function: &FunctionItem) -> bool {
     function.ret.contains("(*)")
 }
 
-/// The name of the typedef of the return type of `function`.
 fn return_typedef(function: &FunctionItem) -> String {
     format!("check_ret_{}", function.name)
 }
 
-/// The typedef of the function pointer that `function` returns.
 fn return_typedef_line(function: &FunctionItem) -> String {
     let named = format!("(*{})", return_typedef(function));
     format!("typedef {};", function.ret.replacen("(*)", &named, 1))
 }
 
-/// The lines of the C file, without the includes.
 fn check_lines(
     libraries: &[LibraryItems],
     structs: &[StructItem],
@@ -108,8 +82,6 @@ fn check_lines(
             }
             lines.push(Line {
                 text: match function.typedef {
-                    // A null pointer of the typedef converts to the declared
-                    // type only when the two types match.
                     Some(typedef) => format!(
                         "__attribute__((unused)) static {} = ({typedef})0;",
                         function_pointer(function)
@@ -166,8 +138,6 @@ fn check_lines(
     lines
 }
 
-/// The C file: the includes of every library, then the check lines. The
-/// result also gives the first line number of the checks.
 fn c_source(libraries: &[LibraryItems], lines: &[Line]) -> (String, usize) {
     let mut source = String::from(
         "#define _GNU_SOURCE\n#include <stdbool.h>\n#include <stddef.h>\n\
@@ -190,8 +160,6 @@ fn c_source(libraries: &[LibraryItems], lines: &[Line]) -> (String, usize) {
     (source, first)
 }
 
-/// The compiler flags of the headers of `libraries`, from `pkg-config`.
-/// A module that `pkg-config` does not find fails with its package.
 fn header_flags(libraries: &[LibraryItems]) -> Result<Vec<String>, String> {
     let mut modules: Vec<&Library> = Vec::new();
     for library in libraries {
@@ -231,7 +199,6 @@ fn header_flags(libraries: &[LibraryItems]) -> Result<Vec<String>, String> {
     }
 }
 
-/// The items that the failing lines of `diagnostics` check.
 fn failing_items(diagnostics: &str, file: &str, first: usize, lines: &[Line]) -> Vec<String> {
     let mut items: Vec<String> = Vec::new();
     for diagnostic in diagnostics.lines() {
@@ -254,7 +221,6 @@ fn failing_items(diagnostics: &str, file: &str, first: usize, lines: &[Line]) ->
     items
 }
 
-/// Compiles the checks of the declarations and reports each mismatch.
 pub(crate) fn check_bindings(
     libraries: &[LibraryItems],
     structs: &[StructItem],
@@ -267,7 +233,6 @@ pub(crate) fn check_bindings(
         std::env::temp_dir().join(format!("choscorui-linux-check-{}", std::process::id()));
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
-    // Tests run in parallel, so each check writes its own file.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let file = directory.join(format!("binding_check_{number}.c"));
@@ -295,7 +260,6 @@ pub(crate) fn check_bindings(
     ))
 }
 
-/// Every declaration of the crate.
 fn crate_declarations() -> (Vec<LibraryItems>, Vec<StructItem>, Vec<ConstItem>) {
     super::declarations()
 }
@@ -311,8 +275,6 @@ fn bindings_match_the_system_headers() {
 #[test]
 fn a_changed_declaration_fails_and_names_the_symbol() {
     let (mut libraries, mut structs, mut constants) = crate_declarations();
-    // Change one argument of the first function, the size of the first
-    // struct, and the value of the first constant.
     let function = libraries
         .iter_mut()
         .find_map(|library| library.functions.first_mut())

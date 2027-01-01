@@ -1,8 +1,3 @@
-//! The clipboard on a real display server, with a second process that
-//! reads what the first one wrote, and a drag between two windows. The
-//! display tests run only with `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, one at a time
-//! (`--test-threads=1`): they share the focus and the pointer.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{DragFormat, DragItem, Image, WindowOptions};
@@ -52,8 +47,6 @@ fn wanted() -> Vec<DragFormat> {
     ]
 }
 
-/// Opens a window and waits until the compositor maps it, so the
-/// application has the keyboard focus that the selection needs.
 fn focused_window(application: &Application) -> Window {
     let window = application
         .create_window(WindowOptions::new("Clipboard", 200.0, 120.0))
@@ -65,7 +58,6 @@ fn focused_window(application: &Application) -> Window {
             .dispatch_next_event(Duration::from_millis(20))
             .unwrap();
     }
-    // The focus and the selection follow the configure.
     for _ in 0..10 {
         application
             .dispatch_next_event(Duration::from_millis(20))
@@ -74,8 +66,6 @@ fn focused_window(application: &Application) -> Window {
     window
 }
 
-/// Runs the test `name` in a second process, and serves the selection
-/// while it runs. Returns the lines that it printed after `CLIPBOARD `.
 fn run_child(application: &Application, name: &str) -> Vec<String> {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture"])
@@ -83,7 +73,6 @@ fn run_child(application: &Application, name: &str) -> Vec<String> {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    // The application serves the data while the child reads it.
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -103,8 +92,6 @@ fn run_child(application: &Application, name: &str) -> Vec<String> {
     lines
 }
 
-/// Text of about 1.5 MB: larger than one X11 request, so it goes through
-/// INCR, and larger than a pipe buffer on Wayland.
 fn large_text() -> String {
     (0..100_000)
         .map(|line| format!("dòng {line:06}\n"))
@@ -128,8 +115,6 @@ fn a_second_process_reads_large_text() {
     );
 }
 
-/// The second process of the test above. It prints the length of the
-/// text that it read, and whether the text is the expected one.
 #[test]
 fn child_reads_large_text() {
     if std::env::var_os(CHILD).is_none() {
@@ -154,7 +139,6 @@ fn a_second_process_reads_the_standard_formats_but_not_private_data() {
     let _window = focused_window(&application);
     let clipboard = application.clipboard();
     clipboard.write(&items()).unwrap();
-    // The application reads its own selection, private data included.
     assert_eq!(
         clipboard.read(&wanted()).unwrap(),
         vec![
@@ -190,7 +174,6 @@ fn a_second_process_reads_the_standard_formats_but_not_private_data() {
     );
 }
 
-/// The second process of the test above.
 #[test]
 fn child_reads_the_selection() {
     if std::env::var_os(CHILD).is_none() {
@@ -237,7 +220,6 @@ fn a_temporary_board_keeps_typed_items_in_the_process() {
             DragFormat::Custom("row-keys".into()),
         ]
     );
-    // Text-only writes replace the typed contents.
     clipboard.write_text("plain").unwrap();
     assert_eq!(clipboard.formats().unwrap(), vec![DragFormat::Text]);
     assert!(matches!(
@@ -257,7 +239,6 @@ fn a_temporary_board_keeps_typed_items_in_the_process() {
     ));
 }
 
-/// Sends one command to the virtual input of the headless session.
 fn virtual_input(command: &str) {
     use std::io::Write;
     let path = std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh");
@@ -265,8 +246,6 @@ fn virtual_input(command: &str) {
     writeln!(fifo, "{command}").unwrap();
 }
 
-/// Moves the window titled `title` to `x`, `y` in sway, once sway
-/// knows the window.
 fn place(application: &Application, title: &str, x: u32, y: u32) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -288,7 +267,6 @@ fn place(application: &Application, title: &str, x: u32, y: u32) {
     }
 }
 
-/// Dispatches events for `duration`, and collects the events of `windows`.
 fn pump_for(
     application: &Application,
     windows: &[&Window],
@@ -401,7 +379,6 @@ fn a_drag_between_two_windows_drops_the_items_and_ends() {
     assert_dropped(&events);
 }
 
-/// The items of a drag between two windows of the application.
 fn dragged_items() -> Vec<DragItem> {
     vec![
         DragItem::Text("dragged".into()),
@@ -412,8 +389,6 @@ fn dragged_items() -> Vec<DragItem> {
     ]
 }
 
-/// Checks that the target (`events[1]`) got the drag and the items, and
-/// that the source (`events[0]`) got the end of the drag.
 fn assert_dropped(events: &[Vec<choscorui_linux::WindowEvent>; 2]) {
     use choscorui_core::{DragEvent, DragOperation};
     use choscorui_linux::WindowEvent;
@@ -435,7 +410,6 @@ fn assert_dropped(events: &[Vec<choscorui_linux::WindowEvent>; 2]) {
         panic!("no drop: {drags:?}");
     };
     assert_eq!(items, &dragged_items());
-    // Within one application, a drag without modifiers moves.
     assert_eq!(*operation, DragOperation::Move);
     assert!(
         events[0]
@@ -444,7 +418,6 @@ fn assert_dropped(events: &[Vec<choscorui_linux::WindowEvent>; 2]) {
     );
 }
 
-/// Waits until `window` has an event that `found` matches.
 fn pump_until(
     application: &Application,
     windows: &[&Window],
@@ -459,8 +432,6 @@ fn pump_until(
     }
 }
 
-/// The same drag on X11, with XTEST for the pointer. Without a window
-/// manager, the windows stay where the application puts them.
 #[test]
 fn a_drag_between_two_x11_windows_drops_the_items_and_ends() {
     use choscorui_core::{DragOperations, Point, PointerEvent, Rect, Size, WindowGeometry};
@@ -528,7 +499,6 @@ fn a_drag_between_two_x11_windows_drops_the_items_and_ends() {
     source
         .begin_drag(&dragged_items(), DragOperations::ALL, None)
         .unwrap();
-    // Positions in the source window; the target starts at x = 300.
     for x in [100.0, 250.0, 350.0, 380.0] {
         source.simulate_pointer(Point::new(x, 60.0), None).unwrap();
         pump_for(

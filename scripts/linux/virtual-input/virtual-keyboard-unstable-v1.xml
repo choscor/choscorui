@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The client side of virtual-keyboard-unstable-v1, as wlroots and sway
-     implement it. Only the requests that the test helper sends. -->
 <protocol name="virtual_keyboard_unstable_v1">
   <interface name="zwp_virtual_keyboard_v1" version="1">
     <request name="keymap">

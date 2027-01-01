@@ -1,12 +1,3 @@
-//! Typed message descriptors.
-//!
-//! `Msg<C, A, R>` declares one message: the receiver class or protocol
-//! `C`, the argument tuple `A`, and the return type `R`. The descriptor
-//! types use `'static` borrows, for example `(&Obj<NSString>,)`. A send
-//! binds them to the lifetimes of the actual arguments. `Msg::send` is
-//! safe: its one `unsafe` operation casts `objc_msgSend` to the exact
-//! `extern "C-unwind"` function type that the descriptor names.
-
 use super::block::Block;
 use super::class::{AnyClass, AnyProtocol, ClassType, IsA, Obj, Receiver, Sel};
 use super::encode::Bool;
@@ -22,32 +13,22 @@ use std::ffi::{CStr, c_char};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-/// Whether a message goes to instances or to the class object.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Kind {
     Instance,
     Class,
 }
 
-/// How the result of a message is owned. The ownership check compares it
-/// with the Cocoa naming rules.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Ownership {
-    /// Not an object.
     Value,
-    /// A +1 object from the `alloc`, `new`, `copy`, `mutableCopy`, or
-    /// `init` family.
     Owned,
-    /// An object that the receiver keeps alive, borrowed from it.
     Borrowed,
-    /// An autoreleased object that the send retains explicitly.
     Retains,
-    /// An object that lives for the whole process.
     Shared,
 }
 
-/// One message: selector, receiver, arguments, and return type.
 pub(crate) struct Msg<C, A, R> {
     selector: &'static CStr,
     kind: Kind,
@@ -55,7 +36,6 @@ pub(crate) struct Msg<C, A, R> {
 }
 
 impl<C, A, R> Msg<C, A, R> {
-    /// A message to instances of `C`.
     pub(crate) const fn instance(selector: &'static CStr) -> Self {
         Self {
             selector,
@@ -64,7 +44,6 @@ impl<C, A, R> Msg<C, A, R> {
         }
     }
 
-    /// A message to the class object of `C`.
     pub(crate) const fn class(selector: &'static CStr) -> Self {
         Self {
             selector,
@@ -73,15 +52,12 @@ impl<C, A, R> Msg<C, A, R> {
         }
     }
 
-    /// The registered selector, for example the action of a control.
     pub(crate) fn selector(&self) -> Sel {
         Sel::register(self.selector)
     }
 }
 
 impl<C: Receiver, A: Args, R: Ret> Msg<C, A, R> {
-    /// Sends the message to `receiver`. A borrowed result lives as long as
-    /// the shortest borrow among the receiver and the arguments.
     pub(crate) fn send<'a>(&self, receiver: &'a Obj<C>, args: A::In<'a>) -> R::Out<'a> {
         debug_assert_eq!(self.kind, Kind::Instance, "{:?}", self.selector);
         R::out(A::invoke::<_, R>(
@@ -93,12 +69,10 @@ impl<C: Receiver, A: Args, R: Ret> Msg<C, A, R> {
 }
 
 impl<C: ClassType, A: Args, R: ClassRet> Msg<C, A, R> {
-    /// Sends the message to the class object of `C`.
     pub(crate) fn class_send<'a>(&self, args: A::In<'a>) -> Result<R::Out<'a>, Error> {
         self.class_send_to(C::class()?, args)
     }
 
-    /// Sends the message to `class`, a subclass of `C`.
     pub(in crate::ffi) fn class_send_to<'a>(
         &self,
         class: &'static AnyClass,
@@ -114,9 +88,6 @@ impl<C: ClassType, A: Args, R: ClassRet> Msg<C, A, R> {
 }
 
 impl<C: ClassType, A: Args, R: Ret> Msg<C, A, R> {
-    /// Sends the message to the implementation in class `C`, skipping the
-    /// override in the receiver's class, a crate subclass of `C`. This is
-    /// `[super ...]` in an override.
     pub(crate) fn super_send<'a>(
         &self,
         receiver: &'a Obj<C>,
@@ -136,8 +107,6 @@ impl<C: ClassType, A: Args, R: Ret> Msg<C, A, R> {
 }
 
 impl<C: ClassType, A: Args> Msg<C, A, Autoreleased<C>> {
-    /// Sends a class message that returns `instancetype` to the subclass
-    /// `S` of `C`, so the result is an `S`.
     pub(crate) fn subclass_send<'a, S: ClassType + IsA<C>>(
         &self,
         args: A::In<'a>,
@@ -148,13 +117,9 @@ impl<C: ClassType, A: Args> Msg<C, A, Autoreleased<C>> {
     }
 }
 
-/// The return marker of an `init` message: the send consumes the +1
-/// receiver and returns a +1 object or nil.
 pub(crate) struct Init<X>(PhantomData<fn() -> X>);
 
 impl<C: ClassType, A: Args> Msg<C, A, Init<C>> {
-    /// Sends the `init` message to a newly allocated `receiver`, which can
-    /// be an instance of a subclass `S`.
     pub(crate) fn init<'a, S: IsA<C>>(
         &self,
         receiver: Retained<S>,
@@ -177,32 +142,22 @@ impl<X: ClassType> Encode for Init<X> {
     }
 }
 
-/// An argument type of a message descriptor.
 pub(crate) trait Arg: 'static {
-    /// The type that a send takes.
     type In<'a>;
-    /// The ABI type that `objc_msgSend` receives.
     type Raw<'a>: Copy;
     fn raw<'a>(value: Self::In<'a>) -> Self::Raw<'a>;
 }
 
-/// A return type of a message descriptor.
 pub(crate) trait Ret: 'static {
-    /// The ABI type that `objc_msgSend` returns.
     type Raw<'a>;
-    /// The type that a send returns.
     type Out<'a>;
-    /// How the result is owned.
     #[cfg(test)]
     const OWNERSHIP: Ownership;
     fn out<'a>(raw: Self::Raw<'a>) -> Self::Out<'a>;
 }
 
-/// A return type whose result does not borrow from the receiver, so a
-/// class message can return it.
 pub(crate) trait ClassRet: Ret {}
 
-/// Implements [`Arg`] and [`Ret`] for a type that crosses unchanged.
 macro_rules! plain_value {
     ($($ty:ty),* $(,)?) => {$(
         impl Arg for $ty {
@@ -298,7 +253,6 @@ impl<C: Receiver> Arg for Option<&'static Obj<C>> {
     }
 }
 
-/// A borrowed object result that the receiver keeps alive.
 impl<C: Receiver> Ret for Option<&'static Obj<C>> {
     type Raw<'a> = Option<&'a Obj<C>>;
     type Out<'a> = Option<&'a Obj<C>>;
@@ -315,8 +269,6 @@ impl<C: Receiver> Encode for Option<&Obj<C>> {
     }
 }
 
-/// A +1 object result from the `alloc`, `new`, `copy`, or `mutableCopy`
-/// family.
 impl<C: Receiver> Ret for Option<Retained<C>> {
     type Raw<'a> = Option<Retained<C>>;
     type Out<'a> = Option<Retained<C>>;
@@ -334,8 +286,6 @@ impl<C: Receiver> Encode for Option<Retained<C>> {
     }
 }
 
-/// The return marker of an autoreleased object result. The send retains
-/// it, so the result does not depend on the current autorelease pool.
 pub(crate) struct Autoreleased<C>(PhantomData<fn() -> C>);
 
 impl<C: Receiver> Ret for Autoreleased<C> {
@@ -355,8 +305,6 @@ impl<C: Receiver> Encode for Autoreleased<C> {
     }
 }
 
-/// The return marker of an object that lives for the whole process, such
-/// as `+[NSApplication sharedApplication]`.
 pub(crate) struct Shared<C>(PhantomData<fn() -> C>);
 
 impl<C: Receiver> Ret for Shared<C> {
@@ -408,7 +356,6 @@ impl<B: 'static> Arg for Option<&'static Block<B>> {
     }
 }
 
-/// A NUL-terminated string argument.
 impl Arg for &'static CStr {
     type In<'a> = &'a CStr;
     type Raw<'a> = *const c_char;
@@ -423,9 +370,6 @@ impl Encode for &CStr {
     }
 }
 
-/// The return marker of a borrowed NUL-terminated UTF-8 buffer, such as
-/// the result of `-[NSString UTF8String]`. A descriptor with this return
-/// stays private to `ffi`.
 pub(crate) struct Utf8;
 
 impl Ret for Utf8 {
@@ -466,8 +410,6 @@ impl Encode for Option<Sel> {
     }
 }
 
-/// A pointer to `count` values that a helper in `ffi` passes with its
-/// length. A descriptor with this argument stays private to `ffi`.
 impl<T: 'static> Arg for *const T {
     type In<'a> = *const T;
     type Raw<'a> = *const T;
@@ -476,9 +418,6 @@ impl<T: 'static> Arg for *const T {
     }
 }
 
-/// A pointer to `count` values that the callee writes, which a helper in
-/// `ffi` passes with its length. A descriptor with this argument stays
-/// private to `ffi`.
 impl<T: 'static> Arg for *mut T {
     type In<'a> = *mut T;
     type Raw<'a> = *mut T;
@@ -487,7 +426,6 @@ impl<T: 'static> Arg for *mut T {
     }
 }
 
-/// A pointer result that a helper in `ffi` reads before it returns.
 impl<T: 'static> Ret for *const T {
     type Raw<'a> = *const T;
     type Out<'a> = *const T;
@@ -512,14 +450,10 @@ impl<T: Encode> Encode for *mut T {
     }
 }
 
-/// An argument tuple of a message descriptor.
 pub(crate) trait Args: 'static {
-    /// The tuple that a send takes.
     type In<'a>;
-    /// Appends the encodings of the arguments.
     #[cfg(test)]
     fn encode(out: &mut String);
-    /// Calls the message function with the ABI types of the descriptor.
     fn invoke<'a, Recv: Target, R: Ret>(
         receiver: Recv,
         selector: Sel,
@@ -527,10 +461,7 @@ pub(crate) trait Args: 'static {
     ) -> R::Raw<'a>;
 }
 
-/// The first argument of a message function: an object, a class, or the
-/// `objc_super` of a send to a superclass implementation.
 pub(crate) trait Target: Copy {
-    /// True for `objc_super`, which `objc_msgSendSuper` takes.
     const SUPER: bool;
 }
 
@@ -547,9 +478,6 @@ impl Target for &AnyClass {
 }
 
 ffi_struct! {
-    /// `struct objc_super`: the receiver and the class where the method
-    /// lookup starts. A send builds it on the stack, so the receiver
-    /// outlives it.
     pub(crate) struct ObjcSuper = objc_super {
         receiver: NonNull<Obj<super::foundation::NSObject>>,
         superclass as super_class: &'static AnyClass,
@@ -560,14 +488,10 @@ impl Target for &ObjcSuper {
     const SUPER: bool = true;
 }
 
-/// True when a return value of type `T` needs the hidden struct-return
-/// pointer of `objc_msgSend_stret`: on x86-64, a struct larger than 16
-/// bytes. This is the only place that chooses the `_stret` dispatcher.
 const fn struct_return<T>() -> bool {
     cfg!(target_arch = "x86_64") && std::mem::size_of::<T>() > 16
 }
 
-/// Implements [`Args`] for a tuple of [`Arg`] types.
 macro_rules! args_tuple {
     ($($arg:ident $index:tt),*) => {
         impl<$($arg: Arg + Encode),*> Args for ($($arg,)*) {
@@ -591,20 +515,11 @@ macro_rules! args_tuple {
                         Sel
                         $(, $arg::Raw<'a>)*
                     ) =
-                        // SAFETY: `objc_msgSend_stret` takes the result
-                        // pointer, the receiver, the selector, and the
-                        // arguments with the ABI types of the descriptor,
-                        // which the runtime check compares with the SDK.
                         unsafe { std::mem::transmute(runtime::msg_send(Recv::SUPER, true)) };
                     send(result.as_mut_ptr(), receiver, selector $(, $arg::raw(_args.$index))*);
-                    // SAFETY: the dispatcher wrote the whole struct.
                     return unsafe { result.assume_init() };
                 }
                 let send: extern "C-unwind" fn(Recv, Sel $(, $arg::Raw<'a>)*) -> R::Raw<'a> =
-                    // SAFETY: `objc_msgSend` takes the receiver, the
-                    // selector, and the arguments with the ABI types of the
-                    // descriptor, which the runtime check compares with the
-                    // SDK.
                     unsafe { std::mem::transmute(runtime::msg_send(Recv::SUPER, false)) };
                 send(receiver, selector $(, $arg::raw(_args.$index))*)
             }
@@ -624,13 +539,6 @@ args_tuple!(A0 0, A1 1, A2 2, A3 3, A4 4, A5 5, A6 6, A7 7);
 args_tuple!(A0 0, A1 1, A2 2, A3 3, A4 4, A5 5, A6 6, A7 7, A8 8);
 args_tuple!(A0 0, A1 1, A2 2, A3 3, A4 4, A5 5, A6 6, A7 7, A8 8, A9 9);
 
-/// Declares message descriptors and, for tests, the table of all of them:
-///
-/// ```ignore
-/// messages! {
-///     pub(crate) SET_TITLE: instance NSWindow, c"setTitle:", (&Obj<NSString>) -> ();
-/// }
-/// ```
 macro_rules! messages {
     ($(
         $(#[$meta:meta])*
@@ -643,7 +551,6 @@ macro_rules! messages {
                 $crate::ffi::msg::Msg::$kind($selector);
         )*
 
-        /// Every message descriptor of this module, for the checks.
         #[cfg(test)]
         pub(crate) const MESSAGES: &[$crate::ffi::checks::MsgInfo] = &[$($name.info(),)*];
     };
@@ -657,7 +564,6 @@ where
     A: Args + super::header::HeaderArgs,
     R: Encode + MsgOwnership + super::header::Header,
 {
-    /// The descriptor data that the checks read.
     pub(crate) const fn info(&self) -> super::checks::MsgInfo {
         super::checks::MsgInfo {
             receiver: C::NAME,
@@ -680,7 +586,6 @@ where
     }
 }
 
-/// The ownership of a return marker, including `Init`.
 #[cfg(test)]
 pub(crate) trait MsgOwnership {
     #[cfg(test)]

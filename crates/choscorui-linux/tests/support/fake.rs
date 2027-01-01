@@ -1,7 +1,3 @@
-//! A fake D-Bus service: a thread with its own connection that owns bus
-//! names, records each method call, answers with a scripted behavior,
-//! and sends the signals that the test asks for.
-
 use choscorui_linux::dbus::{
     Connection, Message, MethodHandler, NameFlags, NameReply, Reply, Value,
 };
@@ -13,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// One method call that a fake received.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     pub sender: String,
@@ -34,13 +29,11 @@ impl Call {
         }
     }
 
-    /// Argument `index`.
     pub fn arg(&self, index: usize) -> &Value {
         &self.args[index]
     }
 }
 
-/// A signal that a fake sends.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Emit {
     pub path: String,
@@ -60,11 +53,8 @@ impl Emit {
     }
 }
 
-/// The answer to a call. It can add signals, which the fake sends after
-/// the reply.
 pub type Behavior = Box<dyn Fn(&Call, &mut Vec<Emit>) -> Reply + Send>;
 
-/// An object of a fake service.
 pub struct Object {
     pub path: String,
     pub fallback: bool,
@@ -80,7 +70,6 @@ impl Object {
         }
     }
 
-    /// An object for `path` and every path below it.
     pub fn fallback(path: &str, behavior: Behavior) -> Self {
         Self {
             path: path.to_owned(),
@@ -90,8 +79,6 @@ impl Object {
     }
 }
 
-/// A running fake. Its drop stops the thread and closes the connection,
-/// so the bus releases the names.
 pub struct FakeService {
     calls: Arc<Mutex<Vec<Call>>>,
     emits: Sender<Emit>,
@@ -100,8 +87,6 @@ pub struct FakeService {
 }
 
 impl FakeService {
-    /// Connects to the bus at `address`, owns `names`, and exports
-    /// `objects`. It returns after the names are owned.
     pub fn start(address: &str, names: &[&str], objects: Vec<Object>) -> Self {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -127,12 +112,10 @@ impl FakeService {
         }
     }
 
-    /// The calls so far, oldest first.
     pub fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
 
-    /// The calls of `member` so far.
     pub fn calls_of(&self, member: &str) -> Vec<Call> {
         self.calls()
             .into_iter()
@@ -140,7 +123,6 @@ impl FakeService {
             .collect()
     }
 
-    /// Waits until the fake received a call of `member`.
     pub fn wait_for(&self, member: &str) -> Call {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -152,7 +134,6 @@ impl FakeService {
         }
     }
 
-    /// Sends `emit` from the fake's thread.
     pub fn emit(&self, emit: Emit) {
         self.emits.send(emit).expect("the fake service runs");
     }

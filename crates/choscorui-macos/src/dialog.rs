@@ -148,13 +148,11 @@ impl FileDialogResponse {
 }
 
 impl Application {
-    /// Runs a native application-modal `NSAlert` and returns the selected button.
     pub fn show_alert(&self, spec: &AlertSpec) -> Result<AlertResponse, DialogError> {
         let _ = self;
         show_alert(spec)
     }
 
-    /// Runs a native open, directory, or save panel. Cancellation is not an error.
     pub fn show_file_dialog(
         &self,
         spec: &FileDialogSpec,
@@ -181,7 +179,6 @@ fn show_alert(spec: &AlertSpec) -> Result<AlertResponse, DialogError> {
     for button in spec.buttons() {
         ADD_BUTTON_WITH_TITLE.send(&alert, (&*ns_string(button.title())?,));
     }
-    // The SDK constant keeps the core mapping honest.
     let response = ALERT_RUN_MODAL.send(&alert, ()) - ALERT_FIRST_BUTTON_RETURN
         + AlertResponse::FIRST_BUTTON_CODE;
     AlertResponse::from_native_code(response, spec.buttons().len())

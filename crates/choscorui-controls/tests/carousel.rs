@@ -1,5 +1,3 @@
-//! Carousel through the control host.
-
 mod hosted;
 
 use choscorui_controls::{Carousel, ControlMessage, ControlValue, Orientation, ShortcutModifiers};
@@ -29,7 +27,6 @@ fn pointer(h: &mut Harness, event: PointerEvent) {
 #[test]
 fn arrow_keys_and_buttons_move_one_slide() {
     let mut h = Harness::new(slides());
-    // 320 pt of slides between two 32 pt buttons with 16 pt gaps.
     assert_eq!(h.measure().width, 416.0);
     assert_eq!(h.measure().height, 320.0);
     assert_eq!(texts(&h.paint()), ["1"]);
@@ -108,7 +105,6 @@ fn a_drag_snaps_to_the_nearest_slide() {
         [changed(1)],
         "past half a slide snaps forward"
     );
-    // A drag starts from the shown position: let the snap end first.
     h.set_time(1.0);
     pointer(
         &mut h,
@@ -192,8 +188,6 @@ fn a_wheel_during_an_animation_starts_from_the_shown_position() {
     h.focus();
     h.key(Key::End);
     h.messages();
-    // Mid-way through the move to the last slide, a wheel scrolls from
-    // the shown slide.
     h.set_time(0.1);
     let center = h.bounds().center();
     pointer(

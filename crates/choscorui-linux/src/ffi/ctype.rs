@@ -1,17 +1,9 @@
-//! The C spelling of each Rust type of a declaration, for the binding
-//! check. A spelling is a C type name that the check can put in a cast or
-//! a function pointer type. Qualifiers follow the type that they qualify,
-//! so `*const *const CChar` is `char const * const *`.
-
 use super::ctypes::{CChar, c_void};
 
-/// A Rust type with a C spelling.
 pub(crate) trait CType {
-    /// The C type, for example `const char *` or `uint32_t`.
     fn spelling() -> String;
 }
 
-/// Implements [`CType`] for types with a fixed spelling.
 macro_rules! spelled {
     ($($ty:ty => $c:literal),* $(,)?) => {$(
         impl CType for $ty {
@@ -53,8 +45,6 @@ impl<T: CType> CType for *mut T {
     }
 }
 
-/// Implements [`CType`] for C function pointers of each arity, with and
-/// without `Option`.
 macro_rules! function_spelling {
     ($($arg:ident),*) => {
         impl<R: CType $(, $arg: CType)*> CType for unsafe extern "C" fn($($arg),*) -> R {

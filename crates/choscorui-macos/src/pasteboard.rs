@@ -1,13 +1,3 @@
-//! Typed pasteboard payloads shared by the clipboard and drag-and-drop.
-//!
-//! | Core format | Pasteboard type |
-//! | --- | --- |
-//! | `Text` | `public.utf8-plain-text` |
-//! | `Files` | one `public.file-url` item per file |
-//! | `Image` | `public.png` (written); `public.png` or `public.tiff` (read) |
-//! | `Url` | `public.url` |
-//! | `Custom(name)` | `com.choscorui.private.<name>`, same-process only by convention |
-
 use super::{Error, imaging};
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
@@ -38,7 +28,6 @@ fn valid_custom(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
-/// Pasteboard type strings that carry `format`.
 pub(crate) fn types_for(format: &DragFormat) -> Vec<String> {
     match format {
         DragFormat::Text => vec![TEXT.into()],
@@ -60,7 +49,6 @@ fn format_for(kind: &str) -> Option<DragFormat> {
     })
 }
 
-/// A new NSArray of NSString type names for `formats`.
 pub(crate) fn type_array(formats: &[DragFormat]) -> Result<Retained<NSArray>, Error> {
     let mut strings = Vec::new();
     for format in formats {
@@ -72,13 +60,10 @@ pub(crate) fn type_array(formats: &[DragFormat]) -> Result<Retained<NSArray>, Er
     ns_array(&objects)
 }
 
-/// The type name `kind` as an NSString.
 fn type_name(kind: &str) -> Result<Retained<NSString>, Error> {
     ns_string(kind).map_err(|_| Error::AppKitUnavailable)
 }
 
-/// New NSPasteboardItem objects for `items`: one per file, plus one item
-/// carrying text, URL, image, and custom data. Requires a pool.
 pub(crate) fn pasteboard_items(
     items: &[DragItem],
 ) -> Result<Vec<Retained<NSPasteboardItem>>, Error> {
@@ -145,7 +130,6 @@ pub(crate) fn pasteboard_items(
     Ok(out)
 }
 
-/// Replaces the pasteboard contents with `items`.
 pub(crate) fn write_items(pasteboard: &Obj<NSPasteboard>, items: &[DragItem]) -> Result<(), Error> {
     let objects = pasteboard_items(items)?;
     let writers: Vec<&Obj<NSObject>> = objects.iter().map(|item| item.upcast()).collect();
@@ -157,7 +141,6 @@ pub(crate) fn write_items(pasteboard: &Obj<NSPasteboard>, items: &[DragItem]) ->
     Ok(())
 }
 
-/// Formats currently offered, in a stable order without duplicates.
 pub(crate) fn available_formats(pasteboard: &Obj<NSPasteboard>) -> Vec<DragFormat> {
     let mut formats = Vec::new();
     let Some(types) = TYPES.send(pasteboard, ()) else {
@@ -177,9 +160,6 @@ pub(crate) fn available_formats(pasteboard: &Obj<NSPasteboard>) -> Vec<DragForma
     formats
 }
 
-/// The file path of a `public.file-url` string, in NFC. File URLs carry
-/// the decomposed (NFD) file-system form; macOS file systems look names
-/// up normalization-insensitively, so the path is precomposed.
 fn file_path(url: &Obj<NSString>) -> Option<PathBuf> {
     let url = URL_WITH_STRING.class_send((url,)).ok()??;
     if !IS_FILE_URL.send(&url, ()) {
@@ -190,7 +170,6 @@ fn file_path(url: &Obj<NSString>) -> Option<PathBuf> {
     string(&path).map(PathBuf::from)
 }
 
-/// Reads the requested formats that are present.
 pub(crate) fn read_items(pasteboard: &Obj<NSPasteboard>, formats: &[DragFormat]) -> Vec<DragItem> {
     let string_for = |kind: &str| {
         let kind = type_name(kind).ok()?;

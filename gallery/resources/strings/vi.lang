@@ -1,5 +1,3 @@
-# Tiếng Việt. Vietnamese has a single plural form (`other`).
-
 app.name = choscorui gallery
 window.title = choscorui gallery — {page}
 state.enabled = Bật
@@ -156,7 +154,6 @@ page.button-recipes = Kiểu vẽ nút
 page.custom-control = Điều khiển tùy chỉnh
 page.desktop = Tích hợp máy tính
 
-# Pages: form, inputs, range, datetime, statics
 switch.default = Cỡ mặc định
 switch.small = Cỡ nhỏ
 switch.airplane = Chế độ máy bay
@@ -424,7 +421,6 @@ label.cjk = 日本語と中文の混在テキスト
 separator.horizontal = Đường phân cách ngang
 separator.vertical = Đường phân cách dọc
 
-# Pages: overlay, chat, nav, popups, navigation
 context-menu.back = Quay lại
 context-menu.forward = Tiến tới
 context-menu.reload = Tải lại
@@ -687,7 +683,6 @@ dialog-keys.ok_enabled = Đã bật OK
 dialog-keys.ok_disabled = Đã tắt OK: Return được nhận nhưng không làm gì
 dialog-keys.return_ignored = Đã bỏ qua Return: OK đang tắt
 
-# Pages: display, feedback, sections, text, recipes
 card.header_action = Thao tác ở đầu thẻ và chân thẻ
 card.login_title = Đăng nhập vào tài khoản
 card.login_description = Nhập email của bạn bên dưới để đăng nhập vào tài khoản.
@@ -925,7 +920,6 @@ custom-control.food = Món ăn
 custom-control.service = Phục vụ
 custom-control.locked = Không gian (đã đóng đánh giá)
 
-# Pages: data, products, canvas, hosting, shell, selection, system
 item-view.search = Tìm bản ghi
 item-view.search_placeholder = Tìm kiếm (thử “hoi an” hoặc “tel”)
 item-view.list_layout = Dạng danh sách
@@ -1095,7 +1089,6 @@ desktop.remove_status_item = Gỡ biểu tượng trạng thái
 desktop.notification_waiting = Thông báo đang chờ được cấp quyền
 desktop.notification_clicked = Đã bấm vào thông báo
 desktop.unsupported_reason = Backend {backend} không hỗ trợ tính năng này
-# Pages: dialogs, containers
 alert-dialog.title = Thay đổi chưa lưu
 alert-dialog.message = Bạn có muốn lưu các thay đổi đã thực hiện trong “{file}” không?
 alert-dialog.detail = Các thay đổi sẽ bị mất nếu bạn không lưu.

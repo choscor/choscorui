@@ -1,18 +1,3 @@
-//! Font resolution for the shaper and the painter.
-//!
-//! - A generic family resolves first: `system-ui` is the desktop font when
-//!   the backend knows it, else `sans-serif`. `ui-monospace`, `ui-serif`,
-//!   and `ui-sans-serif` are the fontconfig aliases.
-//! - fontconfig matches the primary face of a style. The fallback
-//!   cascade is the families of the style, then the fontconfig sort list.
-//!   Each grapheme cluster uses the first face that has all its
-//!   characters.
-//! - A face has a unique name, which a `GlyphRun` carries. The registry
-//!   maps the name back to the font file, so the painter draws a run with
-//!   the face that shaped it.
-//!
-//! Faces, chains, and fallback choices are cached for each thread.
-
 use crate::ffi::fontconfig::{self, FontMatch, FontQuery, Hinting};
 use crate::ffi::freetype::FtFace;
 use crate::ffi::harfbuzz::HbFont;
@@ -22,16 +7,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Mutex, RwLock};
 
-/// The family of `system-ui` when the backend reads no desktop font.
 const DEFAULT_UI_FAMILY: &str = "sans-serif";
 
-/// The desktop font family: the `font-name` of the settings portal,
-/// which the services give through `set_desktop_font`.
 static DESKTOP_FAMILY: RwLock<Option<String>> = RwLock::new(None);
 
-/// Sets the family of `system-ui` from a desktop font name such as
-/// `Cantarell 11` or `Noto Sans Bold 10`. The size and the style words
-/// are not part of the family. `None` restores `sans-serif`.
 pub fn set_desktop_font(name: Option<&str>) {
     let family = name.and_then(desktop_family);
     let mut slot = DESKTOP_FAMILY
@@ -40,7 +19,6 @@ pub fn set_desktop_font(name: Option<&str>) {
     *slot = family;
 }
 
-/// The family part of a desktop font name.
 fn desktop_family(name: &str) -> Option<String> {
     const STYLES: &[&str] = &[
         "thin",
@@ -73,7 +51,6 @@ fn desktop_family(name: &str) -> Option<String> {
     (!family.is_empty()).then_some(family)
 }
 
-/// The fontconfig family for a style family.
 pub(crate) fn resolve_family(family: &str) -> String {
     match family {
         "system-ui" => DESKTOP_FAMILY
@@ -88,7 +65,6 @@ pub(crate) fn resolve_family(family: &str) -> String {
     }
 }
 
-/// Where the face of a run name is.
 #[derive(Clone, Debug)]
 pub(crate) struct FaceSource {
     pub(crate) file: String,
@@ -96,10 +72,8 @@ pub(crate) struct FaceSource {
     pub(crate) hinting: Hinting,
 }
 
-/// The face of each run name, for every thread.
 static REGISTRY: Mutex<Option<HashMap<String, FaceSource>>> = Mutex::new(None);
 
-/// A unique run name for the face at `file` and `index`.
 fn register(postscript: Option<String>, font: &FontMatch) -> String {
     let mut registry = REGISTRY.lock().unwrap_or_else(|poison| poison.into_inner());
     let registry = registry.get_or_insert_with(HashMap::new);
@@ -126,8 +100,6 @@ fn register(postscript: Option<String>, font: &FontMatch) -> String {
     name
 }
 
-/// The face of a run name: a face that this process shaped, or else the
-/// face that fontconfig finds by PostScript name.
 pub(crate) fn face_source(name: &str) -> Option<FaceSource> {
     let known = REGISTRY
         .lock()
@@ -144,7 +116,6 @@ pub(crate) fn face_source(name: &str) -> Option<FaceSource> {
     })
 }
 
-/// A face at one size, with its vertical metrics in points.
 pub(crate) struct SizedFont {
     pub(crate) hb: HbFont,
     pub(crate) ascent: f64,
@@ -152,9 +123,7 @@ pub(crate) struct SizedFont {
     pub(crate) leading: f64,
 }
 
-/// A loaded face.
 pub(crate) struct Face {
-    /// The unique run name.
     pub(crate) name: String,
     font: FontMatch,
     parent: HbFont,
@@ -162,7 +131,6 @@ pub(crate) struct Face {
 }
 
 impl Face {
-    /// The face at `size` points.
     pub(crate) fn sized(&self, size: f64) -> Option<Rc<SizedFont>> {
         let mut sizes = self.sizes.borrow_mut();
         if let Some(font) = sizes.get(&size.to_bits()) {
@@ -183,15 +151,11 @@ impl Face {
         Some(font)
     }
 
-    /// True when the face has a glyph for each character of `grapheme`
-    /// that is not default-ignorable.
     pub(crate) fn covers(&self, grapheme: &str) -> bool {
         covers(&self.font, grapheme)
     }
 }
 
-/// True for characters that need no glyph of their own: controls,
-/// joiners, variation selectors, and tags.
 fn ignorable(character: char) -> bool {
     matches!(u32::from(character),
         0x00..=0x1F | 0x7F..=0x9F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F
@@ -203,17 +167,13 @@ const FACE_CACHE_LIMIT: usize = 128;
 const CHAIN_CACHE_LIMIT: usize = 64;
 const PICK_CACHE_LIMIT: usize = 4096;
 
-/// Loaded faces by file and index; `None` records a face that did not
-/// load.
 type FaceCache = HashMap<(String, i64), Option<Rc<Face>>>;
 
 thread_local! {
     static FACES: RefCell<FaceCache> = RefCell::new(HashMap::new());
-    /// Font chains by style.
     static CHAINS: RefCell<HashMap<ChainKey, Rc<FontChain>>> = RefCell::new(HashMap::new());
 }
 
-/// The face of a fontconfig match, loaded at most one time.
 fn load_face(font: &FontMatch) -> Option<Rc<Face>> {
     let key = (font.file.clone(), font.index);
     if let Some(face) = FACES.with(|faces| faces.borrow().get(&key).cloned()) {
@@ -238,14 +198,12 @@ fn load_face(font: &FontMatch) -> Option<Rc<Face>> {
     face
 }
 
-/// The style fields that choose the faces.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct ChainKey {
     query: FontQuery,
     fallback: Vec<String>,
 }
 
-/// A fallback candidate, loaded on first use.
 struct Candidate {
     font: FontMatch,
     face: OnceCell<Option<Rc<Face>>>,
@@ -257,18 +215,13 @@ impl Candidate {
     }
 }
 
-/// The primary face of a style and its fallback cascade.
 pub(crate) struct FontChain {
     pub(crate) primary: Rc<Face>,
     candidates: Vec<Candidate>,
-    /// The candidate for each grapheme that the primary face lacks.
     picks: RefCell<HashMap<String, Option<usize>>>,
 }
 
 impl FontChain {
-    /// The face for `grapheme`: the primary face, or the first candidate
-    /// that covers it. With no such face, the primary face draws its
-    /// missing glyph.
     pub(crate) fn face_for(&self, grapheme: &str) -> Rc<Face> {
         if self.primary.covers(grapheme) {
             return Rc::clone(&self.primary);
@@ -290,8 +243,6 @@ impl FontChain {
     }
 }
 
-/// True when `font` has a glyph for each character of `grapheme` that is
-/// not default-ignorable.
 fn covers(font: &FontMatch, grapheme: &str) -> bool {
     grapheme
         .chars()
@@ -299,7 +250,6 @@ fn covers(font: &FontMatch, grapheme: &str) -> bool {
         .all(|character| font.has_char(character))
 }
 
-/// The fonts of `style`, or `None` when the font libraries do not load.
 pub(crate) fn chain(style: &TextStyle) -> Option<Rc<FontChain>> {
     let query = FontQuery {
         family: resolve_family(&style.family),

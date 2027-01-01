@@ -1,14 +1,3 @@
-//! Paragraph shaping: fonts per grapheme, items, line breaks, and the
-//! `LayoutLine` of each line.
-//!
-//! 1. Each grapheme gets a face from the font chain and a bidi level.
-//! 2. Graphemes with the same face and level form an item, which
-//!    HarfBuzz shapes with the paragraph or the line as context.
-//! 3. Grapheme advances of the paragraph choose the line breaks.
-//! 4. Each line orders its items visually and places the glyphs. A
-//!    cluster that covers several graphemes splits its width evenly, so
-//!    each grapheme gets an extent and caret stops.
-
 use super::bidi;
 use super::breaks::{self, is_space};
 use super::fonts::{Face, FontChain, SizedFont};
@@ -23,7 +12,6 @@ use std::sync::Arc;
 
 const UNAVAILABLE: TextLayoutError = TextLayoutError::Unavailable;
 
-/// Shapes `text` into a validated layout.
 pub(crate) fn shape_text(
     text: &str,
     style: &TextStyle,
@@ -57,14 +45,11 @@ pub(crate) fn shape_text(
     TextLayout::from_lines(text, style.clone(), max_width, lines)
 }
 
-/// One shaped item: graphemes with one face and one level.
 struct Item {
     font: Rc<SizedFont>,
     face: Rc<Face>,
     level: u8,
-    /// Local grapheme range in the paragraph.
     graphemes: Range<usize>,
-    /// Glyphs in visual order.
     glyphs: Vec<ShapedGlyph>,
 }
 
@@ -74,13 +59,11 @@ impl Item {
     }
 }
 
-/// A cluster: contiguous glyphs that cover a range of graphemes.
 struct Cluster {
     glyphs: Range<usize>,
     graphemes: Range<usize>,
 }
 
-/// The state of one paragraph.
 struct Paragraph<'a> {
     text: &'a str,
     byte_start: usize,
@@ -154,7 +137,6 @@ impl Paragraph<'_> {
         Ok(())
     }
 
-    /// The line of an empty paragraph, with the primary face's metrics.
     fn empty_line(
         &self,
         primary: &SizedFont,
@@ -182,8 +164,6 @@ impl Paragraph<'_> {
         }
     }
 
-    /// The face of each grapheme. A neutral grapheme stays in the face of
-    /// the grapheme before it when that face has its characters.
     fn faces(&self, graphemes: &[&str]) -> Vec<Rc<Face>> {
         let mut faces: Vec<Rc<Face>> = Vec::with_capacity(graphemes.len());
         for grapheme in graphemes {
@@ -197,8 +177,6 @@ impl Paragraph<'_> {
         faces
     }
 
-    /// Shapes the graphemes `range` as items. `context` limits the text
-    /// that HarfBuzz sees around each item, such as to one line.
     fn items(
         &mut self,
         bounds: &[usize],
@@ -242,7 +220,6 @@ impl Paragraph<'_> {
         Ok(items)
     }
 
-    /// The width of each grapheme of the paragraph, with tracking.
     fn advances(&self, items: &[Item], count: usize, bounds: &[usize]) -> Vec<f64> {
         let mut advances = vec![0.0; count];
         for item in items {
@@ -260,7 +237,6 @@ impl Paragraph<'_> {
         advances
     }
 
-    /// Places the items of one line and builds its `LayoutLine`.
     #[allow(clippy::too_many_arguments, reason = "the parts of one line, all read")]
     fn build_line(
         &self,
@@ -299,7 +275,6 @@ impl Paragraph<'_> {
                 runs.push(Arc::new(run));
             }
         }
-        // A grapheme without glyphs keeps the pen position.
         let extents: Vec<(f64, f64)> = extents
             .into_iter()
             .map(|extent| extent.unwrap_or((pen, pen)))
@@ -341,8 +316,6 @@ impl Paragraph<'_> {
         }
     }
 
-    /// Places the glyphs of `item` that belong to `range` from `pen`, and
-    /// records the extent of each of its graphemes.
     fn place(
         &self,
         item: &Item,
@@ -404,7 +377,6 @@ impl Paragraph<'_> {
     }
 }
 
-/// The local grapheme that contains byte `byte` of the paragraph.
 fn grapheme_at(bounds: &[usize], byte: usize) -> usize {
     let count = bounds.len().saturating_sub(1);
     match bounds.binary_search(&byte) {
@@ -413,9 +385,6 @@ fn grapheme_at(bounds: &[usize], byte: usize) -> usize {
     }
 }
 
-/// The clusters of an item in visual order. The first grapheme of a
-/// cluster is the one of its byte offset; it reaches up to the next
-/// cluster in logical order.
 fn clusters(item: &Item, bounds: &[usize]) -> Vec<Cluster> {
     let mut clusters: Vec<Cluster> = Vec::new();
     for (index, glyph) in item.glyphs.iter().enumerate() {
@@ -442,9 +411,6 @@ fn clusters(item: &Item, bounds: &[usize]) -> Vec<Cluster> {
     clusters
 }
 
-/// The caret stops of a line: at each boundary, the leading edge of the
-/// grapheme after it; at the end, the trailing edge of the last one. The
-/// secondary stop is the trailing edge of the grapheme before.
 fn carets(extents: &[(f64, f64)], right_to_left: &[bool]) -> Vec<CaretStop> {
     let leading = |index: usize| {
         let (left, right) = extents[index];

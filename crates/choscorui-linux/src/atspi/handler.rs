@@ -1,7 +1,3 @@
-//! The method calls of the accessible objects: `Accessible`,
-//! `Component`, `Application`, `Cache`, and `Properties`. The interfaces
-//! of the node roles are in `interfaces`.
-
 use super::interfaces;
 use super::model::{Model, NULL_PATH, Target, WindowModel};
 use super::roles::{self, StateSet, state};
@@ -23,11 +19,8 @@ pub const SELECTION: &str = "org.a11y.atspi.Selection";
 pub const TABLE: &str = "org.a11y.atspi.Table";
 const CACHE: &str = "org.a11y.atspi.Cache";
 
-/// The version of the AT-SPI protocol that the bridge speaks.
 const ATSPI_VERSION: &str = "2.1";
 
-/// Answers one method call. This is the callback boundary of the
-/// bridge: a panic becomes an error reply, and the event loop goes on.
 pub fn handle(model: &RefCell<Model>, connection: &Connection, message: &Message) -> Reply {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let Ok(mut model) = model.try_borrow_mut() else {
@@ -53,12 +46,10 @@ pub fn handle(model: &RefCell<Model>, connection: &Connection, message: &Message
     })
 }
 
-/// A reference to an object: a bus name and a path.
 pub fn reference(bus: &str, path: &str) -> Value {
     Value::Struct(vec![Value::from(bus), Value::object_path(path)])
 }
 
-/// A rectangle in whole pixels: `(iiii)`.
 pub fn extents_value(rect: Rect) -> Vec<Value> {
     vec![
         Value::from(rect.origin.x.round() as i32),
@@ -75,8 +66,6 @@ fn offset(rect: Rect, by: Point, sign: f64) -> Rect {
     )
 }
 
-/// `rect`, in window coordinates, in the coordinates of `coord_type`:
-/// 0 the screen, 1 the window, 2 the parent.
 pub fn convert(window: &WindowModel, rect: Rect, parent: Option<Rect>, coord_type: u32) -> Rect {
     match coord_type {
         0 => offset(rect, window.origin(), 1.0),
@@ -88,7 +77,6 @@ pub fn convert(window: &WindowModel, rect: Rect, parent: Option<Rect>, coord_typ
     }
 }
 
-/// A point in `coord_type` coordinates, in window coordinates.
 fn to_window(window: &WindowModel, point: Point, parent: Option<Rect>, coord_type: u32) -> Point {
     let base = match coord_type {
         0 => window.origin(),
@@ -105,7 +93,6 @@ fn contains(rect: Rect, point: Point) -> bool {
         && point.y < rect.origin.y + rect.size.height
 }
 
-/// The interfaces of a node, as `GetInterfaces` lists them.
 pub fn node_interfaces(node: &Node) -> Vec<&'static str> {
     let semantic = &node.entry.node;
     let mut list = vec![ACCESSIBLE, COMPONENT];
@@ -145,7 +132,6 @@ pub fn node_interfaces(node: &Node) -> Vec<&'static str> {
     list
 }
 
-/// One method call and its arguments.
 pub struct Call<'a> {
     pub bus: String,
     pub args: Vec<Value>,
@@ -216,7 +202,6 @@ impl Call<'_> {
         }
     }
 
-    /// `Properties.Get`, `GetAll`, and `Set`.
     fn properties(&self, model: &mut Model, target: Target) -> Reply {
         let interface = self.text(0);
         let member = self.member();
@@ -372,8 +357,6 @@ impl Call<'_> {
         Reply::Return(values)
     }
 
-    /// The relations of a node, and the reverse relations that other
-    /// nodes declare to it.
     fn relations(&self, model: &Model, target: Target) -> Value {
         let mut relations: Vec<(u32, Vec<Target>)> = Vec::new();
         if let Target::Node(window_id, node_id) = target
@@ -387,9 +370,6 @@ impl Call<'_> {
                     None => relations.push((kind, vec![other])),
                 }
             };
-            // `AtspiRelationType`: 1 label-for, 2 labelled-by,
-            // 3 controller-for, 4 controlled-by, 17 description-for,
-            // 18 described-by.
             for relation in &node.entry.node.relations {
                 let (kind, other) = match *relation {
                     SemanticRelation::LabelledBy(other) => (2, other),
@@ -482,7 +462,6 @@ impl Call<'_> {
                     |hit| self.reference(Target::Node(window_id, hit)),
                 )]
             }
-            // `AtspiComponentLayer`: 3 widget, 7 window.
             "GetLayer" => vec![Value::from(if node.is_some() { 3u32 } else { 7 })],
             "GetMDIZOrder" => vec![Value::from(0i16)],
             "GetAlpha" => vec![Value::from(1.0)],
@@ -516,12 +495,10 @@ fn unknown_object(path: &str) -> Reply {
     )
 }
 
-/// A count or an index as an AT-SPI `i`.
 pub fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-/// The language of the application, such as `en_US`.
 fn locale() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -619,7 +596,6 @@ fn role(model: &Model, target: Target) -> roles::Role {
     }
 }
 
-/// The states of a window frame.
 pub fn window_states(window: &WindowModel) -> StateSet {
     let mut set = StateSet::default();
     for state in [state::ENABLED, state::SENSITIVE, state::RESIZABLE] {
@@ -679,8 +655,6 @@ fn attributes(model: &Model, target: Target) -> Value {
     }
 }
 
-/// The deepest node under `from` (the window for `None`) that contains
-/// `point`. A later sibling paints over an earlier one, so it wins.
 fn deepest(window: &WindowModel, from: Option<u64>, point: Point) -> Option<u64> {
     let mut found = None;
     let mut level = window.tree.children(from);

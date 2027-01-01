@@ -1,6 +1,3 @@
-//! Notifications: the `org.freedesktop.Notifications` server, or the
-//! `Notification` portal inside a Flatpak sandbox.
-
 use super::portal;
 use crate::dbus::{Connection, Error, MatchRule, Subscription, Value};
 use choscorui_core::{DesktopEvent, SystemNotification};
@@ -11,28 +8,23 @@ pub const SERVER: &str = "org.freedesktop.Notifications";
 const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 const PORTAL_INTERFACE: &str = "org.freedesktop.portal.Notification";
 
-/// The action of a click on the notification itself.
 pub const DEFAULT_ACTION: &str = "default";
 
-/// Which service posts the notifications.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NotificationRoute {
     Server,
     Portal,
 }
 
-/// The notifications of the application.
 pub struct Notifier {
     route: NotificationRoute,
     app_id: String,
-    /// The server id of each application identifier, to replace it.
     ids: RefCell<HashMap<String, u32>>,
     actions: Subscription,
     closed: Option<Subscription>,
 }
 
 impl Notifier {
-    /// The notifier of `route`, when its service is on the bus.
     pub fn new(
         connection: &Connection,
         route: NotificationRoute,
@@ -80,7 +72,6 @@ impl Notifier {
         self.route
     }
 
-    /// Posts `notification`. One with the same identifier replaces it.
     pub fn post(
         &self,
         connection: &Connection,
@@ -139,7 +130,6 @@ impl Notifier {
         }
     }
 
-    /// The application identifier of the server id `id`.
     fn identifier(&self, id: u32) -> Option<String> {
         self.ids
             .borrow()
@@ -148,7 +138,6 @@ impl Notifier {
             .map(|(identifier, _)| identifier.clone())
     }
 
-    /// The clicks since the last call, as desktop events.
     pub fn take_events(&self) -> Vec<DesktopEvent> {
         let mut events = Vec::new();
         for signal in self.actions.take() {
@@ -172,8 +161,6 @@ impl Notifier {
                 });
             }
         }
-        // A click often closes the notification, so the ids go after the
-        // clicks.
         if let Some(closed) = &self.closed {
             for signal in closed.take() {
                 if let Some(id) = signal.args().ok().and_then(|args| args.first()?.as_u32()) {

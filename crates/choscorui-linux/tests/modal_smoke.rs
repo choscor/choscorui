@@ -1,8 +1,3 @@
-//! A modal window on a real display server: while it is open, the other
-//! windows drop their input. The test runs only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside `scripts/linux/headless-session.sh`,
-//! one at a time (`--test-threads=1`), and only on Wayland: the virtual
-//! pointer of the session is a Wayland device.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{PointerEvent, WindowOptions};
@@ -15,7 +10,6 @@ fn enabled() -> bool {
         && !std::env::var("CHOSCORUI_BACKEND").is_ok_and(|backend| backend == "x11")
 }
 
-/// Sends one command to the virtual input of the headless session.
 fn virtual_input(command: &str) {
     use std::io::Write;
     let path = std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh");
@@ -23,8 +17,6 @@ fn virtual_input(command: &str) {
     writeln!(fifo, "{command}").unwrap();
 }
 
-/// Moves the window titled `title` to `x`, `y` in sway, once sway
-/// knows the window.
 fn place(application: &Application, title: &str, x: u32, y: u32) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -33,7 +25,6 @@ fn place(application: &Application, title: &str, x: u32, y: u32) {
             .output()
             .unwrap();
         if output.status.success() {
-            // Let the move land before the pointer goes there.
             let settle = Instant::now() + Duration::from_millis(200);
             while Instant::now() < settle {
                 application
@@ -53,7 +44,6 @@ fn place(application: &Application, title: &str, x: u32, y: u32) {
     }
 }
 
-/// Opens a window titled `title` and waits until the compositor maps it.
 fn shown(application: &Application, title: &str) -> Window {
     let window = application
         .create_window(WindowOptions::new(title, 240.0, 160.0))
@@ -69,8 +59,6 @@ fn shown(application: &Application, title: &str) -> Window {
     window
 }
 
-/// Clicks at `x`, `y`, then dispatches events for a while, and returns
-/// whether `window` saw a press.
 fn click_reaches(application: &Application, window: &Window, x: u32, y: u32) -> bool {
     virtual_input(&format!("move {x} {y}"));
     let settle = Instant::now() + Duration::from_millis(100);
@@ -127,7 +115,6 @@ fn the_other_windows_ignore_input_while_a_modal_window_is_open() {
     place(&application, "Modal dialog", 700, 100);
     assert!(click_reaches(&application, &dialog, 760, 160));
     assert!(!click_reaches(&application, &parent, 200, 180));
-    // The parent still has its frame, and the closing request waits.
     assert!(parent.is_visible());
 
     drop(session);

@@ -1,5 +1,3 @@
-//! A single-line text input mounted through the control host.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -12,27 +10,18 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// The kind of text that an [`Input`] takes. A kind sets the filter where
-/// it has one, and the check that Return and blur run.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum InputType {
-    /// Any text.
     #[default]
     Text,
-    /// An email address, such as `name@example.com`.
     Email,
-    /// A web address, such as `https://example.com`.
     Url,
-    /// A phone number: digits, spaces, and `+ - ( ) .`.
     Tel,
-    /// A search query: any text.
     Search,
-    /// A number: digits, one leading minus, and one `.`.
     Number,
 }
 
 impl InputType {
-    /// The filter of the kind, if it has one.
     fn filter(self) -> Option<InputFilter> {
         match self {
             Self::Tel => Some(InputFilter::new().chars(CharClass::Custom(Rc::new(|ch| {
@@ -47,8 +36,6 @@ impl InputType {
         }
     }
 
-    /// The error of `text` for this kind, or `None` when it fits. Empty
-    /// text fits every kind.
     fn check(self, text: &str) -> Option<ValidationError> {
         let text = text.trim();
         if text.is_empty() {
@@ -84,7 +71,6 @@ impl InputType {
     }
 }
 
-/// A locale rule that an [`Input`] applies to its text.
 #[derive(Clone, Debug)]
 enum Rule {
     None,
@@ -92,19 +78,11 @@ enum Rule {
     Date(DateInput),
 }
 
-/// A text input: the `Input` recipe box around one line of editable text.
-/// It fills the width it is given.
-///
-/// A filter rejects keys, pastes, and set values that it does not allow:
-/// the text stays as it was, and the input beeps. A kind or a rule also
-/// checks the text when the user presses Return or moves focus away.
 pub struct Input {
     editor: TextField,
     kind: InputType,
     rule: Rule,
-    /// The validation that the application sets.
     validation: ValidationState,
-    /// The validation from the kind or the rule.
     own: ValidationState,
 }
 
@@ -113,8 +91,6 @@ impl Input {
         Self::with_editor(TextField::new(name, value))
     }
 
-    /// An input that shows bullets in place of its characters. Cut and
-    /// copy do nothing in it.
     pub fn password(name: impl Into<String>, value: impl Into<String>) -> Self {
         Self::with_editor(TextField::password(name, value))
     }
@@ -135,30 +111,24 @@ impl Input {
         self
     }
 
-    /// Lets the user type, paste, and set only what `filter` accepts.
     #[must_use]
     pub fn with_filter(mut self, filter: InputFilter) -> Self {
         self.editor.set_filter(filter);
         self
     }
 
-    /// Allows at most `length` grapheme clusters. A paste longer than the
-    /// room left is cut to the room.
     #[must_use]
     pub fn max_length(self, length: usize) -> Self {
         let filter = self.editor.filter().clone().max_length(length);
         self.with_filter(filter)
     }
 
-    /// Allows only the characters of `class`.
     #[must_use]
     pub fn filter(self, class: CharClass) -> Self {
         let filter = self.editor.filter().clone().chars(class);
         self.with_filter(filter)
     }
 
-    /// Fits the text into `mask`. The value is the text with the mask's
-    /// literals. The caret keeps its place among the typed characters.
     #[must_use]
     pub fn masked(self, mask: InputMask) -> Self {
         let value = mask.apply(self.value()).display;
@@ -167,8 +137,6 @@ impl Input {
         input
     }
 
-    /// Takes text of `kind`: it sets the kind's filter, if any, and checks
-    /// the text on Return and blur.
     #[must_use]
     pub fn with_type(mut self, kind: InputType) -> Self {
         self.kind = kind;
@@ -178,9 +146,6 @@ impl Input {
         }
     }
 
-    /// Takes a number of `rule`: the filter rejects text that cannot
-    /// become a number. Return and blur format a valid number in the
-    /// locale, and mark a value outside the range invalid.
     #[must_use]
     pub fn with_number(mut self, rule: NumberInput) -> Self {
         self.own = rule.validate(self.value()).0;
@@ -190,8 +155,6 @@ impl Input {
         self.with_filter(filter)
     }
 
-    /// Takes a date of `rule`: the filter rejects text that cannot become
-    /// a date. Return and blur format a valid date in the locale.
     #[must_use]
     pub fn with_date(mut self, rule: DateInput) -> Self {
         self.own = rule.validate(self.value()).0;
@@ -201,7 +164,6 @@ impl Input {
         self.with_filter(filter)
     }
 
-    /// The text model: value, selection, and composition.
     pub fn field(&self) -> &TextField {
         &self.editor
     }
@@ -210,15 +172,11 @@ impl Input {
         self.editor.value()
     }
 
-    /// Marks the input invalid with an error, or valid. An error of the
-    /// kind or the rule shows while the application's validation is not
-    /// invalid.
     pub fn set_validation(&mut self, validation: ValidationState) {
         self.validation = validation;
         self.sync();
     }
 
-    /// The validation that the input shows.
     pub fn validation(&self) -> ValidationState {
         match (&self.validation, &self.own) {
             (ValidationState::Invalid(_), _) | (_, ValidationState::Valid) => {
@@ -228,13 +186,11 @@ impl Input {
         }
     }
 
-    /// Gives the field the validation that it shows.
     fn sync(&mut self) {
         let validation = self.validation();
         self.editor.set_validation_state(validation);
     }
 
-    /// The validation of the text while the user types.
     fn typed(&self) -> ValidationState {
         let text = self.value();
         match &self.rule {
@@ -244,9 +200,6 @@ impl Input {
         }
     }
 
-    /// Checks the text as the user commits it. A valid number or date
-    /// gets its locale format, reported as a change. Returns true when
-    /// the text is valid.
     fn commit(&mut self, cx: &mut ControlContext<'_>) -> bool {
         let text = self.value().to_owned();
         let (state, formatted) = match &self.rule {
@@ -282,8 +235,6 @@ impl Input {
     }
 }
 
-/// The width an input asks for without a width constraint: 60 spacing
-/// units.
 pub(crate) fn default_width(cx: &MeasureContext<'_>, style: &ResolvedStyle) -> f64 {
     let natural = (cx.tokens.spacing * 60.0).max(style.min_width);
     let max = cx.constraints.max.width;
@@ -316,7 +267,6 @@ impl CustomControl for Input {
                 if self.commit(cx) && self.validation == ValidationState::Valid {
                     cx.emit(ControlMessage::Activated);
                 }
-                // Return goes on to the default button.
                 return EventReply::Continue;
             }
             ControlEvent::FocusChanged(false) if checks => {
@@ -388,7 +338,6 @@ impl CustomControl for Input {
         self.editor.set_enabled_state(enabled);
     }
 
-    /// Takes `Text`.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let taken = self.editor.take_text(value);
         if taken && !matches!(self.rule, Rule::None) {

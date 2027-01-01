@@ -1,6 +1,3 @@
-//! Overlays: dialogs, sheets, drawers, popovers, tooltips, menus, and the
-//! command palette.
-
 use super::{Cx, disabled, group_label, list_item, muted_text, rule, surface, text};
 use crate::style::{
     ControlKind, Corners, Edges, MenuItemVariant, ResolvedStyle, SheetSide, Sides, Slot,
@@ -18,7 +15,6 @@ pub(super) fn resolve(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The dimmed, blurred layer behind a modal overlay.
 fn scrim(cx: &Cx) -> ResolvedStyle {
     let mut style = cx.base();
     style.background = Color::BLACK.with_alpha(0.1).into();
@@ -280,7 +276,6 @@ fn menu(cx: &Cx) -> ResolvedStyle {
         }
         Slot::Separator => rule(cx, cx.sp(1.0)),
         Slot::Shortcut => shortcut(cx, ColorRole::AccentForeground),
-        // The area that opens a context menu.
         Slot::Placeholder => {
             let mut style = muted_text(cx, TextSize::Sm);
             style.border = cx.c(ColorRole::Border);
@@ -365,7 +360,6 @@ fn command(cx: &Cx) -> ResolvedStyle {
             style.foreground = cx.c(ColorRole::PopoverForeground);
             style.radius = Corners::all(cx.r(RadiusScale::Xl));
             style.padding = Edges::all(cx.sp(1.0));
-            // The inline palette is this wide, and the dialog form at most.
             style.max_width = cx.sp(112.0);
             if cx.q.size == crate::style::ControlSize::Lg {
                 style.ring = cx.ring(1.0, cx.a(ColorRole::Foreground, 0.1));

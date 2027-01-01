@@ -1,20 +1,3 @@
-//! An X11 window: its properties, its image, and its geometry.
-//!
-//! With the GLES painter, the window paints through an EGL surface on
-//! the connection of the GLES device. With Cairo, it paints into a
-//! client-side image and copies the damaged region to the server,
-//! through MIT-SHM when the server shares memory with the client and
-//! with `PutImage` otherwise. A shared image stays busy until its
-//! completion event. The image is a Z pixmap of the root depth: 32 bits
-//! per pixel in BGRX order, which is the layout of the paint buffer on
-//! little-endian machines.
-//!
-//! When the server has Present, `PresentFrames` paces the Cairo paints:
-//! after a paint, a `NotifyMSC` request asks for a completion event at the
-//! next vertical blank, and the next paint waits for it. The GLES paints
-//! are not paced: EGL swaps on a connection of its own, so a completion
-//! on the connection of the client does not follow the swap.
-
 use super::Client;
 use super::protocol::{self, MOVERESIZE_MOVE};
 use crate::ffi::libc::SysvSegment;
@@ -44,17 +27,11 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
-/// The memory of a window image.
 enum Memory {
-    /// A System V segment that the server attached as `id`.
-    Shared {
-        segment: SysvSegment,
-        id: u32,
-    },
+    Shared { segment: SysvSegment, id: u32 },
     Local(Vec<u8>),
 }
 
-/// The client-side image of a window, in pixels.
 struct Image {
     memory: Memory,
     width: u32,
@@ -71,55 +48,40 @@ impl Image {
 }
 
 struct State {
-    /// The crate's window state machine.
     machine: X11Window,
     shown: bool,
     mapped: bool,
-    /// True after the first `MapNotify`.
     was_mapped: bool,
-    /// True when the application placed the window before it showed.
     placed: bool,
-    /// The position of the window on the root window, in pixels.
     origin: (i32, i32),
-    /// The size of the window in pixels.
     pixels: (u32, u32),
     image: Option<Image>,
-    /// True while the server reads the shared image.
     busy: bool,
-    /// The frame that paces the Cairo paints, with Present.
     frames: PresentFrames,
-    /// The event id of the Present selection, after the first frame.
     present_event: Option<u32>,
     occluded: bool,
     destroyed: bool,
 }
 
-/// A native X11 window.
 pub(crate) struct X11Surface {
     pub(crate) shared: Rc<WindowShared>,
     client: Weak<Client>,
     pub(crate) id: u32,
     gc: u32,
     state: RefCell<State>,
-    /// The EGL surface of the GLES painter, from the first GLES paint.
     gles: RefCell<Option<GlesWindow>>,
-    /// True for an override-redirect popup.
     pub(crate) popup: bool,
 }
 
-/// The pixel size of a logical size, within the 16 bits of X.
 fn pixel_size(size: Size, scale: f64) -> (u32, u32) {
     let side = |points: f64| (points * scale).round().clamp(1.0, f64::from(u16::MAX)) as u32;
     (side(size.width), side(size.height))
 }
 
-/// The 16-bit value of a pixel count.
 fn u16_of(value: u32) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
-/// The smallest pixel rectangle that covers a logical region, within
-/// `width` x `height`: x, y, width, height.
 fn pixel_rect(region: Rect, scale: f64, (width, height): (u32, u32)) -> (u16, u16, u16, u16) {
     let clamp = |value: f64, limit: u32| value.clamp(0.0, f64::from(limit)) as u32;
     let x = clamp((region.origin.x * scale).floor(), width);
@@ -140,8 +102,6 @@ fn pixel_rect(region: Rect, scale: f64, (width, height): (u32, u32)) -> (u16, u1
     )
 }
 
-/// Copies a rectangle of `image` to a drawable with `PutImage`, in as
-/// many requests as the maximum request length needs.
 pub(crate) fn put_rows(
     connection: &Connection,
     target: (u32, u32),
@@ -153,7 +113,6 @@ pub(crate) fn put_rows(
     if row == 0 || height == 0 {
         return;
     }
-    // The request header of `PutImage` is 24 bytes.
     let rows = (connection.maximum_request_bytes().saturating_sub(24) / row).max(1);
     let mut top = usize::from(y);
     let bottom = usize::from(y) + usize::from(height);
@@ -181,7 +140,6 @@ pub(crate) fn put_rows(
 }
 
 impl X11Surface {
-    /// Creates the window and sets its properties. It shows on `show`.
     pub(crate) fn new(
         client: &Rc<Client>,
         shared: Rc<WindowShared>,
@@ -196,10 +154,6 @@ impl X11Surface {
         Ok(surface)
     }
 
-    /// Creates a popup of `parent` next to `anchor`, in the logical
-    /// coordinates of `parent`: an override-redirect window that the
-    /// window manager does not frame. It shows on `show`, and it grabs
-    /// the pointer and the keyboard when it maps.
     pub(crate) fn new_popup(
         client: &Rc<Client>,
         shared: Rc<WindowShared>,
@@ -246,8 +200,6 @@ impl X11Surface {
         Ok(surface)
     }
 
-    /// Creates the native window and its graphics context, and selects
-    /// its events. A popup has override-redirect set.
     fn build(
         client: &Rc<Client>,
         shared: Rc<WindowShared>,
@@ -353,7 +305,6 @@ impl X11Surface {
             &[atoms.wm_delete_window],
         );
         self.write_title(client, &self.shared.title.borrow());
-        // `WM_CLASS` is the instance and the class, each NUL-terminated.
         let name = if app_id.is_empty() {
             std::env::args()
                 .next()
@@ -379,7 +330,6 @@ impl X11Surface {
             XCB_ATOM_CARDINAL,
             &[std::process::id()],
         );
-        // `_NET_WM_PID` needs the host name in `WM_CLIENT_MACHINE`.
         if let Ok(host) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
             connection.set_property8(
                 self.id,
@@ -429,15 +379,10 @@ impl X11Surface {
         );
     }
 
-    /// Paints the pending region and shows it, unless the window is
-    /// unmapped, or a Cairo paint waits for its shared image or for the
-    /// completion of the previous frame.
     pub(crate) fn paint_if_ready(&self, client: &Client) {
         if self.shared.closed.get() {
             return;
         }
-        // A GPU failure in another window switches this one at its next
-        // paint.
         let device = match self.shared.paint.borrow().painter {
             Painter::Gles => client.gles(),
             Painter::Cairo => None,
@@ -461,16 +406,12 @@ impl X11Surface {
         }
     }
 
-    /// Switches the window to Cairo for the rest of its life, and asks
-    /// for a full repaint.
     fn use_cairo(&self) {
         self.gles.borrow_mut().take();
         self.shared.paint.borrow_mut().painter = Painter::Cairo;
         self.shared.invalidate();
     }
 
-    /// Paints with GLES through the EGL surface of the window, which the
-    /// first paint opens.
     fn paint_gles(&self, device: &gles::Device, region: Rect) {
         let start = Instant::now();
         let pixels = self.state.borrow().pixels;
@@ -509,8 +450,6 @@ impl X11Surface {
         self.shared.painted(start);
     }
 
-    /// Paints with Cairo into the client-side image, and copies the
-    /// region to the server.
     fn paint_cairo(&self, client: &Client, region: Rect) {
         let start = Instant::now();
         let scale = self.shared.scale.get();
@@ -578,10 +517,6 @@ impl X11Surface {
         self.shared.painted(start);
     }
 
-    /// Asks for the completion that the next Cairo paint waits for: a
-    /// Present `NotifyMSC` at the next vertical blank. The server handles
-    /// the requests in order, so the completion comes after it copied the
-    /// paint to the window.
     fn request_frame(&self, client: &Client) {
         if !client.present_enabled() {
             return;
@@ -599,18 +534,14 @@ impl X11Surface {
         connection.present_notify_msc(self.id, request.serial, request.target_msc);
     }
 
-    /// Handles the `PresentCompleteNotify` of a frame. The completion of
-    /// another frame, such as one that EGL presents, has no effect.
     pub(crate) fn frame_completed(&self, serial: u32, msc: u64) {
         let _ = self.state.borrow_mut().frames.complete(serial, msc);
     }
 
-    /// Drops the outstanding frame after Present failed.
     pub(crate) fn cancel_frame(&self) {
         self.state.borrow_mut().frames.cancel();
     }
 
-    /// A new image: shared when MIT-SHM works and a segment is available.
     fn new_image(client: &Client, width: u32, height: u32, shm: bool) -> Image {
         let length = width as usize * height as usize * 4;
         let shared = shm.then(|| SysvSegment::new(length).ok()).flatten();
@@ -629,12 +560,10 @@ impl X11Surface {
         }
     }
 
-    /// Handles the completion of a shared `PutImage`.
     pub(crate) fn completed(&self) {
         self.state.borrow_mut().busy = false;
     }
 
-    /// Drops the shared image after MIT-SHM failed, and repaints.
     pub(crate) fn drop_shared_image(&self) {
         let mut state = self.state.borrow_mut();
         state.busy = false;
@@ -649,7 +578,6 @@ impl X11Surface {
         self.shared.invalidate();
     }
 
-    /// Handles `Expose`: the region needs its pixels again.
     pub(crate) fn exposed(&self, (x, y, width, height): (u16, u16, u16, u16)) {
         let scale = self.shared.scale.get();
         let region = Rect::new(
@@ -663,7 +591,6 @@ impl X11Surface {
         });
     }
 
-    /// Handles `ConfigureNotify` with the size in pixels.
     pub(crate) fn configured(&self, width: u16, height: u16) {
         let pixels = (u32::from(width), u32::from(height));
         let scale = self.shared.scale.get();
@@ -690,9 +617,6 @@ impl X11Surface {
         self.shared.invalidate();
     }
 
-    /// Handles `MapNotify`. The first one reports the size and activates
-    /// the window. A popup does not take the focus: the client grabs the
-    /// input for it instead.
     pub(crate) fn mapped(&self, client: &Client) {
         let first = {
             let mut state = self.state.borrow_mut();
@@ -711,19 +635,16 @@ impl X11Surface {
         self.shared.invalidate();
     }
 
-    /// True when the pixel position `(x, y)` of the window is inside it.
     pub(crate) fn contains_pixel(&self, (x, y): (f64, f64)) -> bool {
         let (width, height) = self.state.borrow().pixels;
         (0.0..f64::from(width)).contains(&x) && (0.0..f64::from(height)).contains(&y)
     }
 
-    /// Handles `UnmapNotify`, as when the window is minimized.
     pub(crate) fn unmapped(&self) {
         self.state.borrow_mut().mapped = false;
         self.shared.visible.set(false);
     }
 
-    /// Handles `VisibilityNotify`.
     pub(crate) fn visibility(&self, occluded: bool) {
         let changed = {
             let mut state = self.state.borrow_mut();
@@ -734,9 +655,6 @@ impl X11Surface {
         }
     }
 
-    /// Handles a move. `origin` is the position on the root window, or
-    /// None to ask the server for it. The window then takes the scale of
-    /// its monitor.
     pub(crate) fn moved(&self, client: &Client, origin: Option<(i16, i16)>) {
         let connection = &client.connection;
         let Some((x, y)) = origin.or_else(|| connection.translate(self.id, connection.root()))
@@ -747,12 +665,9 @@ impl X11Surface {
         self.rescale(client);
     }
 
-    /// Applies the scale of the monitor of the window, when it changed.
     pub(crate) fn rescale(&self, client: &Client) {
         let (x, y) = self.state.borrow().origin;
         let current = self.shared.scale.get();
-        // The size that the scale asks for, also before the server
-        // applies it.
         let size = self.shared.size.get();
         let rect = Rect::from_xywh(
             f64::from(x),
@@ -766,8 +681,6 @@ impl X11Surface {
         }
     }
 
-    /// Applies a new scale: the window keeps its logical size, so its
-    /// pixel size changes.
     fn scale_changed(&self, client: &Client, scale: f64) {
         let shared = &self.shared;
         shared.scale.set(scale);
@@ -793,8 +706,6 @@ impl X11Surface {
         self.client.upgrade()
     }
 
-    /// The frame extents of the window manager: left, right, top, and
-    /// bottom, in pixels.
     fn extents(&self, client: &Client) -> [u32; 4] {
         let values = client.connection.get_property32(
             self.id,
@@ -807,8 +718,6 @@ impl X11Surface {
         }
     }
 
-    /// Adds or removes `_NET_WM_STATE` atoms: through the window manager
-    /// when the window is mapped, and in the property before.
     fn change_state(&self, client: &Client, add: bool, atoms: [u32; 2]) {
         let connection = &client.connection;
         let property = client.atoms.net_wm_state;
@@ -829,8 +738,6 @@ impl X11Surface {
         connection.set_property32(self.id, property, XCB_ATOM_ATOM, &states);
     }
 
-    /// Asks the window manager to move or resize the window with the
-    /// pointer.
     fn move_resize(&self, direction: u32) {
         let Some(client) = self.client() else {
             return;
@@ -877,7 +784,6 @@ impl Surface for X11Surface {
             client
                 .connection
                 .change_window_attributes(self.id, XCB_CW_CURSOR, &[cursor]);
-            // The window keeps its cursor after the free.
             if custom {
                 client.connection.free_cursor(cursor);
             }
@@ -885,9 +791,7 @@ impl Surface for X11Surface {
         Ok(())
     }
 
-    fn request_paint(&self) {
-        // The loop paints the pending region before it waits again.
-    }
+    fn request_paint(&self) {}
 
     fn set_content_size(&self, size: Size) {
         let Some(client) = self.client() else {
@@ -899,7 +803,6 @@ impl Surface for X11Surface {
             size.height.max(shared.minimum.height),
         );
         let (width, height) = pixel_size(size, shared.scale.get());
-        // `ConfigureNotify` reports the size that applies.
         client.connection.configure_window(
             self.id,
             XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
@@ -959,8 +862,6 @@ impl Surface for X11Surface {
         };
         let width = side(frame.size.width, left + right);
         let height = side(frame.size.height, top + bottom);
-        // With north-west gravity, the window manager puts the top-left
-        // corner of the frame at the position.
         let x = (frame.origin.x * scale).round() as i32;
         let y = (frame.origin.y * scale).round() as i32;
         client.connection.configure_window(
@@ -1016,7 +917,6 @@ impl Surface for X11Surface {
             state.mapped = false;
             state.image.take()
         };
-        // EGL lets go of the window before it is destroyed.
         self.gles.borrow_mut().take();
         let connection = &client.connection;
         if let Some(Image {
@@ -1040,8 +940,6 @@ impl Surface for X11Surface {
         self.move_resize(protocol::moveresize_direction(edge));
     }
 
-    /// Sends `_GTK_SHOW_WINDOW_MENU`, which GNOME, KDE, and other window
-    /// managers handle. Others ignore it, and no menu shows.
     fn show_window_menu(&self, position: Point) {
         let Some(client) = self.client() else {
             return;
@@ -1082,8 +980,6 @@ impl Surface for X11Surface {
         }
     }
 
-    /// Asks the window manager to iconify the window with
-    /// `WM_CHANGE_STATE`.
     fn minimize(&self) {
         if let Some(client) = self.client() {
             const ICONIC_STATE: u32 = 3;
@@ -1097,7 +993,6 @@ impl Surface for X11Surface {
     }
 
     fn server_decorations(&self) -> bool {
-        // X11 window managers draw the frame of a normal window.
         true
     }
 
@@ -1130,7 +1025,6 @@ impl Surface for X11Surface {
         self.change_state(&client, true, [client.atoms.net_wm_state_modal, 0]);
     }
 
-    /// Starts an XDND drag. The pointer shows no preview image.
     fn begin_drag(
         &self,
         payload: crate::native::transfer::Payload,

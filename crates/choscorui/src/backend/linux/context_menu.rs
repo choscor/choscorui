@@ -1,7 +1,3 @@
-//! A context menu in a popup: the menu control in its own view host,
-//! shown in a popup next to a point of a window: an `xdg_popup` on
-//! Wayland, or an override-redirect window on X11.
-
 use super::chrome::{command_states, menu_items};
 use super::{NativeWindow, shortcut_modifiers};
 use crate::{AppContext, WindowId};
@@ -12,15 +8,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// The wait between the frames of the popup's loop.
 const FRAME_WAIT: Duration = Duration::from_millis(16);
-/// The area in which the menu measures itself before the popup opens.
 const MEASURE_AREA: Size = Size::new(4096.0, 4096.0);
 
-/// Shows `menu` at `at` in window `id`, and runs a nested loop until the
-/// popup closes. Returns the chosen command, which also waits in the
-/// menu's queue. Returns None when the user dismisses the menu or the
-/// popup does not open.
 pub(super) fn show(
     context: &mut AppContext,
     id: WindowId,
@@ -54,9 +44,6 @@ pub(super) fn show(
     );
     host.layout();
     let node = host.find(&spec.title)?;
-    // A menu taller than the screen gets the height of the smallest
-    // screen, and its rows scroll. The compositor flips and slides it
-    // to keep it on the screen, and makes it smaller where it can.
     let natural = host.tree().bounds(node)?.size;
     let limit = (context.platform.screens().iter())
         .map(|screen| screen.size.height)
@@ -91,15 +78,12 @@ pub(super) fn show(
     }
     popup.close();
     let command = chosen.get()?;
-    // The command waits in the queue, as a click on a native menu does.
     menu.perform_action(command)
         .ok()
         .filter(|&enabled| enabled)
         .map(|_| command)
 }
 
-/// Routes the popup's events to `host`. Returns false when the popup
-/// closes: the user clicked outside it.
 fn deliver(popup: &Window, host: &mut ViewHost) -> bool {
     for event in popup.take_events() {
         match event {
@@ -119,11 +103,6 @@ fn deliver(popup: &Window, host: &mut ViewHost) -> bool {
     true
 }
 
-/// Takes the parent's events while the popup is open. Keys go to the
-/// menu, because a compositor can keep the keyboard focus on the parent
-/// during the grab. A press in the parent closes the menu. The other
-/// events wait for the next delivery to the parent. Returns false when
-/// the menu must close.
 fn redirect(parent: &mut NativeWindow, host: &mut ViewHost) -> bool {
     let mut open = true;
     for event in parent.window.take_events() {

@@ -1,19 +1,10 @@
-//! Keyboard state on xkbcommon, for both display servers.
-//!
-//! The display-server code passes key codes (evdev codes plus 8) and
-//! modifier masks. `Keyboard` turns them into the `Key` events of core
-//! and the committed text, applies compose sequences from the locale,
-//! and keeps the auto-repeat deadline of the held key.
-
 use super::types::{ImeEvent, Modifiers, WindowEvent};
 use crate::ffi::xkb::{self, Compose, ComposeStatus, Context, Keymap, State};
 use choscorui_core::{Key, KeyEvent};
 use std::time::{Duration, Instant};
 
-/// The repeat rate and delay of a keyboard.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct RepeatInfo {
-    /// Repeats per second, or 0 for no repeat.
     pub(crate) rate: u32,
     pub(crate) delay: Duration,
 }
@@ -32,7 +23,6 @@ struct Held {
     next: Instant,
 }
 
-/// The keyboard of a seat.
 pub(crate) struct Keyboard {
     context: Context,
     state: Option<State>,
@@ -41,8 +31,6 @@ pub(crate) struct Keyboard {
     held: Option<Held>,
 }
 
-/// The locale of the compose table: the first of `LC_ALL`, `LC_CTYPE`,
-/// and `LANG` that is set, else `C`.
 fn locale() -> String {
     ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
@@ -50,7 +38,6 @@ fn locale() -> String {
         .unwrap_or_else(|| "C".to_owned())
 }
 
-/// The key of a keysym that has a name in core.
 fn named_key(sym: u32) -> Option<Key> {
     use xkb::*;
     Some(match sym {
@@ -74,7 +61,6 @@ fn named_key(sym: u32) -> Option<Key> {
     })
 }
 
-/// True for a character that a key event types as text.
 fn is_text_character(character: &char) -> bool {
     !character.is_control()
 }
@@ -96,14 +82,11 @@ impl Keyboard {
         &self.context
     }
 
-    /// Replaces the keymap with a text keymap. A keymap that does not
-    /// compile leaves the keyboard without one, so keys are ignored.
     pub(crate) fn set_keymap_text(&mut self, text: &[u8]) {
         self.state = self.context.keymap_from_text(text).and_then(State::new);
         self.held = None;
     }
 
-    /// Replaces the keymap and state, from the X11 functions.
     pub(crate) fn set_state(&mut self, state: Option<State>) {
         self.state = state;
         self.held = None;
@@ -145,15 +128,12 @@ impl Keyboard {
         }
     }
 
-    /// The core key of `code` with the current state.
     fn key(&self, code: u32) -> Option<Key> {
         let state = self.state.as_ref()?;
         let sym = state.sym(code);
         if let Some(key) = named_key(sym) {
             return Some(key);
         }
-        // A character key is its base character without modifiers,
-        // lowercased, as `charactersIgnoringModifiers` is on macOS.
         let base = state
             .keymap()
             .base_sym(code, state.layout(code))
@@ -165,7 +145,6 @@ impl Keyboard {
         })
     }
 
-    /// The events of a key press or release.
     pub(crate) fn key_event(&mut self, code: u32, pressed: bool, now: Instant) -> Vec<WindowEvent> {
         let Some(key) = self.key(code) else {
             return Vec::new();
@@ -206,7 +185,6 @@ impl Keyboard {
         events
     }
 
-    /// The text that `code` types, through the compose sequence.
     fn text(&mut self, code: u32) -> Option<String> {
         let state = self.state.as_ref()?;
         let sym = state.sym(code);
@@ -232,8 +210,6 @@ impl Keyboard {
         }
     }
 
-    /// The events of a repeated press from a server that repeats keys
-    /// itself, as X11 does with detectable auto-repeat.
     pub(crate) fn repeat_event(&mut self, code: u32) -> Vec<WindowEvent> {
         match self.key(code) {
             Some(key) => self.press(code, key, true),
@@ -241,7 +217,6 @@ impl Keyboard {
         }
     }
 
-    /// Stops the repeat, when the window loses the keyboard.
     pub(crate) fn release_all(&mut self) {
         self.held = None;
         if let Some(compose) = &mut self.compose {
@@ -249,12 +224,10 @@ impl Keyboard {
         }
     }
 
-    /// The deadline of the next repeat.
     pub(crate) fn next_repeat(&self) -> Option<Instant> {
         self.held.as_ref().map(|held| held.next)
     }
 
-    /// The events of the repeats that are due.
     pub(crate) fn repeat_due(&mut self, now: Instant) -> Vec<WindowEvent> {
         let Some(held) = &mut self.held else {
             return Vec::new();
@@ -263,7 +236,6 @@ impl Keyboard {
             return Vec::new();
         }
         let interval = Duration::from_secs(1) / self.repeat.rate;
-        // A late wakeup repeats once, not once for each missed interval.
         while held.next <= now {
             held.next += interval;
         }
@@ -326,7 +298,6 @@ mod tests {
     #[test]
     fn control_chords_type_no_text() {
         let mut keyboard = keyboard();
-        // Control is modifier bit 2.
         keyboard.update_modifiers(4, 0, 0, 0);
         let events = keyboard.key_event(A, true, Instant::now());
         assert_eq!(events.len(), 1);

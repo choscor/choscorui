@@ -1,28 +1,3 @@
-//! The image codecs decode every format of the macOS backend.
-//!
-//! Each fixture in `tests/fixtures` is 32 x 16 pixels with four 16 x 8
-//! quadrants: red at the top left, green at the top right, blue at the
-//! bottom left, and a fourth color at the bottom right. In the PNG, TIFF,
-//! and WebP files it is (200, 100, 50) with alpha 128. In the GIF file it
-//! is transparent, and in the JPEG and HEIC files it is opaque white.
-//!
-//! The fixtures came from an Ubuntu 22.04 container with `imagemagick`,
-//! `webp`, `libheif-examples`, and `libimage-exiftool-perl`:
-//!
-//! ```text
-//! convert alpha.pam -strip quadrants.png
-//! convert alpha.pam -strip -compress lzw -define tiff:alpha=unassociated quadrants.tiff
-//! cwebp -lossless -exact -metadata none alpha.png -o quadrants.webp
-//! convert clear.pam -strip quadrants.gif
-//! convert opaque.png -strip -quality 95 -sampling-factor 1x1 quadrants.jpg
-//! exiftool -n -Orientation=6 quadrants-orientation-6.jpg   # a copy of quadrants.jpg
-//! convert opaque.ppm -strip PNG24:opaque24.png
-//! heif-enc -q 90 -o quadrants.heic opaque24.png
-//! ```
-//!
-//! `heif-enc` 1.12 swaps the colors of a palette PNG, so the HEIC file
-//! comes from a truecolor PNG.
-
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{Image, ImageError, Support};
@@ -42,8 +17,6 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// Asserts that each channel of the pixel at (x, y) is within `tolerance`
-/// of `expected`. A transparent pixel matches any color.
 fn assert_pixel(image: &Image, name: &str, (x, y): (u32, u32), expected: [u8; 4], tolerance: u8) {
     let actual = image.pixel(x, y).unwrap();
     let close = if expected[3] == 0 {
@@ -60,7 +33,6 @@ fn assert_pixel(image: &Image, name: &str, (x, y): (u32, u32), expected: [u8; 4]
     );
 }
 
-/// Asserts the size and the color at the center of each quadrant.
 fn assert_quadrants(name: &str, bottom_right: [u8; 4], tolerance: u8) {
     let image = decode_image(&fixture(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
     assert_eq!((image.width(), image.height()), (32, 16), "{name}");
@@ -87,7 +59,6 @@ fn gif_decodes_its_first_frame_with_transparency() {
 
 #[test]
 fn tiff_decodes_with_straight_alpha() {
-    // libtiff premultiplies the alpha, so the round trip can be off by one.
     assert_quadrants("quadrants.tiff", HALF_ORANGE, 1);
 }
 
@@ -103,7 +74,6 @@ fn heic_decodes() {
 
 #[test]
 fn jpeg_exif_orientation_rotates_the_image() {
-    // Orientation 6: the stored image turns 90 degrees clockwise.
     let name = "quadrants-orientation-6.jpg";
     let image = decode_image(&fixture(name)).unwrap();
     assert_eq!((image.width(), image.height()), (16, 32));
@@ -151,7 +121,6 @@ fn damaged_data_fails_without_a_panic() {
             "{bytes:?}"
         );
     }
-    // A file cut in half.
     let png = fixture("quadrants.png");
     assert_eq!(
         decode_image(&png[..png.len() / 2]),
@@ -161,9 +130,6 @@ fn damaged_data_fails_without_a_panic() {
 
 #[test]
 fn every_truncation_of_every_fixture_returns() {
-    // A decoder can accept a short file with a warning, such as a JPEG
-    // file without its end, so only the absence of a panic or a crash
-    // counts here.
     for name in [
         "quadrants.png",
         "quadrants.jpg",
@@ -184,13 +150,10 @@ fn png_and_jpeg_make_the_codecs_supported() {
     assert_eq!(image_codecs_support(), Support::Supported);
 }
 
-/// The name of the test that runs in a child process without libtiff.
 const WITHOUT_LIBTIFF: &str = "a_missing_library_makes_only_its_format_unsupported";
 
 #[test]
 fn a_missing_library_makes_only_its_format_unsupported() {
-    // A library loads one time for each process, so the check runs in a
-    // child process that hides libtiff from its first load.
     if std::env::var_os("CHOSCORUI_TEST_HIDE_LIB").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([

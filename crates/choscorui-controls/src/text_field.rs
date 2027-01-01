@@ -13,7 +13,6 @@ use std::ops::Range;
 #[derive(Clone, Debug, PartialEq)]
 pub enum TextFieldInput {
     Text(String),
-    /// Text from the clipboard in place of the selection.
     Paste(String),
     SetMarkedText {
         text: String,
@@ -26,11 +25,6 @@ pub enum TextFieldInput {
     },
     UnmarkMarkedText,
     CancelMarkedText,
-    /// A key with the held modifiers, through the shared editing key
-    /// map of [`TextField::set_key_convention`]. On `Mac`, Option moves
-    /// and deletes by word, and Command to the start or end. On `Pc`,
-    /// Ctrl moves and deletes by word, and Home and End go to the start
-    /// or end. Shift extends the selection.
     Key {
         event: KeyEvent,
         modifiers: ShortcutModifiers,
@@ -41,7 +35,6 @@ pub enum TextFieldInput {
         caret: usize,
         extend: bool,
     },
-    /// Selects from `anchor` to `caret`, in grapheme indices.
     SetSelection {
         anchor: usize,
         caret: usize,
@@ -61,7 +54,6 @@ pub enum TextFieldChange {
     CommitRejected,
     ValidationChanged,
     Composition,
-    /// The filter rejected the edit. Nothing changed.
     Rejected,
 }
 
@@ -148,8 +140,6 @@ impl TextFieldSemantics {
     }
 }
 
-/// Single-line editing behavior. Platform text services feed committed text
-/// through `Text`; validation and application commit policy remain external.
 pub struct TextField {
     name: String,
     buffer: TextBuffer,
@@ -158,14 +148,9 @@ pub struct TextField {
     composition: Option<TextComposition>,
     secure: bool,
     placeholder: String,
-    /// What the user may type, paste, or set.
     filter: InputFilter,
-    /// Caret placement by pointer in a control host.
     pointer: HostedPointer,
-    /// True when a hosted edit reports no message, for a control that
-    /// reports its own value, such as a spin box.
     quiet: bool,
-    /// The editing key map. A control host sets it with each event.
     key_convention: KeyConvention,
 }
 
@@ -191,21 +176,16 @@ impl TextField {
         }
     }
 
-    /// Sets the editing key map of [`TextFieldInput::Key`]. A new field
-    /// uses [`KeyConvention::Mac`]. In a control host, the field takes the
-    /// conventions of the host with each event.
     pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
         self.key_convention = key_convention;
     }
 
-    /// Lets the user type, paste, and set only what `filter` accepts.
     #[must_use]
     pub fn with_filter(mut self, filter: InputFilter) -> Self {
         self.filter = filter;
         self
     }
 
-    /// Sets the filter of later edits. The current text stays.
     pub fn set_filter(&mut self, filter: InputFilter) {
         self.filter = filter;
     }
@@ -214,7 +194,6 @@ impl TextField {
         &self.filter
     }
 
-    /// Text shown in muted color while the value is empty.
     #[must_use]
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
@@ -225,7 +204,6 @@ impl TextField {
         &self.placeholder
     }
 
-    /// Sets the placeholder without a builder, for hosted fields.
     pub(crate) fn set_placeholder(&mut self, placeholder: String) {
         self.placeholder = placeholder;
     }
@@ -284,13 +262,10 @@ impl TextField {
         Some(start..start + composition.text.encode_utf16().count())
     }
 
-    /// The flags the input recipe reads. A focused field always shows
-    /// the focus ring, as text inputs do.
     pub fn visual_state(&self, tree: &Tree, id: NodeId) -> VisualState {
         self.state_for(tree.focus() == Some(id))
     }
 
-    /// The recipe flags with focus given directly.
     pub(crate) fn state_for(&self, focused: bool) -> VisualState {
         VisualState::NONE
             .set(VisualState::DISABLED, !self.enabled)
@@ -302,20 +277,16 @@ impl TextField {
             )
     }
 
-    /// Paints the input box, the display value or placeholder, the
-    /// selection, marked text, and the caret.
     pub fn paint(&self, cx: &mut PaintContext<'_>, tree: &Tree, id: NodeId) {
         let state = self.visual_state(tree, id);
         self.paint_state(cx, state);
     }
 
-    /// Paints like [`paint`](Self::paint) with the recipe flags given.
     pub(crate) fn paint_state(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let display = self.display_value();
         self.input_text(&display).paint(cx, state);
     }
 
-    /// Paints only the text, selection, marks, and caret inside `rect`.
     pub(crate) fn paint_text(&self, cx: &mut PaintContext<'_>, rect: Rect, state: VisualState) {
         let display = self.display_value();
         self.input_text(&display).paint_text(cx, rect, state);
@@ -335,18 +306,15 @@ impl TextField {
         }
     }
 
-    /// Selects the whole text, without a tree, for hosted fields.
     pub(crate) fn select_all_text(&mut self) {
         let count = self.buffer.grapheme_count();
         let _ = self.buffer.set_selection(0, count);
     }
 
-    /// Sets the validation state without a tree, for hosted inputs.
     pub(crate) fn set_validation_state(&mut self, validation: ValidationState) {
         self.validation = validation;
     }
 
-    /// Enables or disables without a tree, for hosted inputs.
     pub(crate) fn set_enabled_state(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
@@ -383,7 +351,6 @@ impl TextField {
         if !tree.contains(id) {
             return Err(TreeError::MissingNode);
         }
-        // A blur ends a composition after the focus moved.
         let external = matches!(
             input,
             TextFieldInput::SetValue(_)
@@ -479,7 +446,6 @@ impl TextField {
             TextFieldInput::SetValidation(validation) => {
                 self.validation = validation;
             }
-            // The input method owns the keys while it composes.
             TextFieldInput::Key {
                 event: KeyEvent::Down { key, repeat },
                 modifiers,
@@ -488,8 +454,6 @@ impl TextField {
                     Some(EditingKey::Move { motion, extend }) => {
                         self.buffer.move_caret(line_motion(motion), extend);
                     }
-                    // A mask keeps its literals, so a delete goes through
-                    // the filter.
                     Some(EditingKey::Delete(motion)) if self.filter.mask().is_some() => {
                         let selection = self.buffer.selection();
                         let range = if selection.is_empty() {
@@ -552,13 +516,10 @@ impl TextField {
         }
     }
 
-    /// The semantics, with the built-in English messages.
     pub fn semantics(&self, tree: &Tree, id: NodeId) -> TextFieldSemantics {
         self.semantics_for(tree.focus() == Some(id), Localizer::builtin())
     }
 
-    /// The semantics with focus given directly, and the validation
-    /// message in the locale of `strings`.
     pub(crate) fn semantics_for(&self, focused: bool, strings: &Localizer) -> TextFieldSemantics {
         const ACTIONS: &[TextFieldSemanticAction] = &[TextFieldSemanticAction::SetValue];
         TextFieldSemantics {
@@ -600,9 +561,6 @@ impl TextField {
         }
     }
 
-    /// Puts `insert` in place of the grapheme `range` when the filter
-    /// accepts it, as one undoable edit. Returns false when the filter
-    /// rejects it: then nothing changes.
     fn edit(&mut self, range: Range<usize>, insert: &str) -> bool {
         match self
             .filter
@@ -630,10 +588,6 @@ impl TextField {
         }
     }
 
-    /// Replaces the whole value with `text` without line breaks, as one
-    /// undoable edit, and drops marked text. The value comes from the
-    /// application, so the filter does not check it, but a mask formats
-    /// it.
     pub(crate) fn replace_value(&mut self, text: &str) {
         let masked = self.filter.mask().map(|mask| mask.apply(text).display);
         let text = masked.as_deref().unwrap_or(text);
@@ -664,7 +618,6 @@ impl TextField {
     }
 }
 
-/// The single-line motion of a caret motion: a line is the whole text.
 fn line_motion(motion: CaretMotion) -> TextMotion {
     match motion {
         CaretMotion::Left => TextMotion::Left,
@@ -682,14 +635,11 @@ fn line_motion(motion: CaretMotion) -> TextMotion {
     }
 }
 
-/// Where each caret stop of the painted text is, so a press in a control
-/// host can place the caret. Paint records it; events read it.
 #[derive(Default)]
 struct CaretStops {
     rect: Rect,
     scroll: f64,
     rtl: bool,
-    /// Offset of each caret stop from the start of the text.
     offsets: Vec<f64>,
 }
 
@@ -707,7 +657,6 @@ impl CaretStops {
             .map_or(0, |(index, _)| index)
     }
 
-    /// The caret rectangle at caret stop `index`, in window coordinates.
     fn caret_rect(&self, index: usize) -> Rect {
         let offset = self.offsets.get(index).copied().unwrap_or(0.0) - self.scroll;
         let x = if self.rtl {
@@ -719,31 +668,20 @@ impl CaretStops {
     }
 }
 
-/// The unit that a held press selects by: characters after one click,
-/// words after a double click, and the whole text after a triple click.
 #[derive(Clone, Debug, PartialEq)]
 enum DragUnit {
     Character,
-    /// The word of the double click.
     Word(Range<usize>),
     All,
 }
 
-/// The pointer state of a hosted field: the caret stops of the last paint
-/// and a selection drag.
 #[derive(Default)]
 struct HostedPointer {
     stops: RefCell<CaretStops>,
     drag: Option<DragUnit>,
 }
 
-/// The hosted behavior of a field: pointer selection with the click
-/// count, the shared editing keys, Edit commands with the clipboard, and
-/// input method composition. Input, InputGroup, Command, and the other
-/// controls with an editable line use it.
 impl TextField {
-    /// Runs `input` through `handle` and reports an edit as
-    /// `Changed(Text)` and a commit as `Activated`.
     fn apply(&mut self, cx: &mut crate::ControlContext<'_>, input: TextFieldInput) {
         let node = cx.node();
         let change = self
@@ -765,11 +703,8 @@ impl TextField {
         cx.request_semantics();
     }
 
-    /// A press at `position` with the click count of the event: one click
-    /// places the caret, two select a word, and three select the text.
     fn press(&mut self, cx: &mut crate::ControlContext<'_>, x: f64) {
         cx.request_focus();
-        // A press commits marked text, as AppKit does.
         if self.composition.is_some() {
             self.apply(cx, TextFieldInput::UnmarkMarkedText);
         }
@@ -798,7 +733,6 @@ impl TextField {
         cx.request_paint();
     }
 
-    /// A drag of a held press to `x`, by the unit of the press.
     fn drag(&mut self, cx: &mut crate::ControlContext<'_>, x: f64) {
         let caret = self.pointer.stops.borrow().caret_at(x);
         let input = match self.pointer.drag.clone() {
@@ -825,16 +759,12 @@ impl TextField {
         self.apply(cx, input);
     }
 
-    /// Ends a held press.
     fn release(&mut self, cx: &mut crate::ControlContext<'_>) {
         if self.pointer.drag.take().is_some() {
             cx.capture_pointer(false);
         }
     }
 
-    /// Runs an Edit command: Copy and Cut through the clipboard, except in
-    /// a password field, Paste from it, and the other commands on the
-    /// text.
     fn edit_command(&mut self, cx: &mut crate::ControlContext<'_>, command: crate::EditCommand) {
         let selected = (!self.secure).then(|| self.buffer.selected_text().to_owned());
         let input = match text_edit(cx, command, selected.as_deref()) {
@@ -848,7 +778,6 @@ impl TextField {
         self.apply(cx, input);
     }
 
-    /// The field input for an input method event.
     fn composition_input(event: &CompositionEvent) -> TextFieldInput {
         match event.clone() {
             CompositionEvent::Mark {
@@ -871,9 +800,6 @@ impl TextField {
         }
     }
 
-    /// Handles `event` in a control host for text that paints in `text`.
-    /// A press in `text` or in the node's bounds edits. Returns
-    /// `Continue` for events that the field does not use.
     pub(crate) fn hosted_event(
         &mut self,
         cx: &mut crate::ControlContext<'_>,
@@ -903,7 +829,6 @@ impl TextField {
                 EventReply::Stop
             }
             ControlEvent::Key(KeyEvent::Down { key, repeat }) if cx.is_focused() => {
-                // One line of text keeps no Tab: Tab moves the focus.
                 let editing = editing_key(*key, modifiers, self.key_convention);
                 if !matches!(editing, None | Some(EditingKey::Tab)) {
                     let event = KeyEvent::Down {
@@ -911,15 +836,12 @@ impl TextField {
                         repeat: *repeat,
                     };
                     self.apply(cx, TextFieldInput::Key { event, modifiers });
-                    // Return commits one line of text and then goes on to
-                    // the default button of the window or dialog.
                     if matches!(editing, Some(EditingKey::Enter)) {
                         EventReply::Continue
                     } else {
                         EventReply::Stop
                     }
                 } else if is_typing_key(*key, modifiers) {
-                    // The typed text arrives as `Text`.
                     EventReply::Stop
                 } else {
                     EventReply::Continue
@@ -954,8 +876,6 @@ impl TextField {
         }
     }
 
-    /// Paints the text, selection, marks, and caret inside `rect`, and
-    /// records the caret stops for pointer input.
     pub(crate) fn paint_hosted_text(
         &self,
         cx: &mut PaintContext<'_>,
@@ -984,27 +904,19 @@ impl TextField {
         self.paint_text(cx, rect, state);
     }
 
-    /// The recipe flags: `host` with focus, invalid, and disabled from
-    /// the model.
     pub(crate) fn hosted_state(&self, host: VisualState) -> VisualState {
         self.state_for(host.focused()).with(host)
     }
 
-    /// The semantic node of the field in a host, which reports focus,
-    /// with the validation message in the locale of `strings`.
     pub(crate) fn hosted_semantics(&self, strings: &Localizer) -> SemanticNode {
         self.semantics_for(false, strings).shared()
     }
 
-    /// A field whose hosted edits report no `Changed` or `Activated`
-    /// message.
     pub(crate) fn quiet(mut self) -> Self {
         self.quiet = true;
         self
     }
 
-    /// Replaces the value for an assistive `SetValue`. Returns false while
-    /// disabled.
     pub(crate) fn hosted_set_value(
         &mut self,
         cx: &mut crate::ControlContext<'_>,
@@ -1017,10 +929,6 @@ impl TextField {
         true
     }
 
-    /// Takes `Text` from the application without a `Changed` message,
-    /// also while disabled, as [`CustomControl::set_value`] describes.
-    ///
-    /// [`CustomControl::set_value`]: crate::CustomControl::set_value
     pub(crate) fn take_text(&mut self, value: &crate::ControlValue) -> bool {
         let crate::ControlValue::Text(text) = value else {
             return false;
@@ -1029,7 +937,6 @@ impl TextField {
         true
     }
 
-    /// The input method state from the caret stops of the last paint.
     pub(crate) fn hosted_text_input(&self) -> Option<TextInputInfo> {
         if !self.enabled {
             return None;
@@ -1054,7 +961,6 @@ impl TextField {
 }
 
 impl crate::CustomControl for TextField {
-    /// The input recipe height, and the width of an input.
     fn measure(&mut self, cx: &crate::MeasureContext<'_>) -> choscorui_core::Measured {
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
         let height = (style.text.line_height + style.padding.vertical()).max(style.min_height);
@@ -1074,8 +980,6 @@ impl crate::CustomControl for TextField {
         self.hosted_event(cx, event, bounds)
     }
 
-    /// Paints like [`TextField::paint`] with the host's focus, and records
-    /// the caret stops for pointer input.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let state = self.hosted_state(cx.state);
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root).state(state));

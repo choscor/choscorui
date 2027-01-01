@@ -1,10 +1,3 @@
-//! Overlay components: menus, popovers, dialogs, sheets, drawers, and the
-//! command palette.
-//!
-//! The dialog, sheet, drawer, and popover pages show a form through the
-//! presentation modifiers, which take any view. The panels of the
-//! controls show text only, so their samples carry text.
-
 use crate::ui::page::{Build, PageCx, column, row, section, stateful, status_line};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -16,7 +9,6 @@ use choscorui::controls::{
 };
 use choscorui::core::{Icon, Space};
 
-/// The translation of `key`, for strings that controls keep.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
@@ -48,14 +40,11 @@ fn page_items(env: &Env) -> Vec<MenuItem> {
     ]
 }
 
-/// The state of a checked row.
 const CHECKED: CommandState = CommandState {
     enabled: true,
     checked: true,
 };
 
-/// A context menu area with a checked bookmark row and a chosen person,
-/// and a disabled area.
 pub fn context_menu(_: &PageCx) -> AnyView {
     column((
         section(
@@ -138,7 +127,6 @@ pub fn menubar(_: &PageCx) -> AnyView {
     ))
 }
 
-/// `views` top to bottom, aligned at the leading edge, as a form.
 fn form(views: impl View) -> impl View {
     VStack::new(views)
         .alignment(HorizontalAlignment::Leading)
@@ -146,8 +134,6 @@ fn form(views: impl View) -> impl View {
         .frame(Frame::new().width(320.0))
 }
 
-/// The closing buttons of a form: `cancel` closes `open`, and the default
-/// button runs `done` and closes `open`.
 fn form_buttons(
     open: State<bool>,
     cancel: &'static str,
@@ -214,8 +200,6 @@ pub fn hover_card(_: &PageCx) -> AnyView {
     })
 }
 
-/// A profile form: the name and username drafts, the saved readout, and
-/// whether the panel that holds it is open.
 #[derive(Clone, Copy)]
 struct Profile {
     name: State<String>,
@@ -234,7 +218,6 @@ impl Profile {
         }
     }
 
-    /// The fields and buttons. Save copies the drafts into the readout.
     fn form(self, env: &Env) -> impl View + use<> {
         let Self {
             name,
@@ -261,7 +244,6 @@ impl Profile {
     }
 }
 
-/// A text-only panel: its actions and close button.
 fn notes(dialog: controls::Dialog, env: &Env) -> controls::Dialog {
     dialog
         .with_action(text(env, "dialog.close"), ButtonVariant::Outline)
@@ -384,7 +366,6 @@ pub fn drawer(_: &PageCx) -> AnyView {
     })
 }
 
-/// The goal readout of the drawer page.
 fn status_line_of(goal: State<i32>) -> impl View {
     crate::ui::page::caption(t!("drawer.goal_readout", goal = move || goal.get()))
 }
@@ -417,12 +398,10 @@ fn commands(env: &Env) -> Vec<(String, Vec<CommandItem>)> {
     ]
 }
 
-/// The text the palette shows when no command matches.
 fn empty(command: controls::Command, env: &Env) -> controls::Command {
     command.with_empty(text(env, "command.empty"))
 }
 
-/// The readout of running command `index`, counted over every group.
 fn ran(env: &Env, index: usize) -> String {
     let name = commands(env)
         .into_iter()
@@ -470,7 +449,6 @@ pub fn command(_: &PageCx) -> AnyView {
     })
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "context-menu" => context_menu,
@@ -491,7 +469,6 @@ mod tests {
     use choscorui::controls::ShortcutModifiers;
     use choscorui::core::{Key, KeyEvent, SemanticAction, SemanticRole};
 
-    /// Presses `key` on the focused control.
     fn press(page: &mut Harness, key: Key) -> bool {
         let event = KeyEvent::Down { key, repeat: false };
         let handled = page.host.key(event, ShortcutModifiers::default());
@@ -581,7 +558,6 @@ mod tests {
         let mut page = Harness::new("command");
         let list = page.node("Commands");
         page.host.focus(Some(list));
-        // Focus highlights the first command; ArrowDown moves to the next.
         assert!(press(&mut page, Key::ArrowDown));
         assert!(press(&mut page, Key::Enter));
         let (snapshot, _) = page.host.semantics();

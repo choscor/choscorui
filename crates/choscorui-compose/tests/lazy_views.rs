@@ -1,7 +1,3 @@
-//! Headless tests of the virtualized views: lazy stacks mount only the
-//! items in view, and `List` paints only the rows in view of a large
-//! item model.
-
 use choscorui_compose::view::{
     Binding, Button, Cx, Env, HStack, LazyHStack, LazyVStack, List, ScrollView, Text, View,
     ViewExt, ViewHost,
@@ -14,7 +10,6 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// The window is 400 by 300 points, so 15 rows of 20 points show.
 const ROW: f64 = 20.0;
 
 fn env(tag: &str) -> Env {
@@ -45,7 +40,6 @@ fn node_count(tree: &Tree) -> usize {
     count
 }
 
-/// The published names that start with `prefix`, in tree order.
 fn shown(host: &mut ViewHost, prefix: &str) -> Vec<String> {
     let (snapshot, _) = host.semantics();
     snapshot
@@ -104,8 +98,6 @@ fn mounted_nodes_stay_bounded_when_the_item_count_grows() {
     host.layout();
     assert_eq!(node_count(host.tree()), small);
     assert_eq!(shown(&mut host, "Row "), names(0..15));
-    // The track is as long as every item, so the scroll view can reach
-    // the end of the list.
     wheel(&mut host, 1.0e9);
     assert_eq!(shown(&mut host, "Row "), names(99_985..100_000));
     assert_eq!(node_count(host.tree()), small);
@@ -137,8 +129,6 @@ fn scrolling_mounts_the_items_that_come_into_view_and_unmounts_the_rest() {
     wheel(&mut host, 5.0 * ROW);
     assert_eq!(shown(&mut host, "Row "), names(5..20));
     assert_eq!(bounds(&mut host, "Row 5").min_y(), 0.0);
-    // Half a row scrolls row 5 partly out of view; it stays, and row 20
-    // comes in at the bottom.
     wheel(&mut host, ROW / 2.0);
     assert_eq!(shown(&mut host, "Row "), names(5..21));
     assert_eq!(bounds(&mut host, "Row 6").min_y(), ROW / 2.0);
@@ -160,11 +150,9 @@ fn a_wheel_at_the_end_of_an_inner_scroll_view_scrolls_the_outer_one() {
     )));
     let mut host = host_with(outer, env("en"), Runtime::new());
     let first = bounds(&mut host, "Row 0").min_y();
-    // The inner view takes the wheel until it reaches its end.
     wheel(&mut host, 1.0e9);
     assert_eq!(bounds(&mut host, "Inner 19").max_y(), 200.0);
     assert_eq!(bounds(&mut host, "Row 0").min_y(), first);
-    // At its end the inner view returns Continue, so the outer view scrolls.
     let before = bounds(&mut host, "Inner 19").max_y();
     wheel(&mut host, 2.0 * ROW);
     assert_eq!(bounds(&mut host, "Inner 19").max_y(), before - 2.0 * ROW);
@@ -199,7 +187,6 @@ fn space_pages_a_focused_scroll_view_down_and_shift_space_pages_it_up() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// A row with its own state: a button that counts its presses.
 struct Counted(usize);
 
 impl View for Counted {
@@ -225,11 +212,8 @@ fn items_that_stay_in_view_keep_their_state() {
     assert!(host.perform(item, SemanticAction::Activate, None));
     host.layout();
     assert_eq!(host.find("Item 3: 1"), Some(item));
-    // Item 3 stays in view, so it keeps its node and its state.
     wheel(&mut host, 80.0);
     assert_eq!(host.find("Item 3: 1"), Some(item));
-    // Far away, item 3 unmounts; when it comes back, it mounts again with
-    // new state.
     wheel(&mut host, 4_000.0);
     assert!(shown(&mut host, "Item 3:").is_empty());
     wheel(&mut host, -1.0e9);
@@ -249,20 +233,14 @@ fn a_lazy_hstack_mirrors_in_right_to_left_layouts() {
     let mut ltr = host_with(columns(), env("en"), Runtime::new());
     let mut rtl = host_with(columns(), env("he"), Runtime::new());
     for host in [&mut ltr, &mut rtl] {
-        // Eight 50 pt columns fill the 400 pt window.
         assert_eq!(shown(host, "Col ").len(), 8);
     }
     let first = shown(&mut ltr, "Col ");
     assert_eq!(first.first().map(String::as_str), Some("Col 0"));
     assert_eq!(bounds(&mut ltr, "Col 0").min_x(), 0.0);
     assert_eq!(bounds(&mut ltr, "Col 1").min_x(), 50.0);
-    // In right-to-left layouts each column sits left of the one before,
-    // and the text of a column sits at its leading (right) edge.
-    // The view starts at the right edge, with the first column.
     assert_eq!(first_index(&mut rtl), 0);
     assert_eq!(right_edges(&mut rtl, 0, 8), steps(400.0, 8));
-    // A scroll by 2.4 columns goes on in the reading order: the content
-    // moves to the right, and parts of nine columns show.
     wheel(&mut rtl, 120.0);
     assert_eq!(first_index(&mut rtl), 2);
     assert_eq!(shown(&mut rtl, "Col ").len(), 9);
@@ -280,8 +258,6 @@ fn horizontal_scroll_keys_follow_the_reading_order() {
         .axis(Axis::Horizontal)
         .focusable(true)
     };
-    // The right edge of the text of a middle column, then after each
-    // key.
     let edges = |tag: &str, keys: [Key; 2]| {
         let mut host = host_with(columns(), env(tag), Runtime::new());
         key(&mut host, Key::Tab);
@@ -294,8 +270,6 @@ fn horizontal_scroll_keys_follow_the_reading_order() {
         }
         edges
     };
-    // One line is 40 points. The key toward the end of the reading order
-    // scrolls forward, and the other key scrolls back.
     let moves = |edges: Vec<f64>| [edges[1] - edges[0], edges[2] - edges[1]];
     assert_eq!(
         moves(edges("en", [Key::ArrowRight, Key::ArrowLeft])),
@@ -328,7 +302,6 @@ fn focus_scrolls_a_right_to_left_row_to_the_focused_button() {
     }
 }
 
-/// The smallest index among the mounted columns.
 fn first_index(host: &mut ViewHost) -> usize {
     shown(host, "Col ")
         .iter()
@@ -337,14 +310,12 @@ fn first_index(host: &mut ViewHost) -> usize {
         .unwrap()
 }
 
-/// The right edges of `count` columns from `first` on.
 fn right_edges(host: &mut ViewHost, first: usize, count: usize) -> Vec<f64> {
     (first..first + count)
         .map(|index| bounds(host, &format!("Col {index}")).max_x())
         .collect()
 }
 
-/// `count` edges 50 points apart, from `start` to the left.
 fn steps(start: f64, count: usize) -> Vec<f64> {
     (0..count).map(|step| start - 50.0 * step as f64).collect()
 }
@@ -391,7 +362,6 @@ fn a_list_binds_its_selection_and_paints_only_the_rows_in_view() {
         .collect();
     assert!(painted.len() <= 15, "painted {} rows", painted.len());
     assert_eq!(painted.last().map(String::as_str), Some("City 99999"));
-    // The list is one node, whatever the size of the model.
     assert_eq!(node_count(host.tree()), 2);
     assert_eq!(host.take_errors(), Vec::new());
 }

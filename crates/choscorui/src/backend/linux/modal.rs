@@ -1,12 +1,3 @@
-//! Modal windows that the toolkit draws on Linux: the alert of
-//! [`DrawnDialogs::show_alert`], and the file dialog of the services on
-//! a desktop without a file chooser portal.
-//!
-//! A modal window has its own view host and runs a nested event loop
-//! until it has a result. `Application::begin_modal` makes it the
-//! dialog of its parent, and the other windows drop their input. They
-//! keep the frames that they showed last.
-
 use super::NativeWindow;
 use crate::{AppContext, WindowId};
 use choscorui_compose::Runtime;
@@ -26,42 +17,23 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// The longest wait for a native event when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
-/// The wait between frames while an animation runs.
 const FRAME_WAIT: Duration = Duration::from_millis(16);
-/// The widest that an alert window measures.
 const ALERT_WIDTH: f64 = 512.0;
-/// The size of a drawn file dialog window.
 const FILE_DIALOG_SIZE: Size = Size::new(640.0, 480.0);
-/// The smallest drawn file dialog window.
 const FILE_DIALOG_MINIMUM: Size = Size::new(480.0, 360.0);
 
-/// One turn of the loop of a modal window, for a verification harness:
-/// the view host of the window, the native window, and its focus.
 pub struct ModalTurn<'a> {
     pub host: &'a mut ViewHost,
     pub window: &'a Window,
-    /// True while the window has the keyboard focus.
     pub focused: bool,
 }
 
-/// Drives the modal windows of an application, for verification
-/// harnesses: it runs once each turn of a modal loop.
 pub type ModalDriver = Box<dyn FnMut(ModalTurn<'_>)>;
 
-/// The modal windows that the toolkit draws on Linux.
 pub trait DrawnDialogs {
-    /// Shows `spec` in a modal alert window over the active window and
-    /// waits for an answer. A button gives [`AlertResponse::Button`] with
-    /// its index. Escape runs a button titled "Cancel", or else closes
-    /// the alert with [`AlertResponse::Cancelled`], as does a close of the
-    /// window. The other windows of the application ignore input until
-    /// the alert closes.
     fn show_alert(&mut self, spec: &AlertSpec) -> Result<AlertResponse, DialogError>;
 
-    /// Runs `driver` once each turn of the loop of a modal window: an
-    /// alert, or the drawn file dialog. `None` removes it.
     fn set_modal_driver(&mut self, driver: Option<ModalDriver>);
 }
 
@@ -89,21 +61,16 @@ impl AppContext {
     }
 }
 
-/// What the views of a modal window share with the application.
 struct Views {
     runtime: Runtime,
     env: Env,
     tokens: Live<DesignTokens>,
 }
 
-/// The modal windows of the application.
 pub(crate) struct Modal {
     application: Rc<Application>,
-    /// The accessibility bridge, which also shows the modal windows.
     accessibility: Option<Rc<Bridge>>,
     text: Rc<dyn TextMeasure>,
-    /// The runtime, environment, and tokens of the application, once it
-    /// starts.
     views: RefCell<Option<Views>>,
     driver: RefCell<Option<ModalDriver>>,
 }
@@ -123,8 +90,6 @@ impl Modal {
         }
     }
 
-    /// Gives the modal windows the runtime, the environment, and the
-    /// tokens of the application.
     pub(crate) fn attach(&self, runtime: &Runtime, env: &Env, tokens: &Live<DesignTokens>) {
         *self.views.borrow_mut() = Some(Views {
             runtime: runtime.clone(),
@@ -133,8 +98,6 @@ impl Modal {
         });
     }
 
-    /// A view host of `size` in a new window with `options`, or `None`
-    /// before the application starts.
     fn host(&self, size: Size) -> Option<ViewHost> {
         let views = self.views.borrow();
         let views = views.as_ref()?;
@@ -163,7 +126,6 @@ impl Modal {
         self.views.borrow().as_ref().map(|views| views.env.clone())
     }
 
-    /// Shows `spec` in a drawn alert window, as the dialog of `parent`.
     fn alert(
         &self,
         spec: &AlertSpec,
@@ -177,8 +139,6 @@ impl Modal {
             .enumerate()
             .map(|(index, button)| {
                 let title = button.title();
-                // As in an `NSAlert`, the first button is the default
-                // button, and Escape runs a button titled Cancel.
                 let role = if index == 0 {
                     DialogButtonRole::Accept
                 } else if title == cancel || title.eq_ignore_ascii_case("cancel") {
@@ -213,7 +173,6 @@ impl Modal {
             })
     }
 
-    /// Shows the drawn file dialog of `request` over the focused window.
     pub(crate) fn file_dialog(
         &self,
         request: &FileChooserRequest,
@@ -265,9 +224,6 @@ impl Modal {
         })
     }
 
-    /// Opens a modal window with `options` that shows `view`, and runs
-    /// its loop until `result` has a value or the window closes. The
-    /// window is the dialog of `parent`, or else of the focused window.
     fn run<T>(
         &self,
         options: &WindowOptions,
@@ -295,7 +251,6 @@ impl Modal {
         };
         host.mount(view);
         host.layout();
-        // The dialog starts with the focus on its first control.
         host.focus_next(false);
         let session = self.application.begin_modal(&native.window);
         native.show();
@@ -346,8 +301,6 @@ impl Modal {
     }
 }
 
-/// The drawn file dialog of the services, for a desktop without a file
-/// chooser portal.
 pub(crate) fn file_dialog_fallback(
     modal: &Rc<Modal>,
 ) -> choscorui_linux::services::FileDialogFallback {

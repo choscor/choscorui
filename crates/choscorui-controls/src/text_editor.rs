@@ -1,8 +1,3 @@
-//! Multiline text editing over [`TextBuffer`] and a shaped [`TextLayout`].
-//! The application shapes [`TextEditor::layout_text`] with its platform
-//! shaper, passes the layout to [`TextEditor::handle`], and reveals
-//! [`TextEditor::caret_rect`] in its scroll area after each change.
-
 use super::text_field::TextComposition;
 use crate::ShortcutModifiers;
 use crate::custom::{
@@ -29,7 +24,6 @@ use std::ops::Range;
 #[derive(Clone, Debug, PartialEq)]
 pub enum TextEditorInput {
     Text(String),
-    /// Text from the clipboard in place of the selection.
     Paste(String),
     SetMarkedText {
         text: String,
@@ -42,25 +36,15 @@ pub enum TextEditorInput {
     },
     UnmarkMarkedText,
     CancelMarkedText,
-    /// A key with the held modifiers, through the shared editing key
-    /// map of [`TextEditor::set_key_convention`]. On `Mac`, Option moves
-    /// and deletes by word, and Command goes to the line start or end
-    /// (Left, Right, Backspace, Delete) or to the document start or end
-    /// (Up, Down). On `Pc`, Ctrl moves and deletes by word, Home and End
-    /// go to the line start or end, and Ctrl with Home or End goes to the
-    /// document start or end. Shift extends the selection.
     Key {
         event: KeyEvent,
         modifiers: ShortcutModifiers,
     },
-    /// Pointer press in layout coordinates. `clicks` 2 selects a word,
-    /// 3 selects a paragraph.
     PointerDown {
         position: Point,
         extend: bool,
         clicks: u8,
     },
-    /// Pointer drag in layout coordinates while the press is held.
     PointerDrag {
         position: Point,
     },
@@ -74,7 +58,6 @@ pub enum TextEditorInput {
     Redo,
     SelectAll,
     Cut,
-    /// Assistive technology replaced the whole value.
     Semantic(SemanticAction, Option<String>),
 }
 
@@ -86,8 +69,6 @@ pub enum TextEditorChange {
     Composition,
 }
 
-/// Multiline plain-text editor behavior. Painting and scrolling stay with
-/// the caller; the editor reports geometry from the layout it is given.
 pub struct TextEditor {
     name: String,
     buffer: TextBuffer,
@@ -98,17 +79,11 @@ pub struct TextEditor {
     dragging: Option<Range<usize>>,
     page_height: f64,
     tab_inserts: bool,
-    /// True while a hosted press is held.
     pressed: bool,
     host: HostedText,
-    /// The editing key map. A control host sets it with each event.
     key_convention: KeyConvention,
 }
 
-/// What the editor keeps in a control host, where it lays out its own
-/// text: the text width and type, the content rectangle, the direction,
-/// the layout of the last paint, and the scroll bar that keeps the scroll
-/// offset.
 struct HostedText {
     width: f64,
     spec: Option<TypeSpec>,
@@ -131,13 +106,10 @@ impl Default for HostedText {
     }
 }
 
-/// The height of the lines of `layout`, in `spec` lines.
 pub(crate) fn lines_height(layout: &TextLayout, spec: &TypeSpec) -> f64 {
     layout.lines().len().max(1) as f64 * spec.line_height
 }
 
-/// Scrolls `bar` to show the caret of `editor` in `layout`, and repaints
-/// when the offset changed.
 pub(crate) fn reveal_caret(
     cx: &mut ControlContext<'_>,
     bar: &mut OverlayScrollBar,
@@ -153,9 +125,6 @@ pub(crate) fn reveal_caret(
     }
 }
 
-/// The scroll input of hosted text: the wheel scrolls `bar`, and the bar
-/// takes the pointer before the text under it while no text press is
-/// held. Returns the reply when the scroll used the event.
 pub(crate) fn scroll_event(
     cx: &mut ControlContext<'_>,
     bar: &mut OverlayScrollBar,
@@ -197,9 +166,6 @@ impl TextEditor {
         }
     }
 
-    /// Sets the editing key map of [`TextEditorInput::Key`]. A new editor
-    /// uses [`KeyConvention::Mac`]. In a control host, the editor takes
-    /// the conventions of the host with each event.
     pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
         self.key_convention = key_convention;
     }
@@ -223,19 +189,15 @@ impl TextEditor {
         &self.buffer
     }
 
-    /// Sets the selection programmatically (grapheme indices); invalid
-    /// boundaries leave it unchanged.
     pub fn set_selection(&mut self, anchor: usize, caret: usize) -> bool {
         self.buffer.set_selection(anchor, caret).is_ok()
     }
 
-    /// Height used by Page Up/Down; set it from the visible viewport.
     pub fn set_page_height(&mut self, height: f64) {
         if height.is_finite() && height > 0.0 {
             self.page_height = height;
         }
     }
-    /// When true, Tab inserts a tab character instead of moving focus.
     pub fn set_tab_inserts(&mut self, inserts: bool) {
         self.tab_inserts = inserts;
     }
@@ -270,7 +232,6 @@ impl TextEditor {
         Ok(())
     }
 
-    /// Enables or disables without a tree, for the hosted textarea.
     pub(crate) fn set_enabled_state(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
@@ -284,8 +245,6 @@ impl TextEditor {
         self.enabled
     }
 
-    /// Replaces the whole value and drops marked text. The same value
-    /// keeps the selection.
     fn replace_value(&mut self, text: &str) {
         self.composition = None;
         if text != self.buffer.as_str() {
@@ -295,7 +254,6 @@ impl TextEditor {
         }
     }
 
-    /// Text to shape: the value with any marked text in place.
     pub fn layout_text(&self) -> String {
         let Some(composition) = &self.composition else {
             return self.buffer.as_str().to_owned();
@@ -313,7 +271,6 @@ impl TextEditor {
         text
     }
 
-    /// Marked range in UTF-16 units of [`layout_text`](Self::layout_text).
     pub fn marked_range_utf16(&self) -> Option<Range<usize>> {
         let composition = self.composition.as_ref()?;
         let byte = self
@@ -334,8 +291,6 @@ impl TextEditor {
         to_utf16(range.start)..to_utf16(range.end)
     }
 
-    /// Caret rectangle in layout coordinates, for scroll-to-caret and IME
-    /// candidate placement. During composition it follows the marked text.
     pub fn caret_rect(&self, layout: &TextLayout) -> Option<Rect> {
         let caret = match &self.composition {
             Some(composition) => {
@@ -346,7 +301,6 @@ impl TextEditor {
         layout.caret_rect(caret)
     }
 
-    /// The layout origin in `bounds`: inside the `TextEditor` padding.
     pub fn content_origin(bounds: Rect, styles: &Styles, tokens: &DesignTokens) -> Point {
         let style = styles.resolve(tokens, StyleQuery::new(ControlKind::TextEditor, Slot::Root));
         Point::new(
@@ -355,9 +309,6 @@ impl TextEditor {
         )
     }
 
-    /// Paints the textarea box in the context's bounds, then the selection,
-    /// the text of `layout`, and the caret while `host` is focused. The
-    /// layout starts at [`content_origin`](Self::content_origin).
     pub fn paint(&self, cx: &mut PaintContext<'_>, layout: &TextLayout, host: VisualState) {
         let query = |slot| StyleQuery::new(ControlKind::TextEditor, slot).state(host);
         let (root, selection, caret) = (
@@ -384,7 +335,6 @@ impl TextEditor {
         let _ = cx.list.pop_clip();
     }
 
-    /// Selection highlight rectangles in layout coordinates.
     pub fn selection_rects(&self, layout: &TextLayout) -> Vec<Rect> {
         if self.composition.is_some() {
             return Vec::new();
@@ -415,8 +365,6 @@ impl TextEditor {
                 .unwrap_or(self.buffer.grapheme_count())
     }
 
-    /// The caret position that `motion` reaches in `layout`, for the
-    /// motions that do not move by grapheme or word.
     fn line_target(&self, layout: &TextLayout, motion: CaretMotion) -> usize {
         let caret = self.buffer.caret();
         match motion {
@@ -430,8 +378,6 @@ impl TextEditor {
         }
     }
 
-    /// Moves the caret up or down by lines or pages in `layout`, and keeps
-    /// the preferred x for the next vertical move.
     fn move_vertical(&mut self, layout: &TextLayout, motion: CaretMotion, extend: bool) {
         let caret = self.buffer.caret();
         let line_height = layout
@@ -461,8 +407,6 @@ impl TextEditor {
         self.preferred_x = preferred;
     }
 
-    /// Applies an editing key in `layout`. Returns true when the move
-    /// keeps the preferred x of vertical motion.
     fn editing(&mut self, layout: &TextLayout, key: EditingKey, editable: bool) -> bool {
         let word = |motion| match motion {
             CaretMotion::Left => Some(TextMotion::Left),
@@ -508,9 +452,6 @@ impl TextEditor {
         false
     }
 
-    /// Applies one input. `layout` must be the current layout of
-    /// [`layout_text`](Self::layout_text). Returns `MissingNode` and changes
-    /// nothing once the editor's node has been removed.
     pub fn handle(
         &mut self,
         tree: &mut Tree,
@@ -523,7 +464,6 @@ impl TextEditor {
             self.dragging = None;
             return Err(TreeError::MissingNode);
         }
-        // A blur ends a composition after the focus moved.
         let external = matches!(
             input,
             TextEditorInput::SetValue(_)
@@ -615,7 +555,6 @@ impl TextEditor {
                 extend,
                 clicks,
             } => {
-                // Clicking commits marked text, as AppKit does.
                 if let Some(composition) = self.composition.take() {
                     let _ = self
                         .buffer
@@ -653,7 +592,6 @@ impl TextEditor {
                 }
             }
             TextEditorInput::PointerUp => self.dragging = None,
-            // The input method owns the keys while it composes.
             TextEditorInput::Key {
                 event: KeyEvent::Down { key, .. },
                 modifiers,
@@ -719,7 +657,6 @@ impl TextEditor {
         StyleQuery::new(ControlKind::TextEditor, slot).state(state)
     }
 
-    /// The layout of the text in the hosted width, with `measure`.
     fn hosted_layout(&self, measure: &dyn TextMeasure) -> Option<TextLayout> {
         let spec = self.host.spec?;
         Some(measured_layout(
@@ -730,8 +667,6 @@ impl TextEditor {
         ))
     }
 
-    /// The layout of the last paint, or an estimate when the text changed
-    /// after it.
     fn current_layout(&self) -> Option<TextLayout> {
         let text = self.layout_text();
         let painted = self.host.layout.borrow().clone();
@@ -740,7 +675,6 @@ impl TextEditor {
             .or_else(|| self.hosted_layout(&EstimatedText))
     }
 
-    /// Applies `input` in a host and reports an edit.
     fn apply(&mut self, cx: &mut ControlContext<'_>, input: TextEditorInput) {
         let Some(layout) = self.current_layout() else {
             return;
@@ -748,8 +682,6 @@ impl TextEditor {
         self.apply_in(cx, &layout, input);
     }
 
-    /// Applies `input` with `layout` and reports an edit as
-    /// `Changed(Text)`.
     fn apply_in(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -765,8 +697,6 @@ impl TextEditor {
         }
     }
 
-    /// The input of an Edit command, after its clipboard part ran. A
-    /// read-only editor copies and selects only.
     fn edit_input(
         &self,
         cx: &mut ControlContext<'_>,
@@ -787,7 +717,6 @@ impl TextEditor {
         )
     }
 
-    /// The editor input for an input method event.
     fn composition_input(event: &CompositionEvent) -> TextEditorInput {
         match event.clone() {
             CompositionEvent::Mark {
@@ -810,16 +739,10 @@ impl TextEditor {
         }
     }
 
-    /// True while a hosted press is held.
     pub(crate) fn is_pressed(&self) -> bool {
         self.pressed
     }
 
-    /// Handles `event` in a control host for text laid out as `layout`.
-    /// `to_layout` maps a window point to layout coordinates. Presses use
-    /// the click count: two select a word and three a paragraph. Keys go
-    /// through the shared editing key map, and Edit commands through the
-    /// clipboard. The textarea uses it too.
     pub(crate) fn hosted_event(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -860,7 +783,6 @@ impl TextEditor {
                         event: *event,
                         modifiers,
                     },
-                    // The typed text arrives as `Text`.
                     None if is_typing_key(*key, modifiers) => return EventReply::Stop,
                     None => return EventReply::Continue,
                 }
@@ -892,8 +814,6 @@ impl TextEditor {
         EventReply::Stop
     }
 
-    /// The input method state for `layout` placed by `to_window`, which
-    /// maps a layout rectangle to window coordinates.
     pub(crate) fn hosted_text_input(
         &self,
         layout: &TextLayout,
@@ -912,8 +832,6 @@ impl TextEditor {
 }
 
 impl CustomControl for TextEditor {
-    /// Grows with the lines of the text, in the default input width, up to
-    /// the offered height. Then the text scrolls.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(Self::query(Slot::Root, VisualState::NONE));
         let spec = cx.style(Self::query(Slot::Text, VisualState::NONE)).text;
@@ -970,9 +888,6 @@ impl CustomControl for TextEditor {
         reply
     }
 
-    /// Paints the box, then the selection, the lines, and the caret while
-    /// focused, scrolled by the offset, and the scroll bar above them.
-    /// Right-to-left layouts mirror the lines in the box.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let state = cx.state.set(VisualState::DISABLED, !self.enabled);
         let root = cx.style(Self::query(Slot::Root, state));
@@ -997,7 +912,6 @@ impl CustomControl for TextEditor {
                 }
             };
             cx.list.push_clip(inner);
-            // Without focus, the selection stays in the inactive color.
             for rect in self.selection_rects(layout) {
                 fill_area(cx.list, place(rect), cx.rtl, &selection);
             }
@@ -1071,8 +985,6 @@ impl CustomControl for TextEditor {
     }
 }
 
-/// `point` in the layout coordinates of text in `inner`. Right-to-left
-/// layouts mirror.
 pub(crate) fn layout_point(inner: Rect, rtl: bool, point: Point) -> Point {
     let x = if rtl {
         inner.max_x() - point.x
@@ -1082,8 +994,6 @@ pub(crate) fn layout_point(inner: Rect, rtl: bool, point: Point) -> Point {
     Point::new(x, point.y - inner.origin.y)
 }
 
-/// The window rectangle of `rect` in the layout coordinates of text in
-/// `inner`. Right-to-left layouts mirror.
 pub(crate) fn window_rect(inner: Rect, rtl: bool, rect: Rect) -> Rect {
     let rect = rect.translate(inner.origin.x, inner.origin.y);
     if rtl {

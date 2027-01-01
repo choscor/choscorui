@@ -1,8 +1,3 @@
-//! Model adapters: sort/filter, identity mapping, concatenation, and a
-//! borrowed-slice model. Adapters keep the source's [`ItemKey`]s (or a
-//! documented reversible mapping), so a selection made through one adapter
-//! still names the same items after re-sorting, filtering, or composing.
-
 use crate::order::stable_order;
 use crate::{BasicCollator, ChangeLog, Collator, ItemKey, ItemModel, ModelChange, Role, Value};
 use std::collections::{HashMap, HashSet};
@@ -20,10 +15,8 @@ pub enum MatchMode {
     Exact,
 }
 
-/// Case- and diacritic-insensitive text filter ("viet" matches "Việt").
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TextFilter {
-    /// Column to search, or every column when `None`.
     pub column: Option<usize>,
     pub pattern: String,
     pub mode: MatchMode,
@@ -64,18 +57,11 @@ impl TextFilter {
 
 type Predicate = Box<dyn Fn(&dyn ItemModel, ItemKey) -> bool>;
 
-/// Sorted and filtered view of a source model.
-///
-/// Call [`sync`](Self::sync) after the source changes (or each frame); it
-/// skips work when nothing relevant changed and otherwise rebuilds the
-/// mapping, recording keyed `Inserted`/`Removed`/`Reordered` changes in the
-/// proxy's own log. Use [`view`](Self::view) to read through the proxy.
 pub struct SortFilterProxy {
     sort: Option<(usize, SortOrder)>,
     filter: Option<TextFilter>,
     predicate: Option<Predicate>,
     collator: Box<dyn Collator>,
-    /// Keep ancestors of matching descendants (tree filtering).
     recursive: bool,
     rows: HashMap<Option<ItemKey>, Vec<ItemKey>>,
     positions: HashMap<ItemKey, usize>,
@@ -108,8 +94,6 @@ impl SortFilterProxy {
         }
     }
 
-    /// Sorts by the [`Role::Sort`] value of `column` (text uses the
-    /// collator). `None` keeps source order. Sorting is stable.
     pub fn set_sort(&mut self, sort: Option<(usize, SortOrder)>) {
         if self.sort != sort {
             self.sort = sort;
@@ -143,7 +127,6 @@ impl SortFilterProxy {
         }
     }
 
-    /// Brings the mapping up to date. Returns true when the proxy changed.
     pub fn sync(&mut self, source: &dyn ItemModel) -> bool {
         let revision = source.revision();
         if let Some(seen) = self.source_revision
@@ -225,8 +208,6 @@ impl SortFilterProxy {
         }
     }
 
-    /// Collects accepted children of `parent`; returns whether any item in
-    /// this subtree was accepted.
     fn collect(
         &self,
         source: &dyn ItemModel,
@@ -276,7 +257,6 @@ impl SortFilterProxy {
         }
     }
 
-    /// Visible row count under `parent` without borrowing the source.
     pub fn len(&self, parent: Option<ItemKey>) -> usize {
         self.rows.get(&parent).map_or(0, Vec::len)
     }
@@ -346,7 +326,6 @@ fn record_diff(
     }
 }
 
-/// Read access through a [`SortFilterProxy`].
 #[derive(Clone, Copy)]
 pub struct ProxyView<'a> {
     proxy: &'a SortFilterProxy,
@@ -393,8 +372,6 @@ impl ItemModel for ProxyView<'_> {
     }
 }
 
-/// Identity adapter that rewrites data on the way out (formatting, extra
-/// roles) while passing structure and keys through unchanged.
 pub struct MappedModel<'a, F> {
     source: &'a dyn ItemModel,
     map: F,
@@ -444,10 +421,6 @@ impl<F: Fn(ItemKey, usize, Role, Value) -> Value> ItemModel for MappedModel<'_, 
 
 const CONCAT_SHIFT: u32 = 48;
 
-/// Flat concatenation of several list/table models. Keys are mapped
-/// reversibly as `source_index << 48 | source_key` (source keys must stay
-/// below 2^48). Any source change is reported as one `Reset`; selections
-/// survive because keys are stable.
 pub struct ConcatModel<'a> {
     sources: Vec<&'a dyn ItemModel>,
 }
@@ -552,10 +525,6 @@ impl ItemModel for ConcatModel<'_> {
     }
 }
 
-/// A borrowed slice presented as a flat model without copying rows. Row
-/// `i` has key `i`, so keys are stable only while the slice is not
-/// reordered; bump the revision with [`SliceModel::with_revision`] when the
-/// caller mutates the data.
 pub struct SliceModel<'a, T, F> {
     items: &'a [T],
     columns: usize,

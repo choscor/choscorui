@@ -1,11 +1,3 @@
-//! The C side of the boundary: the macros that declare C functions and
-//! statics, SDK constants, and `repr(C)` structs.
-//!
-//! Each macro emits the real declaration and, in tests, a descriptor from
-//! the same tokens. `checks::sdk` generates an Objective-C++ file from the
-//! descriptors and compiles it against the SDK headers, so a declaration
-//! cannot drift from its header.
-
 #[cfg(test)]
 use super::cf::{CfRetained, CfType};
 #[cfg(test)]
@@ -15,38 +7,25 @@ use super::encode::Bool;
 #[cfg(test)]
 use std::ptr::NonNull;
 
-/// The ABI shape of a C type, which the SDK header check compares with the
-/// header type. One Rust type, such as `&CFType`, stands for many distinct
-/// header types, so the check compares shapes and not names.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shape {
     Void,
-    /// A data, object, block, or function pointer.
     Pointer,
-    /// A signed integer of this many bytes.
     Signed(usize),
-    /// An unsigned integer of this many bytes.
     Unsigned(usize),
-    /// A floating-point number of this many bytes.
     Float(usize),
-    /// A struct with its C name and size.
     Struct(&'static str, usize),
-    /// A C type that Rust keeps opaque. The header type must be this type.
     Opaque(&'static str),
-    /// A C array of this many bytes.
     Array(usize),
 }
 
-/// The ABI shape of an FFI type.
 #[cfg(test)]
 pub(crate) trait CShape {
     const SHAPE: Shape;
-    /// True for a +1 Core Foundation result.
     const OWNED: bool = false;
 }
 
-/// Implements [`CShape`] for numbers.
 #[cfg(test)]
 macro_rules! number_shape {
     ($kind:ident: $($ty:ty),*) => {$(
@@ -68,7 +47,6 @@ impl CShape for () {
     const SHAPE: Shape = Shape::Void;
 }
 
-/// Objective-C `BOOL`: `bool` on arm64 and `signed char` on x86-64.
 #[cfg(test)]
 impl CShape for Bool {
     const SHAPE: Shape = if cfg!(target_arch = "aarch64") {
@@ -78,7 +56,6 @@ impl CShape for Bool {
     };
 }
 
-/// Implements [`CShape`] as [`Shape::Pointer`] for pointer types.
 #[cfg(test)]
 macro_rules! pointer_shape {
     ($(<$($param:ident),*> $ty:ty),* $(,)?) => {$(
@@ -108,8 +85,6 @@ impl<T: CfType> CShape for Option<CfRetained<T>> {
     const OWNED: bool = true;
 }
 
-/// A +1 Objective-C object from a C function of the create rule, such as
-/// `MTLCreateSystemDefaultDevice`.
 #[cfg(test)]
 impl<C> CShape for Option<super::retained::Retained<C>> {
     const SHAPE: Shape = Shape::Pointer;
@@ -121,7 +96,6 @@ impl<T, const N: usize> CShape for [T; N] {
     const SHAPE: Shape = Shape::Array(size_of::<[T; N]>());
 }
 
-/// Implements [`CShape`] for C function pointers and their nullable form.
 #[cfg(test)]
 macro_rules! function_shape {
     ($($arg:ident),*) => {
@@ -141,7 +115,6 @@ function_shape!(A0, A1);
 #[cfg(test)]
 function_shape!(A0, A1, A2);
 
-/// A C function or static, as `c_functions!` records it.
 #[cfg(test)]
 #[derive(Debug)]
 pub(crate) enum CItem {
@@ -153,12 +126,10 @@ pub(crate) enum CItem {
         name: &'static str,
         args: &'static [Shape],
         ret: Shape,
-        /// True when the result is a `CfRetained`.
         owned: bool,
     },
 }
 
-/// An SDK constant with its Rust value and its SDK expression.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SdkConst {
@@ -167,37 +138,15 @@ pub(crate) struct SdkConst {
     pub(crate) value: i128,
 }
 
-/// The layout of a `repr(C)` struct, as `ffi_struct!` records it.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CStruct {
     pub(crate) name: &'static str,
     pub(crate) size: usize,
     pub(crate) align: usize,
-    /// The C name and the offset of each field.
     pub(crate) fields: &'static [(&'static str, usize)],
 }
 
-/// Declares the C functions and statics of one framework, in one
-/// `extern "C-unwind"` block:
-///
-/// ```ignore
-/// c_functions! {
-///     #[link(name = "CoreFoundation", kind = "framework")]
-///     statics {
-///         pub(crate) safe static kCFBooleanTrue: &'static CFBoolean;
-///     }
-///     functions {
-///         safe fn CFGetTypeID(object: &CFType) -> usize;
-///         unsafe fn CFRelease(object: *const c_void);
-///     }
-/// }
-/// ```
-///
-/// The `#[link]` attribute is optional for the system library. Each item
-/// says `safe` or `unsafe`. Only `#[cfg]` attributes are
-/// allowed on an item. In tests the macro also emits `c_items()`, the
-/// descriptors that the SDK header check compiles.
 macro_rules! c_functions {
     (
         $(#[link($($link:tt)*)])?
@@ -222,7 +171,6 @@ macro_rules! c_functions {
             )*
         }
 
-        /// The descriptors of the C functions and statics of this module.
         #[cfg(test)]
         pub(crate) fn c_items() -> Vec<$crate::ffi::sdk::CItem> {
             use $crate::ffi::sdk::{CItem, CShape};
@@ -251,18 +199,6 @@ macro_rules! c_functions {
 }
 pub(crate) use c_functions;
 
-/// Declares SDK constants with the SDK expression that each one equals:
-///
-/// ```ignore
-/// sdk_const! {
-///     pub(crate) WINDOW_STYLE_FULL_SCREEN: usize = 1 << 14, sdk = NSWindowStyleMaskFullScreen;
-///     pub(crate) GRADIENT_EXTEND: u32 = 1 | 2,
-///         sdk = kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation;
-/// }
-/// ```
-///
-/// In tests the macro also emits `SDK_CONSTS`, which the SDK header check
-/// compares with the headers.
 macro_rules! sdk_const {
     ($(
         $(#[doc = $doc:literal])*
@@ -273,7 +209,6 @@ macro_rules! sdk_const {
             $vis const $name: $ty = $value;
         )*
 
-        /// The SDK constants of this module, for the SDK header check.
         #[cfg(test)]
         pub(crate) const SDK_CONSTS: &[$crate::ffi::sdk::SdkConst] = &[$(
             $crate::ffi::sdk::SdkConst {
@@ -286,26 +221,6 @@ macro_rules! sdk_const {
 }
 pub(crate) use sdk_const;
 
-/// Declares `repr(C)` structs with the C name of each struct and, where it
-/// differs, of each field:
-///
-/// ```ignore
-/// ffi_struct! {
-///     /// `NSPoint`, the same type as `CGPoint`.
-///     #[derive(Clone, Copy)]
-///     pub(crate) struct NSPoint = CGPoint {
-///         pub(crate) x: f64,
-///         pub(crate) y: f64,
-///     }
-///     struct ObjcSuper = objc_super {
-///         receiver: NonNull<Obj<NSObject>>,
-///         superclass as super_class: &'static AnyClass,
-///     }
-/// }
-/// ```
-///
-/// In tests the macro also emits `STRUCTS`, the layouts that the SDK
-/// header check compares with the headers.
 macro_rules! ffi_struct {
     ($(
         $(#[$meta:meta])*
@@ -329,7 +244,6 @@ macro_rules! ffi_struct {
             }
         )*
 
-        /// The struct layouts of this module, for the SDK header check.
         #[cfg(test)]
         pub(crate) const STRUCTS: &[$crate::ffi::sdk::CStruct] = &[$(
             $crate::ffi::sdk::CStruct {

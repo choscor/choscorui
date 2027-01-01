@@ -1,7 +1,3 @@
-//! Window chrome that the toolkit draws when the desktop does not: the
-//! title bar of a window with client-side decorations, and the file
-//! dialog for a desktop without a file chooser service.
-
 use crate::ui::page::{Build, PageCx, column, row, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -14,7 +10,6 @@ use choscorui::controls::{
 use choscorui::core::{ColorRole, FileDialogKind, FileDialogRequest, TextPreset};
 use std::path::PathBuf;
 
-/// The catalog key that names `request`.
 fn request_key(request: TitleBarRequest) -> &'static str {
     match request {
         TitleBarRequest::Move => "title-bar.move",
@@ -26,15 +21,12 @@ fn request_key(request: TitleBarRequest) -> &'static str {
     }
 }
 
-/// A small muted line.
 fn readout(text: State<String>) -> impl View {
     Text::new(move || text.get())
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-/// A title bar that reports each request. Maximize toggles the maximized
-/// state, as a window manager would.
 fn window_bar(
     env: &Env,
     maximized: State<bool>,
@@ -62,8 +54,6 @@ fn window_bar(
         .frame(Frame::new().width(520.0))
 }
 
-/// The title bar of a window, and the bar of a dialog window with only a
-/// close button.
 struct TitleBarPage;
 
 impl View for TitleBarPage {
@@ -98,7 +88,6 @@ pub fn title_bar(_: &PageCx) -> AnyView {
     TitleBarPage.into_any()
 }
 
-/// The kinds of the file dialog, with the catalog keys of their buttons.
 const KINDS: [(&str, FileDialogKind); 4] = [
     ("file-dialog.open", FileDialogKind::Open),
     ("file-dialog.open_many", FileDialogKind::OpenMany),
@@ -106,7 +95,6 @@ const KINDS: [(&str, FileDialogKind); 4] = [
     ("file-dialog.save", FileDialogKind::Save),
 ];
 
-/// The readout of `outcome`.
 fn outcome_text(env: &Env, outcome: Option<FileDialogOutcome>) -> String {
     match outcome {
         None => env.text("file-dialog.none", &[]),
@@ -121,8 +109,6 @@ fn outcome_text(env: &Env, outcome: Option<FileDialogOutcome>) -> String {
     }
 }
 
-/// The file dialog of each kind over the working directory, with the
-/// outcome of the last accept or cancel.
 struct FileDialogPage;
 
 impl View for FileDialogPage {
@@ -168,7 +154,6 @@ pub fn file_dialog(_: &PageCx) -> AnyView {
     FileDialogPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "title-bar" => title_bar,
@@ -182,7 +167,6 @@ mod tests {
     use crate::ui::pages::tests::Harness;
     use choscorui::core::SemanticAction;
 
-    /// Presses the part named `name`, as an assistive tool does.
     fn press(page: &mut Harness, name: &str) {
         let (snapshot, _) = page.host.semantics();
         let entry = snapshot
@@ -208,7 +192,6 @@ mod tests {
             page.host.semantic(maximized).unwrap().state.checked,
             Some(true)
         );
-        // The maximized window shows Restore in place of Maximize.
         press(&mut page, "Restore");
         press(&mut page, "Minimize");
         assert!(page.host.find("Request: Minimize").is_some());

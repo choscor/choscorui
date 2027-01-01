@@ -1,6 +1,3 @@
-//! Space on key-up, repeats, and Command or Control chords that go on to
-//! the shortcuts, through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -38,14 +35,12 @@ fn a_button_like_control_activates_on_space_up_and_never_on_a_repeat() {
         h.messages(),
         [ControlMessage::Changed(ControlValue::Bool(true))]
     );
-    // A held Enter toggles once.
     assert!(down(&mut h, Key::Enter, false));
     assert!(down(&mut h, Key::Enter, true));
     assert_eq!(
         h.messages(),
         [ControlMessage::Changed(ControlValue::Bool(false))]
     );
-    // Command+Enter goes on to the shortcuts.
     h.modifiers(COMMAND);
     assert!(!down(&mut h, Key::Enter, false));
     assert!(h.messages().is_empty());

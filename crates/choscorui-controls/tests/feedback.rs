@@ -1,5 +1,3 @@
-//! Alert, Spinner, Skeleton, and Empty through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -123,8 +121,6 @@ fn spinner_reads_motion_at_paint_and_takes_a_size_and_a_color() {
     let mut h = Harness::new(spinner);
     assert_eq!(h.measure().width, 24.0);
     assert!(h.host.animating(&h.tree, 0.0));
-    // Reduced motion reaches the spinner at the next paint, with no
-    // arrange.
     let mut tokens = DesignTokens::light();
     tokens.motion.reduced = true;
     h.themes = ThemeResolver::new(tokens);
@@ -149,7 +145,6 @@ fn skeleton_pulses_unless_motion_is_reduced() {
     assert!(!h.host.animating(&h.tree, 1.0));
     let mut circle = Harness::new(Skeleton::new("Loading", 48.0, 48.0).circle());
     assert_eq!(circle.measure().height, 48.0);
-    // A zero width fills a bounded width and takes a minimum otherwise.
     let mut line = Harness::new(Skeleton::new("Loading", 0.0, 16.0));
     assert_eq!(line.measure().width, 64.0);
     assert!(
@@ -190,7 +185,6 @@ fn empty_centers_its_parts_and_activates_buttons() {
     assert_eq!(texts(&avatar.paint()), ["AL", "User offline"]);
 }
 
-/// The opacity layers of `list`, in paint order.
 fn opacity_layers(list: &DisplayList) -> Vec<f64> {
     list.commands()
         .iter()
@@ -201,7 +195,6 @@ fn opacity_layers(list: &DisplayList) -> Vec<f64> {
         .collect()
 }
 
-/// Lets the state transitions finish.
 fn settle(h: &mut Harness) {
     let time = h.time + 1.0;
     h.paint();

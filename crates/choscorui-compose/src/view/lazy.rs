@@ -1,8 +1,3 @@
-//! Lazy stacks: `LazyVStack` and `LazyHStack` mount only the items that
-//! show. Each item has one fixed extent along the stack, so the visible
-//! items follow from the scroll position alone (core `UniformStack`), and
-//! layout, paint, and input cost the same for any item count.
-
 use super::dynamic::{mount_in, reorder_nodes};
 use super::env::{Env, Metric};
 use super::fragment::FragmentId;
@@ -20,47 +15,16 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-/// Makes the view of one item from its index.
 type ItemFn = Rc<dyn Fn(usize) -> AnyView>;
 
-/// Work that runs after each layout pass. It returns true when it changed
-/// the tree, so that layout has to run again.
 pub(crate) type LazyHook = Rc<dyn Fn(&mut Inner) -> bool>;
 
-/// Items top to bottom, mounted only while they show in the enclosing
-/// scroll view or the window. Every item is `item_extent` high:
-/// `LazyVStack::new(move || rows.get(), 32.0, |index| Text::new(format!("Row {index}")))`.
-///
-/// An item that scrolls out of view unmounts, and its state ends; an
-/// item that scrolls in mounts again. The item view runs when the item
-/// mounts, so data that changes belongs in live properties.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::Space;
-/// struct Log;
-///
-/// impl View for Log {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let rows = cx.state(10_000_usize);
-///         ScrollView::new(
-///             LazyVStack::new(move || rows.get(), 32.0, |index| {
-///                 Text::new(format!("Row {index}"))
-///             })
-///             .spacing(Space::S1),
-///         )
-///     }
-/// }
-/// ```
 pub struct LazyVStack {
     lazy: Lazy,
     alignment: HorizontalAlignment,
 }
 
 impl LazyVStack {
-    /// `count` items, each `item_extent` high, from `view`.
     pub fn new<M, V: View>(
         count: impl IntoLive<usize, M>,
         item_extent: impl Into<Metric>,
@@ -72,14 +36,12 @@ impl LazyVStack {
         }
     }
 
-    /// The distance between items.
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.lazy.spacing = spacing.into();
         self
     }
 
-    /// Where items sit across the stack.
     #[must_use]
     pub fn alignment(mut self, alignment: HorizontalAlignment) -> Self {
         self.alignment = alignment;
@@ -93,27 +55,12 @@ impl View for LazyVStack {
     }
 }
 
-/// Items from the leading edge to the trailing edge, mounted only while
-/// they show; mirrored in right-to-left layouts. Every item is
-/// `item_extent` wide. [`LazyVStack`] gives the other rules.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let strip = ScrollView::new(
-///     LazyHStack::new(500_usize, 96.0, |index| Text::new(format!("Photo {index}")))
-///         .alignment(VerticalAlignment::Top),
-/// )
-/// .axis(choscorui_core::Axis::Horizontal);
-/// ```
 pub struct LazyHStack {
     lazy: Lazy,
     alignment: VerticalAlignment,
 }
 
 impl LazyHStack {
-    /// `count` items, each `item_extent` wide, from `view`.
     pub fn new<M, V: View>(
         count: impl IntoLive<usize, M>,
         item_extent: impl Into<Metric>,
@@ -125,14 +72,12 @@ impl LazyHStack {
         }
     }
 
-    /// The distance between items.
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.lazy.spacing = spacing.into();
         self
     }
 
-    /// Where items sit across the row.
     #[must_use]
     pub fn alignment(mut self, alignment: VerticalAlignment) -> Self {
         self.alignment = alignment;
@@ -146,7 +91,6 @@ impl View for LazyHStack {
     }
 }
 
-/// What both lazy stacks hold before they mount.
 struct Lazy {
     count: Live<usize>,
     extent: Metric,
@@ -168,9 +112,6 @@ impl Lazy {
         }
     }
 
-    /// Mounts a stack node with one track node inside. The track is as
-    /// long as all items, and its leading padding puts the first mounted
-    /// item at its place.
     fn mount(self, cx: &mut Cx, axis: Axis, cross: ItemAlign) {
         let tokens = parent_tokens(cx);
         let extent = self.extent.resolve(&tokens);
@@ -210,7 +151,6 @@ impl Lazy {
     }
 }
 
-/// The style of a stack node along `axis`.
 fn stack_style(axis: Axis, spacing: f64, cross: ItemAlign) -> LayoutStyle {
     LayoutStyle {
         kind: LayoutKind::Stack {
@@ -223,7 +163,6 @@ fn stack_style(axis: Axis, spacing: f64, cross: ItemAlign) -> LayoutStyle {
     }
 }
 
-/// What a mounted lazy stack needs to mount an item.
 struct Mounter {
     owner: ScopeId,
     env: Env,
@@ -234,23 +173,17 @@ struct Mounter {
     cross: ItemAlign,
 }
 
-/// One mounted item.
 struct Item {
     fragment: FragmentId,
     scope: ScopeId,
 }
 
-/// The items of a mounted lazy stack and the window that they fill.
 struct Window {
     stack: UniformStack,
-    /// The indices of the mounted items; `None` makes the next layout
-    /// work out the window again.
     shown: Option<Range<usize>>,
     items: BTreeMap<usize, Item>,
 }
 
-/// Applies a new item count: the track takes the new length, and items
-/// past the end unmount at once.
 fn set_count(inner: &mut Inner, mounter: &Mounter, state: &RefCell<Window>, count: usize) {
     let stale = {
         let mut window = state.borrow_mut();
@@ -284,8 +217,6 @@ fn unmount(inner: &mut Inner, item: Item) {
     inner.remove_nodes(&nodes);
 }
 
-/// Mounts the items that show after a layout pass and unmounts the ones
-/// that left the view. Returns true when the items changed.
 fn update(inner: &mut Inner, mounter: &Mounter, state: &RefCell<Window>) -> bool {
     let track = mounter.track;
     if !inner.tree.contains(track) {
@@ -349,7 +280,6 @@ fn update(inner: &mut Inner, mounter: &Mounter, state: &RefCell<Window>) -> bool
     let mut style = inner.engine.style(track).cloned().unwrap_or_default();
     match mounter.axis {
         Axis::Vertical => style.padding.top = lead,
-        // The first item sits at the leading edge.
         Axis::Horizontal if rtl => style.padding.right = lead,
         Axis::Horizontal => style.padding.left = lead,
     }
@@ -358,10 +288,6 @@ fn update(inner: &mut Inner, mounter: &Mounter, state: &RefCell<Window>) -> bool
     true
 }
 
-/// The part of `track` that shows, along `axis`, in points from its
-/// leading edge: inside every enclosing scroll view and the window.
-/// Across the axis the track only has to touch them, as a stack with no
-/// items mounted has no extent there.
 fn visible_span(inner: &Inner, track: NodeId, axis: Axis, rtl: bool) -> Option<(f64, f64)> {
     let spans = |rect: Rect| match axis {
         Axis::Vertical => ((rect.min_y(), rect.max_y()), (rect.min_x(), rect.max_x())),
@@ -395,8 +321,6 @@ fn visible_span(inner: &Inner, track: NodeId, axis: Axis, rtl: bool) -> Option<(
     })
 }
 
-/// The node of one item: a stack of the item's extent along the axis, so
-/// that each item takes exactly its slot.
 struct Cell {
     axis: Axis,
     extent: f64,

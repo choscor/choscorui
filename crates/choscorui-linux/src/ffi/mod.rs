@@ -1,13 +1,3 @@
-//! The FFI boundary of `choscorui-linux`.
-//!
-//! All hand-written bindings to the system libraries are here. The crate
-//! links only the C library and loads every other library at run time
-//! with `dlopen` (see `dl`). The macros in `macros` declare each symbol,
-//! struct, and constant one time, and the checks in `checks` compile the
-//! declarations against the system headers. Each `unsafe` block holds one
-//! raw operation with its `SAFETY` comment, and each module gives a safe
-//! interface to the rest of the crate.
-
 mod macros;
 
 pub(crate) mod cairo;
@@ -37,13 +27,10 @@ pub(crate) mod xlib_xcb;
 pub use dl::LoadError;
 pub use process::{CountingAllocator, allocation_count};
 
-/// Reports a panic that a C callback caught. The callback then returns
-/// its fallback value.
 pub(crate) fn report_callback_panic(boundary: &str) {
     eprintln!("choscorui: a panic stopped at the {boundary} callback boundary");
 }
 
-/// Every declaration of the crate, for the binding check.
 #[cfg(test)]
 pub(crate) fn declarations() -> (
     Vec<checks::LibraryItems>,

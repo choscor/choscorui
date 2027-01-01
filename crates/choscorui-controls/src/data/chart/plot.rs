@@ -1,5 +1,3 @@
-//! Chart geometry, hit testing, and painting.
-
 use super::{Chart, ChartKind, chart_color};
 use crate::custom::MeasureContext;
 use crate::popup::{Placement, place_popup};
@@ -11,37 +9,26 @@ use choscorui_core::{
 };
 use std::f64::consts::TAU;
 
-/// The number of steps between grid lines on the value axis.
 const TICKS: usize = 4;
-/// The largest angle, in radians, between two points of an arc.
 const ARC_STEP: f64 = TAU / 120.0;
-/// How far an active pie slice grows, in points.
 const SLICE_GROWTH: f64 = 8.0;
 
-/// Where the parts of the chart are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Plot {
-    /// The area the marks fill.
     area: Rect,
-    /// The category labels under a cartesian chart.
     axis: Rect,
-    /// The value labels beside a cartesian chart, when it shows them.
     values: Rect,
     legend: Rect,
-    /// The values at the top and the bottom of the value axis. The
-    /// bottom is below zero only when a value is.
     top: f64,
     bottom: f64,
     center: Point,
     radius: f64,
     inner: f64,
-    /// The tooltip size for each category.
     tooltips: Vec<Size>,
     viewport: Rect,
 }
 
 impl Plot {
-    /// The square around the circle of a radial or radar chart.
     fn disc(&self) -> Rect {
         Rect::from_xywh(
             self.center.x - self.radius,
@@ -52,8 +39,6 @@ impl Plot {
     }
 }
 
-/// The point at `radius` from `center` at `angle` radians clockwise from
-/// the top.
 fn polar(center: Point, radius: f64, angle: f64) -> Point {
     Point::new(
         center.x + radius * angle.sin(),
@@ -61,7 +46,6 @@ fn polar(center: Point, radius: f64, angle: f64) -> Point {
     )
 }
 
-/// The points of an arc from `start` to `end` radians.
 fn arc(center: Point, radius: f64, start: f64, end: f64) -> Vec<Point> {
     let steps = ((end - start).abs() / ARC_STEP).ceil().max(1.0) as usize;
     (0..=steps)
@@ -75,8 +59,6 @@ fn arc(center: Point, radius: f64, start: f64, end: f64) -> Vec<Point> {
         .collect()
 }
 
-/// A ring segment between `inner` and `outer` from `start` to `end`. An
-/// inner radius of zero makes a pie slice.
 fn segment(center: Point, inner: f64, outer: f64, start: f64, end: f64) -> Path {
     let mut points = arc(center, outer, start, end);
     if inner > 0.0 {
@@ -87,8 +69,6 @@ fn segment(center: Point, inner: f64, outer: f64, start: f64, end: f64) -> Path 
     Path::polygon(&points)
 }
 
-/// The smallest value of the form 1, 2, 2.5, or 5 times a power of ten
-/// that is at least `value`.
 fn nice(value: f64) -> f64 {
     if value <= 0.0 || !value.is_finite() {
         return 1.0;
@@ -101,8 +81,6 @@ fn nice(value: f64) -> f64 {
         .unwrap_or(10.0 * magnitude)
 }
 
-/// The angle of `point` around `center`, clockwise from the top, in
-/// 0..TAU.
 fn angle_of(center: Point, point: Point) -> f64 {
     let angle = (point.x - center.x).atan2(center.y - point.y);
     if angle < 0.0 { angle + TAU } else { angle }
@@ -124,8 +102,6 @@ impl Chart {
         label.text.line_height + label.gap
     }
 
-    /// The height of the legend in `width`: two gaps above, and its rows
-    /// one gap apart.
     pub(super) fn legend_height(&self, cx: &MeasureContext<'_>, width: f64) -> f64 {
         if !self.legend {
             return 0.0;
@@ -136,9 +112,6 @@ impl Chart {
         rows * legend.text.line_height + (rows - 1.0).max(0.0) * legend.gap + legend.gap * 2.0
     }
 
-    /// The legend entries in rows no wider than `width`: color index,
-    /// label, and entry width. Entries sit two gaps apart. An entry wider
-    /// than `width` has a row of its own, and its label truncates.
     fn legend_rows(
         &self,
         legend: &ResolvedStyle,
@@ -166,7 +139,6 @@ impl Chart {
         rows
     }
 
-    /// Every value that the chart shows.
     fn values(&self) -> impl Iterator<Item = f64> + '_ {
         let series = if self.per_category() {
             1
@@ -178,7 +150,6 @@ impl Chart {
             .map(|(series, category)| self.value(series, category))
     }
 
-    /// The value of grid line `tick`, from the bottom of the value axis.
     fn tick_value(top: f64, bottom: f64, tick: usize) -> f64 {
         bottom + (top - bottom) * tick as f64 / TICKS as f64
     }
@@ -192,17 +163,12 @@ impl Chart {
         } else {
             nice(self.values().fold(0.0, f64::max))
         };
-        // A cartesian chart with a negative value shows values below a
-        // zero baseline.
         let lowest = self.values().fold(0.0, f64::min);
         let bottom = if self.cartesian() && lowest < 0.0 {
             -nice(-lowest)
         } else {
             0.0
         };
-        // The value labels take a column on the start side, one gap from
-        // the marks. The marks start half a line down, so that the top
-        // label is not cut.
         let (column, inset) = if self.value_axis && self.cartesian() {
             let widest = (0..=TICKS)
                 .map(|tick| {
@@ -234,7 +200,6 @@ impl Chart {
             bounds.origin.x
         };
         let room = if self.kind == ChartKind::Radar {
-            // Category labels sit around the radar.
             label.text.line_height + label.gap
         } else if self.kind == ChartKind::Pie {
             SLICE_GROWTH
@@ -270,12 +235,10 @@ impl Chart {
         }
     }
 
-    /// The width of one category band of a cartesian chart.
     fn band(&self) -> f64 {
         self.plot.area.size.width / self.categories.len().max(1) as f64
     }
 
-    /// The center of category `index` along the category axis.
     fn x(&self, index: usize) -> f64 {
         let offset = self.band() * (index as f64 + 0.5);
         if self.rtl {
@@ -285,7 +248,6 @@ impl Chart {
         }
     }
 
-    /// The position of `value` along the value axis.
     fn y(&self, value: f64) -> f64 {
         let area = self.plot.area;
         let span = (self.plot.top - self.plot.bottom).max(f64::MIN_POSITIVE);
@@ -299,7 +261,6 @@ impl Chart {
             .sum()
     }
 
-    /// The start and the end angle of each pie slice.
     fn slices(&self) -> Vec<(f64, f64)> {
         let total = self.total();
         let mut start = 0.0;
@@ -317,16 +278,13 @@ impl Chart {
             .collect()
     }
 
-    /// The inner and the outer radius of the radial ring `index`.
     fn ring(&self, index: usize) -> (f64, f64) {
         let count = self.categories.len().max(1) as f64;
         let width = (self.plot.radius - self.plot.inner) / count;
         let inner = self.plot.inner + width * index as f64;
-        // A quarter of each ring is the gap to the next one.
         (inner, inner + width * 0.75)
     }
 
-    /// The angle of radar axis `index`.
     fn spoke(&self, index: usize) -> f64 {
         TAU * index as f64 / self.categories.len().max(1) as f64
     }
@@ -410,8 +368,6 @@ impl Chart {
         )
     }
 
-    /// The area of the data point of `category`: its band of a cartesian
-    /// chart, or a square around its anchor on a polar chart.
     pub(super) fn point_rect(&self, category: usize) -> Rect {
         let area = self.plot.area;
         if self.cartesian() {
@@ -428,7 +384,6 @@ impl Chart {
         Rect::from_xywh(anchor.x - side / 2.0, anchor.y - side / 2.0, side, side)
     }
 
-    /// The point the tooltip of `category` sits beside.
     fn anchor(&self, category: usize) -> Point {
         let plot = &self.plot;
         match self.kind {
@@ -455,8 +410,6 @@ impl Chart {
             .copied()
             .unwrap_or_default();
         let anchor = self.anchor(category);
-        // The tooltip sits 10 pt past the anchor in reading order, and on
-        // the other side when it would leave the window.
         let gap = 10.0;
         let anchor = Rect::from_xywh(anchor.x - gap, anchor.y, 2.0 * gap, 0.0);
         let direction = if self.rtl {
@@ -484,15 +437,12 @@ impl Chart {
             fill_area(cx.list, line(y), cx.rtl, &track.background);
         }
         if self.plot.bottom < 0.0 {
-            // The zero baseline, in the label color.
             let baseline = cx.style(Self::query(Slot::Label)).foreground;
             cx.list.fill_rect(line(self.y(0.0)), baseline);
         }
         self.value_labels(cx);
     }
 
-    /// The value of each grid line, centered on the line, toward the
-    /// marks.
     fn value_labels(&self, cx: &mut PaintContext<'_>) {
         let column = self.plot.values;
         if column.size.width <= 0.0 {
@@ -522,7 +472,6 @@ impl Chart {
         if self.kind == ChartKind::Bar
             && let Some(active) = self.active
         {
-            // The cursor band behind the active bars.
             let cursor = Rect::from_xywh(
                 self.x(active) - band / 2.0,
                 area.origin.y,
@@ -542,7 +491,6 @@ impl Chart {
                 .collect();
             match self.kind {
                 ChartKind::Bar => {
-                    // Bars fill 80% of the band, 4 pt apart.
                     let gap = 4.0;
                     let group = band * 0.8;
                     let width = ((group - gap * (series - 1) as f64) / series as f64).max(1.0);
@@ -554,7 +502,6 @@ impl Chart {
                         } else {
                             point.x + offset
                         };
-                        // A bar grows from the baseline, up or down.
                         let base = self.y(0.0);
                         let (top, bottom) = (point.y.min(base), point.y.max(base));
                         let rect = Rect::from_xywh(x, top, width, bottom - top);
@@ -606,7 +553,6 @@ impl Chart {
         if self.kind != ChartKind::Bar
             && let Some(active) = self.active
         {
-            // A cursor line and a dot on each series at the category.
             let x = self.x(active);
             let thickness = track.min_height;
             let cursor = Rect::from_xywh(
@@ -666,7 +612,6 @@ impl Chart {
             let _ = cx
                 .list
                 .fill_path(path.clone(), Paint::Solid(color), FillRule::NonZero);
-            // A line in the background color between slices.
             let _ = cx
                 .list
                 .stroke_path(path, Paint::Solid(background), StrokeStyle::new(1.0));
@@ -771,7 +716,6 @@ impl Chart {
         let indicator = cx.style(Self::query(Slot::Indicator));
         let rect = self.plot.legend;
         let rows = self.legend_rows(&legend, &indicator, cx.text, rect.size.width);
-        // Entries sit two gaps apart, and each row is centered.
         let spacing = legend.gap * 2.0;
         let line = legend.text.line_height;
         for (row, entries) in rows.into_iter().enumerate() {
@@ -787,7 +731,6 @@ impl Chart {
         }
     }
 
-    /// Paints one legend row from `x`, its start in reading order, at `y`.
     fn paint_legend_row(
         &self,
         cx: &mut PaintContext<'_>,

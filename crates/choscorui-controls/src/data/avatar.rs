@@ -1,6 +1,3 @@
-//! A round user image with a text fallback, and overlapping groups of
-//! them.
-
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted;
 use crate::layout::cover;
@@ -13,17 +10,12 @@ use choscorui_core::{
     SemanticParts, SemanticRole, Size,
 };
 
-/// A round avatar. It shows the image when there is one, and the
-/// fallback text, such as initials, on a muted circle when there is
-/// not. An optional badge sits at the bottom end. The avatar takes no
-/// focus; its accessible name is the person's name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Avatar {
     name: String,
     fallback: String,
     image: Option<Image>,
     size: ControlSize,
-    /// `Some` shows the badge, with the icon when there is one.
     badge: Option<Option<Icon>>,
 }
 
@@ -44,8 +36,6 @@ impl Avatar {
         self
     }
 
-    /// Sets the size: `Sm`, `Default`, or `Lg`. Another size counts as
-    /// `Default`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = Self::allowed(size);
@@ -59,8 +49,6 @@ impl Avatar {
         }
     }
 
-    /// Shows a badge with an optional icon. The small size has no room
-    /// for the icon.
     #[must_use]
     pub fn with_badge(mut self, icon: Option<Icon>) -> Self {
         self.badge = Some(icon);
@@ -71,7 +59,6 @@ impl Avatar {
         StyleQuery::new(ControlKind::Avatar, slot).size(size)
     }
 
-    /// The diameter of this avatar.
     pub(crate) fn side(&self, cx: &MeasureContext<'_>) -> f64 {
         Self::diameter(cx, self.size)
     }
@@ -80,7 +67,6 @@ impl Avatar {
         cx.style(Self::query(size, Slot::Root)).min_width
     }
 
-    /// Paints the avatar in the circle `rect`.
     pub(crate) fn paint_at(&self, cx: &mut PaintContext<'_>, rect: Rect) {
         match &self.image {
             Some(image) => {
@@ -103,7 +89,6 @@ impl Avatar {
         if let Some(icon) = self.badge {
             let style = cx.style(Self::query(self.size, Slot::Badge));
             let side = style.min_width;
-            // The ring stays inside the avatar, where the host clip keeps it.
             let room = style.ring.map_or(0.0, |ring| ring.width.max(0.0));
             let x = if cx.rtl {
                 rect.origin.x + room
@@ -134,7 +119,6 @@ impl CustomControl for Avatar {
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
-        // The circle sits at the center of larger bounds.
         let side = cx.style(Self::query(self.size, Slot::Root)).min_width;
         let center = cx.bounds.center();
         let rect = Rect::from_xywh(center.x - side / 2.0, center.y - side / 2.0, side, side);
@@ -150,20 +134,16 @@ impl CustomControl for Avatar {
     }
 }
 
-/// Avatars that overlap in reading order, each with a ring in the
-/// background color, and an optional count of the people not shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AvatarGroup {
     name: String,
     avatars: Vec<Avatar>,
     count: Option<String>,
     size: ControlSize,
-    /// The circle of each avatar, then of the count, in reading order.
     circles: Vec<Rect>,
 }
 
 impl AvatarGroup {
-    /// A group of `avatars`, all shown at the group size.
     pub fn new(name: impl Into<String>, avatars: Vec<Avatar>) -> Self {
         Self {
             name: name.into(),
@@ -175,15 +155,12 @@ impl AvatarGroup {
         .with_size(ControlSize::Default)
     }
 
-    /// Ends the group with a circle that shows `count`, such as `+3`.
     #[must_use]
     pub fn with_count(mut self, count: impl Into<String>) -> Self {
         self.count = Some(count.into());
         self
     }
 
-    /// Sets the size of every avatar: `Sm`, `Default`, or `Lg`. Another
-    /// size counts as `Default`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         let size = Avatar::allowed(size);
@@ -198,8 +175,6 @@ impl AvatarGroup {
         self.avatars.len() + usize::from(self.count.is_some())
     }
 
-    /// The room around the circles for the ring that each one has, so
-    /// that the host clip keeps the whole ring.
     fn ring_room(root: &ResolvedStyle) -> f64 {
         root.ring.map_or(0.0, |ring| ring.width.max(0.0))
     }
@@ -262,8 +237,6 @@ impl CustomControl for AvatarGroup {
         hosted::node(SemanticRole::Group, &self.name, Vec::new())
     }
 
-    /// An Image part for each member, then a StaticText part for the
-    /// count.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let names = self
             .avatars
@@ -283,9 +256,6 @@ impl CustomControl for AvatarGroup {
     }
 }
 
-/// Draws `text` centered in `rect`, in a smaller type size when it is
-/// wider than `rect`, and clipped at the edges of `rect`. A circle shows
-/// initials whole, so they never truncate.
 fn fitted_label(cx: &mut PaintContext<'_>, rect: Rect, text: &str, style: &ResolvedStyle) {
     let mut style = style.clone();
     let width = cx.text.width(text, &style.text);

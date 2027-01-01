@@ -1,6 +1,3 @@
-//! Layout components: aspect-ratio boxes, collapsible sections,
-//! accordions, and item rows.
-
 use crate::ui::page::{Build, PageCx, column, landscape, person, portrait, section, size_key};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -24,7 +21,6 @@ pub fn aspect_ratio(_: &PageCx) -> AnyView {
     ))
 }
 
-/// One closed and one open collapsible section.
 struct CollapsiblePage;
 
 impl View for CollapsiblePage {
@@ -75,7 +71,6 @@ fn faq(env: &Env) -> Vec<(String, String)> {
     .collect()
 }
 
-/// A single accordion with its first section open, and a multiple one.
 struct AccordionPage;
 
 impl View for AccordionPage {
@@ -198,14 +193,12 @@ pub fn item(_: &PageCx) -> AnyView {
     ))
 }
 
-/// The item variants with the catalog keys of their names.
 const ITEM_VARIANTS: [(ItemVariant, &str); 3] = [
     (ItemVariant::Default, "item.default"),
     (ItemVariant::Outline, "item.outline"),
     (ItemVariant::Muted, "item.muted"),
 ];
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "aspect-ratio" => aspect_ratio,

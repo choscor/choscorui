@@ -1,12 +1,3 @@
-//! XInput 2.2 touch events: the first touch point that goes down acts as
-//! the primary button of the pointer, as `crate::touch` decides.
-//!
-//! Each window selects the touch events of the master devices. The server
-//! then sends no pointer events that it emulates from a touch to this
-//! client, so each touch arrives one time. While a popup grabs the
-//! pointer, the server sends the touches to the grab as core pointer
-//! events instead.
-
 use super::Client;
 use crate::InputEvent;
 use crate::ffi::x11::{Bytes, XCB_INPUT_TOUCH_BEGIN, XCB_INPUT_TOUCH_UPDATE};
@@ -15,9 +6,6 @@ use crate::native::types::WindowEvent;
 use std::time::Instant;
 
 impl Client {
-    /// Handles `XI_TouchBegin`, `XI_TouchUpdate`, or `XI_TouchEnd` in wire
-    /// format. The layout is that of the device events: the touch id is
-    /// the detail.
     pub(super) fn touch_event(&self, event: &Bytes) {
         let id = event.u32(16);
         let pixels = (event.fp1616(40), event.fp1616(44));
@@ -44,7 +32,6 @@ impl Client {
             match event.u16(8) {
                 XCB_INPUT_TOUCH_BEGIN => changes.extend(seat.touch.down(id, position)),
                 XCB_INPUT_TOUCH_UPDATE => changes.extend(seat.touch.motion(id, position)),
-                // The end can have a position of its own.
                 _ => {
                     changes.extend(seat.touch.motion(id, position));
                     changes.extend(seat.touch.up(id));

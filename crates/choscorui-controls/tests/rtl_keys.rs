@@ -1,6 +1,3 @@
-//! Horizontal arrow keys in right-to-left layouts follow the visual
-//! direction, through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -22,7 +19,6 @@ fn volume() -> Slider {
     )
 }
 
-/// The spoken value after `key` on a focused slider.
 fn slider_value(mut h: Harness, key: Key) -> Option<String> {
     h.focus();
     h.key(key);

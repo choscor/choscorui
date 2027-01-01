@@ -85,7 +85,6 @@ fn dock_arranges_areas_groups_and_tabs() {
     assert_eq!(left.len(), 2);
     assert_eq!(left[1].rect, rect(0.0, 273.0, 240.0, 273.0));
 
-    // Extents shrink so the center keeps its minimum.
     dock.set_extent(DockArea::Left, 5000.0);
     let narrow = dock.arrange(rect(0.0, 0.0, 400.0, 700.0));
     assert_eq!(narrow.center.size.width, 80.0);
@@ -142,7 +141,6 @@ fn dock_close_show_float_and_keyboard_resize() {
     );
     let panel = dock.panel_semantics(FILES, Localizer::builtin()).unwrap();
     assert_eq!(panel.description, "Floating");
-    // Tab the floating panel into the left group.
     dock.dock(
         FILES,
         DockTarget::Tab {
@@ -184,7 +182,6 @@ fn dock_state_survives_settings_round_trip() {
     let mut reloaded = Settings::new(SettingsSchema::new(1));
     reloaded.read_str(&text).unwrap();
 
-    // "Next launch": panels registered fresh, then the layout restored.
     let mut next = self::dock();
     let report = next.restore(reloaded.text("dock.main").unwrap()).unwrap();
     assert!(report.unknown_keys.is_empty() && report.unplaced.is_empty());
@@ -202,7 +199,6 @@ fn dock_state_survives_settings_round_trip() {
         })
     );
 
-    // A newer build adds a panel and drops one.
     let mut upgraded = DockLayout::new(24.0);
     upgraded
         .add(
@@ -311,7 +307,6 @@ fn toolbar_lays_out_overflows_and_roves_focus() {
         ]
     );
 
-    // Roving focus skips separators, spaces, and disabled commands.
     let dir = LayoutDirection::Ltr;
     bar.handle_key(Key::Home, &wide, &commands, dir);
     assert_eq!(bar.focused(), Some(0));
@@ -438,7 +433,6 @@ fn dock_paints_line_tabs_and_mirrors_tab_order() {
         })
         .collect();
     assert_eq!(texts, ["Files", "Find"]);
-    // The active tab is underlined in `foreground`; the focused splitter rings.
     let foreground = tokens.color(ColorRole::Foreground);
     assert!(list.commands().iter().any(|command| matches!(
         command,
@@ -482,8 +476,6 @@ fn toolbar_and_status_bar_paint_from_recipes() {
         &commands,
         false,
     );
-    // Commands paint their labels, truncated to the button length; the host
-    // paints the embedded control.
     assert_eq!(draw_texts(&list), ["New", "Open", "Pri\u{2026}"]);
     let border = tokens.color(ColorRole::Border);
     assert!(
@@ -494,7 +486,6 @@ fn toolbar_and_status_bar_paint_from_recipes() {
         "the separator is a 1 pt border line"
     );
 
-    // Keyboard focus on the embedded control rings its rect.
     let mut bar = bar;
     bar.handle_key(Key::End, &layout, &commands, LayoutDirection::Ltr);
     let (_, search) = *layout.items.last().unwrap();

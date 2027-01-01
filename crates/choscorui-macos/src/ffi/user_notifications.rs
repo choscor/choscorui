@@ -1,5 +1,3 @@
-//! UserNotifications classes, protocols, and messages.
-
 use super::block::{AuthorizationBlock, Block};
 use super::class::{Obj, objc_class, objc_protocol};
 use super::foundation::{NSObject, NSString};

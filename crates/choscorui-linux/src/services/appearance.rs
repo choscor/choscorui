@@ -1,7 +1,3 @@
-//! The appearance and accessibility settings of the desktop, from the
-//! `Settings` portal: the color scheme, the contrast, animations, the
-//! text scale, and the interface font.
-
 use super::portal;
 use crate::dbus::{Connection, Error, MatchRule, Subscription, Value};
 use choscorui_core::AccessibilityPreferences;
@@ -11,17 +7,14 @@ const INTERFACE: &str = "org.freedesktop.portal.Settings";
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const GNOME: &str = "org.gnome.desktop.interface";
 
-/// What the desktop asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemAppearance {
     pub prefers_dark: bool,
     pub accessibility: AccessibilityPreferences,
-    /// The interface font, such as `Cantarell 11`, for `system-ui`.
     pub font_name: Option<String>,
 }
 
 impl Default for SystemAppearance {
-    /// Light, with the default accessibility settings.
     fn default() -> Self {
         Self {
             prefers_dark: false,
@@ -32,14 +25,11 @@ impl Default for SystemAppearance {
 }
 
 impl SystemAppearance {
-    /// Applies the setting `key` of `namespace`.
     fn apply(&mut self, namespace: &str, key: &str, value: &Value) {
         match (namespace, key) {
-            // 0: no preference, 1: prefer dark, 2: prefer light.
             (APPEARANCE, "color-scheme") => {
                 self.prefers_dark = value.as_u32() == Some(1);
             }
-            // 0: no preference, 1: higher contrast.
             (APPEARANCE, "contrast") => {
                 self.accessibility.high_contrast = value.as_u32() == Some(1);
             }
@@ -63,8 +53,6 @@ impl SystemAppearance {
     }
 }
 
-/// Every setting of the namespaces, from `ReadAll`. `None` when the
-/// portal does not answer.
 fn read_all(connection: &Connection) -> Option<SystemAppearance> {
     let reply = connection
         .call_method(
@@ -90,7 +78,6 @@ fn read_all(connection: &Connection) -> Option<SystemAppearance> {
     Some(current)
 }
 
-/// The settings of the portal, kept current by `SettingChanged`.
 pub struct AppearanceWatch {
     current: RefCell<SystemAppearance>,
     changed: Cell<bool>,
@@ -98,7 +85,6 @@ pub struct AppearanceWatch {
 }
 
 impl AppearanceWatch {
-    /// Reads the settings. `None` when no portal answers.
     pub fn new(connection: &Connection) -> Result<Option<Self>, Error> {
         if !connection.name_available(portal::DESKTOP)? {
             return Ok(None);
@@ -120,7 +106,6 @@ impl AppearanceWatch {
         }))
     }
 
-    /// Reads every setting again, for example when a window gains focus.
     pub fn reload(&self, connection: &Connection) {
         self.update();
         if let Some(fresh) = read_all(connection) {
@@ -132,7 +117,6 @@ impl AppearanceWatch {
         }
     }
 
-    /// Applies the queued `SettingChanged` signals.
     fn update(&self) {
         for signal in self.signals.take() {
             let Ok(args) = signal.args() else {
@@ -154,13 +138,11 @@ impl AppearanceWatch {
         }
     }
 
-    /// The current settings.
     pub fn current(&self) -> SystemAppearance {
         self.update();
         self.current.borrow().clone()
     }
 
-    /// True once after a setting changed.
     pub fn take_changed(&self) -> bool {
         self.update();
         self.changed.replace(false)

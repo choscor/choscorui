@@ -1,31 +1,20 @@
-//! Match rules: which signals a subscription receives.
-
 use super::{Error, Message, MessageKind, names};
 
-/// A rule for the signals that a subscription receives. The bus applies
-/// all the fields. The connection then routes each signal to every
-/// subscription whose rule matches it. That local match compares the
-/// sender only when the rule names a unique name, because a signal
-/// carries the unique name of its sender.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MatchRule {
     pub sender: Option<String>,
     pub path: Option<String>,
-    /// The path and every path below it.
     pub path_namespace: Option<String>,
     pub interface: Option<String>,
     pub member: Option<String>,
-    /// The first argument, when it is a string.
     pub arg0: Option<String>,
 }
 
-/// `value` quoted for a match rule: an apostrophe becomes `'\''`.
 fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 impl MatchRule {
-    /// A rule for every signal.
     pub fn signal() -> Self {
         Self::default()
     }
@@ -66,8 +55,6 @@ impl MatchRule {
         self
     }
 
-    /// The rule as the bus reads it, such as
-    /// `type='signal',interface='org.example.Item'`.
     pub fn to_rule(&self) -> Result<String, Error> {
         let invalid = |what: &str, value: &str| {
             Err(Error::InvalidArgument(format!(
@@ -113,7 +100,6 @@ impl MatchRule {
         Ok(parts.join(","))
     }
 
-    /// True when `message` is a signal that the rule describes.
     pub fn matches(&self, message: &Message) -> bool {
         if message.kind() != Some(MessageKind::Signal) {
             return false;

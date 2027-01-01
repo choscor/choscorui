@@ -1,7 +1,3 @@
-//! Without FreeType, text shaping reports `Unsupported`, the shaper
-//! returns an error, and the painter still paints everything but text.
-//! `CHOSCORUI_TEST_HIDE_LIB` is read when a library first loads, so the
-//! test runs itself again in a child process with the variable set.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{

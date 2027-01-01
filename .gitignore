@@ -4,7 +4,6 @@
 /dist/
 .DS_Store
 
-# Local configuration, credentials, logs
 .env
 .env.*
 *.[lL][oO][gG]
@@ -13,11 +12,8 @@
 *.p12
 *.pfx
 
-# Local screenshots (all PNG files)
 *.[pP][nN][gG]
-# Codec test fixtures are not screenshots.
 !crates/choscorui-linux/tests/fixtures/*.png
 
-# Local Claude Code state
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

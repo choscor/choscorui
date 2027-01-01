@@ -1,5 +1,3 @@
-//! DataTable through the control host.
-
 mod hosted;
 
 use choscorui_controls::{ControlMessage, ControlValue, DataTable, ShortcutModifiers};
@@ -98,7 +96,6 @@ fn keys_walk_the_tab_stops_and_the_grid() {
     assert!(tab(&mut h));
     assert_eq!(h.focused_part(), "Columns");
     assert!(tab(&mut h));
-    // The grid starts on the header checkbox; move to the Amount header.
     h.key(Key::End);
     assert_eq!(h.focused_part(), "Amount");
     h.key(Key::Enter);
@@ -155,7 +152,6 @@ fn the_column_menu_hides_columns() {
     assert!(tab(&mut h));
     h.key(Key::Enter);
     assert_eq!(h.semantics().state.expanded, Some(true));
-    // The menu highlights Status first.
     h.key(Key::Enter);
     h.set_time(1.0);
     let bounds = h.bounds();
@@ -170,7 +166,6 @@ fn the_column_menu_hides_columns() {
 fn clicks_sort_and_select_and_rtl_mirrors() {
     let mut h = Harness::new(table());
     let bounds = h.bounds();
-    // Toolbar 36 + gap 16, then a 1 pt border and the 40 pt header.
     let header_y = bounds.origin.y + 36.0 + 16.0 + 1.0 + 20.0;
     let first_row_y = header_y + 20.0 + 18.0;
     let email_x = bounds.origin.x + 1.0 + 32.0 + 220.0;
@@ -221,7 +216,6 @@ fn the_status_counts_only_selected_rows_inside_the_filter() {
     );
 }
 
-/// A row that counts the model reads of every row.
 struct Counted(usize, Rc<Cell<usize>>);
 
 impl ItemData for Counted {
@@ -249,7 +243,6 @@ fn a_selection_change_in_a_large_table_does_not_read_every_row() {
             .with_status(|selected, total| format!("{selected} of {total}")),
     );
     h.focus();
-    // "row 1" matches 11,111 rows.
     assert!(h.text("row 1"));
     assert_eq!(h.semantics().value.as_deref(), Some("0 of 11111"));
     assert!(tab(&mut h));
@@ -320,7 +313,6 @@ fn the_last_visible_column_does_not_hide() {
     h.focus();
     h.key(Key::Enter);
     assert_eq!(h.semantics().state.expanded, Some(true));
-    // Amount is the only visible column, so its menu item is disabled.
     for _ in 0..2 {
         h.key(Key::ArrowDown);
     }
@@ -367,7 +359,6 @@ fn a_click_on_an_empty_area_keeps_the_inner_focus() {
     assert_eq!(h.focused_part(), "Columns");
     h.host.move_focus(&mut h.tree, None);
     let bounds = h.bounds();
-    // The gap between the toolbar and the table.
     h.click(Point::new(bounds.center().x, bounds.origin.y + 36.0 + 8.0));
     assert_eq!(h.focused_part(), "Columns");
 }

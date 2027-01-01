@@ -1,25 +1,16 @@
-//! The declarations of libcairo, with its FreeType font backend.
-
 use crate::ffi::ctypes::{CInt, CUlong, c_void};
 use crate::ffi::freetype::FtFaceRec;
 use crate::ffi::macros::{ffi_enum, ffi_struct, libraries, opaque_types};
 
 opaque_types! {
-    /// `cairo_t`.
     pub(crate) CairoRaw = "cairo_t";
-    /// `cairo_surface_t`.
     pub(crate) CairoSurfaceRaw = "cairo_surface_t";
-    /// `cairo_pattern_t`.
     pub(crate) CairoPatternRaw = "cairo_pattern_t";
-    /// `cairo_font_face_t`.
     pub(crate) CairoFontFaceRaw = "cairo_font_face_t";
-    /// `cairo_font_options_t`.
     pub(crate) CairoFontOptionsRaw = "cairo_font_options_t";
 }
 
 ffi_struct! {
-    /// `cairo_matrix_t`: `x' = xx * x + xy * y + x0`,
-    /// `y' = yx * x + yy * y + y0`.
     pub(crate) struct CairoMatrix = "cairo_matrix_t" {
         pub(crate) xx: f64,
         pub(crate) yx: f64,
@@ -29,75 +20,63 @@ ffi_struct! {
         pub(crate) y0: f64,
     }
 
-    /// `cairo_glyph_t`.
     pub(crate) struct CairoGlyph = "cairo_glyph_t" {
         pub(crate) index: CUlong,
         pub(crate) x: f64,
         pub(crate) y: f64,
     }
 
-    /// `cairo_user_data_key_t`. Only its address matters.
     pub(crate) struct CairoUserDataKey = "cairo_user_data_key_t" {
         pub(crate) unused: CInt,
     }
 }
 
 ffi_enum! {
-    /// `cairo_status_t`.
     pub(crate) enum CairoStatus: u32 = "cairo_status_t" {
         CAIRO_STATUS_SUCCESS = 0,
     }
 
-    /// `cairo_format_t`.
     pub(crate) enum CairoFormat: i32 = "cairo_format_t" {
         CAIRO_FORMAT_ARGB32 = 0,
         CAIRO_FORMAT_RGB24 = 1,
     }
 
-    /// `cairo_operator_t`.
     pub(crate) enum CairoOperator: u32 = "cairo_operator_t" {
         CAIRO_OPERATOR_CLEAR = 0,
         CAIRO_OPERATOR_OVER = 2,
     }
 
-    /// `cairo_fill_rule_t`.
     pub(crate) enum CairoFillRule: u32 = "cairo_fill_rule_t" {
         CAIRO_FILL_RULE_WINDING = 0,
         CAIRO_FILL_RULE_EVEN_ODD = 1,
     }
 
-    /// `cairo_line_cap_t`.
     pub(crate) enum CairoLineCap: u32 = "cairo_line_cap_t" {
         CAIRO_LINE_CAP_BUTT = 0,
         CAIRO_LINE_CAP_ROUND = 1,
         CAIRO_LINE_CAP_SQUARE = 2,
     }
 
-    /// `cairo_line_join_t`.
     pub(crate) enum CairoLineJoin: u32 = "cairo_line_join_t" {
         CAIRO_LINE_JOIN_MITER = 0,
         CAIRO_LINE_JOIN_ROUND = 1,
         CAIRO_LINE_JOIN_BEVEL = 2,
     }
 
-    /// `cairo_filter_t`.
     pub(crate) enum CairoFilter: u32 = "cairo_filter_t" {
         CAIRO_FILTER_NEAREST = 3,
         CAIRO_FILTER_BILINEAR = 4,
     }
 
-    /// `cairo_extend_t`.
     pub(crate) enum CairoExtend: u32 = "cairo_extend_t" {
         CAIRO_EXTEND_NONE = 0,
         CAIRO_EXTEND_PAD = 3,
     }
 
-    /// `cairo_antialias_t`.
     pub(crate) enum CairoAntialias: u32 = "cairo_antialias_t" {
         CAIRO_ANTIALIAS_GRAY = 2,
     }
 
-    /// `cairo_hint_style_t`.
     pub(crate) enum CairoHintStyle: u32 = "cairo_hint_style_t" {
         CAIRO_HINT_STYLE_NONE = 1,
         CAIRO_HINT_STYLE_SLIGHT = 2,
@@ -105,17 +84,14 @@ ffi_enum! {
         CAIRO_HINT_STYLE_FULL = 4,
     }
 
-    /// `cairo_hint_metrics_t`.
     pub(crate) enum CairoHintMetrics: u32 = "cairo_hint_metrics_t" {
         CAIRO_HINT_METRICS_OFF = 1,
     }
 }
 
-/// `cairo_destroy_func_t`.
 pub(crate) type CairoDestroyFunc = Option<unsafe extern "C" fn(*mut c_void)>;
 
 libraries! {
-    /// libcairo: the CPU painter.
     pub(crate) struct Cairo {
         library: "libcairo",
         sonames: ["libcairo.so.2"],
@@ -215,7 +191,6 @@ libraries! {
     }
 }
 
-/// The constants of the enums of this module, for the binding check.
 #[cfg(test)]
 pub(crate) fn constants() -> Vec<crate::ffi::checks::ConstItem> {
     [

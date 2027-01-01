@@ -21,7 +21,6 @@ fn schema() -> SettingsSchema {
     SettingsSchema::new(2)
         .with_default("editor.font", SettingValue::Text("Menlo".into()))
         .with_default("editor.wrap", SettingValue::Bool(true))
-        // v1 stored the font size as text; v2 uses a float.
         .with_migration(0, |values| {
             values.remove("legacy");
         })
@@ -158,7 +157,6 @@ fn parse_errors_report_lines_and_recovery_moves_file_aside() {
     assert!(!path.exists());
     assert_eq!(settings.text("editor.font"), Some("Menlo"));
 
-    // A directory in place of the file is an I/O error, not a parse error.
     fs::create_dir_all(&path).unwrap();
     assert!(matches!(
         Settings::load_or_recover(schema(), &path),
@@ -199,15 +197,12 @@ fn window_geometry_round_trips_and_fits_changed_screens() {
     let main = rect(0.0, 25.0, 1440.0, 875.0);
     let external = rect(1440.0, 0.0, 1920.0, 1080.0);
     let minimum = Size::new(320.0, 240.0);
-    // Still on the external display: kept.
     assert_eq!(
         geometry.fit_to_screens(&[main, external], minimum),
         geometry.frame
     );
-    // External display unplugged: centered on the main screen.
     let fitted = geometry.fit_to_screens(&[main], minimum);
     assert_eq!(fitted, rect(320.0, 162.5, 800.0, 600.0));
-    // Oversized and partly off-screen: shrunk and pulled back.
     let big = WindowGeometry {
         frame: rect(-100.0, 30.0, 3000.0, 2000.0),
         zoomed: false,

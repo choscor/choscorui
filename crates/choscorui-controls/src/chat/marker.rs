@@ -1,16 +1,9 @@
-//! Chat markers: a short muted line, such as a date or a status, between
-//! messages.
-
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted;
 use crate::style::fill_area;
 use crate::style::{ControlKind, MarkerVariant, PaintContext, Slot, StyleQuery, TextAlign};
 use choscorui_core::{EventReply, Icon, Measured, Rect, SemanticNode, SemanticRole, Size};
 
-/// A marker between messages. The default and `Border` markers show an
-/// optional icon and the label at the start; `Border` adds a line below.
-/// The `Separator` marker centers the label between two lines. It takes
-/// no focus.
 pub struct Marker {
     label: String,
     icon: Option<Icon>,
@@ -47,7 +40,6 @@ impl CustomControl for Marker {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(self.query(Slot::Root));
         let max = cx.constraints.max.width;
-        // An unbounded marker takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -83,7 +75,6 @@ impl CustomControl for Marker {
             } else {
                 inner.origin.x
             };
-            // The icon leads in reading order.
             let (icon_x, label_x) = if cx.rtl {
                 (start + label + root.gap, start)
             } else {
@@ -99,7 +90,6 @@ impl CustomControl for Marker {
             if self.variant == MarkerVariant::Separator {
                 let line = cx.style(self.query(Slot::Separator));
                 let y = inner.center().y - line.min_height / 2.0;
-                // Without a label or an icon, one unbroken line shows.
                 let gap = if content > 0.0 {
                     line.padding.inline_start + root.gap
                 } else {

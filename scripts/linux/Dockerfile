@@ -1,15 +1,9 @@
-# The Linux verification image. CI and the maintainer's Mac run the same
-# image: scripts/linux/run-in-container.sh builds it and runs a job in it.
-# It is multi-arch (x86_64 and aarch64) and has the Q11 floor: Ubuntu 22.04.
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
 
-# Build tools, the -dev packages of the binding check, the display servers
-# (sway, Xvfb), Mesa llvmpipe for EGL/GLES, D-Bus with the AT-SPI registry,
-# the portal, the image libraries, and fonts for the text tests.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl git pkg-config xz-utils \
         meson ninja-build \
@@ -27,9 +21,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-dejavu-core fonts-liberation2 \
     && rm -rf /var/lib/apt/lists/*
 
-# Ubuntu 22.04 ships wayland-protocols 1.25. The binding check compares the
-# hand-written interface tables with the protocol XML, and some protocols
-# (fractional-scale, cursor-shape, xdg-dialog, xdg-system-bell) are newer.
 ARG WAYLAND_PROTOCOLS=1.38
 RUN curl -fsSL "https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/${WAYLAND_PROTOCOLS}/downloads/wayland-protocols-${WAYLAND_PROTOCOLS}.tar.xz" \
         -o /tmp/wp.tar.xz \
@@ -38,9 +29,6 @@ RUN curl -fsSL "https://gitlab.freedesktop.org/wayland/wayland-protocols/-/relea
     && ninja -C /tmp/wp/build install \
     && rm -rf /tmp/wp /tmp/wp.tar.xz
 
-# The binding check also compares the core protocol tables with wayland.xml.
-# Ubuntu 22.04 ships wayland 1.20; wl_surface version 6 needs a newer file.
-# Only the XML is installed, under /usr/local; the library stays 1.20.
 ARG WAYLAND=1.23.0
 RUN curl -fsSL "https://gitlab.freedesktop.org/wayland/wayland/-/releases/${WAYLAND}/downloads/wayland-${WAYLAND}.tar.xz" \
         -o /tmp/wayland.tar.xz \

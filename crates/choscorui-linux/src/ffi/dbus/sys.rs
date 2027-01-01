@@ -1,28 +1,17 @@
-//! The declarations of libdbus-1: connections, messages, iterators,
-//! watches, timeouts, and pending calls.
-
 use crate::ffi::ctypes::{CChar, CInt, c_void};
 use crate::ffi::macros::{c_consts, ffi_enum, ffi_struct, libraries, opaque_types};
 
 opaque_types! {
-    /// `DBusConnection`.
     pub(crate) DBusConnection = "DBusConnection";
-    /// `DBusMessage`.
     pub(crate) DBusMessage = "DBusMessage";
-    /// `DBusPendingCall`.
     pub(crate) DBusPendingCall = "DBusPendingCall";
-    /// `DBusWatch`.
     pub(crate) DBusWatch = "DBusWatch";
-    /// `DBusTimeout`.
     pub(crate) DBusTimeout = "DBusTimeout";
 }
 
-/// `dbus_bool_t`.
 pub(crate) type DBusBool = u32;
 
 ffi_struct! {
-    /// `DBusMessageIter`: the state of a read or an append. The fields
-    /// are private to libdbus.
     #[allow(dead_code, reason = "libdbus reads the fields; Rust only gives the storage")]
     pub(crate) struct DBusMessageIter = "DBusMessageIter" {
         dummy1: *mut c_void,
@@ -41,7 +30,6 @@ ffi_struct! {
         pad3: *mut c_void,
     }
 
-    /// `DBusObjectPathVTable`: the handlers of a registered object path.
     pub(crate) struct DBusObjectPathVTable = "DBusObjectPathVTable" {
         pub(crate) unregister_function: UnregisterFunction,
         pub(crate) message_function: MessageFunction,
@@ -53,7 +41,6 @@ ffi_struct! {
 }
 
 impl DBusMessageIter {
-    /// Storage for an iterator that libdbus initializes.
     pub(crate) fn zeroed() -> Self {
         Self {
             dummy1: std::ptr::null_mut(),
@@ -74,9 +61,6 @@ impl DBusMessageIter {
     }
 }
 
-/// `DBusError`. Its five one-bit fields share one `unsigned int` after
-/// `message`. C cannot take the offset of a bit field, so the layout
-/// check names the other fields and the size, which covers the bits.
 #[repr(C)]
 #[derive(Debug)]
 #[allow(dead_code, reason = "libdbus writes the bit fields and the padding")]
@@ -88,7 +72,6 @@ pub(crate) struct DBusError {
 }
 
 impl DBusError {
-    /// Storage for an error that `dbus_error_init` initializes.
     pub(crate) fn zeroed() -> Self {
         Self {
             name: std::ptr::null(),
@@ -98,7 +81,6 @@ impl DBusError {
         }
     }
 
-    /// The layout of the type, for the binding check.
     #[cfg(test)]
     pub(crate) fn layout() -> crate::ffi::checks::StructItem {
         crate::ffi::checks::StructItem {
@@ -133,20 +115,17 @@ impl crate::ffi::ctype::CType for DBusError {
 }
 
 ffi_enum! {
-    /// `DBusBusType`.
     pub(crate) enum DBusBusType: u32 = "DBusBusType" {
         DBUS_BUS_SESSION = 0,
         DBUS_BUS_SYSTEM = 1,
     }
 
-    /// `DBusHandlerResult`.
     pub(crate) enum DBusHandlerResult: u32 = "DBusHandlerResult" {
         DBUS_HANDLER_RESULT_HANDLED = 0,
         DBUS_HANDLER_RESULT_NOT_YET_HANDLED = 1,
         DBUS_HANDLER_RESULT_NEED_MEMORY = 2,
     }
 
-    /// `DBusDispatchStatus`.
     pub(crate) enum DBusDispatchStatus: u32 = "DBusDispatchStatus" {
         DBUS_DISPATCH_DATA_REMAINS = 0,
         DBUS_DISPATCH_COMPLETE = 1,
@@ -155,7 +134,6 @@ ffi_enum! {
 }
 
 c_consts! {
-    /// The constants of this module, for the binding check.
     pub(crate) fn constants;
     pub(crate) const DBUS_WATCH_READABLE: u32 = 1;
     pub(crate) const DBUS_WATCH_WRITABLE: u32 = 2;
@@ -193,31 +171,21 @@ c_consts! {
     pub(crate) const DBUS_TIMEOUT_INFINITE: CInt = 0x7fff_ffff;
 }
 
-/// `DBusFreeFunction`.
 pub(crate) type FreeFunction = Option<unsafe extern "C" fn(*mut c_void)>;
-/// `DBusAddWatchFunction`.
 pub(crate) type AddWatchFunction =
     Option<unsafe extern "C" fn(*mut DBusWatch, *mut c_void) -> DBusBool>;
-/// `DBusRemoveWatchFunction` and `DBusWatchToggledFunction`.
 pub(crate) type WatchFunction = Option<unsafe extern "C" fn(*mut DBusWatch, *mut c_void)>;
-/// `DBusAddTimeoutFunction`.
 pub(crate) type AddTimeoutFunction =
     Option<unsafe extern "C" fn(*mut DBusTimeout, *mut c_void) -> DBusBool>;
-/// `DBusRemoveTimeoutFunction` and `DBusTimeoutToggledFunction`.
 pub(crate) type TimeoutFunction = Option<unsafe extern "C" fn(*mut DBusTimeout, *mut c_void)>;
-/// `DBusHandleMessageFunction` and `DBusObjectPathMessageFunction`.
 pub(crate) type MessageFunction = Option<
     unsafe extern "C" fn(*mut DBusConnection, *mut DBusMessage, *mut c_void) -> DBusHandlerResult,
 >;
-/// `DBusObjectPathUnregisterFunction`.
 pub(crate) type UnregisterFunction = Option<unsafe extern "C" fn(*mut DBusConnection, *mut c_void)>;
-/// The reserved entries of `DBusObjectPathVTable`.
 pub(crate) type PadFunction = Option<unsafe extern "C" fn(*mut c_void)>;
-/// `DBusPendingCallNotifyFunction`.
 pub(crate) type NotifyFunction = Option<unsafe extern "C" fn(*mut DBusPendingCall, *mut c_void)>;
 
 libraries! {
-    /// libdbus-1: the message bus client library.
     pub(crate) struct DBusLib {
         library: "libdbus-1",
         sonames: ["libdbus-1.so.3"],

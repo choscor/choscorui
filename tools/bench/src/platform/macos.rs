@@ -1,6 +1,3 @@
-//! The bench on `choscorui-macos`: AppKit windows, Core Text, and the
-//! process usage of `proc_pid_rusage`.
-
 use crate::sys::{Usage, command};
 use choscorui_core::Rect;
 use choscorui_macos::process_usage;
@@ -11,19 +8,16 @@ pub use choscorui_macos::{
     allocation_count,
 };
 
-/// True when windows report when a frame reached the display.
 pub const DISPLAY_TIMING: bool = true;
 
 pub fn application() -> Application {
     Application::new().expect("AppKit must initialize on the main thread")
 }
 
-/// Processes at most one run-loop source or timer, for up to `timeout`.
 pub fn pump(app: &Application, timeout: Duration) {
     app.pump_once(timeout);
 }
 
-/// Waits up to `timeout` for one native event and dispatches it.
 pub fn wait(app: &Application, timeout: Duration) {
     app.dispatch_next_event(timeout);
 }
@@ -40,7 +34,6 @@ pub fn close(window: &mut Window) {
     window.close();
 }
 
-/// The visible frame of each screen, the main screen first.
 pub fn screens(_app: &Application) -> Vec<Rect> {
     choscorui_macos::screen_visible_frames().expect("screen frames")
 }
@@ -53,8 +46,6 @@ pub fn last_display(window: &Window) -> Option<Instant> {
     window.last_display()
 }
 
-/// The resource usage of this process, or zeros when the kernel does not
-/// report it. The wakeups are the wakeups from idle and from interrupts.
 pub fn usage() -> Usage {
     process_usage().map_or_else(
         |_| Usage::default(),
@@ -68,7 +59,6 @@ pub fn usage() -> Usage {
     )
 }
 
-/// The machine and OS lines of the manifest.
 pub fn machine() -> Vec<(String, String)> {
     let memory = command("sysctl", &["-n", "hw.memsize"])
         .parse::<u64>()

@@ -1,11 +1,3 @@
-//! Sectioned date/time editors and a month calendar.
-//!
-//! The editor never holds an invalid date: each section edits one field,
-//! Up/Down step it (wrapping within its field, days clamped to the month),
-//! digits type into it, and Left/Right or the locale separator move between
-//! sections. Steps stop at the minimum/maximum. A typed value outside
-//! them is reported as `Intermediate` and clamped on commit.
-
 use crate::calendar_caption::{CaptionContext, CaptionDropdowns, CaptionPart, CaptionReply};
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
@@ -36,12 +28,10 @@ pub enum DateTimeField {
     Hour,
     Minute,
     Second,
-    /// AM or PM, the last time section in a 12-hour locale.
     Meridiem,
 }
 
 impl DateTimeField {
-    /// The built-in message id of the section's accessible description.
     fn message_id(self) -> &'static str {
         match self {
             Self::Day => "choscorui.field.day",
@@ -72,16 +62,9 @@ pub struct DateTimeEdit {
     maximum: Option<CivilDateTime>,
     fields: Vec<DateTimeField>,
     focused: usize,
-    /// The digits typed into the focused section so far. An empty text
-    /// is a section that Backspace cleared. `None` shows the value.
     typed: Option<String>,
-    /// The value before the first change since focus or the last commit,
-    /// which Escape restores in a host.
     before: Option<CivilDateTime>,
-    /// The layout direction of a hosted editor, from `arrange`.
     rtl: bool,
-    /// The text box relative to the bounds origin, and the end offset of
-    /// each section in it, from `arrange`. A click picks a section by them.
     text_box: Rect,
     edges: Vec<f64>,
 }
@@ -112,7 +95,6 @@ impl DateTimeEdit {
         edit
     }
 
-    /// True when the locale shows the hour from 1 to 12 with AM or PM.
     fn hour12(&self) -> bool {
         !self.locale.data().hour_cycle_24
     }
@@ -187,8 +169,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// The number a section shows: the hour from 1 to 12 in a 12-hour
-    /// locale, and 0 (AM) or 1 (PM) for the meridiem.
     fn field_value(&self, field: DateTimeField) -> i64 {
         let date = self.value.date;
         let hour = i64::from(self.value.time.hour());
@@ -204,8 +184,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// The value with `field` set to `value` (clamped to the field), and
-    /// the day clamped to the month.
     fn with_field(&self, field: DateTimeField, value: i64) -> Option<CivilDateTime> {
         let date = self.value.date;
         let time = self.value.time;
@@ -248,8 +226,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// Steps the focused section. It wraps inside its field, the year
-    /// clamps, and the value stops at the minimum and the maximum.
     fn step(&mut self, delta: i64) -> bool {
         let field = self.focused_field();
         let (low, high) = self.field_bounds(field);
@@ -264,7 +240,6 @@ impl DateTimeEdit {
         self.set(field, next, true)
     }
 
-    /// Sets `field` to `value`, clamped into the range when `limit`.
     fn set(&mut self, field: DateTimeField, value: i64, limit: bool) -> bool {
         let Some(next) = self.with_field(field, value) else {
             return false;
@@ -275,16 +250,12 @@ impl DateTimeEdit {
         changed
     }
 
-    /// Applies the typed digits of the focused section, then focuses
-    /// section `index`.
     fn move_to(&mut self, index: usize) -> bool {
         let changed = self.apply_typed();
         self.focused = index.min(self.fields.len() - 1);
         changed
     }
 
-    /// Applies the pending digits, so a year with fewer than four digits
-    /// takes effect too. A cleared section keeps its value.
     fn apply_typed(&mut self) -> bool {
         let field = self.focused_field();
         match self
@@ -308,13 +279,11 @@ impl DateTimeEdit {
         let length = typed.len();
         let number: i64 = typed.parse().unwrap_or(0);
         let (low, high) = self.field_bounds(field);
-        // A number below the lowest value of the field waits for a digit.
         let changed = if (field == DateTimeField::Year && length < width) || number < low {
             false
         } else {
             self.set(field, number, false)
         };
-        // Advance when the section is full or no further digit can fit.
         if length >= width || number * 10 > high {
             self.typed = None;
             if self.focused + 1 < self.fields.len() {
@@ -324,7 +293,6 @@ impl DateTimeEdit {
         changed
     }
 
-    /// Backspace removes the last typed digit, or clears the section.
     fn backspace(&mut self) {
         match &mut self.typed {
             Some(typed) if !typed.is_empty() => {
@@ -334,7 +302,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// Returns true when the value changed.
     pub fn handle_key(&mut self, key: Key) -> bool {
         let field = self.focused_field();
         match key {
@@ -372,8 +339,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// Applies the typed digits and clamps an out-of-range value into the
-    /// allowed range.
     pub fn commit(&mut self) -> bool {
         let typed = self.apply_typed();
         let clamped = self.clamped(self.value);
@@ -382,9 +347,6 @@ impl DateTimeEdit {
         changed
     }
 
-    /// The text of the value and the character range of each section.
-    /// With `pending`, the focused section shows its typed digits, and a
-    /// cleared section shows dashes.
     fn sections(&self, pending: bool) -> (String, Vec<Range<usize>>) {
         let separator = self.locale.data().date_separator;
         let mut text = String::new();
@@ -422,8 +384,6 @@ impl DateTimeEdit {
         self.sections(false).0
     }
 
-    /// The flags the input recipe reads: the host's focus flags in
-    /// `host`, and invalid while the value is out of range.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(
             VisualState::INVALID,
@@ -431,10 +391,6 @@ impl DateTimeEdit {
         )
     }
 
-    /// Paints the `Input` box with the text and the steppers, like
-    /// [`crate::SpinBox::paint`]. `host` carries focus flags. While
-    /// focused, the focused section shows the selection color and its
-    /// typed digits.
     pub fn paint(&self, cx: &mut PaintContext<'_>, host: VisualState) {
         let steppers = Self::steppers(cx.bounds, cx.rtl);
         let state = self.visual_state(host);
@@ -451,8 +407,6 @@ impl DateTimeEdit {
         });
     }
 
-    /// The semantics, with the focused field in the language of
-    /// `strings`.
     pub fn semantics(&self, strings: &Localizer) -> SemanticNode {
         SemanticNode {
             role: SemanticRole::SpinButton,
@@ -484,43 +438,25 @@ impl DateTimeEdit {
     }
 }
 
-/// Month calendar: arrows move the cursor by day and week, Page Up/Down
-/// by month, Home/End to the start/end of the week (locale first
-/// weekday). Return, Space, or a click chooses the cursor day. Dates
-/// outside the range are visible but not selectable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Calendar {
     locale: Locale,
-    /// The keyboard cursor.
     selected: CivilDate,
     shown: (i32, u8),
     minimum: Option<CivilDate>,
     maximum: Option<CivilDate>,
     mode: CalendarMode,
-    /// The chosen day of a `Single` calendar, the chosen days of a
-    /// `Multiple` calendar in order, or the start and end of a `Range`
-    /// calendar.
     chosen: Vec<CivilDate>,
-    /// The accessible name of a hosted calendar.
     name: String,
-    /// The day a hosted calendar marks as today.
     today: Option<CivilDate>,
-    /// The parts of a hosted calendar, from `arrange`.
     layout: Option<CalendarLayout>,
-    /// The month and year dropdowns that replace the caption text.
     caption: Option<CaptionDropdowns>,
-    /// The part of a hosted calendar that has keyboard focus.
     focus: CalendarFocus,
-    /// The hovered and pressed month buttons and days.
     pub(crate) parts: Parts<CalendarPart>,
-    /// Whether the day grid runs right to left.
     rtl: bool,
-    /// The days that cannot be chosen inside the range.
     disabled: Option<DisabledDays>,
 }
 
-/// The test of [`Calendar::with_disabled_days`]. Two calendars are equal
-/// only when they share the same test.
 #[derive(Clone)]
 struct DisabledDays(Rc<dyn Fn(CivilDate) -> bool>);
 
@@ -536,7 +472,6 @@ impl PartialEq for DisabledDays {
     }
 }
 
-/// A month button, or a day cell by index, of a calendar.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CalendarPart {
     Previous,
@@ -544,20 +479,14 @@ pub(crate) enum CalendarPart {
     Day(usize),
 }
 
-/// How a calendar chooses days.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum CalendarMode {
-    /// One day: the selected day.
     #[default]
     Single,
-    /// Any set of days. Activation adds or removes a day.
     Multiple,
-    /// A start and an end day. Activation sets the start, then the end.
     Range,
 }
 
-/// Where [`Calendar::layout`] places the caption, the month buttons, the
-/// weekday names, and the 42 day cells.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalendarLayout {
     pub caption: Rect,
@@ -567,18 +496,14 @@ pub struct CalendarLayout {
     pub days: Vec<Rect>,
 }
 
-/// The calendar part that shows a keyboard focus ring.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum CalendarFocus {
     #[default]
     None,
     Previous,
     Next,
-    /// The day grid; the ring is on the selected day.
     Grid,
-    /// The month dropdown of a dropdown caption.
     Month,
-    /// The year dropdown of a dropdown caption.
     Year,
 }
 
@@ -628,43 +553,31 @@ impl Calendar {
         }
     }
 
-    /// Swaps ArrowLeft and ArrowRight for a right-to-left day grid. A
-    /// hosted calendar takes the direction from `arrange`.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
 
-    /// Shows the month and the year as dropdowns in the caption, in
-    /// place of the caption text. The year list runs from `first_year`
-    /// to `last_year`, in either order, inside 1..=9999.
     #[must_use]
     pub fn with_dropdown_caption(mut self, first_year: i32, last_year: i32) -> Self {
         self.caption = Some(CaptionDropdowns::new(&self.locale, first_year, last_year));
         self
     }
 
-    /// True when the caption shows month and year dropdowns.
     pub fn has_dropdown_caption(&self) -> bool {
         self.caption.is_some()
     }
 
-    /// Shows `month` of `year`, as a choice in a caption dropdown does.
-    /// It keeps the chosen days and moves the cursor into the shown
-    /// month, inside the range.
     pub fn show(&mut self, year: i32, month: u8) {
         let cursor = CivilDate::clamped(year, month, self.selected.day());
         self.shown = (cursor.year(), cursor.month());
         self.selected = self.clamp(cursor);
     }
 
-    /// `date`, moved inside the range.
     fn clamp(&self, date: CivilDate) -> CivilDate {
         let date = self.minimum.map_or(date, |minimum| date.max(minimum));
         self.maximum.map_or(date, |maximum| date.min(maximum))
     }
 
-    /// True when the month `delta` months from the shown month has a day
-    /// inside the range, so the month buttons can page to it.
     pub fn can_show_month(&self, delta: i32) -> bool {
         let month = |year: i32, month: u8| year * 12 + i32::from(month) - 1;
         let target = month(self.shown.0, self.shown.1) + delta;
@@ -673,9 +586,6 @@ impl Calendar {
             && (self.maximum).is_none_or(|day| month(day.year(), day.month()) >= target)
     }
 
-    /// Chooses days as `mode` says. The selected day is the keyboard
-    /// cursor, and activation chooses. A `Single` calendar starts with
-    /// the cursor day chosen.
     #[must_use]
     pub fn with_mode(mut self, mode: CalendarMode) -> Self {
         self.mode = mode;
@@ -690,18 +600,10 @@ impl Calendar {
         self.mode
     }
 
-    /// The chosen days: the chosen day in `Single` mode, the set in
-    /// `Multiple` mode, and the start and end (when set) in `Range` mode.
     pub fn dates(&self) -> Vec<CivilDate> {
         self.chosen.clone()
     }
 
-    /// Activates `date` as a click or Enter would. In `Single` mode it
-    /// chooses the day. In `Multiple` mode it adds or removes it. In
-    /// `Range` mode it sets the start, or the end after the start. A day
-    /// before the start or after the end extends the range to it; a day
-    /// inside a full range starts again. Returns true when the chosen
-    /// days changed.
     pub fn activate(&mut self, date: CivilDate) -> bool {
         if !self.allowed(date) {
             return false;
@@ -735,8 +637,6 @@ impl Calendar {
         changed
     }
 
-    /// Replaces the chosen days. A `Single` calendar keeps the first and
-    /// moves the cursor to it; a `Range` calendar keeps the ends.
     pub fn set_dates(&mut self, dates: &[CivilDate]) {
         let mut dates: Vec<CivilDate> =
             dates.iter().copied().filter(|d| self.allowed(*d)).collect();
@@ -765,7 +665,6 @@ impl Calendar {
         }
     }
 
-    /// The range role of `date` in a `Range` calendar.
     fn range_day(&self, date: CivilDate) -> Option<CalendarDay> {
         if self.mode != CalendarMode::Range {
             return None;
@@ -787,27 +686,21 @@ impl Calendar {
     pub fn shown_month(&self) -> (i32, u8) {
         self.shown
     }
-    /// True when `date` is inside the range, so the cursor can go to it.
     fn in_range(&self, date: CivilDate) -> bool {
         self.minimum.is_none_or(|minimum| date >= minimum)
             && self.maximum.is_none_or(|maximum| date <= maximum)
     }
 
-    /// True when `date` can be chosen: inside the range and not disabled.
     fn allowed(&self, date: CivilDate) -> bool {
         self.in_range(date) && !self.disabled.as_ref().is_some_and(|days| (days.0)(date))
     }
 
-    /// Disables each day for which `disabled` is true, such as weekends.
-    /// The cursor can rest on a disabled day, but it cannot be chosen.
     #[must_use]
     pub fn with_disabled_days(mut self, disabled: impl Fn(CivilDate) -> bool + 'static) -> Self {
         self.disabled = Some(DisabledDays(Rc::new(disabled)));
         self
     }
 
-    /// Moves the cursor to `date` inside the range, showing its month. It
-    /// does not choose the day; see [`Calendar::activate`].
     pub fn select(&mut self, date: CivilDate) -> bool {
         if !self.in_range(date) || date == self.selected {
             return false;
@@ -817,7 +710,6 @@ impl Calendar {
         true
     }
 
-    /// Six weeks starting on the locale's first weekday.
     pub fn cells(&self) -> Vec<CalendarCell> {
         let Ok(grid) = month_grid(self.shown.0, self.shown.1, &self.locale) else {
             return Vec::new();
@@ -848,8 +740,6 @@ impl Calendar {
             .collect()
     }
 
-    /// Moves the cursor, or with Enter or Space chooses the cursor day.
-    /// Returns true when the cursor or the chosen days changed.
     pub fn handle_key(&mut self, key: Key) -> bool {
         let target = match key.in_reading_order(self.rtl) {
             Key::ArrowLeft => self.selected.add_days(-1),
@@ -877,9 +767,6 @@ impl Calendar {
         }
     }
 
-    /// Shows the month `delta` months away, as the month buttons do, and
-    /// moves the cursor into it. Returns false, and does nothing, when
-    /// that month has no day inside the range.
     pub fn show_month(&mut self, delta: i32) -> bool {
         if !self.can_show_month(delta) {
             return false;
@@ -889,22 +776,17 @@ impl Calendar {
         true
     }
 
-    /// The edge of one day cell in the `Calendar` recipe.
     pub fn cell_size(styles: &Styles, tokens: &DesignTokens) -> f64 {
         styles
             .resolve(tokens, StyleQuery::new(ControlKind::Calendar, Slot::Day))
             .min_width
     }
 
-    /// The calendar size: seven cells wide; a caption row, a weekday row,
-    /// and six weeks high.
     pub fn size(styles: &Styles, tokens: &DesignTokens) -> Size {
         let cell = Self::cell_size(styles, tokens);
         Size::new(cell * 7.0, cell * 8.0)
     }
 
-    /// Places the parts from `origin`. Columns follow reading order, and
-    /// the previous-month button is at the start of the caption row.
     pub fn layout(
         origin: Point,
         styles: &Styles,
@@ -928,9 +810,6 @@ impl Calendar {
         }
     }
 
-    /// Paints the caption, the month buttons, the weekday names, and the
-    /// days in `layout`. `today` gets the `muted` fill, days outside the
-    /// month are muted, and the selected day fills `primary`.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -998,7 +877,6 @@ impl Calendar {
             } else {
                 CalendarDay::Default
             };
-            // A muted band joins the two ends of a range.
             let half = rect.size.width / 2.0;
             let trailing = (range == Some(CalendarDay::RangeStart)) != cx.rtl;
             if ranged && matches!(range, Some(CalendarDay::RangeStart | CalendarDay::RangeEnd)) {
@@ -1036,8 +914,6 @@ impl Calendar {
         }
     }
 
-    /// The chosen days as text: a list of long dates, or a range with an
-    /// en dash between its ends.
     pub fn value_text(&self) -> String {
         let dates = self.dates();
         let long: Vec<String> = dates.iter().map(|d| d.format_long(&self.locale)).collect();
@@ -1083,7 +959,6 @@ impl Calendar {
     }
 }
 
-/// `HH:MM:SS`, the locale-independent time a hosted editor reports.
 fn time_iso(time: CivilTime) -> String {
     format!(
         "{:02}:{:02}:{:02}",
@@ -1094,8 +969,6 @@ fn time_iso(time: CivilTime) -> String {
 }
 
 impl DateTimeEdit {
-    /// The value a hosted editor reports: `Date` for a date editor, and
-    /// ISO 8601 text (`HH:MM:SS`, or `YYYY-MM-DDTHH:MM:SS`) otherwise.
     fn hosted_value(&self) -> ControlValue {
         match self.kind {
             DateTimeKind::Date => ControlValue::Date(Some(self.value.date)),
@@ -1108,8 +981,6 @@ impl DateTimeEdit {
         }
     }
 
-    /// Runs `keys` and reports one change when the value changed. The
-    /// value before the first change waits for Escape.
     fn hosted_keys(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1124,20 +995,16 @@ impl DateTimeEdit {
         changed
     }
 
-    /// Reports a change from `old`, and requests paint and semantics.
     fn report(&mut self, cx: &mut ControlContext<'_>, old: CivilDateTime, changed: bool) {
         if changed {
             self.before.get_or_insert(old);
             cx.emit(ControlMessage::Changed(self.hosted_value()));
-            // The text width and the section edges follow the value.
             cx.request_layout();
         }
         cx.request_paint();
         cx.request_semantics();
     }
 
-    /// Commits the typed digits and the range. Nothing waits for Escape
-    /// after it. Returns true when the value or the shown text changed.
     fn hosted_commit(&mut self, cx: &mut ControlContext<'_>) -> bool {
         let pending = self.typed.is_some();
         let changed = self.hosted_keys(cx, [Key::Enter]);
@@ -1145,8 +1012,6 @@ impl DateTimeEdit {
         changed || pending
     }
 
-    /// Escape: drops the typed digits and restores the value from before
-    /// the first change. Returns false when there is nothing to revert.
     fn revert(&mut self, cx: &mut ControlContext<'_>) -> bool {
         let pending = self.typed.take().is_some();
         let Some(before) = self.before.take() else {
@@ -1161,7 +1026,6 @@ impl DateTimeEdit {
         true
     }
 
-    /// The section under `position`: the nearest one by its text.
     fn section_at(&self, bounds: Rect, position: Point) -> usize {
         let start = bounds.origin.x + self.text_box.origin.x;
         let offset = if self.rtl {
@@ -1175,7 +1039,6 @@ impl DateTimeEdit {
             .unwrap_or(self.fields.len() - 1)
     }
 
-    /// The stepper rectangle at the end of `bounds`.
     fn steppers(bounds: Rect, rtl: bool) -> Rect {
         let width = STEPPER_WIDTH.min(bounds.size.width);
         let x = if rtl {
@@ -1187,11 +1050,7 @@ impl DateTimeEdit {
     }
 }
 
-/// A click on a section focuses it, and a click on the steppers steps the
-/// focused section. Enter and a loss of focus commit; Escape reverts.
 impl CustomControl for DateTimeEdit {
-    /// The text, the padding, and the steppers, at least the `Input`
-    /// height.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
         let width =
@@ -1202,7 +1061,6 @@ impl CustomControl for DateTimeEdit {
         Measured::new(cx.constraints.constrain(Size::new(width, height)))
     }
 
-    /// Records the direction, the text box, and the end of each section.
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         self.rtl = cx.rtl();
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
@@ -1230,7 +1088,6 @@ impl CustomControl for DateTimeEdit {
                 position,
                 button: PointerButton::Primary,
             }) if cx.bounds().contains(*position) => {
-                // A press on the steppers steps the focused field.
                 let steppers = Self::steppers(cx.bounds(), self.rtl);
                 if steppers.contains(*position) {
                     let key = if position.y < steppers.center().y {
@@ -1286,7 +1143,6 @@ impl CustomControl for DateTimeEdit {
                 self.hosted_keys(cx, text.chars().map(Key::Character));
                 EventReply::Stop
             }
-            // The value cannot be empty, so Cut copies only.
             ControlEvent::Edit(command) => {
                 let value = self.text();
                 if let Some(ValueEdit::Paste(text)) = value_edit(cx, *command, &value, false) {
@@ -1319,8 +1175,6 @@ impl CustomControl for DateTimeEdit {
         DateTimeEdit::semantics(self, strings)
     }
 
-    /// `Increment` and `Decrement` step the focused field as ArrowUp and
-    /// ArrowDown do.
     fn perform(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1340,8 +1194,6 @@ impl CustomControl for DateTimeEdit {
         true
     }
 
-    /// Takes `Date` for a date editor, and ISO 8601 text for a time
-    /// (`HH:MM` or `HH:MM:SS`) or a date and time (`YYYY-MM-DDTHH:MM`).
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let next = match (self.kind, value) {
             (DateTimeKind::Date, ControlValue::Date(Some(date))) => CivilDateTime {
@@ -1369,8 +1221,6 @@ impl CustomControl for DateTimeEdit {
             }
             _ => return false,
         };
-        // The bound value comes back after each change; it keeps the
-        // typed digits and the value for Escape.
         if next == self.value {
             return true;
         }
@@ -1381,10 +1231,7 @@ impl CustomControl for DateTimeEdit {
     }
 }
 
-/// The caption dropdowns as `Calendar` and `DatePicker` drive them. A
-/// choice in a dropdown shows its month.
 impl Calendar {
-    /// Places the caption dropdowns in the caption row of `layout`.
     pub(crate) fn arrange_caption(&mut self, cx: &MeasureContext<'_>, layout: &CalendarLayout) {
         self.rtl = cx.rtl();
         if let Some(caption) = &mut self.caption {
@@ -1392,8 +1239,6 @@ impl Calendar {
         }
     }
 
-    /// The tab stops inside the calendar, in order: the enabled month
-    /// buttons, the dropdowns, and the grid.
     pub(crate) fn stops(&self) -> Vec<CalendarFocus> {
         let mut stops = Vec::with_capacity(5);
         if self.can_show_month(-1) {
@@ -1409,9 +1254,6 @@ impl Calendar {
         stops
     }
 
-    /// Pages to the month that the month button `part` names. A button
-    /// that the page disables passes its focus to the grid. Returns
-    /// false when the button does not page.
     pub(crate) fn press_button(&mut self, part: &mut CalendarFocus) -> bool {
         let delta = match part {
             CalendarFocus::Previous => -1,
@@ -1425,22 +1267,18 @@ impl Calendar {
         paged
     }
 
-    /// The dropdown that `focus` names, when the caption has dropdowns.
     pub(crate) fn caption_part(&self, focus: CalendarFocus) -> Option<CaptionPart> {
         self.caption.as_ref().and(focus.caption_part())
     }
 
-    /// The dropdown whose list is open.
     pub(crate) fn caption_open(&self) -> Option<CaptionPart> {
         self.caption.as_ref()?.open_part()
     }
 
-    /// The rectangle of the open dropdown list.
     pub(crate) fn caption_frame(&self) -> Option<Rect> {
         self.caption.as_ref()?.frame()
     }
 
-    /// The shown month and the range, as the dropdowns read them.
     fn caption_context(&self) -> CaptionContext {
         CaptionContext {
             shown: self.shown,
@@ -1449,7 +1287,6 @@ impl Calendar {
         }
     }
 
-    /// Shows the month of a `Show` reply.
     fn apply_caption(&mut self, reply: CaptionReply) -> CaptionReply {
         if let CaptionReply::Show(year, month) = reply {
             self.show(year, month);
@@ -1457,7 +1294,6 @@ impl Calendar {
         reply
     }
 
-    /// Opens the list of `part`.
     pub(crate) fn open_caption(&mut self, part: CaptionPart) {
         let at = self.caption_context();
         if let Some(caption) = &mut self.caption {
@@ -1465,14 +1301,12 @@ impl Calendar {
         }
     }
 
-    /// Closes the open dropdown list.
     pub(crate) fn close_caption(&mut self) {
         if let Some(caption) = &mut self.caption {
             caption.close();
         }
     }
 
-    /// A key for the focused dropdown `part`.
     pub(crate) fn caption_key(&mut self, part: CaptionPart, key: Key) -> CaptionReply {
         let at = self.caption_context();
         let reply = match &mut self.caption {
@@ -1482,7 +1316,6 @@ impl Calendar {
         self.apply_caption(reply)
     }
 
-    /// A pointer event at `time` for the dropdowns.
     pub(crate) fn caption_pointer(&mut self, event: &PointerEvent, time: f64) -> CaptionReply {
         let at = self.caption_context();
         let reply = match &mut self.caption {
@@ -1492,7 +1325,6 @@ impl Calendar {
         self.apply_caption(reply)
     }
 
-    /// Typed text for the open dropdown list.
     pub(crate) fn caption_text(&mut self, text: &str, time: f64) -> CaptionReply {
         match &mut self.caption {
             Some(caption) => caption.text(text, time),
@@ -1500,31 +1332,22 @@ impl Calendar {
         }
     }
 
-    /// Stops the hover scroll of the open list.
     pub(crate) fn caption_stop_scroll(&mut self) {
         if let Some(caption) = &mut self.caption {
             caption.stop_scroll();
         }
     }
 
-    /// The time of the open list's next hover scroll step.
     pub(crate) fn caption_deadline(&self) -> Option<f64> {
         self.caption.as_ref()?.deadline()
     }
 
-    /// Runs the hover scroll step due at `time`. Returns true when the
-    /// list scrolled.
     pub(crate) fn caption_step(&mut self, time: f64) -> bool {
         self.caption
             .as_mut()
             .is_some_and(|caption| caption.step_scroll(time))
     }
 
-    /// Adds the parts of the calendar in `layout` under `parent`: the
-    /// month buttons, the caption dropdowns, and a `Row` part for each
-    /// week, named by its first and last day, with a `Cell` part for each day. The `today` cell says so in
-    /// its description. The `focus` part has the focus; in the grid, the
-    /// selected day has it.
     pub(crate) fn semantic_parts(
         &self,
         layout: &CalendarLayout,
@@ -1561,7 +1384,6 @@ impl Calendar {
                 continue;
             };
             let nodes: Vec<_> = days.iter().map(|cell| self.cell_semantics(cell)).collect();
-            // A week is named by its first and last day.
             let name = match (nodes.first(), nodes.last()) {
                 (Some(first), Some(last)) => format!("{} – {}", first.name, last.name),
                 _ => String::new(),
@@ -1583,8 +1405,6 @@ impl Calendar {
         }
     }
 
-    /// Follows hover and press of the month buttons and the enabled days
-    /// in `layout`. An open dropdown list covers the parts below it.
     pub(crate) fn track_parts(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1610,7 +1430,6 @@ impl Calendar {
         self.parts = parts;
     }
 
-    /// Paints the open dropdown list.
     pub(crate) fn paint_caption_list(&self, cx: &mut PaintContext<'_>) {
         if let Some(caption) = &self.caption {
             caption.paint_list(cx, self.shown);
@@ -1619,21 +1438,18 @@ impl Calendar {
 }
 
 impl Calendar {
-    /// Names the calendar for its hosted semantics.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
     }
 
-    /// The day a hosted calendar marks as today.
     #[must_use]
     pub fn with_today(mut self, today: CivilDate) -> Self {
         self.today = Some(today);
         self
     }
 
-    /// Reports the chosen days: `Date` in `Single` mode, else `Dates`.
     fn report(&self, cx: &mut ControlContext<'_>) {
         let value = match self.mode {
             CalendarMode::Single => ControlValue::Date(self.chosen.first().copied()),
@@ -1666,7 +1482,6 @@ impl Calendar {
         EventReply::Stop
     }
 
-    /// Routes a pointer event to the caption dropdowns first.
     fn hosted_pointer(&mut self, cx: &mut ControlContext<'_>, event: &PointerEvent) -> EventReply {
         match self.caption_pointer(event, cx.time()) {
             CaptionReply::Ignored => {}
@@ -1696,8 +1511,6 @@ impl Calendar {
         }
     }
 
-    /// Tab and Shift+Tab move between the month buttons, the dropdowns,
-    /// and the grid, and leave the calendar at the ends.
     fn hosted_tab(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let stops = self.stops();
         let current = stops
@@ -1740,8 +1553,6 @@ impl Calendar {
             return EventReply::Stop;
         }
         match key {
-            // A single calendar also reports the activation, so that the
-            // application can act on the chosen day.
             Key::Enter | Key::Space => {
                 if self.handle_key(key) {
                     self.report(cx);
@@ -1770,7 +1581,6 @@ impl Calendar {
 }
 
 impl CustomControl for Calendar {
-    /// The day grid inside the `Calendar` root padding.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(StyleQuery::new(ControlKind::Calendar, Slot::Root));
         let grid = Calendar::size(cx.styles, cx.tokens);
@@ -1808,7 +1618,6 @@ impl CustomControl for Calendar {
                 EventReply::Stop
             }
             ControlEvent::FocusChanged(focused) => {
-                // Tab enters at the first stop, and Shift+Tab at the last.
                 let stops = self.stops();
                 self.focus = match (focused, cx.modifiers().shift) {
                     (true, false) => stops[0],
@@ -1844,7 +1653,6 @@ impl CustomControl for Calendar {
         let root = cx.style(StyleQuery::new(ControlKind::Calendar, Slot::Root));
         let bounds = cx.bounds;
         cx.slot(bounds, &root, |_, _| {});
-        // The grid rings for keyboard focus; a dropdown rings while focused.
         let focus = match self.focus {
             CalendarFocus::Month | CalendarFocus::Year if cx.state.focused() => self.focus,
             CalendarFocus::Grid | CalendarFocus::Previous | CalendarFocus::Next
@@ -1871,8 +1679,6 @@ impl CustomControl for Calendar {
         self.caption_deadline()
     }
 
-    /// A focused dropdown takes `ShowMenu` and reports whether its list
-    /// is open.
     fn semantics(&self) -> SemanticNode {
         let mut node = Calendar::semantics(self, &self.name);
         if let Some(part) = self.focus.caption_part() {
@@ -1916,7 +1722,6 @@ impl CustomControl for Calendar {
         true
     }
 
-    /// Takes `Date` in `Single` mode and `Dates` in the other modes.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         match (self.mode, value) {
             (CalendarMode::Single, ControlValue::Date(date))

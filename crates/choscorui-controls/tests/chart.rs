@@ -1,5 +1,3 @@
-//! Chart through the control host.
-
 mod hosted;
 
 use choscorui_controls::{Chart, ChartKind, ChartSeries};
@@ -40,7 +38,6 @@ fn browsers(kind: ChartKind) -> Chart {
     )
 }
 
-/// The focused data point as "category: values".
 fn active(h: &Harness) -> Option<String> {
     let node = h.focused_node()?;
     Some(format!("{}: {}", node.name, node.value.unwrap_or_default()))
@@ -50,7 +47,6 @@ fn active(h: &Harness) -> Option<String> {
 fn a_bar_chart_paints_series_colors_axis_labels_and_a_legend() {
     let tokens = DesignTokens::light();
     let mut h = Harness::new(visitors(ChartKind::Bar));
-    // 200 pt plot, 22 pt axis labels, 28 pt legend.
     assert_eq!(h.measure().height, 250.0);
     assert_eq!(h.measure().width, 480.0);
     let list = h.paint();
@@ -112,12 +108,10 @@ fn polar_charts_hit_slices_spokes_and_rings() {
             .with_format(|v| format!("{v} visitors")),
     );
     let center = Point::new(pie.bounds().center().x, pie.bounds().origin.y + 100.0);
-    // Just right of the top, inside the ring: the first slice.
     pie.hover(Point::new(center.x + 10.0, center.y - 80.0));
     assert_eq!(active(&pie).as_deref(), Some("Chrome: 275 visitors"));
     pie.hover(center);
     assert_eq!(active(&pie), None, "the donut hole");
-    // Just left of the top: the last slice.
     pie.hover(Point::new(center.x - 10.0, center.y - 80.0));
     assert!(active(&pie).unwrap().starts_with("Edge"));
 
@@ -128,7 +122,6 @@ fn polar_charts_hit_slices_spokes_and_rings() {
     assert!(active(&radar).unwrap().starts_with("Safari"));
 
     let mut radial = Harness::new(browsers(ChartKind::Radial));
-    // The innermost ring starts at 30% of the 100 pt radius.
     radial.hover(Point::new(center.x, center.y - 35.0));
     assert!(active(&radial).unwrap().starts_with("Chrome"));
     radial.hover(Point::new(center.x, center.y - 95.0));
@@ -218,7 +211,6 @@ fn negative_values_get_a_baseline_and_values_use_the_locale() {
     assert_eq!(active(&vi).as_deref(), Some("Q2: Profit 3.000,50"));
 }
 
-/// The baseline of each value label of `list`, by its text.
 fn value_labels(list: &choscorui_core::DisplayList) -> Vec<(String, Point)> {
     list.commands()
         .iter()
@@ -255,7 +247,6 @@ fn the_value_axis_labels_the_grid_on_the_start_side() {
     let list = h.paint();
     let labels = value_labels(&list);
     let names: Vec<&str> = labels.iter().map(|(text, _)| text.as_str()).collect();
-    // 305 rounds up to 500, in four steps from zero.
     assert_eq!(names, ["0", "125", "250", "375", "500"]);
     assert!(labels.windows(2).all(|pair| pair[1].1.y < pair[0].1.y));
     assert!(labels.iter().all(|(_, at)| at.x < bar_left(&list)));

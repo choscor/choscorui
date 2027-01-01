@@ -1,15 +1,7 @@
-//! Double-buffered `wl_shm` buffers of a window.
-//!
-//! Each buffer is a memfd with its own pool. A buffer is busy from its
-//! attach until the compositor sends `wl_buffer.release`. Each buffer
-//! keeps the region that changed since it was last painted, so a frame
-//! repaints only that region plus the new damage.
-
 use crate::ffi::libc::SharedMemory;
 use crate::ffi::wayland::{Arg, ObjectId, Proxy, WL_SHM_POOL};
 use choscorui_core::Rect;
 
-/// `WL_SHM_FORMAT_ARGB8888`.
 const FORMAT_ARGB8888: u32 = 0;
 const SHM_CREATE_POOL: u16 = 0;
 const POOL_CREATE_BUFFER: u16 = 0;
@@ -21,8 +13,6 @@ pub(crate) struct Buffer {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) busy: bool,
-    /// The logical region that changed since this buffer was painted, or
-    /// None when the buffer is current. A new buffer is stale everywhere.
     pub(crate) stale: Option<Rect>,
 }
 
@@ -32,17 +22,12 @@ impl Buffer {
     }
 }
 
-/// The buffers of a window.
 #[derive(Default)]
 pub(crate) struct Buffers {
     buffers: Vec<Buffer>,
 }
 
 impl Buffers {
-    /// A free buffer of `width` x `height` pixels, creating one when no
-    /// free buffer has that size. Returns None when memory or the
-    /// protocol fails. At most two buffers exist at a time; a third
-    /// request while both are busy returns None.
     pub(crate) fn acquire(
         &mut self,
         shm: &Proxy,
@@ -50,7 +35,6 @@ impl Buffers {
         height: u32,
         everything: Rect,
     ) -> Option<&mut Buffer> {
-        // Drop free buffers of another size.
         self.buffers
             .retain(|buffer| buffer.busy || (buffer.width == width && buffer.height == height));
         if let Some(index) = self
@@ -68,7 +52,6 @@ impl Buffers {
         self.buffers.last_mut()
     }
 
-    /// Adds `region` to the stale region of every buffer but `except`.
     pub(crate) fn mark_stale(&mut self, region: Rect, except: ObjectId) {
         for buffer in &mut self.buffers {
             if buffer.proxy.id() != except {
@@ -80,8 +63,6 @@ impl Buffers {
         }
     }
 
-    /// Handles `wl_buffer.release`. Returns true when `id` is a buffer of
-    /// this window.
     pub(crate) fn release(&mut self, id: ObjectId) -> bool {
         match self
             .buffers
@@ -96,7 +77,6 @@ impl Buffers {
         }
     }
 
-    /// Whether any buffer is free or another can be created.
     pub(crate) fn has_free(&self) -> bool {
         self.buffers.len() < 2 || self.buffers.iter().any(|buffer| !buffer.busy)
     }
@@ -138,8 +118,6 @@ fn create(shm: &Proxy, width: u32, height: u32, everything: Rect) -> Option<Buff
             ],
         )
         .ok()??;
-    // The buffer keeps the memory of the pool alive on the compositor
-    // side, so the pool can go.
     let _ = pool.destroy(POOL_DESTROY, &[]);
     Some(Buffer {
         memory,

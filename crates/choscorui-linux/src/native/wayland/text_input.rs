@@ -1,27 +1,16 @@
-//! Input methods on `zwp_text_input_v3`.
-//!
-//! The text input is on while a focused window has a focused text
-//! control. Each state change sends the surrounding text, the cursor
-//! rectangle, and a `commit`. The compositor sends the changes of the
-//! input method as a group that ends with `done`; the group becomes one
-//! commit and one marked text, as `ImeEvent`s with UTF-16 ranges.
-
 use super::super::types::{ImeEvent, TextInputState, WindowEvent};
 use super::{Client, Role, WaylandWindow};
 use crate::ffi::wayland::{Arg, Event, ObjectId, Proxy};
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
-// zwp_text_input_manager_v3 requests.
 const MANAGER_GET_TEXT_INPUT: u16 = 1;
-// zwp_text_input_v3 requests.
 const ENABLE: u16 = 1;
 const DISABLE: u16 = 2;
 const SET_SURROUNDING_TEXT: u16 = 3;
 const SET_CONTENT_TYPE: u16 = 5;
 const SET_CURSOR_RECTANGLE: u16 = 6;
 const COMMIT: u16 = 7;
-// zwp_text_input_v3 events.
 const ENTER: u16 = 0;
 const LEAVE: u16 = 1;
 const PREEDIT_STRING: u16 = 2;
@@ -29,10 +18,8 @@ const COMMIT_STRING: u16 = 3;
 const DELETE_SURROUNDING_TEXT: u16 = 4;
 const DONE: u16 = 5;
 
-/// The longest surrounding text that the protocol allows, in bytes.
 const SURROUNDING_LIMIT: usize = 4000;
 
-/// The changes of one group, before `done`.
 #[derive(Default)]
 struct Pending {
     preedit: Option<(String, i32, i32)>,
@@ -40,22 +27,16 @@ struct Pending {
     delete: Option<(u32, u32)>,
 }
 
-/// The text input of the seat.
 pub(crate) struct TextInput {
     proxy: Proxy,
-    /// The window whose surface has the text input focus.
     focus: Option<Weak<WaylandWindow>>,
     enabled: bool,
-    /// The number of `commit` requests, which `done` echoes.
     commits: u32,
     pending: Pending,
-    /// True while the window shows marked text.
     marked: bool,
-    /// The state that the last commit sent.
     sent: Option<TextInputState>,
 }
 
-/// The byte offset of UTF-16 offset `utf16` in `text`, clamped to its end.
 fn byte_offset(text: &str, utf16: usize) -> usize {
     let mut units = 0;
     for (index, character) in text.char_indices() {
@@ -67,8 +48,6 @@ fn byte_offset(text: &str, utf16: usize) -> usize {
     text.len()
 }
 
-/// The UTF-16 offset of byte offset `byte` in `text`, clamped to a
-/// character boundary and to the end.
 fn utf16_offset(text: &str, byte: usize) -> usize {
     text.char_indices()
         .take_while(|(index, _)| *index < byte)
@@ -76,9 +55,6 @@ fn utf16_offset(text: &str, byte: usize) -> usize {
         .sum()
 }
 
-/// At most `SURROUNDING_LIMIT` bytes of `text` around `selection` (byte
-/// offsets), on character boundaries: the window, and the selection in
-/// it.
 fn surrounding(text: &str, selection: Range<usize>) -> (&str, Range<usize>) {
     if text.len() <= SURROUNDING_LIMIT {
         return (text, selection);
@@ -102,7 +78,6 @@ fn surrounding(text: &str, selection: Range<usize>) -> (&str, Range<usize>) {
 }
 
 impl Client {
-    /// Gets the text input of the seat once both globals are bound.
     pub(super) fn ensure_text_input(&self) {
         let globals = self.globals.borrow();
         let (Some(manager), Some(seat)) = (&globals.text_input_manager, &globals.seat) else {
@@ -133,13 +108,10 @@ impl Client {
         }
     }
 
-    /// True when the compositor offers input methods.
     pub(crate) fn has_text_input(&self) -> bool {
         self.text_input.borrow().is_some()
     }
 
-    /// Sends the text input state of the window of `surface`, when it has
-    /// the text input focus.
     pub(crate) fn text_input_changed(&self, surface: ObjectId) {
         let mut slot = self.text_input.borrow_mut();
         let Some(input) = slot.as_mut() else {
@@ -158,14 +130,11 @@ impl Client {
         if state.active {
             if !input.enabled {
                 let _ = input.proxy.request(ENABLE, &[]);
-                // Neither hint nor purpose: plain text.
                 let _ = input
                     .proxy
                     .request(SET_CONTENT_TYPE, &[Arg::Uint(0), Arg::Uint(0)]);
                 input.enabled = true;
             }
-            // Marked text is not part of the surrounding text, so the
-            // text goes only while nothing is marked.
             if state.marked_utf16.is_none() {
                 let selection = byte_offset(&state.text, state.selected_utf16.start)
                     ..byte_offset(&state.text, state.selected_utf16.end);
@@ -179,7 +148,6 @@ impl Client {
                     ],
                 );
             }
-            // The rectangle is surface-local.
             let origin = window.shared.origin();
             let caret = state.caret.translate(origin.x, origin.y);
             let _ = input.proxy.request(
@@ -205,7 +173,6 @@ impl Client {
         self.flush();
     }
 
-    /// Handles an event of the text input.
     pub(super) fn text_input_event(&self, event: &Event) {
         match event.opcode {
             ENTER => {
@@ -260,8 +227,6 @@ impl Client {
         }
     }
 
-    /// Applies one group of changes: the deletion and the commit, then the
-    /// new marked text.
     fn text_input_done(&self) {
         let (window, pending, was_marked) = {
             let mut slot = self.text_input.borrow_mut();
@@ -300,7 +265,6 @@ impl Client {
         }
         match pending.preedit {
             Some((text, begin, end)) if !text.is_empty() => {
-                // A negative cursor hides it; the caret then goes to the end.
                 let to_utf16 = |offset: i32| {
                     usize::try_from(offset).map_or(text.encode_utf16().count(), |byte| {
                         utf16_offset(&text, byte)
@@ -313,7 +277,6 @@ impl Client {
                     replacement_utf16: None,
                 });
             }
-            // The input method cleared its marked text without a commit.
             _ if was_marked && events.is_empty() => events.push(ImeEvent::SetMarkedText {
                 text: String::new(),
                 selected_utf16: 0..0,
@@ -340,7 +303,6 @@ mod tests {
         assert_eq!(byte_offset(text, 99), text.len());
         assert_eq!(utf16_offset(text, 3), 2);
         assert_eq!(utf16_offset(text, 7), 4);
-        // A byte inside a character rounds up to its end.
         assert_eq!(utf16_offset(text, 4), 4);
     }
 

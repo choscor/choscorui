@@ -312,8 +312,6 @@ fn slider_paints_range_and_thumb_at_the_value_and_mirrors_in_rtl() {
         &tree,
         id,
     );
-    // The range ends at the thumb center, which travels half a 16 pt
-    // thumb inside each end: 8 + 25% of 184.
     let range = range_of(&ltr);
     assert_eq!((range.origin.x, range.size.width), (0.0, 54.0));
     assert_eq!(range.size.height, 6.0, "the track is 6 pt thick");
@@ -334,7 +332,6 @@ fn slider_paints_range_and_thumb_at_the_value_and_mirrors_in_rtl() {
     let range = range_of(&rtl);
     assert_eq!((range.origin.x, range.size.width), (146.0, 54.0));
 
-    // Pointer input follows the same direction.
     slider.set_direction(LayoutDirection::Rtl);
     slider
         .handle(

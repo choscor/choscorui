@@ -1,14 +1,3 @@
-//! The MIME types of clipboard and drag-and-drop payloads, shared by the
-//! Wayland data device and the X11 selections.
-//!
-//! | Core format | Offered types | Also read |
-//! | --- | --- | --- |
-//! | `Text` | `text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING` | |
-//! | `Files` | `text/uri-list` with `file://` URIs | |
-//! | `Image` | `image/png` | JPEG, TIFF, GIF, WebP, and HEIF, as PNG |
-//! | `Url` | `text/x-moz-url`, and `text/uri-list` without files | |
-//! | `Custom(name)` | none: the data stays in the process | |
-
 use super::types::Error;
 use choscorui_core::{DragFormat, DragItem};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -20,7 +9,6 @@ const UTF8_STRING: &str = "UTF8_STRING";
 const URI_LIST: &str = "text/uri-list";
 const MOZ_URL: &str = "text/x-moz-url";
 const PNG: &str = "image/png";
-/// Image types that convert to PNG on read, through the codecs.
 const OTHER_IMAGES: [&str; 6] = [
     "image/jpeg",
     "image/tiff",
@@ -31,8 +19,6 @@ const OTHER_IMAGES: [&str; 6] = [
 ];
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// A payload that the application offers: the data of each MIME type,
-/// and the private items that never leave the process.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Payload {
     pub(crate) offers: Vec<(String, Vec<u8>)>,
@@ -40,12 +26,10 @@ pub(crate) struct Payload {
 }
 
 impl Payload {
-    /// The offered MIME types, in order.
     pub(crate) fn mime_types(&self) -> Vec<String> {
         self.offers.iter().map(|(mime, _)| mime.clone()).collect()
     }
 
-    /// The data of `mime`, if offered.
     pub(crate) fn data(&self, mime: &str) -> Option<&[u8]> {
         self.offers
             .iter()
@@ -53,8 +37,6 @@ impl Payload {
             .map(|(_, bytes)| bytes.as_slice())
     }
 
-    /// The formats of the payload as this process sees it: the offered
-    /// formats and the private ones.
     pub(crate) fn formats(&self) -> Vec<DragFormat> {
         let mimes = self.mime_types();
         let mut formats = formats(&mimes, &mut |mime| self.data(mime).map(<[u8]>::to_vec));
@@ -67,7 +49,6 @@ impl Payload {
         formats
     }
 
-    /// Reads `wanted` from the payload, private items included.
     pub(crate) fn read(&self, wanted: &[DragFormat]) -> Vec<DragItem> {
         let mimes = self.mime_types();
         let mut fetch = |mime: &str| self.data(mime).map(<[u8]>::to_vec);
@@ -90,8 +71,6 @@ impl Payload {
     }
 }
 
-/// True for a custom format name: 1 to 100 ASCII letters, digits, dots,
-/// and hyphens, as on macOS.
 pub(crate) fn valid_custom(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 100
@@ -100,7 +79,6 @@ pub(crate) fn valid_custom(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
-/// True when the backend can carry `format`.
 pub(crate) fn supported(format: &DragFormat) -> bool {
     match format {
         DragFormat::Custom(name) => valid_custom(name),
@@ -108,9 +86,6 @@ pub(crate) fn supported(format: &DragFormat) -> bool {
     }
 }
 
-/// Converts `items` to the payload that the application offers. Text with
-/// a NUL character and relative file paths are invalid text; an image
-/// that is not PNG and an invalid custom name are unsupported formats.
 pub(crate) fn encode(items: &[DragItem]) -> Result<Payload, Error> {
     let mut payload = Payload::default();
     let mut uri_list: Option<Vec<u8>> = None;
@@ -160,7 +135,6 @@ pub(crate) fn encode(items: &[DragItem]) -> Result<Payload, Error> {
             }
         }
     }
-    // Files win the URI list; a URL uses it only without files.
     let list = uri_list.or_else(|| url.map(|url| format!("{url}\r\n").into_bytes()));
     if let Some(list) = list {
         payload.offers.push((URI_LIST.to_owned(), list));
@@ -168,8 +142,6 @@ pub(crate) fn encode(items: &[DragItem]) -> Result<Payload, Error> {
     Ok(payload)
 }
 
-/// The formats that `mimes` carry, in a stable order without duplicates.
-/// `fetch` reads the URI list, which can hold files, a URL, or both.
 pub(crate) fn formats(
     mimes: &[String],
     fetch: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
@@ -203,8 +175,6 @@ pub(crate) fn formats(
     formats
 }
 
-/// Reads `wanted` from another process's offer of `mimes`. Custom formats
-/// never cross processes, so they read as absent.
 pub(crate) fn read(
     wanted: &[DragFormat],
     mimes: &[String],
@@ -230,7 +200,6 @@ fn read_one(
             let bytes = fetch(mime)?;
             let text = match String::from_utf8(bytes) {
                 Ok(text) => text,
-                // Plain text without a charset can be Latin-1.
                 Err(error) if mime == TEXT_PLAIN => {
                     error.into_bytes().into_iter().map(char::from).collect()
                 }
@@ -267,8 +236,6 @@ fn read_one(
     }
 }
 
-/// `text/x-moz-url` is UTF-16 in the byte order of the writer, usually
-/// little endian, with an optional byte order mark.
 fn decode_moz_url(bytes: &[u8]) -> Option<String> {
     let (little, body) = match bytes {
         [0xFF, 0xFE, rest @ ..] => (true, rest),
@@ -290,7 +257,6 @@ fn decode_moz_url(bytes: &[u8]) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-/// The URIs of a `text/uri-list`, without comments and blank lines.
 fn parse_uri_list(bytes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(bytes)
         .lines()
@@ -300,8 +266,6 @@ fn parse_uri_list(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// The `file://` URI of an absolute path, with the reserved bytes
-/// percent-encoded.
 fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
@@ -314,10 +278,8 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
-/// The path of a `file://` URI on this host, or `None` for other URIs.
 fn file_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    // A host part must be empty or `localhost`.
     let path = if rest.starts_with('/') {
         rest
     } else {
@@ -438,7 +400,6 @@ mod tests {
             payload.formats(),
             [DragFormat::Image, DragFormat::Custom("row-keys".into())]
         );
-        // Another process sees only the offered types.
         let mimes = payload.mime_types();
         let wanted = [DragFormat::Custom("row-keys".into()), DragFormat::Image];
         assert_eq!(

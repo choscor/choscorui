@@ -1,7 +1,3 @@
-//! Reference tables of the tabs, breadcrumbs, pagination, the navigation
-//! menu, the sidebar, and the window chrome bars, as `docs/controls.md`
-//! pins them.
-
 use choscorui_controls::{
     ControlKind, ControlSize, Corners, Edges, ResolvedStyle, Ring, SidebarItemVariant,
     SidebarVariant, Sides, Slot, StyleQuery, Styles, TabsVariant, VisualState,
@@ -11,7 +7,6 @@ use choscorui_core::{
     ShadowScale, TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -24,7 +19,6 @@ fn schemes() -> [DesignTokens; 2] {
     [DesignTokens::light(), DesignTokens::dark()]
 }
 
-/// The light-scheme or the dark-scheme value.
 fn pick<T>(tokens: &DesignTokens, light: T, dark: T) -> T {
     if tokens.scheme == ColorScheme::Dark {
         dark
@@ -71,7 +65,6 @@ fn tabs_matches_its_reference_table() {
             query(TabsVariant::Default, Slot::Root, VisualState::NONE),
         );
         assert_eq!(root.gap, 8.0);
-        // (variant, list fill, list radius, list gap)
         for (variant, fill, corner, gap) in [
             (
                 TabsVariant::Default,
@@ -155,7 +148,6 @@ fn tabs_matches_its_reference_table() {
                 ShadowLayers::NONE
             )
         );
-        // The line under the active tab, 5 pt outside it.
         for (variant, state, fill) in [
             (
                 TabsVariant::Line,
@@ -245,7 +237,6 @@ fn pagination_matches_its_reference_table() {
             (page.min_width, page.min_height, bg(&page), page.shadow),
             (36.0, 36.0, Color::TRANSPARENT, ShadowLayers::NONE)
         );
-        // The current page is an outline button.
         let current = get(&tokens, query(Slot::Link).state(VisualState::SELECTED));
         assert_eq!(
             (current.border, current.shadow),
@@ -292,7 +283,6 @@ fn navigation_menu_matches_its_reference_table() {
     for tokens in schemes() {
         let c = |role| tokens.color(role);
         let query = |slot| StyleQuery::new(ControlKind::NavigationMenu, slot);
-        // (slot, padding, weight)
         for (slot, padding, weight) in [
             (Slot::Trigger, Edges::axes(16.0, 8.0), FontWeight::MEDIUM),
             (Slot::Link, Edges::all(8.0), FontWeight::NORMAL),
@@ -441,7 +431,6 @@ fn sidebar_matches_its_reference_table() {
         );
         assert_eq!(focused.ring, sidebar_ring);
 
-        // (size, height, width, text)
         for (size, height, width, size_text) in [
             (ControlSize::Default, 32.0, 0.0, TextSize::Sm),
             (ControlSize::Sm, 28.0, 0.0, TextSize::Xs),
@@ -550,7 +539,6 @@ fn sidebar_matches_its_reference_table() {
     }
 }
 
-/// A command of a toolbar: a ghost icon-sm button.
 fn assert_ghost_icon(tokens: &DesignTokens, query: StyleQuery) {
     let rest = get(tokens, query);
     assert_eq!(
@@ -562,7 +550,6 @@ fn assert_ghost_icon(tokens: &DesignTokens, query: StyleQuery) {
     assert_eq!(bg(&hover), pick(tokens, muted, muted.with_alpha(0.5)));
 }
 
-/// The 1 pt rule between the parts of a bar.
 fn assert_bar_rule(tokens: &DesignTokens, kind: ControlKind) {
     let rule = get(tokens, StyleQuery::new(kind, Slot::Separator));
     assert_eq!(

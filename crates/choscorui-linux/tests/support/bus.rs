@@ -1,6 +1,3 @@
-//! A private message bus for one test: a `dbus-daemon` with no service
-//! files, so no real portal or notification server can start on it.
-
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -19,7 +16,6 @@ const CONFIG: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bu
 </busconfig>
 "#;
 
-/// A running bus. Its drop stops the daemon.
 pub struct TestBus {
     child: Child,
     address: String,
@@ -27,8 +23,6 @@ pub struct TestBus {
 }
 
 impl TestBus {
-    /// Starts a bus. It panics with the package name when `dbus-daemon`
-    /// is not installed.
     pub fn start() -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -59,12 +53,10 @@ impl TestBus {
         }
     }
 
-    /// The address to connect to.
     pub fn address(&self) -> &str {
         &self.address
     }
 
-    /// A new connection of the test thread to the bus.
     pub fn connect(&self) -> choscorui_linux::dbus::Connection {
         choscorui_linux::dbus::Connection::open_private(&self.address)
             .expect("connect to the test bus")

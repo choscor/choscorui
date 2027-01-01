@@ -1,13 +1,3 @@
-//! Drag and drop with XDND version 5.
-//!
-//! Each window is `XdndAware`. As a target, a window answers each
-//! `XdndPosition` with `XdndStatus`, reads the data of `XdndSelection` on
-//! `XdndDrop`, and sends `XdndFinished`. As a source, the client owns
-//! `XdndSelection` with the hidden window, grabs the pointer, finds the
-//! aware window under the pointer, and sends it the messages. It sends at
-//! most one position until the status arrives. A drag between windows of
-//! the application reads the payload directly.
-
 use super::{Client, X11Surface, protocol};
 use crate::ffi::x11::{
     Bytes, XCB_ATOM_ATOM, XCB_EVENT_MASK_BUTTON_RELEASE, XCB_EVENT_MASK_POINTER_MOTION,
@@ -21,46 +11,34 @@ use choscorui_core::{
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-/// The XDND version of the application.
 const VERSION: u32 = 5;
 
-/// How long a source waits for `XdndFinished` after the drop.
 pub(crate) const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What a window takes from a drag: the formats, the allowed operations,
-/// and the preferred operation.
 type Accepted = (Vec<DragFormat>, DragOperations, DragOperation);
 
-/// A drag over one of the windows.
 struct Incoming {
     source: u32,
     window: Weak<X11Surface>,
     mimes: Vec<String>,
-    /// The decision of the window, made at the first position: None
-    /// before it, and Some(None) when the window refuses the drag.
     accepted: Option<Option<Accepted>>,
     position: Point,
 }
 
-/// The aware window under the pointer during a drag of the application.
 struct Target {
     window: u32,
     version: u32,
-    /// True between a position and its status.
     waiting: bool,
-    /// The root position and time of a motion during the wait.
     pending: Option<((i32, i32), u32)>,
     accepted: bool,
     action: u32,
 }
 
-/// A drag that a window of the application started.
 struct Outgoing {
     window: Weak<WindowShared>,
     allowed: DragOperations,
     types: Vec<u32>,
     target: Option<Target>,
-    /// The time of the drop, while the source waits for `XdndFinished`.
     dropped: Option<Instant>,
 }
 
@@ -70,7 +48,6 @@ pub(crate) struct DndState {
     outgoing: Option<Outgoing>,
 }
 
-/// The data of a format-32 client message.
 fn data(event: &Bytes, index: usize) -> u32 {
     event.u32(12 + 4 * index)
 }
@@ -124,7 +101,6 @@ impl Client {
         .collect()
     }
 
-    /// Makes `window` a drop target for XDND.
     pub(crate) fn make_aware(&self, window: u32) {
         self.connection.set_property32(
             window,
@@ -139,7 +115,6 @@ impl Client {
         self.connection.send_event(window, 0, &message);
     }
 
-    /// Handles an XDND client message. Returns false for other messages.
     pub(crate) fn dnd_message(&self, event: &Bytes) -> bool {
         let atoms = &self.transfer_atoms;
         let kind = event.u32(8);
@@ -160,8 +135,6 @@ impl Client {
         }
         true
     }
-
-    // The target side.
 
     fn xdnd_enter(&self, event: &Bytes) {
         let Some(window) = self.window(event.u32(4)) else {
@@ -193,12 +166,10 @@ impl Client {
         });
     }
 
-    /// The payload of the application's own drag.
     fn own_drag_payload(&self) -> Option<Rc<Payload>> {
         self.selections.borrow().drag.clone()
     }
 
-    /// Decides whether `window` takes the drag, at the first position.
     fn decide(
         &self,
         window: &X11Surface,
@@ -248,7 +219,6 @@ impl Client {
             move_: source_operations.move_ && window_operations.move_,
             link: source_operations.link && window_operations.link,
         };
-        // PC convention: Ctrl copies, Shift moves, Ctrl+Shift links.
         let modifiers = self.seat.borrow().keyboard.modifiers();
         let preferred = negotiate_drag(allowed, modifiers.control, modifiers.shift, own.is_some());
         (preferred != DragOperation::None).then_some((formats, allowed, preferred))
@@ -309,7 +279,6 @@ impl Client {
             }
             None => (0, 0),
         };
-        // Bit 1 asks for a position at each motion.
         self.send_message(
             source,
             self.transfer_atoms.xdnd_status,
@@ -404,10 +373,6 @@ impl Client {
         }
     }
 
-    // The source side.
-
-    /// Starts dragging `payload` from `window`. The left button must be
-    /// down on the window.
     pub(crate) fn begin_drag(
         &self,
         window: &X11Surface,
@@ -445,8 +410,6 @@ impl Client {
         );
         let mask = u16::try_from(XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_POINTER_MOTION)
             .unwrap_or_default();
-        // Without the grab, the implicit grab of the press still sends the
-        // motion to the window.
         connection.grab_pointer(window.id, mask, time);
         self.selections.borrow_mut().drag = Some(Rc::new(payload));
         self.dnd.borrow_mut().outgoing = Some(Outgoing {
@@ -460,8 +423,6 @@ impl Client {
         Ok(())
     }
 
-    /// The aware window under the root position (`x`, `y`) and its XDND
-    /// version, from the top-level windows down.
     fn aware_window(&self, (x, y): (i32, i32)) -> Option<(u32, u32)> {
         let connection = &self.connection;
         let root = connection.root();
@@ -470,7 +431,6 @@ impl Client {
             i16::try_from(y).unwrap_or_default(),
         );
         let mut parent = root;
-        // Window managers nest a client window in a few frames.
         for _ in 0..8 {
             let (_, _, child) = connection.translate_point(root, parent, point)?;
             if child == 0 {
@@ -486,8 +446,6 @@ impl Client {
         None
     }
 
-    /// The operation that the source asks for: the PC convention with the
-    /// held modifiers.
     fn requested_action(&self, allowed: DragOperations) -> u32 {
         let modifiers = self.seat.borrow().keyboard.modifiers();
         self.action_atom(negotiate_drag(
@@ -507,8 +465,6 @@ impl Client {
         );
     }
 
-    /// Follows the pointer during the application's drag. Returns false
-    /// when no drag runs.
     pub(crate) fn drag_motion(&self) -> bool {
         let root = self.seat.borrow().root;
         let time = self.time.get();
@@ -609,8 +565,6 @@ impl Client {
         }
     }
 
-    /// Drops on the target that accepted the drag, or cancels it. Returns
-    /// false when no drag runs.
     pub(crate) fn drag_release(&self) -> bool {
         let time = self.time.get();
         let source = self.selection_window;
@@ -659,7 +613,6 @@ impl Client {
             else {
                 return;
             };
-            // Before version 5, the message has no result.
             let success = target.version < 5 || flags & 1 != 0;
             let action = if action == 0 { target.action } else { action };
             if success {
@@ -671,8 +624,6 @@ impl Client {
         self.end_drag(operation);
     }
 
-    /// Ends a drop that got no `XdndFinished` within the timeout, and
-    /// returns how long the next wait may last.
     pub(crate) fn expire_drag(&self) -> Option<Duration> {
         let dropped = self.dnd.borrow().outgoing.as_ref()?.dropped?;
         let left = FINISH_TIMEOUT.saturating_sub(dropped.elapsed());

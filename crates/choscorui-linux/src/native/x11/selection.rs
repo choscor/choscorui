@@ -1,14 +1,3 @@
-//! The X11 clipboard: the `CLIPBOARD` selection, with INCR for large data.
-//!
-//! A hidden window owns the selections of the application and receives
-//! the data of other owners. To read, the client asks the owner to
-//! convert the selection into a property of the hidden window and waits
-//! up to `READ_TIMEOUT` for `SelectionNotify`. During that wait it still
-//! answers requests for its own selections and keeps the other events for
-//! the event loop. While the application owns the clipboard, it reads its
-//! own payload directly. Data larger than one request goes in chunks
-//! through the INCR protocol of the ICCCM, in both directions.
-
 use super::Client;
 use crate::ffi::libc::{self, Watch};
 use crate::ffi::x11::{
@@ -22,16 +11,12 @@ use crate::native::types::Error;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// How long a read waits for the owner to answer each step.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// How long an outgoing INCR transfer waits for the requestor.
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The largest chunk of an outgoing transfer.
 const CHUNK_BYTES: usize = 256 * 1024;
 
-/// The atoms of the selections and of XDND.
 pub(crate) struct TransferAtoms {
     pub(crate) clipboard: u32,
     targets: u32,
@@ -40,7 +25,6 @@ pub(crate) struct TransferAtoms {
     incr: u32,
     atom_pair: u32,
     text: u32,
-    /// The property of the hidden window that receives the data.
     property: u32,
     pub(crate) xdnd_aware: u32,
     pub(crate) xdnd_enter: u32,
@@ -110,8 +94,6 @@ impl TransferAtoms {
     }
 }
 
-/// An outgoing INCR transfer: the requestor deletes the property to ask
-/// for the next chunk, and a chunk of zero length ends the transfer.
 struct Send {
     requestor: u32,
     property: u32,
@@ -121,28 +103,20 @@ struct Send {
     touched: Instant,
 }
 
-/// The selections that the application owns or serves.
 #[derive(Default)]
 pub(crate) struct Selections {
     machine: crate::Clipboard,
-    /// The clipboard payload of the application and the time of its
-    /// ownership.
     source: Option<(Rc<Payload>, u32)>,
-    /// The payload of the running drag, which `XdndSelection` serves.
     pub(crate) drag: Option<Rc<Payload>>,
     sends: Vec<Send>,
 }
 
-/// What the clipboard holds, as the application sees it.
 pub(crate) enum Contents {
     Empty,
     Local(Rc<Payload>),
-    /// The MIME types that the other owner offers.
     Remote(Vec<String>),
 }
 
-/// The Latin-1 bytes of `text`, for the `STRING` target. Characters
-/// outside Latin-1 become question marks.
 fn latin1(text: &[u8]) -> Vec<u8> {
     String::from_utf8_lossy(text)
         .chars()
@@ -150,7 +124,6 @@ fn latin1(text: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// The 32-bit values in the bytes of a property of format 32.
 pub(crate) fn words(bytes: &[u8]) -> Vec<u32> {
     bytes
         .as_chunks::<4>()
@@ -160,8 +133,6 @@ pub(crate) fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// A `SelectionNotify` event for a request, which tells the requestor
-/// where the data is, or that the owner refused (`property` 0).
 fn selection_notify(
     time: u32,
     requestor: u32,
@@ -184,7 +155,6 @@ fn selection_notify(
 }
 
 impl Client {
-    /// The atom of `name`, interned once.
     pub(crate) fn atom(&self, name: &str) -> u32 {
         if let Some(atom) = self.atom_ids.borrow().get(name) {
             return *atom;
@@ -202,7 +172,6 @@ impl Client {
         atom
     }
 
-    /// The name of `atom`, read once.
     pub(crate) fn atom_name(&self, atom: u32) -> Option<String> {
         if let Some(name) = self.atom_names.borrow().get(&atom) {
             return Some(name.clone());
@@ -213,8 +182,6 @@ impl Client {
         Some(name)
     }
 
-    /// The current server time: the time of a property change on the
-    /// hidden window. It falls back to the time of the latest event.
     fn server_time(&self) -> u32 {
         let (window, property) = (self.selection_window, self.transfer_atoms.timestamp);
         self.connection
@@ -228,17 +195,11 @@ impl Client {
             .map_or(self.time.get(), |event| event.u32(12))
     }
 
-    /// Waits up to `READ_TIMEOUT` for an event that `wanted` matches.
-    /// Meanwhile it answers the requests for the application's selections
-    /// and keeps the other events for the event loop.
     pub(crate) fn wait_for(&self, wanted: &dyn Fn(&Bytes) -> bool) -> Option<Bytes> {
         let deadline = Instant::now() + READ_TIMEOUT;
         loop {
             self.flush();
             while let Some(event) = self.display.next_event() {
-                // The event loop gives the kept events to the filters of
-                // Xlib. The filters of XIM watch other windows than the
-                // selection events, so these events skip them.
                 if let Event::Server(bytes, _) = &event {
                     if wanted(bytes) {
                         return Some(bytes.clone());
@@ -263,9 +224,6 @@ impl Client {
         }
     }
 
-    /// Handles the selection events: requests for the selections of the
-    /// application, a lost ownership, and the next chunk of an INCR
-    /// transfer. Returns false for other events.
     pub(crate) fn selection_event(&self, event: &Bytes) -> bool {
         match event.u8(0) & 0x7f {
             XCB_SELECTION_REQUEST => {
@@ -287,7 +245,6 @@ impl Client {
         }
     }
 
-    /// Makes `payload` the clipboard contents.
     pub(crate) fn set_selection(&self, payload: Payload) -> Result<(), Error> {
         let clipboard = self.transfer_atoms.clipboard;
         let time = self.server_time();
@@ -298,8 +255,6 @@ impl Client {
         }
         let mimes = payload.mime_types();
         let mut selections = self.selections.borrow_mut();
-        // A private payload has no MIME types, but the application still
-        // owns the selection.
         let _ = selections
             .machine
             .claim(mimes.iter().map(String::as_str).chain(["private"]));
@@ -307,7 +262,6 @@ impl Client {
         Ok(())
     }
 
-    /// The clipboard contents as the application sees it.
     pub(crate) fn selection(&self) -> Contents {
         {
             let selections = self.selections.borrow();
@@ -333,7 +287,6 @@ impl Client {
         }
     }
 
-    /// Reads `mime` of the clipboard from the other owner.
     pub(crate) fn receive(&self, mime: &str) -> Option<Vec<u8>> {
         if self.selections.borrow().machine.read(mime).is_err() {
             return None;
@@ -341,8 +294,6 @@ impl Client {
         self.receive_from(self.transfer_atoms.clipboard, mime, 0)
     }
 
-    /// The MIME types of the targets of `selection`. An owner that offers
-    /// only Latin-1 `STRING` text offers `text/plain`.
     fn remote_targets(&self, selection: u32) -> Vec<String> {
         let Some((_, bytes)) = self.convert(selection, self.transfer_atoms.targets, 0) else {
             return Vec::new();
@@ -363,8 +314,6 @@ impl Client {
         mimes
     }
 
-    /// Reads `mime` of `selection` at `time`. `text/plain` falls back to
-    /// Latin-1 `STRING` text.
     pub(crate) fn receive_from(&self, selection: u32, mime: &str, time: u32) -> Option<Vec<u8>> {
         let target = self.atom(mime);
         if let Some((_, bytes)) = self.convert(selection, target, time) {
@@ -383,8 +332,6 @@ impl Client {
         )
     }
 
-    /// Asks the owner of `selection` for `target` and reads the answer:
-    /// its type and its bytes. Follows INCR to its end.
     fn convert(&self, selection: u32, target: u32, time: u32) -> Option<(u32, Vec<u8>)> {
         let (window, property) = (self.selection_window, self.transfer_atoms.property);
         let connection = &self.connection;
@@ -399,7 +346,6 @@ impl Client {
         if notify.u32(20) == 0 {
             return None;
         }
-        // Taking the property deletes it, which starts an INCR transfer.
         let (kind, _, bytes) = connection.take_property(window, property)?;
         if kind != self.transfer_atoms.incr {
             return Some((kind, bytes));
@@ -420,14 +366,11 @@ impl Client {
         }
     }
 
-    /// The payload that the application serves as `selection` for a
-    /// request at `time`.
     fn served_payload(&self, selection: u32, time: u32) -> Option<(Rc<Payload>, u32)> {
         let atoms = &self.transfer_atoms;
         let selections = self.selections.borrow();
         if selection == atoms.clipboard {
             let (payload, owned) = selections.source.as_ref()?;
-            // A request older than the ownership is for the previous owner.
             (time == 0 || time >= *owned).then(|| (Rc::clone(payload), *owned))
         } else if selection == atoms.xdnd_selection {
             selections
@@ -439,8 +382,6 @@ impl Client {
         }
     }
 
-    /// Answers a `SelectionRequest`. A property of 0 is an obsolete
-    /// requestor, which takes the target as the property.
     fn selection_request(&self, event: &Bytes) {
         let (time, requestor, selection, target) =
             (event.u32(4), event.u32(12), event.u32(16), event.u32(20));
@@ -464,8 +405,6 @@ impl Client {
         self.connection.flush();
     }
 
-    /// Answers each pair of target and property in the `ATOM_PAIR`
-    /// property of a `MULTIPLE` request. A refused pair gets property 0.
     fn answer_multiple(
         &self,
         payload: &Payload,
@@ -493,7 +432,6 @@ impl Client {
         true
     }
 
-    /// Writes `target` of `payload` to `property` of `requestor`.
     fn answer(
         &self,
         payload: &Payload,
@@ -535,15 +473,12 @@ impl Client {
         Some(())
     }
 
-    /// Writes `data` in one property, or starts an INCR transfer when it
-    /// is larger than a chunk.
     fn send_data(&self, requestor: u32, property: u32, kind: u32, data: Vec<u8>) {
         let connection = &self.connection;
         if data.len() <= self.chunk_bytes() {
             connection.set_property8(requestor, property, kind, &data);
             return;
         }
-        // The requestor deletes the property to ask for each chunk.
         connection.change_window_attributes(
             requestor,
             XCB_CW_EVENT_MASK,
@@ -566,14 +501,10 @@ impl Client {
         });
     }
 
-    /// The largest chunk that one request carries.
     fn chunk_bytes(&self) -> usize {
         CHUNK_BYTES.min(self.connection.maximum_request_bytes() / 4)
     }
 
-    /// Sends the next chunk of the INCR transfer to `property` of
-    /// `requestor`, after the requestor deleted it. Returns false when no
-    /// transfer goes there.
     fn continue_send(&self, requestor: u32, property: u32) -> bool {
         let chunk = self.chunk_bytes();
         let mut selections = self.selections.borrow_mut();
@@ -589,7 +520,6 @@ impl Client {
         self.connection
             .set_property8(requestor, property, send.kind, &send.data[send.offset..end]);
         if send.offset == send.data.len() {
-            // The chunk of zero length ends the transfer.
             selections.sends.remove(index);
         } else {
             send.offset = end;

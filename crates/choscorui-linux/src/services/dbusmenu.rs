@@ -1,14 +1,9 @@
-//! `com.canonical.dbusmenu`: the menu of the status item, which the
-//! status notifier host draws.
-
 use super::introspect;
 use crate::dbus::{Message, Reply, Value};
 use choscorui_core::{DesktopEvent, MenuCommandId, MenuEntry, MenuItemState, MenuSpec};
 
 pub const INTERFACE: &str = "com.canonical.dbusmenu";
 
-/// One item of the menu. The index in `MenuModel::items` is its id; the
-/// root is 0.
 #[derive(Clone, Debug, PartialEq)]
 enum Item {
     Root,
@@ -20,20 +15,17 @@ enum Item {
     Separator,
 }
 
-/// The menu as a tree of numbered items.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MenuModel {
     items: Vec<(Item, Vec<i32>)>,
     revision: u32,
 }
 
-/// A title with each `_` doubled, because a single `_` marks a mnemonic.
 fn label(title: &str) -> String {
     title.replace('_', "__")
 }
 
 impl MenuModel {
-    /// The menu of `spec`, or an empty menu.
     pub fn new(spec: Option<&MenuSpec>) -> Self {
         let mut model = Self {
             items: vec![(Item::Root, Vec::new())],
@@ -68,14 +60,12 @@ impl MenuModel {
         ids
     }
 
-    /// Replaces the menu and counts a new revision.
     pub fn replace(&mut self, spec: Option<&MenuSpec>) {
         let revision = self.revision + 1;
         *self = Self::new(spec);
         self.revision = revision;
     }
 
-    /// True when `other` has the same items, whatever its revision.
     pub fn same_items(&self, other: &Self) -> bool {
         self.items == other.items
     }
@@ -90,7 +80,6 @@ impl MenuModel {
             .and_then(|index| self.items.get(index))
     }
 
-    /// The properties of the item `id`, limited to `names` unless empty.
     fn properties(&self, id: i32, names: &[String]) -> Value {
         let mut properties: Vec<(&'static str, Value)> = Vec::new();
         match self.item(id) {
@@ -107,7 +96,6 @@ impl MenuModel {
                 if let Some(shortcut) = &state.shortcut {
                     let mut keys = Vec::new();
                     let modifiers = shortcut.modifiers;
-                    // The command modifier is Control on Linux.
                     if modifiers.control || modifiers.command {
                         keys.push("Control".to_owned());
                     }
@@ -136,8 +124,6 @@ impl MenuModel {
         Value::vardict(properties)
     }
 
-    /// The layout `(ia{sv}av)` of the item `id` and its children to
-    /// `depth` levels (all for -1).
     fn layout(&self, id: i32, depth: i32, names: &[String]) -> Value {
         let children = match self.item(id) {
             Some((_, children)) if depth != 0 => children
@@ -153,7 +139,6 @@ impl MenuModel {
         ])
     }
 
-    /// The command of the item `id`, when it is enabled.
     fn command(&self, id: i32) -> Option<MenuCommandId> {
         match self.item(id) {
             Some((Item::Command { command, state }, _)) if state.enabled => Some(*command),
@@ -161,7 +146,6 @@ impl MenuModel {
         }
     }
 
-    /// The event of a `clicked` event on the item `id`.
     fn click(&self, id: i32, event: &str) -> Option<DesktopEvent> {
         (event == "clicked")
             .then(|| self.command(id))
@@ -202,7 +186,6 @@ fn ints(value: Option<&Value>) -> Vec<i32> {
         .collect()
 }
 
-/// The answer to a call of the menu object. Clicks go to `events`.
 pub fn handle(model: &MenuModel, message: &Message, events: &mut Vec<DesktopEvent>) -> Reply {
     if let Some(reply) = introspect::answer(message, INTROSPECTION) {
         return reply;
@@ -334,7 +317,6 @@ mod tests {
         );
         let more = children[2].as_struct().unwrap();
         assert_eq!(more[2].as_array().unwrap().len(), 1);
-        // A depth of 1 leaves out the grandchildren.
         let shallow = model.layout(0, 1, &[]);
         let more = shallow.as_struct().unwrap()[2].as_array().unwrap()[2]
             .as_struct()

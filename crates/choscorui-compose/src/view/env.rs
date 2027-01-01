@@ -1,6 +1,3 @@
-//! Environment values that flow from a view to its descendants, and the
-//! token-aware value types that modifiers take.
-
 use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
@@ -14,15 +11,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The queue of spoken announcements of a view host. Views take it from
-/// [`Env::announcer`], and the window speaks each one, for example a
-/// status line that changes after an action.
 #[derive(Clone, Debug, Default)]
 pub struct Announcer(Rc<RefCell<Vec<(String, AnnouncementPriority)>>>);
 
 impl Announcer {
-    /// Asks the screen reader to speak `text`. `High` interrupts the
-    /// current speech. Empty text does nothing.
     pub fn announce(&self, text: impl Into<String>, priority: AnnouncementPriority) {
         let text = text.into();
         if !text.trim().is_empty() {
@@ -35,8 +27,6 @@ impl Announcer {
     }
 }
 
-/// A color: a theme role, which follows the scheme and base color, or a
-/// fixed color.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fill {
     Role(ColorRole),
@@ -44,7 +34,6 @@ pub enum Fill {
 }
 
 impl Fill {
-    /// The color in `tokens`.
     pub fn resolve(self, tokens: &DesignTokens) -> Color {
         match self {
             Self::Role(role) => tokens.color(role),
@@ -65,7 +54,6 @@ impl From<Color> for Fill {
     }
 }
 
-/// A length: a step of the spacing scale, or points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Metric {
     Space(Space),
@@ -73,7 +61,6 @@ pub enum Metric {
 }
 
 impl Metric {
-    /// The length in points in `tokens`.
     pub fn resolve(self, tokens: &DesignTokens) -> f64 {
         match self {
             Self::Space(step) => tokens.gap(step),
@@ -94,7 +81,6 @@ impl From<f64> for Metric {
     }
 }
 
-/// A corner radius: a step of the radius scale, or points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Corner {
     Scale(RadiusScale),
@@ -102,7 +88,6 @@ pub enum Corner {
 }
 
 impl Corner {
-    /// The radius for a box of `bounds`, clamped to a pill.
     pub fn resolve(self, tokens: &DesignTokens, bounds: Rect) -> f64 {
         match self {
             Self::Scale(step) => tokens.radius_for(step, bounds),
@@ -126,7 +111,6 @@ impl From<f64> for Corner {
     }
 }
 
-/// A shadow: a step of the elevation scale, or explicit layers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Elevation {
     Scale(ShadowScale),
@@ -134,7 +118,6 @@ pub enum Elevation {
 }
 
 impl Elevation {
-    /// The shadow layers in `tokens`.
     pub fn resolve(self, tokens: &DesignTokens) -> ShadowLayers {
         match self {
             Self::Scale(step) => tokens.shadow(step),
@@ -155,7 +138,6 @@ impl From<ShadowLayers> for Elevation {
     }
 }
 
-/// The text appearance that descendant text inherits.
 #[derive(Clone, Default)]
 pub struct TextEnv {
     pub preset: Option<Live<TextPreset>>,
@@ -164,10 +146,6 @@ pub struct TextEnv {
     pub foreground: Option<Live<Fill>>,
 }
 
-/// Values that a view passes to every descendant. Environment modifiers
-/// change them for a subtree. Live values are read inside the
-/// descendants' own live properties, so a change updates only the
-/// descendants that read it.
 #[derive(Clone)]
 pub struct Env {
     pub(crate) catalog: Rc<Catalog>,
@@ -202,7 +180,6 @@ impl Default for Env {
 }
 
 impl Env {
-    /// An environment that translates through `catalog` in `locale`.
     pub fn new<M>(catalog: Rc<Catalog>, locale: impl IntoLive<Locale, M>) -> Self {
         Self {
             catalog,
@@ -211,12 +188,10 @@ impl Env {
         }
     }
 
-    /// The locale. Inside a live property, the read is recorded.
     pub fn locale(&self) -> Locale {
         self.locale.get()
     }
 
-    /// The layout direction: an explicit one, or the locale's.
     pub fn direction(&self) -> LayoutDirection {
         match &self.direction {
             Some(direction) => direction.get(),
@@ -224,84 +199,62 @@ impl Env {
         }
     }
 
-    /// Whether this subtree is disabled.
     pub fn disabled(&self) -> bool {
         self.disabled.get()
     }
 
-    /// The button variant that buttons without their own use.
     pub fn button_variant(&self) -> Option<ButtonVariant> {
         self.button_variant.as_ref().map(Live::get)
     }
 
-    /// The size that controls without their own use.
     pub fn control_size(&self) -> Option<ControlSize> {
         self.control_size.as_ref().map(Live::get)
     }
 
-    /// The inherited text appearance.
     pub fn text_env(&self) -> &TextEnv {
         &self.text
     }
 
-    /// The catalog and the locale as a [`Localizer`]. Controls take it
-    /// for their built-in messages. Inside a live property, the locale
-    /// read is recorded.
     pub fn localizer(&self) -> Localizer {
         Localizer::new(self.locale.get(), Catalog::clone(&self.catalog))
     }
 
-    /// The translation of `id` with `args`, or `id` itself when no catalog
-    /// has it. An id that the catalog does not define comes from the
-    /// built-in catalog. Inside a live property, the locale read is
-    /// recorded.
     pub fn text(&self, id: &str, args: &[(&str, &str)]) -> String {
         self.localizer().message(id, args)
     }
 
-    /// The plural translation of `id` for `count`, or `id` itself.
     pub fn plural(&self, id: &str, count: u64, args: &[(&str, &str)]) -> String {
         self.localizer()
             .plural(id, count, args)
             .unwrap_or_else(|_| id.to_owned())
     }
 
-    /// The desktop services of the backend: the clipboard,
-    /// notifications, the status item, URL handlers, and file dialogs.
-    /// Without a backend, each service reports that it is unsupported.
     pub fn services(&self) -> &Services {
         &self.services
     }
 
-    /// Sets the desktop services. The application sets the backend's
-    /// services in the root environment.
     pub fn set_services(&mut self, services: Services) {
         self.services = services;
     }
 
-    /// The announcements of the view host, which the window speaks.
     pub fn announcer(&self) -> &Announcer {
         &self.announcer
     }
 
-    /// The storage of stored state, if the application has one.
     pub fn storage(&self) -> Option<&Storage> {
         self.storage.as_ref()
     }
 
-    /// Sets the storage that `Cx::stored` loads from and writes to.
     pub fn set_storage(&mut self, storage: Storage) {
         self.storage = Some(storage);
     }
 
-    /// A custom environment value set with `.environment(value)`.
     pub fn value<T: Any>(&self) -> Option<&T> {
         self.values
             .get(&TypeId::of::<T>())
             .and_then(|value| value.downcast_ref::<T>())
     }
 
-    /// Sets a custom value for descendants, inside `.environment(...)`.
     pub fn set_value<T: Any>(&mut self, value: T) {
         self.values.insert(TypeId::of::<T>(), Rc::new(value));
     }

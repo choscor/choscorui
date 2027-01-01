@@ -1,11 +1,3 @@
-//! The clipboard and drag-and-drop on `wl_data_device`.
-//!
-//! The compositor announces each offer with `data_offer`, then its MIME
-//! types, then uses it as the selection or as the offer of a drag. The
-//! crate's `Clipboard` state machine tracks the offer and the ownership.
-//! While the application owns the selection or runs a drag, it reads its
-//! own payload directly, so a read never waits on its own event loop.
-
 use super::super::transfer::{self, Payload};
 use super::super::types::{Error, WindowEvent};
 use super::super::window::WindowShared;
@@ -20,10 +12,8 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-// wl_data_device_manager requests.
 const MANAGER_CREATE_DATA_SOURCE: u16 = 0;
 const MANAGER_GET_DATA_DEVICE: u16 = 1;
-// wl_data_device requests and events.
 const DEVICE_START_DRAG: u16 = 0;
 const DEVICE_SET_SELECTION: u16 = 1;
 const DEVICE_DATA_OFFER: u16 = 0;
@@ -32,7 +22,6 @@ const DEVICE_LEAVE: u16 = 2;
 const DEVICE_MOTION: u16 = 3;
 const DEVICE_DROP: u16 = 4;
 const DEVICE_SELECTION: u16 = 5;
-// wl_data_offer requests and events.
 const OFFER_ACCEPT: u16 = 0;
 const OFFER_RECEIVE: u16 = 1;
 const OFFER_DESTROY: u16 = 2;
@@ -41,7 +30,6 @@ const OFFER_SET_ACTIONS: u16 = 4;
 const OFFER_OFFER: u16 = 0;
 const OFFER_SOURCE_ACTIONS: u16 = 1;
 const OFFER_ACTION: u16 = 2;
-// wl_data_source requests and events.
 const SOURCE_OFFER: u16 = 0;
 const SOURCE_SET_ACTIONS: u16 = 2;
 const SOURCE_SEND: u16 = 1;
@@ -49,14 +37,11 @@ const SOURCE_CANCELLED: u16 = 2;
 const SOURCE_DND_DROP_PERFORMED: u16 = 3;
 const SOURCE_DND_FINISHED: u16 = 4;
 const SOURCE_ACTION: u16 = 5;
-// wl_data_device_manager.dnd_action values.
 const ACTION_COPY: u32 = 1;
 const ACTION_MOVE: u32 = 2;
 
-/// How long a read waits for the other client to write its data.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The Wayland drag actions of `operations`. Wayland has no link action.
 fn actions(operations: DragOperations) -> u32 {
     (if operations.copy { ACTION_COPY } else { 0 })
         | (if operations.move_ { ACTION_MOVE } else { 0 })
@@ -78,27 +63,21 @@ fn operation(action: u32) -> DragOperation {
     }
 }
 
-/// An offer of another client, or of this one.
 struct Offer {
     proxy: Proxy,
     mimes: Vec<String>,
     source_actions: u32,
-    /// The action that the compositor chose for a drag.
     action: u32,
 }
 
-/// The drag over one of the windows.
 struct Incoming {
     offer: Option<ObjectId>,
     window: Weak<WaylandWindow>,
     serial: u32,
     position: Point,
-    /// The accepted formats, the allowed operations, and the preferred
-    /// operation, or None when the window does not take the drag.
     accepted: Option<(Vec<DragFormat>, DragOperations, DragOperation)>,
 }
 
-/// A drag that a window of the application started.
 struct Outgoing {
     source: Proxy,
     payload: Rc<Payload>,
@@ -107,20 +86,17 @@ struct Outgoing {
     _icon: Option<(Proxy, super::shm::Buffers)>,
 }
 
-/// The data device state of the seat.
 #[derive(Default)]
 pub(crate) struct DataState {
     device: Option<Proxy>,
     offers: HashMap<ObjectId, Offer>,
     selection: Option<ObjectId>,
-    /// The selection source of the application and its payload.
     source: Option<(Proxy, Rc<Payload>)>,
     machine: crate::Clipboard,
     incoming: Option<Incoming>,
     outgoing: Option<Outgoing>,
 }
 
-/// What the clipboard holds, as the application sees it.
 pub(crate) enum Contents {
     Empty,
     Local(Rc<Payload>),
@@ -128,7 +104,6 @@ pub(crate) enum Contents {
 }
 
 impl Client {
-    /// Gets the data device of the seat once both globals are bound.
     pub(super) fn ensure_data_device(&self) {
         let globals = self.globals.borrow();
         let (Some(manager), Some(seat)) = (&globals.data_device_manager, &globals.seat) else {
@@ -152,13 +127,10 @@ impl Client {
         }
     }
 
-    /// True when the seat has a data device.
     pub(crate) fn has_data_device(&self) -> bool {
         self.data.borrow().device.is_some()
     }
 
-    /// Makes `payload` the selection. The compositor accepts it only from
-    /// a client with recent input, so the last input serial goes with it.
     pub(crate) fn set_selection(&self, payload: Payload) -> Result<(), Error> {
         let mimes = payload.mime_types();
         let serial = self.seat.borrow().input_serial;
@@ -171,8 +143,6 @@ impl Client {
                 &[Arg::Object(Some(&source)), Arg::Uint(serial)],
             )
             .map_err(|_| Error::ClipboardWriteFailed)?;
-        // A private payload has no MIME types, but the application still
-        // owns the selection.
         let _ = data
             .machine
             .claim(mimes.iter().map(String::as_str).chain(["private"]));
@@ -182,7 +152,6 @@ impl Client {
         Ok(())
     }
 
-    /// The selection as the application sees it.
     pub(crate) fn selection(&self) -> Contents {
         let data = self.data.borrow();
         if data.machine.owns_selection()
@@ -199,9 +168,6 @@ impl Client {
         }
     }
 
-    /// Reads `mime` of offer `id` from the other client. Returns None when
-    /// the offer is gone, the type is missing, or the data does not
-    /// arrive within the timeout.
     pub(crate) fn receive(&self, id: ObjectId, mime: &str) -> Option<Vec<u8>> {
         let data = self.data.borrow();
         let offer = data.offers.get(&id)?;
@@ -216,7 +182,6 @@ impl Client {
                 &[Arg::Str(Some(mime)), Arg::Fd(write_end.as_fd())],
             )
             .ok()?;
-        // The other client holds its own copy of the write end now.
         drop(write_end);
         drop(data);
         self.flush();
@@ -246,8 +211,6 @@ impl Client {
         Ok(source)
     }
 
-    /// Starts dragging `payload` from `window`. The left button must be
-    /// down on the window: the drag needs the serial of that press.
     pub(crate) fn begin_drag(
         &self,
         window: &WaylandWindow,
@@ -287,7 +250,6 @@ impl Client {
         if let Some((surface, _)) = &icon
             && let Some(image) = preview
         {
-            // The icon's center follows the pointer.
             let offset = [
                 -i32::try_from(image.width() / 2).unwrap_or(0),
                 -i32::try_from(image.height() / 2).unwrap_or(0),
@@ -308,7 +270,6 @@ impl Client {
         Ok(())
     }
 
-    /// Handles an event of the data device.
     pub(super) fn data_device_event(&self, event: &mut Event) {
         match event.opcode {
             DEVICE_DATA_OFFER => {
@@ -351,7 +312,6 @@ impl Client {
         }
     }
 
-    /// Handles an event of an offer.
     pub(super) fn data_offer_event(&self, event: &Event) {
         let mut data = self.data.borrow_mut();
         let Some(offer) = data.offers.get_mut(&event.object) else {
@@ -365,7 +325,6 @@ impl Client {
         }
     }
 
-    /// Handles an event of a source of the application.
     pub(super) fn data_source_event(&self, event: &mut Event) {
         let id = event.object;
         match event.opcode {
@@ -453,8 +412,6 @@ impl Client {
         }
     }
 
-    /// The formats and items of the current drag's offer: from the payload
-    /// of the application's own drag, or from the other client.
     fn drag_formats(&self, offer: Option<ObjectId>) -> Vec<DragFormat> {
         if let Some(payload) = self.own_drag_payload() {
             return payload.formats();
@@ -538,7 +495,6 @@ impl Client {
                 move_: source.move_ && window_operations.move_,
                 link: false,
             };
-            // PC convention: Ctrl copies, Shift moves, Ctrl+Shift links.
             let modifiers = self.modifiers();
             let preferred = negotiate_drag(
                 allowed,
@@ -565,8 +521,6 @@ impl Client {
         }
     }
 
-    /// Tells the source whether the window takes the drag, and which
-    /// action it prefers.
     fn answer_offer(&self) {
         let data = self.data.borrow();
         let Some(incoming) = &data.incoming else {
@@ -690,7 +644,6 @@ impl Client {
         self.flush();
     }
 
-    /// A surface that shows `image`, for a drag icon.
     fn image_surface(&self, image: &Image) -> Option<(Proxy, super::shm::Buffers)> {
         let globals = self.globals.borrow();
         let (compositor, shm) = (globals.compositor.as_ref()?, globals.shm.as_ref()?);
@@ -700,7 +653,6 @@ impl Client {
         Some((surface, buffers))
     }
 
-    /// Releases the drag icon buffers that the compositor gave back.
     pub(super) fn release_drag_buffer(&self, id: ObjectId) -> bool {
         let mut data = self.data.borrow_mut();
         data.outgoing
@@ -710,7 +662,6 @@ impl Client {
     }
 }
 
-/// Reads `fd` to its end, or until the timeout passes.
 fn read_all(fd: &OwnedFd) -> Option<Vec<u8>> {
     let deadline = Instant::now() + READ_TIMEOUT;
     let mut bytes = Vec::new();
@@ -738,8 +689,6 @@ fn read_all(fd: &OwnedFd) -> Option<Vec<u8>> {
     }
 }
 
-/// Writes `bytes` to `fd` on another thread, so a slow reader never
-/// blocks the event loop. Closing `fd` ends the stream.
 fn write_all_later(fd: OwnedFd, bytes: Vec<u8>) {
     let _ = std::thread::Builder::new()
         .name("choscorui-transfer".to_owned())

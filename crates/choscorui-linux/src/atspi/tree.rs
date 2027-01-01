@@ -1,75 +1,65 @@
-//! The accessible objects of one window and the events of a snapshot.
-//!
-//! Each published node keeps one identity, and thus one object path,
-//! while it stays in the snapshot. A node that leaves the snapshot loses
-//! its identity, and the identity is never given to another node.
-
 use super::roles::{self, state};
 use super::text;
 use crate::dbus::Value;
 use choscorui_core::{NodeId, SemanticEntry};
 use std::collections::{HashMap, HashSet};
 
-/// One live accessible node.
 pub struct Node {
     pub entry: SemanticEntry,
-    /// The identity of the parent, or `None` under the window.
     pub parent: Option<u64>,
     pub children: Vec<u64>,
 }
 
-/// An AT-SPI event that a snapshot causes, before it becomes a signal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// `object:children-changed:add` or `:remove` on `parent` (`None`
-    /// is the window).
     Children {
         parent: Option<u64>,
         added: bool,
         index: usize,
         child: u64,
     },
-    /// `object:state-changed:<state>`.
-    State { node: u64, state: u32, on: bool },
-    /// `object:property-change:<name>`.
+    State {
+        node: u64,
+        state: u32,
+        on: bool,
+    },
     Property {
         node: u64,
         name: &'static str,
         value: Value,
     },
-    /// `object:text-changed:insert` or `:delete`.
     Text {
         node: u64,
         inserted: bool,
         start: usize,
         text: String,
     },
-    /// `object:text-caret-moved`.
-    Caret { node: u64, offset: usize },
-    /// `object:text-selection-changed`.
-    TextSelection { node: u64 },
-    /// `focus:` on the newly focused node.
-    Focus { node: u64 },
+    Caret {
+        node: u64,
+        offset: usize,
+    },
+    TextSelection {
+        node: u64,
+    },
+    Focus {
+        node: u64,
+    },
 }
 
-/// The accessible nodes of one window.
 #[derive(Default)]
 pub struct WindowTree {
     next_identity: u64,
     identities: HashMap<(NodeId, Option<u64>), u64>,
     pub nodes: HashMap<u64, Node>,
-    /// The nodes directly under the window, in snapshot order.
     pub roots: Vec<u64>,
     pub focused: Option<u64>,
 }
 
 impl WindowTree {
-    /// The identity of the node `id` itself, not of a part.
     pub fn identity(&self, id: NodeId) -> Option<u64> {
         self.identities.get(&(id, None)).copied()
     }
 
-    /// The children of `parent`, or the roots for `None`.
     pub fn children(&self, parent: Option<u64>) -> &[u64] {
         match parent {
             None => &self.roots,
@@ -80,8 +70,6 @@ impl WindowTree {
         }
     }
 
-    /// Replaces the nodes with `snapshot` and returns the events of the
-    /// differences. The work grows with the snapshot, not with the model.
     pub fn reconcile(&mut self, snapshot: &[SemanticEntry]) -> Vec<Event> {
         let live: HashSet<(NodeId, Option<u64>)> = snapshot
             .iter()
@@ -127,7 +115,6 @@ impl WindowTree {
                 None => roots.push(identity),
             }
         }
-        // A parent that left the snapshot makes its child a root.
         for &identity in &roots {
             if let Some(node) = nodes.get_mut(&identity) {
                 node.parent = None;
@@ -144,7 +131,6 @@ impl WindowTree {
         {
             events.push(Event::Focus { node });
         }
-        // The children of each parent that lives on, the window included.
         let mut parents: Vec<Option<u64>> = vec![None];
         parents.extend(
             order
@@ -191,7 +177,6 @@ impl WindowTree {
     }
 }
 
-/// The events of the changes of one node that stays in the snapshot.
 fn node_events(node: u64, old: &SemanticEntry, new: &SemanticEntry, events: &mut Vec<Event>) {
     let property = |name, value| Event::Property { node, name, value };
     if old.node.name != new.node.name {

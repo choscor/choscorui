@@ -1,5 +1,3 @@
-//! Keyboard navigation: mnemonics and default/cancel dialog keys.
-
 use crate::ui::page::{Build, PageCx, column};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -13,13 +11,10 @@ use choscorui::controls::{
 use choscorui::core::{ColorRole, Key, KeyEvent, Space, TextPreset};
 use std::rc::Rc;
 
-/// The translation of `key`, for strings that state keeps.
 fn text(env: &Env, key: &str) -> String {
     env.text(key, &[])
 }
 
-/// Catalog keys of labels with mnemonics; in English `&P` is shared, so
-/// pressing it cycles focus.
 const MNEMONIC_LABELS: [&str; 5] = [
     "mnemonics.save",
     "mnemonics.save_as",
@@ -28,7 +23,6 @@ const MNEMONIC_LABELS: [&str; 5] = [
     "mnemonics.fish",
 ];
 
-/// The chord that presses a mnemonic.
 const MNEMONIC_CHORD: ShortcutModifiers = ShortcutModifiers {
     shift: false,
     control: true,
@@ -36,32 +30,24 @@ const MNEMONIC_CHORD: ShortcutModifiers = ShortcutModifiers {
     command: false,
 };
 
-/// A small muted line that follows `text`.
 fn status(text: State<String>) -> impl View {
     Text::new(move || text.get())
         .text_style(TextPreset::Small)
         .foreground(ColorRole::MutedForeground)
 }
 
-/// Buttons reachable with Control-Option and their mnemonic letter. A
-/// letter that one button has activates it; a shared letter moves focus
-/// to the next button that has it.
 struct MnemonicsPage;
 
-/// One mnemonic button: its display label, letter, and focus.
 struct Mnemonic {
     label: String,
     letter: Option<char>,
     focused: State<bool>,
 }
 
-/// The status after activating the button labeled `label`.
 fn activated(env: &Env, label: &str) -> String {
     env.text("mnemonics.activated", &[("label", label)])
 }
 
-/// Presses Control-Option-`letter`: the table finds the button, and the
-/// status says what it activated or focused.
 fn press(
     env: &Env,
     (table, buttons): &(MnemonicTable<usize>, Vec<Mnemonic>),
@@ -142,12 +128,8 @@ pub fn mnemonics(_: &PageCx) -> AnyView {
 const OK: CommandId = CommandId(1);
 const CANCEL: CommandId = CommandId(2);
 
-/// A small form where Return runs the default button and Escape (or
-/// ⌘-period) cancels. The multi-line note uses Return itself, so the
-/// default button does not run there.
 struct DialogKeysPage;
 
-/// The form's state.
 #[derive(Clone, Copy)]
 struct Form {
     name: State<String>,
@@ -157,9 +139,6 @@ struct Form {
 }
 
 impl Form {
-    /// Routes a key that the focused control refused, as the dialog
-    /// would: the default or cancel command runs, and a disabled OK
-    /// consumes Return. The status is in `env`.
     fn route(self, env: &Env, key: Key, modifiers: ShortcutModifiers) {
         let mut commands = CommandRegistry::new();
         for command in [OK, CANCEL] {
@@ -199,8 +178,6 @@ impl Form {
     }
 }
 
-/// A caption above a field. It repeats the field's name, so assistive
-/// technology skips it.
 fn field_caption(text: impl Into<TextContent>) -> impl View {
     Text::new(text.into())
         .text_style(TextPreset::Small)
@@ -247,7 +224,6 @@ impl View for DialogKeysPage {
             )
             .variant(ButtonVariant::Outline)
             .accessibility_hint(text(&env, "dialog-keys.cancel_hint")),
-            // The default button takes the primary look while it can run.
             Button::new(t!("dialog-keys.ok"), on(|form, env| form.run(env, OK)))
                 .variant(move || {
                     if ok_enabled.get() {
@@ -295,7 +271,6 @@ pub fn dialog_keys(_: &PageCx) -> AnyView {
     DialogKeysPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "mnemonics" => mnemonics,
@@ -330,7 +305,6 @@ mod tests {
         let save = page.node("Save");
         let description = page.host.semantic(save).unwrap().description;
         assert_eq!(description, "Control-Option-S");
-        // The prompt names only the letters that a label has.
         let prompt = "Press Control-Option and a letter (S, A, or P).";
         assert!(page.host.find(prompt).is_some());
         assert!(page.host.find("Fish & Chips").is_some());
@@ -361,8 +335,6 @@ mod tests {
         assert!(page.host.find("OK: saved “Lựu”").is_some());
         assert!(press(&mut page, Key::Escape, plain));
         assert!(page.host.find("Cancelled").is_some());
-        // The note uses Return before the shortcut: it breaks the line at
-        // the caret, and the default button does not run.
         page.act("Note", SemanticAction::Focus);
         assert!(page.host.text("Hi"));
         assert!(press(&mut page, Key::ArrowLeft, plain));

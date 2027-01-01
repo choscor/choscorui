@@ -1,6 +1,3 @@
-//! Headless tests of `Canvas`: drawing in canvas coordinates, and pan and
-//! zoom on a zoomable canvas.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{Canvas, Env, Frame, View, ViewExt, ViewHost};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
@@ -13,7 +10,6 @@ use std::rc::Rc;
 
 const MARK: Color = Color::rgba8(1, 2, 3, 255);
 
-/// What the draw closure got the last time it ran.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Drawn {
     bounds: Rect,
@@ -21,8 +17,6 @@ struct Drawn {
     zoom: f64,
 }
 
-/// A host with one canvas inside a padded frame, and the record of its
-/// last draw.
 fn canvas_host(zoomable: bool) -> (ViewHost, NodeId, Rc<Cell<Drawn>>) {
     let drawn: Rc<Cell<Drawn>> = Rc::default();
     let record = drawn.clone();
@@ -101,7 +95,6 @@ fn a_canvas_draws_in_coordinates_that_start_at_its_corner() {
         DisplayCommand::FillRect { rect, .. }
             if rect == Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0))
     ));
-    // The last transform before the mark moves canvas (0, 0) to the corner.
     let transform = commands[..mark]
         .iter()
         .rev()
@@ -150,7 +143,6 @@ fn a_zoomable_canvas_zooms_with_command_and_the_wheel() {
         zoomed.bounds.size.width,
         bounds.size.width / zoomed.zoom
     ));
-    // The canvas point under the pointer stays under the pointer.
     assert!(close(zoomed.bounds.origin.x + 50.0 / zoomed.zoom, 50.0));
     assert!(close(zoomed.bounds.origin.y + 20.0 / zoomed.zoom, 20.0));
     assert_eq!(host.take_errors(), Vec::new());
@@ -170,7 +162,6 @@ fn a_zoomable_canvas_pans_with_the_wheel_a_drag_and_the_keys() {
     host.paint();
     assert_eq!(drawn.get().bounds.origin, Point::new(30.0, 0.0));
 
-    // The content follows a drag.
     let modifiers = ShortcutModifiers::default();
     let button = PointerButton::Primary;
     host.pointer(

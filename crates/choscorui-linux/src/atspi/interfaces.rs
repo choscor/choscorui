@@ -1,6 +1,3 @@
-//! The interfaces that a node has by its role and its semantics:
-//! `Action`, `Text`, `EditableText`, `Value`, `Selection`, and `Table`.
-
 use super::handler::{
     ACTION, Call, EDITABLE_TEXT, SELECTION, TABLE, TEXT, VALUE, convert, count, extents_value,
     node_interfaces,
@@ -12,8 +9,6 @@ use super::tree::Node;
 use crate::dbus::{Reply, Value};
 use choscorui_core::{SemanticAction, SemanticRole};
 
-/// The properties of `interface` on node `node`, or `None` when the node
-/// does not have the interface.
 pub fn properties(
     call: &Call<'_>,
     window: &WindowModel,
@@ -73,7 +68,6 @@ pub fn properties(
     }
 }
 
-/// Answers a method of the role interfaces on node `node_id`.
 pub fn answer(
     call: &Call<'_>,
     window: &mut WindowModel,
@@ -97,7 +91,6 @@ pub fn answer(
     }
 }
 
-/// The declared actions that the `Action` interface lists.
 fn actions(node: &Node) -> Vec<(SemanticAction, &'static str)> {
     node.entry
         .node
@@ -142,12 +135,10 @@ fn action(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &str)
     Reply::Return(values)
 }
 
-/// The caret: the end of the selection, in characters.
 fn caret(node: &Node) -> usize {
     text::selection(&node.entry).map_or(0, |range| range.end)
 }
 
-/// `(s, i, i)`: the text of `range` and its bounds.
 fn text_range(content: &str, range: std::ops::Range<usize>) -> Vec<Value> {
     vec![
         Value::from(text::slice(content, range.clone())),
@@ -288,7 +279,6 @@ fn editable(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &st
     Reply::Return(vec![Value::from(done)])
 }
 
-/// The selected children of a container.
 fn selected(window: &WindowModel, node: &Node) -> Vec<u64> {
     node.children
         .iter()
@@ -333,7 +323,6 @@ fn selection(call: &Call<'_>, window: &mut WindowModel, node_id: u64, member: &s
     Reply::Return(values)
 }
 
-/// The window number in the path of the call.
 fn window_id_of(call: &Call<'_>) -> u32 {
     match call.message.path().as_deref().and_then(Target::parse) {
         Some(Target::Node(window, _) | Target::Window(window)) => window,
@@ -341,9 +330,7 @@ fn window_id_of(call: &Call<'_>) -> u32 {
     }
 }
 
-/// The rows and the columns of a table node.
 struct Table {
-    /// The realized rows and their row numbers.
     rows: Vec<(usize, u64)>,
     headers: Vec<u64>,
     columns: usize,

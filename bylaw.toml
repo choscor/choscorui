@@ -87,7 +87,6 @@ from = "libraries"
 to = "gallery"
 scope = "both"
 
-# The api-docs generator reads rustdoc JSON. It links no workspace crate.
 [[rule]]
 id = "api-docs-depends-on-no-workspace-crate"
 kind = "forbid-dependencies"

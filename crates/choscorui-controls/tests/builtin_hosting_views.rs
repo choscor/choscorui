@@ -1,7 +1,3 @@
-//! The built-in views, editors, menus, dialogs, shell controls, and
-//! containers through the control host: input and messages, assistive
-//! actions, values from the application, the disabled state, and semantics.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -40,7 +36,6 @@ fn rows(count: usize) -> ItemView {
         .with_model(Box::new(model), Box::new(TextItemDelegate::default()))
 }
 
-/// The center of visible row `row` of a 20 pt list placed at (10, 10).
 fn row_point(row: usize) -> Point {
     Point::new(50.0, 10.0 + row as f64 * 20.0 + 10.0)
 }
@@ -99,7 +94,6 @@ fn a_hosted_item_view_shows_an_overlay_scroll_bar_whose_track_pages() {
     let edge = bounds.max_x() - 12.0;
     let bars = hosted::rounded_fills(&h.paint(), thumb);
     assert!(bars.iter().any(|bar| bar.min_x() >= edge), "{bars:?}");
-    // A press on the track under the thumb pages and selects no row.
     h.click(Point::new(bounds.max_x() - 4.0, bounds.max_y() - 4.0));
     assert!(h.messages().is_empty());
     assert_ne!(texts(&h.paint()).first().map(String::as_str), Some("Row 0"));
@@ -108,8 +102,6 @@ fn a_hosted_item_view_shows_an_overlay_scroll_bar_whose_track_pages() {
 #[test]
 fn a_hosted_item_view_with_styled_rows_takes_the_list_row_height() {
     let mut h = Harness::new(rows(50).with_styled_rows());
-    // The `ListView` row recipe is 32 pt high, so this point is in row 3,
-    // not in row 5 of 20 pt rows.
     h.click(Point::new(50.0, 10.0 + 3.0 * 32.0 + 16.0));
     assert_eq!(
         h.messages(),
@@ -126,7 +118,6 @@ fn a_hosted_item_view_takes_a_selection_and_focus_action() {
     assert!(h.messages().is_empty());
     assert!(h.perform(SemanticAction::Focus, None));
     assert_eq!(h.tree.focus(), Some(h.node));
-    // The current item is the last one set, so ArrowDown moves past it.
     h.key(Key::ArrowDown);
     assert_eq!(
         h.messages(),
@@ -139,8 +130,6 @@ fn a_hosted_item_view_takes_a_selection_and_focus_action() {
     assert!(h.messages().is_empty());
 }
 
-/// A table of `count` 20 pt rows in a 100 pt and an 80 pt column, with a
-/// total row and a caption.
 fn stock(count: usize) -> ItemView {
     let model = StringListModel::from_strings((0..count).map(|row| format!("Item {row}")));
     let mut view = ItemView::new("Stock", SemanticRole::Table, 20.0)
@@ -151,7 +140,6 @@ fn stock(count: usize) -> ItemView {
     view
 }
 
-/// The baseline of the text run `label` in `list`.
 fn baseline(list: &DisplayList, label: &str) -> Point {
     list.commands()
         .iter()
@@ -169,7 +157,6 @@ fn a_hosted_table_paints_its_footer_under_the_rows_and_then_its_caption() {
     assert_eq!(semantics.role, SemanticRole::Table);
     assert_eq!(semantics.description, "Items on hand. Total, 3");
     let list = h.paint();
-    // Three 20 pt rows from y = 10 put the footer row at y = 70.
     let (total, count) = (baseline(&list, "Total"), baseline(&list, "3"));
     assert!(total.y > 70.0 && total.y < 90.0, "{total:?}");
     assert_eq!(total.y, count.y);
@@ -191,7 +178,6 @@ fn a_hosted_table_footer_stays_under_a_full_viewport_and_takes_no_selection() {
     let total = baseline(&list, "Total");
     let caption = baseline(&list, "Items on hand");
     assert!(total.y < caption.y && caption.y < h.bounds().max_y());
-    // The rows clip to the viewport, which stops above the footer row.
     let clips: Vec<f64> = list
         .commands()
         .iter()
@@ -369,7 +355,6 @@ fn a_hosted_calendar_moves_a_cursor_and_chooses_on_enter() {
     assert_eq!(h.semantics().name, "Due");
     assert_eq!(h.semantics().description, "May 2024");
     h.focus();
-    // Tab passes the month buttons to the grid.
     h.key(Key::Tab);
     h.key(Key::Tab);
     h.key(Key::ArrowRight);
@@ -523,7 +508,6 @@ fn a_hosted_time_edit_reports_iso_text() {
     );
 }
 
-/// Presses `key` on the focused editor and returns whether it took it.
 fn key_taken(h: &mut Harness, key: Key) -> bool {
     let down = choscorui_core::KeyEvent::Down { key, repeat: false };
     h.host.dispatch_key(&mut h.tree, down)
@@ -542,7 +526,6 @@ fn a_hosted_date_time_edit_types_reverts_commits_and_stops_at_the_range() {
         Some(datetime(2024, 5, 15, 17, 0)),
     );
     let mut h = Harness::new(edit);
-    // A 12-hour locale has an AM/PM section.
     assert_eq!(texts(&h.paint()), vec!["9:30 AM"]);
     h.focus();
     let primary = choscorui_core::DesignTokens::light()
@@ -552,18 +535,14 @@ fn a_hosted_date_time_edit_types_reverts_commits_and_stops_at_the_range() {
         hosted::fills(&h.paint(), primary),
         "the focused section shows"
     );
-    // Enter with nothing to commit goes on to the window.
     assert!(!key_taken(&mut h, Key::Enter));
-    // Stepping stops at the range: 9 AM steps down to 9:00, not 8:30.
     h.key(Key::ArrowDown);
     assert_eq!(h.semantics().value.as_deref(), Some("9:00 AM"));
-    // The meridiem steps to PM and stops at 5 PM.
     h.key(Key::ArrowRight);
     h.key(Key::ArrowRight);
     assert_eq!(h.semantics().description, "AM/PM field");
     h.key(Key::ArrowUp);
     assert_eq!(h.semantics().value.as_deref(), Some("5:00 PM"));
-    // A click picks the hour section; typed digits show while pending.
     let bounds = h.bounds();
     h.click(Point::new(bounds.origin.x + 14.0, bounds.center().y));
     assert_eq!(h.semantics().description, "Hour field");
@@ -571,13 +550,10 @@ fn a_hosted_date_time_edit_types_reverts_commits_and_stops_at_the_range() {
     assert_eq!(texts(&h.paint()), vec!["--:00 PM"]);
     assert!(h.text("1"));
     assert_eq!(texts(&h.paint()), vec!["1:00 PM"]);
-    // Escape drops the digits and restores the value from before the
-    // first change.
     let _ = h.messages();
     assert!(key_taken(&mut h, Key::Escape));
     assert_eq!(h.semantics().value.as_deref(), Some("9:30 AM"));
     assert!(!key_taken(&mut h, Key::Escape), "nothing left to revert");
-    // A typed hour outside the range is committed and clamped on blur.
     h.key(Key::ArrowLeft);
     h.key(Key::ArrowLeft);
     assert!(h.text("8"));
@@ -605,7 +581,6 @@ fn edit_menu() -> DropdownMenu {
     ])
 }
 
-/// A point inside the painted text `label`.
 fn text_point(list: &DisplayList, label: &str) -> Point {
     list.commands()
         .iter()
@@ -629,7 +604,6 @@ fn a_hosted_dropdown_menu_runs_commands_by_key_pointer_and_action() {
     h.key(Key::ArrowDown);
     assert_eq!(h.focused_part(), "Copy");
     h.key(Key::Enter);
-    // The submenu opens beside its row and floats over other controls.
     h.key(Key::End);
     h.key(Key::ArrowRight);
     assert!(h.host.get(h.node).unwrap().overlay().is_some());
@@ -694,7 +668,6 @@ fn open(h: &mut Harness) {
     assert!(h.host.set_open(&mut h.tree, h.node, true));
 }
 
-/// Paints after the open animation ends, without moving the host time.
 fn settled_paint(h: &mut Harness) -> DisplayList {
     h.time += 10.0;
     let list = h.paint();
@@ -716,7 +689,6 @@ fn the_help_button_keeps_the_alert_open() {
     open(&mut h);
     assert!(h.semantics().state.modal);
     h.focus();
-    // Help is first in logical order, before the default button.
     h.key(Key::Tab);
     h.key(Key::Space);
     assert_eq!(h.messages(), vec![ControlMessage::ItemActivated(0)]);
@@ -744,7 +716,6 @@ fn a_narrow_alert_stacks_its_buttons_with_the_default_on_top() {
     assert_eq!(reject.0, 0);
     assert!(accept.1.max_y() < reject.1.origin.y);
     assert_eq!(accept.1.size.width, reject.1.size.width);
-    // Size sm is narrower, and the media box adds height.
     let small = alert.clone().with_size(ControlSize::Sm);
     let small_size = small.measure(Size::new(800.0, 600.0), &styles, &tokens, &EstimatedText);
     assert_eq!(small_size.width, 320.0);
@@ -778,7 +749,6 @@ fn a_hosted_alert_is_modal_and_reports_its_buttons() {
             "Keep"
         ]
     );
-    // Enter never triggers the destructive button.
     h.key(Key::Enter);
     assert!(h.host.modal(&h.tree).is_none());
     open(&mut h);
@@ -798,7 +768,6 @@ fn a_hosted_alert_is_modal_and_reports_its_buttons() {
     );
 
     open(&mut h);
-    // A press outside the panel goes to the modal alert and does nothing.
     h.click(Point::new(2.0, 2.0));
     assert!(h.messages().is_empty());
     h.click(text_point(&painted, "Delete"));
@@ -815,8 +784,6 @@ fn a_hosted_alert_is_modal_and_reports_its_buttons() {
 fn a_hosted_alert_moves_focus_between_its_buttons() {
     let mut h = Harness::new(delete_alert().hosted());
     open(&mut h);
-    // Focus starts on the default button, the last one. Shift+Tab moves
-    // back to Delete, and Tab wraps from Keep to Cancel.
     h.modifiers(ShortcutModifiers {
         shift: true,
         ..ShortcutModifiers::default()
@@ -860,7 +827,6 @@ fn a_hosted_alert_takes_focus_on_open_and_gives_it_back_on_close() {
     h.host.move_focus(&mut h.tree, Some(trigger));
     open(&mut h);
     assert_eq!(h.tree.focus(), Some(h.node), "focus moves into the alert");
-    // Focus starts on the default button, so Space runs Keep.
     h.key(Key::Space);
     assert_eq!(
         h.messages(),
@@ -895,7 +861,6 @@ fn a_hosted_alert_takes_focus_on_open_and_gives_it_back_on_close() {
 fn a_hosted_alert_tabs_in_the_logical_order_in_right_to_left_layouts() {
     let mut h = Harness::with_direction(delete_alert().hosted(), LayoutDirection::Rtl);
     open(&mut h);
-    // From Keep, Tab wraps to Cancel as in a left-to-right layout.
     h.key(Key::Tab);
     h.key(Key::Space);
     assert_eq!(
@@ -920,14 +885,12 @@ fn a_hosted_color_picker_edits_channels_and_takes_hex_values() {
     assert_eq!(semantics.value.as_deref(), Some("#FF0000"));
 
     h.focus();
-    // ArrowDown moves to the saturation channel.
     h.key(Key::ArrowDown);
     h.key(Key::Home);
     h.key(Key::End);
     h.key(Key::Enter);
     assert!(h.perform(SemanticAction::SetValue, Some("#00FF00")));
     assert!(!h.perform(SemanticAction::SetValue, Some("green")));
-    // Each change reports the hex text, then the channels.
     let channels =
         |values: [f64; 4]| ControlMessage::Changed(ControlValue::Channels(values.into()));
     assert_eq!(
@@ -954,8 +917,6 @@ fn a_hosted_color_picker_edits_channels_and_takes_hex_values() {
     assert_eq!(h.semantics().value.as_deref(), Some("#0000FF"));
     assert!(h.messages().is_empty());
 
-    // A press at the start of the last row, inside the padding of the
-    // picker box, drags the opacity to zero.
     let bounds = h.bounds();
     let query = StyleQuery::new(ControlKind::ColorPicker, Slot::Root);
     let padding = Styles::new().resolve(&DesignTokens::light(), query).padding;
@@ -982,7 +943,6 @@ fn a_hosted_color_picker_paints_its_box_with_the_focus_ring() {
     let tokens = DesignTokens::light();
     let query = StyleQuery::new(ControlKind::ColorPicker, Slot::Root);
     let resting = Styles::new().resolve(&tokens, query);
-    // The box of the picker, at its full bounds.
     let boxed = |list: &DisplayList, color: Color| {
         list.commands().iter().any(|command| match command {
             DisplayCommand::StrokeRoundedRect { rect, color: c, .. } => {
@@ -993,7 +953,6 @@ fn a_hosted_color_picker_paints_its_box_with_the_focus_ring() {
     };
     assert!(boxed(&h.paint(), resting.border));
     h.focus();
-    // The focus look eases in; paint after it settles.
     h.paint();
     h.set_time(h.time + 1.0);
     let ring = tokens.color(ColorRole::Ring);
@@ -1004,11 +963,9 @@ fn a_hosted_color_picker_paints_its_box_with_the_focus_ring() {
 fn a_hosted_color_picker_mirrors_its_arrow_keys() {
     let mut rtl = Harness::with_direction(red_picker(), LayoutDirection::Rtl);
     rtl.focus();
-    // The hue is at its start: only the forward key moves it.
     rtl.key(Key::ArrowRight);
     assert!(rtl.messages().is_empty());
     rtl.key(Key::ArrowLeft);
-    // The hex text, then the channels.
     assert_eq!(rtl.messages().len(), 2);
 }
 
@@ -1030,13 +987,11 @@ fn a_hosted_toolbar_runs_commands_by_key_and_pointer() {
     let mut h = Harness::new(toolbar.clone().hosted());
     assert_eq!(h.semantics().role, SemanticRole::Toolbar);
     assert_eq!(h.semantics().name, "Edit");
-    // Labels longer than the button truncate.
     assert_eq!(
         texts(&h.paint()),
         vec!["Copy", "Pas\u{2026}", "Sha\u{2026}"]
     );
 
-    // Focus entering the toolbar goes to the first command.
     h.focus();
     h.key(Key::Enter);
     h.key(Key::ArrowRight);
@@ -1076,7 +1031,6 @@ fn a_hosted_toolbar_skips_disabled_commands_and_mirrors_keys() {
         .unwrap();
     let mut h = Harness::with_direction(toolbar, LayoutDirection::Rtl);
     h.focus();
-    // ArrowLeft is next in a right-to-left toolbar.
     h.key(Key::ArrowLeft);
     h.key(Key::Enter);
     assert_eq!(h.messages(), vec![ControlMessage::Command(SHARE)]);
@@ -1161,7 +1115,6 @@ fn a_hosted_status_bar_expires_its_message_on_the_host_timer() {
     assert_eq!(semantics.value.as_deref(), Some("Saved, Ln 1"));
     assert_eq!(texts(&h.paint()), vec!["Saved", "Ln 1"]);
 
-    // The message is spoken at once, at low priority.
     assert_eq!(
         h.host.next_deadline(&h.tree),
         Some(f64::NEG_INFINITY),
@@ -1200,7 +1153,6 @@ fn a_requested_status_message_starts_at_the_host_time() {
         h.host.take_announcements(),
         [("Saved".to_owned(), AnnouncementPriority::Low)]
     );
-    // The timeout counts from the host time of the first timer.
     assert_eq!(h.host.next_deadline(&h.tree), Some(13.0));
     assert!(h.messages().is_empty());
     assert!(h.host.advance(&mut h.tree, 13.0));
@@ -1208,7 +1160,6 @@ fn a_requested_status_message_starts_at_the_host_time() {
     assert_eq!(h.messages(), vec![ControlMessage::Dismissed]);
 }
 
-/// Arranges `control` in `bounds` as a host would.
 fn arrange(control: &mut dyn CustomControl, bounds: Rect, direction: LayoutDirection) {
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
     let cx = MeasureContext {
@@ -1363,8 +1314,6 @@ fn a_hosted_stack_takes_its_page_from_the_application() {
     ));
 }
 
-/// A harness with a hosted scroll area over a 100×100 viewport node and
-/// 100×1000 content with 20-point lines.
 fn scroll_area() -> (Harness, choscorui_core::NodeId) {
     let mut h = Harness::new(StackedContainer::hosted("Placeholder", 1, 0).unwrap());
     let root = h.tree.root();
@@ -1404,7 +1353,6 @@ fn a_hosted_scroll_area_scrolls_by_wheel_key_drag_and_action() {
     assert_eq!(top(&h), -200.0);
     assert!(h.perform(SemanticAction::Decrement, None));
     assert_eq!(top(&h), -120.0);
-    // The thumb is 20 points long; dragging it halfway scrolls halfway.
     h.key(Key::Home);
     pointer(
         &mut h,
@@ -1649,7 +1597,6 @@ fn a_resizable_collapses_with_enter_cancels_a_drag_and_scales_in_proportion() {
         Some(&ControlMessage::Changed(ControlValue::Number(100.0)))
     );
 
-    // A wider group gives each pane its share of the new space.
     h.place(rect(0.0, 0.0, 600.0, 100.0));
     let size: f64 = h.semantics().value.unwrap().parse().unwrap();
     assert!((size - 100.0 * 596.0 / 296.0).abs() < 0.01, "{size}");

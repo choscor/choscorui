@@ -1,7 +1,3 @@
-//! Text for the Cairo painter. A glyph run names its face; the painter
-//! opens a Cairo font face on the same font file and draws each glyph at
-//! the position that the shaper gave it.
-
 use crate::ffi::cairo::{Context, FontFace, FontOptions, HintStyle};
 use crate::ffi::fontconfig::Hinting;
 use crate::ffi::freetype::FtFace;
@@ -14,17 +10,13 @@ use std::sync::Arc;
 
 const FACE_CACHE_LIMIT: usize = 64;
 
-/// A Cairo font face and how fontconfig says to hint it.
 struct CachedFace {
     face: FontFace,
     hint: HintStyle,
 }
 
 thread_local! {
-    /// Cairo font faces by run name; `None` records a face that did not
-    /// open.
     static FACES: RefCell<HashMap<String, Option<Rc<CachedFace>>>> = RefCell::new(HashMap::new());
-    /// Font options for each hint style.
     static OPTIONS: RefCell<HashMap<HintStyle, Rc<FontOptions>>> = RefCell::new(HashMap::new());
 }
 
@@ -37,7 +29,6 @@ fn hint_style(hinting: Hinting) -> HintStyle {
     }
 }
 
-/// The Cairo face of a run name.
 fn face(name: &str) -> Option<Rc<CachedFace>> {
     if let Some(face) = FACES.with(|faces| faces.borrow().get(name).cloned()) {
         return face;
@@ -68,8 +59,6 @@ fn options(hint: HintStyle) -> Option<Rc<FontOptions>> {
     Some(options)
 }
 
-/// Draws a pre-shaped run with its baseline origin at `origin`. Returns
-/// false when its face does not open.
 pub(super) fn draw_run(cx: &Context<'_>, origin: Point, run: &GlyphRun, color: Color) -> bool {
     if run.glyphs.is_empty() {
         return true;
@@ -97,9 +86,6 @@ pub(super) fn draw_run(cx: &Context<'_>, origin: Point, run: &GlyphRun, color: C
     true
 }
 
-/// Shapes one line of text in the font of `run`, with its first
-/// baseline at `baseline`, as `TextLayout::draw` would place it. Gives
-/// the baseline origin of each glyph run, or `None` when shaping fails.
 pub(crate) fn text_runs(
     baseline: Point,
     text: &str,
@@ -125,8 +111,6 @@ pub(crate) fn text_runs(
     )
 }
 
-/// Shapes one line of text in the font of `run` and draws it with its
-/// first baseline at `baseline`.
 pub(super) fn draw_text(
     cx: &Context<'_>,
     baseline: Point,

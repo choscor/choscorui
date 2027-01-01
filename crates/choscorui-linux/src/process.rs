@@ -1,44 +1,18 @@
-//! Resource usage of this process, for benchmarks and resource checks.
-//! `getrusage` gives the CPU time, the peak size, and the context
-//! switches. `/proc/self/status` gives the current memory.
-
 use std::time::Duration;
 
-/// Resource usage of this process at one time.
-///
-/// # Examples
-///
-/// ```
-/// let usage = choscorui_linux::process_usage().unwrap();
-/// assert!(usage.resident > 0);
-/// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProcessUsage {
-    /// User plus system CPU time of all threads.
     pub cpu: Duration,
-    /// The peak resident size in bytes (`VmHWM`).
     pub peak_rss: u64,
-    /// The resident size in bytes (`VmRSS`).
     pub resident: u64,
-    /// The memory that only this process holds, in bytes: the resident
-    /// anonymous and shared-memory pages plus the swapped pages
-    /// (`RssAnon`, `RssShmem`, and `VmSwap`).
     pub footprint: u64,
-    /// The times that a thread of the process waited and woke again.
     pub voluntary_switches: u64,
-    /// The times that the scheduler stopped a running thread of the
-    /// process.
     pub involuntary_switches: u64,
 }
 
-/// Why [`process_usage`] failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProcessUsageError {
-    /// `getrusage` failed, so the CPU time and the context switches are
-    /// unknown.
     ResourceUsage,
-    /// `/proc/self/status` is not readable or lacks a field, so the
-    /// memory sizes are unknown.
     ProcessStatus,
 }
 
@@ -53,7 +27,6 @@ impl std::fmt::Display for ProcessUsageError {
 
 impl std::error::Error for ProcessUsageError {}
 
-/// The memory sizes of `/proc/self/status`, in bytes.
 #[derive(Debug, Default, Eq, PartialEq)]
 struct Status {
     peak: u64,
@@ -61,7 +34,6 @@ struct Status {
     footprint: u64,
 }
 
-/// The value in bytes of the `kB` field `key` of a status text.
 fn field(text: &str, key: &str) -> Option<u64> {
     text.lines().find_map(|line| {
         let value = line.strip_prefix(key)?.strip_prefix(':')?;
@@ -80,7 +52,6 @@ fn parse_status(text: &str) -> Option<Status> {
     Some(Status {
         peak: field(text, "VmHWM")?,
         resident: field(text, "VmRSS")?,
-        // A kernel without swap support leaves out `VmSwap`.
         footprint: footprint + field(text, "VmSwap").unwrap_or(0),
     })
 }
@@ -91,7 +62,6 @@ fn seconds(seconds: i64, micros: i64) -> Duration {
     Duration::from_secs(seconds) + Duration::from_micros(micros)
 }
 
-/// Reads the resource usage of this process from the kernel.
 pub fn process_usage() -> Result<ProcessUsage, ProcessUsageError> {
     let usage = crate::ffi::process::self_usage().ok_or(ProcessUsageError::ResourceUsage)?;
     let status = std::fs::read_to_string("/proc/self/status")
@@ -126,7 +96,6 @@ mod tests {
                 footprint: (512 + 100 + 12) * 1024,
             })
         );
-        // `VmRSSx` is not `VmRSS`, and a missing field fails the parse.
         assert_eq!(field("VmRSSx:\t1 kB\n", "VmRSS"), None);
         assert_eq!(parse_status("VmHWM:\t1 kB\n"), None);
     }

@@ -1,8 +1,3 @@
-//! The client-side decorations: the display list of the title bar of a
-//! window and of a dialog, active, inactive, and maximized, in both
-//! directions. A right-to-left bar mirrors the order of the buttons. The
-//! frame below the content pins its margin, input area, and paint.
-
 use super::{golden, rect};
 use choscorui::controls::{
     ControlHost, EstimatedText, HostEnv, PaintContext, Styles, TitleBar, TitleBarButton,
@@ -11,8 +6,6 @@ use choscorui::controls::{
 use choscorui::core::{DesignTokens, DisplayList, LayoutDirection, ThemeResolver, Tree};
 use std::fmt::Write;
 
-/// A case: its name, the buttons of the bar, and the active and
-/// maximized state of the window.
 type Case = (&'static str, &'static [TitleBarButton], bool, bool);
 
 const CASES: [Case; 4] = [
@@ -54,9 +47,6 @@ fn decorations() {
     golden("decorations", &out);
 }
 
-/// The frame below the content of a window: its margin, and its shadow,
-/// background, and border when active, inactive, and maximized. A frame
-/// has no direction.
 fn frames(out: &mut String) {
     let tokens = DesignTokens::light();
     let styles = Styles::new();

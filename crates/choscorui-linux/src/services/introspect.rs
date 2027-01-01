@@ -1,12 +1,7 @@
-//! The standard interfaces of an exported object: `Introspectable` and
-//! the read-only part of `Properties`.
-
 use crate::dbus::{Message, PROPERTIES, Reply, Value};
 
 const INTROSPECTABLE: &str = "org.freedesktop.DBus.Introspectable";
 
-/// The reply to `Introspect`, when `message` is that call. `interfaces`
-/// is the XML of the object's own interfaces.
 pub fn answer(message: &Message, interfaces: &str) -> Option<Reply> {
     if message.interface().as_deref() != Some(INTROSPECTABLE)
         || message.member().as_deref() != Some("Introspect")
@@ -27,8 +22,6 @@ pub fn answer(message: &Message, interfaces: &str) -> Option<Reply> {
     Some(Reply::Return(vec![Value::from(xml)]))
 }
 
-/// The reply to `Properties.Get` and `Properties.GetAll`, when `message`
-/// is one of them. `properties` gives the properties of an interface.
 pub fn properties(
     message: &Message,
     properties: impl Fn(&str) -> Option<Vec<(&'static str, Value)>>,

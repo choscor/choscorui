@@ -1,16 +1,3 @@
-//! The GLES painter: OpenGL ES 3.0 through EGL.
-//!
-//! - `Device` is one EGL display and context, with the compiled program.
-//!   The window system makes one when it starts, so a shader failure
-//!   shows before a window opens. On X11 the device has a connection of
-//!   its own to the server.
-//! - `GlesWindow` is the EGL surface of one window. It repaints only the
-//!   damage when `EGL_EXT_buffer_age` gives the age of the back buffer,
-//!   and passes the damage to `eglSwapBuffersWithDamageKHR` when present.
-//! - A GPU failure sets a process-wide flag. The failing window paints
-//!   with Cairo from then on, the other windows switch at their next
-//!   paint, and `capabilities().gpu_painting` becomes `Unsupported`.
-
 mod atlas;
 mod renderer;
 mod shaders;
@@ -26,32 +13,19 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Why the GLES painter is not available or failed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum GlesError {
-    /// libEGL, libGLESv2, or libwayland-egl did not load.
     Library(crate::LoadError),
-    /// The EGL display did not open or initialize.
     Display(String),
-    /// No EGL config has 8-bit RGBA and OpenGL ES 3.0.
     NoConfig,
-    /// The OpenGL ES 3.0 context did not open or become current.
     Context(String),
-    /// A shader did not compile or link. The text is the driver's log.
     Shader(String),
-    /// The window surface did not open.
     Surface(String),
-    /// The swap failed, or the context was lost.
     Swap(String),
-    /// The scale is not positive and finite.
     InvalidScale,
-    /// The size is empty or larger than the GPU allows.
     InvalidSize,
-    /// OpenGL ES reported an error while it painted.
     PaintFailed,
-    /// A text command could not be drawn, because the font libraries do
-    /// not load or no face was found. The other commands were painted.
     TextUnavailable,
 }
 
@@ -100,43 +74,33 @@ impl From<PaintIssue> for GlesError {
     }
 }
 
-/// Set when a GPU failure switched a window to Cairo.
 static FAILED: AtomicBool = AtomicBool::new(false);
 
-/// True after a GPU failure in this process.
 pub(crate) fn failed() -> bool {
     FAILED.load(Ordering::Relaxed)
 }
 
-/// Records a GPU failure.
 pub(crate) fn mark_failed(error: &GlesError) {
     if !FAILED.swap(true, Ordering::Relaxed) {
         eprintln!("choscorui: the GLES painter failed, so windows paint with Cairo: {error}");
     }
 }
 
-/// True when `CHOSCORUI_PAINTER=cairo` asks for the Cairo painter.
 pub(crate) fn cairo_requested() -> bool {
     std::env::var("CHOSCORUI_PAINTER").is_ok_and(|value| value == "cairo")
 }
 
-/// An EGL display and an OpenGL ES 3.0 context with the painter's
-/// program. The renderer is used only while the context is current.
 pub(crate) struct Device {
     renderer: RefCell<Renderer>,
     context: EglContext,
 }
 
 impl Device {
-    /// Opens the GLES painter on a Wayland connection, and compiles its
-    /// shaders.
     pub(crate) fn wayland(connection: &Connection) -> Result<Rc<Self>, GlesError> {
         let display = EglDisplay::wayland(connection)?;
         Self::new(display, true).map(Rc::new)
     }
 
-    /// Opens the GLES painter on a connection of its own to the X server
-    /// of `DISPLAY`, for windows of `visual`, and compiles its shaders.
     pub(crate) fn x11(visual: u32) -> Result<Rc<Self>, GlesError> {
         let display = EglDisplay::x11()?;
         Self::check_surfaceless(&display)?;
@@ -144,7 +108,6 @@ impl Device {
         Self::with_context(context).map(Rc::new)
     }
 
-    /// Opens the GLES painter without a window system.
     fn surfaceless() -> Result<Self, GlesError> {
         Self::new(EglDisplay::surfaceless()?, false)
     }
@@ -165,7 +128,6 @@ impl Device {
     }
 
     fn with_context(context: EglContext) -> Result<Self, GlesError> {
-        // The shaders compile before any surface exists.
         context.make_current(None)?;
         let gl = Gl::get().map_err(GlesError::Library)?;
         let renderer = Renderer::new(gl).map_err(GlesError::Shader)?;
@@ -175,7 +137,6 @@ impl Device {
         })
     }
 
-    /// Opens the EGL surface of a window of `width` × `height` pixels.
     pub(crate) fn window(
         &self,
         surface: &Rc<Proxy>,
@@ -186,8 +147,6 @@ impl Device {
         self.window_of(surface, width, height)
     }
 
-    /// Opens the EGL surface of the X11 window `window` of `width` ×
-    /// `height` pixels. The device came from `Device::x11`.
     pub(crate) fn x11_window(
         &self,
         window: u32,
@@ -205,9 +164,6 @@ impl Device {
         height: u32,
     ) -> Result<GlesWindow, GlesError> {
         self.context.make_current(Some(&surface))?;
-        // The frame callback of a Wayland window paces the paints, and an
-        // X11 window paints when its content changes, so a swap must not
-        // wait for the display server.
         self.context.set_swap_interval(0);
         Ok(GlesWindow {
             surface,
@@ -216,10 +172,6 @@ impl Device {
         })
     }
 
-    /// Paints `list` into `window` at `scale`, and shows it. `region` is
-    /// the logical region that changed. `commit` runs just before the
-    /// swap, which commits the `wl_surface` on Wayland. A failure marks
-    /// the GLES painter as failed in this process.
     pub(crate) fn paint_window(
         &self,
         window: &mut GlesWindow,
@@ -233,10 +185,6 @@ impl Device {
         self.paint_window_at(window, list, (scale, origin), size, region, commit)
     }
 
-    /// Paints `list` like `paint_window`, but the point (0, 0) of the list
-    /// is at `origin` points from the top-left corner of the surface. The
-    /// surface has a margin around the content when `origin` is not zero.
-    /// `region` is in list coordinates.
     pub(crate) fn paint_window_at(
         &self,
         window: &mut GlesWindow,
@@ -285,8 +233,6 @@ impl Device {
             i32::try_from(height).unwrap_or(i32::MAX),
         ];
         let damage = device_area(region, scale, full);
-        // Repaint the damage of this frame and of the frames since the
-        // back buffer was shown, or all of it when its age is unknown.
         let area = match window.surface.buffer_age() {
             Some(age) if age >= 1 && (age as usize) <= window.history.len() + 1 => window
                 .history
@@ -325,10 +271,8 @@ impl Device {
     }
 }
 
-/// The frames of damage that a window keeps for the buffer age.
 const HISTORY: usize = 4;
 
-/// The EGL surface of a window and the damage of its last frames.
 pub(crate) struct GlesWindow {
     surface: EglSurface,
     size: (u32, u32),
@@ -344,7 +288,6 @@ fn union(a: Area, b: Area) -> Area {
     ]
 }
 
-/// The device pixels of a logical region, rounded out, inside `full`.
 fn device_area(region: Rect, scale: f64, full: Area) -> Area {
     let pixel = |value: f64| value.clamp(-1.0e7, 1.0e7) as i32;
     let area = [
@@ -361,7 +304,6 @@ fn device_area(region: Rect, scale: f64, full: Area) -> Area {
     ]
 }
 
-/// A premultiplied RGBA8 pixel as straight alpha.
 fn straight([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     if a == 0 {
         return [0; 4];
@@ -371,13 +313,9 @@ fn straight([r, g, b, a]: [u8; 4]) -> [u8; 4] {
 }
 
 thread_local! {
-    /// The offscreen device of the thread, opened at the first use.
     static OFFSCREEN: RefCell<Option<Result<Device, GlesError>>> = const { RefCell::new(None) };
 }
 
-/// Renders `list` at `size` points and `scale` pixels per point into a
-/// new straight-alpha RGBA8 image with the GLES painter, without a
-/// window. It needs EGL with `EGL_MESA_platform_surfaceless`.
 pub fn render_offscreen_gles(
     list: &DisplayList,
     size: Size,
@@ -405,7 +343,6 @@ pub fn render_offscreen_gles(
 }
 
 impl Device {
-    /// Renders into a texture of `width` × `height` and reads it back.
     fn render(
         &self,
         list: &DisplayList,
@@ -443,7 +380,6 @@ impl Device {
         if pixels.len() != row * height as usize {
             return Err(GlesError::PaintFailed);
         }
-        // The rows come from the bottom up.
         let rgba = pixels
             .chunks_exact(row)
             .rev()

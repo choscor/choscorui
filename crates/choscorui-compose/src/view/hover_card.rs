@@ -1,11 +1,3 @@
-//! Hover cards. The `hover_card` modifier wraps a view in a control that
-//! watches hover and keyboard focus inside it. The card opens after the
-//! controls' hover card delay and closes after their close delay, when
-//! the pointer is on neither the view nor the card. Focus that leaves the
-//! view and Escape close it at once. The card shows in a layer that is
-//! not modal: it takes no focus and no pointer input, and it fades,
-//! zooms, and slides in like a popover.
-
 use super::View;
 use super::host::{Cx, Inner};
 use super::modifier::{Modifier, Trigger};
@@ -22,8 +14,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// The look and place of a hover card: anchored, with the hover card
-/// panel, and not modal.
 const HOVER_CARD: Presentation = Presentation {
     kind: ControlKind::HoverCard,
     variant: Variant(0),
@@ -32,17 +22,11 @@ const HOVER_CARD: Presentation = Presentation {
     modal: false,
 };
 
-/// The state of one hover card, which its wrapper control and the focus
-/// hook of the host share.
 #[derive(Default)]
 pub(crate) struct Card {
-    /// Whether the pointer is on the view or the card.
     hovered: Cell<bool>,
-    /// Whether keyboard focus is in the view.
     focused: Cell<bool>,
-    /// The host time of the next open or close.
     deadline: Cell<Option<f64>>,
-    /// Whether the card shows, known once the wrap is done.
     open: Cell<Option<Binding<bool>>>,
 }
 
@@ -53,8 +37,6 @@ impl Card {
             .is_some_and(|open| open.try_get().unwrap_or(false))
     }
 
-    /// Starts the open or the close delay at host `time`, after the hover
-    /// or the focus changed.
     fn schedule(&self, time: f64) {
         let wanted = self.hovered.get() || self.focused.get();
         self.deadline.set(match (wanted, self.is_open()) {
@@ -65,18 +47,12 @@ impl Card {
     }
 }
 
-/// The control that wraps a view with a hover card. While the card
-/// shows, it reports the card's bounds as its overlay, so that the
-/// pointer on the card keeps the view hovered. It paints nothing and
-/// takes no focus.
 struct HoverCardTrigger {
     card: Rc<Card>,
-    /// The bounds of the card's panel, from the last layout.
     panel: Rc<Cell<Rect>>,
 }
 
 impl HoverCardTrigger {
-    /// Closes the card at once.
     fn close(&self, cx: &mut ControlContext<'_>) {
         self.card.deadline.set(None);
         if self.card.is_open() {
@@ -105,7 +81,6 @@ impl CustomControl for HoverCardTrigger {
                 }
                 EventReply::Stop
             }
-            // Escape inside the view closes the card and goes no further.
             ControlEvent::Key(KeyEvent::Down {
                 key: Key::Escape, ..
             }) if cx.phase() == EventPhase::Capture && self.card.is_open() => {
@@ -149,7 +124,6 @@ impl CustomControl for HoverCardTrigger {
     }
 }
 
-/// The modifier that shows `content` in a hover card next to a view.
 pub(super) fn hover_card<C: View>(content: impl Fn() -> C + 'static) -> Modifier {
     let content: Content = Rc::new(move || content().into_any());
     let card = Rc::new(Card::default());
@@ -183,7 +157,6 @@ pub(super) fn hover_card<C: View>(content: impl Fn() -> C + 'static) -> Modifier
     })
 }
 
-/// The nearest hover card wrapper at or above `node`.
 fn card_of(inner: &Inner, node: NodeId) -> Option<NodeId> {
     let mut current = Some(node);
     while let Some(id) = current {
@@ -195,8 +168,6 @@ fn card_of(inner: &Inner, node: NodeId) -> Option<NodeId> {
     None
 }
 
-/// Starts the open delay of the hover card of the view that keyboard
-/// focus moved into, and closes the card of the view that it left.
 pub(super) fn follow_focus(inner: &mut Inner, old: Option<NodeId>, new: Option<NodeId>) {
     let before = old.and_then(|node| card_of(inner, node));
     let after = new.and_then(|node| card_of(inner, node));

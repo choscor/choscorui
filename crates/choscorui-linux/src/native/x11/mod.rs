@@ -1,15 +1,3 @@
-//! The X11 display server, over libxcb.
-//!
-//! `Client` owns the connection, the extensions, the keyboard and the
-//! pointer, and the windows. The connection is the xcb connection of an
-//! Xlib display, which reads the events for XIM (see `ffi::xlib_xcb`). XKB with xkbcommon-x11 reads the keymap and
-//! the modifiers, with detectable auto-repeat, so a held key arrives as
-//! repeated presses. XInput 2.2 sends the pointer events and the smooth
-//! scroll valuators; without it, core events stand in. The scale is
-//! `Xft.dpi` over 96, from the resource database on the root window.
-//! Without `Xft.dpi`, each window has the physical scale of its RandR
-//! monitor, as `x11_scale` decides.
-
 mod dnd;
 pub(crate) mod ime;
 mod protocol;
@@ -56,7 +44,6 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-/// The atoms that the client uses.
 pub(crate) struct Atoms {
     pub(crate) wm_protocols: u32,
     pub(crate) wm_delete_window: u32,
@@ -131,21 +118,12 @@ impl Atoms {
     }
 }
 
-/// The extensions that the server offers.
 struct Extensions {
-    /// The first event of XKB, after xkbcommon set it up.
     xkb_event: Option<u8>,
-    /// The major opcode of XInput 2.2.
     xinput: Option<u8>,
-    /// The major opcode and the first event of MIT-SHM.
     shm: Option<(u8, u8)>,
-    /// The major opcode of Present, when the server has it and
-    /// libxcb-present loads.
     present: Option<u8>,
-    /// The first event of RandR, when the server has RandR and the
-    /// client selected its changes.
     randr_event: Option<u8>,
-    /// True when XKB sends repeated presses without releases.
     detectable_repeat: bool,
 }
 
@@ -154,68 +132,44 @@ struct Seat {
     keyboard: Keyboard,
     pointer_focus: Option<Weak<X11Surface>>,
     keyboard_focus: Option<Weak<X11Surface>>,
-    /// The pointer position in the focus window, in points.
     position: Point,
-    /// The pointer position on the root window, in pixels.
     root: (i32, i32),
-    /// The XInput device of the latest pointer event.
     device: u16,
     clicks: ClickCounter,
     scrolling: Scrolling,
-    /// The primary touch point, which acts as the pointer.
     touch: TouchPointer,
-    /// True while the left button is down, which a drag needs.
     left_down: bool,
 }
 
-/// A connection to an X server and its windows.
 pub(crate) struct Client {
     pub(crate) connection: Connection,
-    /// The Xlib display of the connection, which reads the events.
     display: Rc<SharedDisplay>,
     pub(crate) atoms: Atoms,
     extensions: Extensions,
     shm: Cell<bool>,
-    /// False after a Present request failed.
     present: Cell<bool>,
-    /// The scale of `Xft.dpi`, when the resource database sets it.
     xft: Cell<Option<f64>>,
-    /// The RandR monitors, or the root window without RandR.
     monitors: RefCell<Vec<Monitor>>,
     windows: RefCell<Vec<Rc<X11Surface>>>,
     seat: RefCell<Seat>,
-    /// The cursors of the shapes, by `cursor_index`.
     cursors: RefCell<HashMap<usize, u32>>,
-    /// The ARGB32 picture format of RENDER, for custom cursors.
     argb_format: OnceCell<Option<u32>>,
-    /// Set when the connection failed.
     lost: Cell<bool>,
     transfer_atoms: selection::TransferAtoms,
-    /// The hidden window that owns the selections and receives their data.
     selection_window: u32,
     selections: RefCell<selection::Selections>,
     dnd: RefCell<dnd::DndState>,
     atom_ids: RefCell<HashMap<String, u32>>,
     atom_names: RefCell<HashMap<u32, String>>,
-    /// The events that arrived during a nested wait, for the loop.
     deferred: RefCell<VecDeque<Event>>,
-    /// The server time of the latest input or property event.
     time: Cell<u32>,
-    /// The input method of XIM. None without a UTF-8 locale, or when the
-    /// input method takes no preedit callbacks.
     ime: RefCell<Option<ime::Ime>>,
-    /// The GLES painter, unless it is not available or
-    /// `CHOSCORUI_PAINTER=cairo` asks for Cairo.
     gles: Option<Rc<gles::Device>>,
-    /// The popup that grabs the pointer and the keyboard.
     grab: RefCell<Option<Weak<X11Surface>>>,
 }
 
-/// The X pointer of the virtual core pointer, before any XInput event.
 const VIRTUAL_CORE_POINTER: u16 = 2;
 
-/// The index of a cursor shape, and the theme names and the core cursor
-/// font glyph of the shapes that are not custom.
 pub(crate) fn cursor_names(shape: &CursorShape) -> Option<(usize, [&'static str; 2], u16)> {
     Some(match shape {
         CursorShape::Arrow => (0, ["default", "left_ptr"], 68),
@@ -233,7 +187,6 @@ pub(crate) fn cursor_names(shape: &CursorShape) -> Option<(usize, [&'static str;
     })
 }
 
-/// The scale of `Xft.dpi` in the resource database on the root window.
 fn read_xft(connection: &Connection) -> Option<f64> {
     connection
         .get_property(
@@ -244,9 +197,6 @@ fn read_xft(connection: &Connection) -> Option<f64> {
         .and_then(|(_, bytes)| protocol::xft_scale(&String::from_utf8_lossy(&bytes)))
 }
 
-/// The RandR monitors, or the root window with the physical size of the
-/// screen without RandR. A RandR request to a server without RandR
-/// closes the connection, so `randr` tells whether the server has it.
 fn read_monitors(connection: &Connection, randr: bool) -> Vec<Monitor> {
     let mut monitors = if randr {
         connection
@@ -277,7 +227,6 @@ fn read_monitors(connection: &Connection, randr: bool) -> Vec<Monitor> {
 }
 
 impl Client {
-    /// Connects to the server of `DISPLAY` and sets up the extensions.
     pub(crate) fn connect() -> Result<Rc<Self>, Error> {
         let refused =
             || Error::NoDisplay("the X server of DISPLAY refused the connection".to_owned());
@@ -302,7 +251,6 @@ impl Client {
             detectable_repeat = connection.xkb_detectable_auto_repeat();
             keyboard.set_state(connection.xkb_state(keyboard.context()));
         }
-        // The server repeats keys, so the keyboard does not.
         keyboard.set_repeat(RepeatInfo {
             rate: 0,
             ..RepeatInfo::default()
@@ -328,14 +276,12 @@ impl Client {
         } else {
             Scrolling::default()
         };
-        // The root window reports changes of the resource database.
         connection.change_window_attributes(
             connection.root(),
             XCB_CW_EVENT_MASK,
             &[XCB_EVENT_MASK_PROPERTY_CHANGE],
         );
         let xft = read_xft(&connection);
-        // The root window reports the changes of the monitors.
         let randr_event = connection
             .query_extension("RANDR")
             .map(|(_, first)| first)
@@ -362,11 +308,8 @@ impl Client {
             display.watch_generic(opcode);
         }
         let mut input = LinuxInput::new();
-        // XInput 2.2 sends the touch events.
         input.update_seat(true, true, xinput.is_some());
         connection.flush();
-        // Shaders compile now, so a driver failure shows before a window
-        // opens. Without the GLES painter, windows use Cairo.
         let gles = if gles::cairo_requested() {
             None
         } else {
@@ -420,8 +363,6 @@ impl Client {
         }))
     }
 
-    /// The GLES painter, unless it is not available or a GPU failure
-    /// switched the process to Cairo.
     pub(crate) fn gles(&self) -> Option<Rc<gles::Device>> {
         if gles::failed() {
             return None;
@@ -439,8 +380,6 @@ impl Client {
         Ok(surface)
     }
 
-    /// Creates a popup of `parent` next to `anchor`. It grabs the input
-    /// when it maps.
     pub(crate) fn create_popup(
         self: &Rc<Self>,
         shared: Rc<WindowShared>,
@@ -452,7 +391,6 @@ impl Client {
         Ok(popup)
     }
 
-    /// The number of open windows, without the popups.
     pub(crate) fn window_count(&self) -> usize {
         self.windows
             .borrow()
@@ -461,14 +399,10 @@ impl Client {
             .count()
     }
 
-    /// The popup that holds the grab, if any.
     fn grab_popup(&self) -> Option<Rc<X11Surface>> {
         self.grab.borrow().as_ref().and_then(Weak::upgrade)
     }
 
-    /// Grabs the pointer and the keyboard for `popup`, which just
-    /// mapped. With the grab, the server sends every pointer event to the
-    /// popup as a core event, and every key.
     fn begin_grab(&self, popup: &Rc<X11Surface>) {
         let mask = u16::try_from(
             XCB_EVENT_MASK_BUTTON_PRESS
@@ -485,7 +419,6 @@ impl Client {
         }
     }
 
-    /// Ends the grab of a popup.
     fn end_grab(&self) {
         if self.grab.borrow_mut().take().is_some() {
             self.connection.ungrab_pointer();
@@ -523,13 +456,10 @@ impl Client {
             .cloned()
     }
 
-    /// The scale of a new window, before it has a position.
     pub(crate) fn initial_scale(&self) -> f64 {
         x11_scale::initial_scale(self.xft.get(), &self.monitors.borrow())
     }
 
-    /// The scale of a window at `rect` in root pixels, which has the scale
-    /// `current` now.
     pub(crate) fn scale_at(&self, rect: Rect, current: f64) -> f64 {
         x11_scale::window_scale(self.xft.get(), &self.monitors.borrow(), rect, current)
     }
@@ -542,7 +472,6 @@ impl Client {
         self.shm.get()
     }
 
-    /// True when Present paces the Cairo paints.
     pub(crate) fn present_enabled(&self) -> bool {
         self.present.get()
     }
@@ -555,8 +484,6 @@ impl Client {
         self.seat.borrow().device
     }
 
-    /// Rings the XKB bell of the core keyboard for the focused window.
-    /// Returns false when the server has no XKB.
     pub(crate) fn ring_bell(&self) -> bool {
         if self.extensions.xkb_event.is_none() {
             return false;
@@ -573,7 +500,6 @@ impl Client {
         rung
     }
 
-    /// Sends a client message to the window manager.
     pub(crate) fn send_to_root(&self, message: &[u8; 32]) {
         self.connection.send_event(
             self.connection.root(),
@@ -582,7 +508,6 @@ impl Client {
         );
     }
 
-    /// True when an EWMH window manager runs.
     fn has_window_manager(&self) -> bool {
         !self
             .connection
@@ -594,8 +519,6 @@ impl Client {
             .is_empty()
     }
 
-    /// Activates a window that just mapped: through the window manager,
-    /// or by taking the input focus when no window manager runs.
     pub(crate) fn activate(&self, window: u32) {
         if self.has_window_manager() {
             let message =
@@ -606,8 +529,6 @@ impl Client {
         }
     }
 
-    /// The cursor of `shape`: a theme cursor, a core cursor font glyph,
-    /// or, for a custom image, a RENDER cursor that the caller frees.
     pub(crate) fn cursor(&self, shape: &CursorShape) -> Option<u32> {
         if let CursorShape::Custom { image, hotspot } = shape {
             return self.custom_cursor(image, *hotspot);
@@ -624,8 +545,6 @@ impl Client {
         Some(cursor)
     }
 
-    /// A cursor from straight RGBA pixels, through a 32-bit pixmap in
-    /// the ARGB32 format of RENDER.
     fn custom_cursor(&self, image: &Image, hotspot: Point) -> Option<u32> {
         let format = (*self.argb_format.get_or_init(|| {
             self.connection
@@ -634,8 +553,6 @@ impl Client {
         }))?;
         let width = u16::try_from(image.width()).ok()?;
         let height = u16::try_from(image.height()).ok()?;
-        // Straight RGBA to premultiplied BGRA, which is ARGB32 on
-        // little-endian machines.
         let mut pixels = Vec::with_capacity(image.pixels().len());
         for source in image.pixels().as_chunks::<4>().0 {
             let alpha = u16::from(source[3]);
@@ -666,8 +583,6 @@ impl Client {
         cursor
     }
 
-    /// The logical rectangles of the RandR monitors, or of the root
-    /// window without RandR. Each one is in the scale of its monitor.
     pub(crate) fn screens(&self) -> Vec<Rect> {
         let xft = self.xft.get();
         self.read_monitors()
@@ -683,8 +598,6 @@ impl Client {
             .collect()
     }
 
-    /// The rectangles of the RandR monitors in root pixels, or of the
-    /// root window without RandR.
     pub(crate) fn monitor_pixels(&self) -> Vec<Rect> {
         self.read_monitors()
             .iter()
@@ -692,14 +605,12 @@ impl Client {
             .collect()
     }
 
-    /// Reads the monitors from the server again, and keeps them.
     fn read_monitors(&self) -> Vec<Monitor> {
         let monitors = read_monitors(&self.connection, self.extensions.randr_event.is_some());
         self.monitors.replace(monitors.clone());
         monitors
     }
 
-    /// Paints each window that has a pending region.
     pub(crate) fn paint(&self) {
         let windows: Vec<Rc<X11Surface>> = self.windows.borrow().clone();
         for window in windows {
@@ -707,15 +618,11 @@ impl Client {
         }
     }
 
-    /// Sends the requests of Xlib and of xcb.
     pub(crate) fn flush(&self) {
         self.display.flush();
         self.connection.flush();
     }
 
-    /// Handles the events, paints, sends the requests, waits up to
-    /// `timeout` for the server or for one of `extra`, and handles the
-    /// events that arrived. Returns the readiness of `extra`.
     pub(crate) fn wait(
         &self,
         extra: &[Watch<'_>],
@@ -725,8 +632,6 @@ impl Client {
         self.handle_all();
         self.paint();
         self.flush();
-        // The paint and the flush can read events into the queues, where
-        // the descriptor no longer shows them.
         let queued = self.handle_all();
         self.check()?;
         let timeout = match (queued, self.expire_drag()) {
@@ -754,10 +659,6 @@ impl Client {
         Ok(ready[1..=extra.len()].to_vec())
     }
 
-    /// Handles the events that a nested wait kept, then the events of the
-    /// connection, until none is left. A change of the input method can
-    /// read more events, so the loop runs again after one. Returns true
-    /// when there were events.
     fn handle_all(&self) -> bool {
         let mut handled = false;
         loop {
@@ -771,15 +672,11 @@ impl Client {
         }
     }
 
-    /// The next event that a nested wait kept, else the next event of the
-    /// connection.
     fn next_event(&self) -> Option<Event> {
         let deferred = self.deferred.borrow_mut().pop_front();
         deferred.or_else(|| self.display.next_event())
     }
 
-    /// Fails when the connection broke. The first failure sends
-    /// `Closing` to every window.
     fn check(&self) -> Result<(), Error> {
         if !self.display.lost() {
             return Ok(());
@@ -794,9 +691,6 @@ impl Client {
         ))
     }
 
-    /// Handles an event of the connection. Each event of the server goes
-    /// to the filters of Xlib first, where XIM reads its messages and the
-    /// keys of the input context with the focus.
     fn handle(&self, event: Event) {
         let (bytes, mut event) = match event {
             Event::Error(bytes) => {
@@ -821,7 +715,6 @@ impl Client {
         self.handle_wire(&bytes);
     }
 
-    /// Handles an event of the server in wire format.
     fn handle_wire(&self, event: &Bytes) {
         let kind = event.u8(0) & 0x7f;
         if self.selection_event(event) {
@@ -873,8 +766,6 @@ impl Client {
             XCB_LEAVE_NOTIFY => self.leave(event.u32(12)),
             XCB_FOCUS_IN | XCB_FOCUS_OUT => {
                 let detail = event.u8(1);
-                // The keyboard grab of a popup moves the focus, but the
-                // parent stays the focused window, as on Wayland.
                 let mode = event.u8(8);
                 if detail != XCB_NOTIFY_DETAIL_INFERIOR
                     && detail != XCB_NOTIFY_DETAIL_POINTER
@@ -892,8 +783,6 @@ impl Client {
             XCB_CONFIGURE_NOTIFY => {
                 if let Some(window) = self.window(event.u32(8)) {
                     window.configured(event.u16(20), event.u16(22));
-                    // A synthetic event of the window manager has the
-                    // position on the root window.
                     let origin = (event.u8(0) & 0x80 != 0).then(|| (event.i16(16), event.i16(18)));
                     window.moved(self, origin);
                 }
@@ -944,7 +833,6 @@ impl Client {
         }
     }
 
-    /// Keeps the server time of an input or property event.
     fn note_time(&self, kind: u8, event: &Bytes) {
         let time = match kind {
             XCB_KEY_PRESS..=XCB_LEAVE_NOTIFY => event.u32(4),
@@ -957,8 +845,6 @@ impl Client {
         }
     }
 
-    /// Test support: moves the pointer to `position` of `window` and,
-    /// with `button`, presses or releases the left button, through XTEST.
     pub(crate) fn simulate_pointer(
         &self,
         window: u32,
@@ -990,10 +876,7 @@ impl Client {
         Ok(())
     }
 
-    /// Test support: presses or releases the key of the evdev code `code`
-    /// through XTEST. The key goes to the window with the input focus.
     pub(crate) fn simulate_key(&self, code: u32, pressed: bool) -> Result<(), Error> {
-        // X11 key codes are the evdev codes plus 8, and fit in a byte.
         let keycode = u8::try_from(code.saturating_add(8))
             .map_err(|_| Error::MissingProtocol("X11 key codes above 255"))?;
         let kind = if pressed {
@@ -1008,7 +891,6 @@ impl Client {
         Ok(())
     }
 
-    /// Handles a Present event: the completion of the frame of a window.
     fn present_event(&self, event: &Bytes) {
         if event.u16(8) != XCB_PRESENT_COMPLETE_NOTIFY
             || event.u8(10) != XCB_PRESENT_COMPLETE_KIND_NOTIFY_MSC
@@ -1020,10 +902,6 @@ impl Client {
         }
     }
 
-    /// Handles an error of a request. A failed MIT-SHM request turns
-    /// shared images off, and a failed Present request turns the frame
-    /// pacing off. The other errors concern windows that are already
-    /// gone.
     fn error(&self, event: &Bytes) {
         let major = event.u8(10);
         if self.extensions.present == Some(major) && self.present.replace(false) {
@@ -1043,8 +921,6 @@ impl Client {
         }
     }
 
-    /// Gives each window the scale of its monitor again, after a change
-    /// of `Xft.dpi` or of the monitors.
     fn rescale(&self) {
         let windows: Vec<Rc<X11Surface>> = self.windows.borrow().clone();
         for window in windows {
@@ -1062,7 +938,6 @@ impl Client {
                 u32::from(event.u8(18)),
             );
         } else {
-            // A new keyboard or a new keymap.
             let state = self.connection.xkb_state(seat.keyboard.context());
             seat.keyboard.set_state(state);
         }
@@ -1076,7 +951,6 @@ impl Client {
         self.key_code(u32::from(bytes.u8(1)), pressed, window);
     }
 
-    /// Handles a key of `id`, or of the window with the keyboard focus.
     fn key_code(&self, code: u32, pressed: bool, id: u32) {
         let mut seat = self.seat.borrow_mut();
         let repeat = pressed
@@ -1102,8 +976,6 @@ impl Client {
         }
     }
 
-    /// The window of the keys: the popup that grabs the keyboard, else
-    /// the window with the keyboard focus.
     fn key_target(&self) -> Option<Rc<X11Surface>> {
         self.grab_popup().or_else(|| {
             self.seat
@@ -1125,7 +997,6 @@ impl Client {
             } else {
                 seat.keyboard_focus = None;
                 seat.keyboard.release_all();
-                // The releases of the held keys go to the next focus.
                 let touch = self.extensions.xinput.is_some();
                 seat.input.update_seat(false, true, touch);
                 seat.input.update_seat(true, true, touch);
@@ -1150,8 +1021,6 @@ impl Client {
         });
     }
 
-    /// The window of a pointer event and the logical position of
-    /// (`x`, `y`) pixels in it.
     fn pointer_target(&self, id: u32, (x, y): (f64, f64)) -> Option<(Rc<X11Surface>, Point)> {
         let window = self.window(id)?;
         let scale = window.shared.scale.get();
@@ -1220,9 +1089,6 @@ impl Client {
                 return;
             }
         }
-        // With the grab, every button event comes to the popup. A press
-        // outside it ends the grab and closes it, as `popup_done` does on
-        // Wayland.
         if let Some(popup) = self.grab_popup()
             && popup.id == id
             && !popup.contains_pixel(pixels)
@@ -1289,15 +1155,12 @@ impl Client {
         );
     }
 
-    /// Reads the scroll classes and the valuator values again, after a
-    /// device change or when the pointer enters a window.
     fn refresh_scrolling(&self) {
         if let Some(reply) = self.connection.xi_query_devices() {
             self.seat.borrow_mut().scrolling = Scrolling::from_reply(&reply);
         }
     }
 
-    /// Handles an XInput 2 event in wire format.
     fn xinput_event(&self, event: &Bytes) {
         let device = event.u16(10);
         let window = event.u32(24);
@@ -1319,8 +1182,6 @@ impl Client {
                 }
                 let emulated = event.u32(56) & XCB_INPUT_POINTER_EVENT_FLAGS_POINTER_EMULATED != 0;
                 let number = event.u32(16);
-                // The server emulates wheel buttons from the scroll
-                // valuators, which the motion events carry.
                 if emulated && (4..=7).contains(&number) {
                     return;
                 }
@@ -1354,7 +1215,6 @@ impl Client {
                 steps.y * POINTS_PER_SCROLL_INCREMENT,
             );
             self.wheel(&window, position, delta, WheelUnit::Points);
-            // A scroll-only event does not move the pointer.
             if self.seat.borrow().position == position {
                 return;
             }

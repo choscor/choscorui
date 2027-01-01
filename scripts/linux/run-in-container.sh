@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Runs a Linux CI job in the image of scripts/linux/Dockerfile.
-#
-#   scripts/linux/run-in-container.sh check    # the linux-check job
-#   scripts/linux/run-in-container.sh native   # the linux-native job
-#   scripts/linux/run-in-container.sh shell    # an interactive shell
-#   scripts/linux/run-in-container.sh -- CMD   # any command, in a session
-#
-# The repository is mounted at /work. The target directory and the Cargo
-# registry live in named volumes, so they survive between runs and do not
-# mix with the macOS target directory.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)

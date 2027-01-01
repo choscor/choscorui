@@ -1,7 +1,3 @@
-//! Headless tests of the form field views: orientations, the responsive
-//! switch on resize, right-to-left mirroring, error semantics, and the
-//! gaps of field sets and groups.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     Field, FieldContent, FieldGroup, FieldSeparator, FieldSet, FieldTitle, Input, Label, Switch,
@@ -14,7 +10,6 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// A host `width` points wide whose locale has the language `tag`.
 fn host(view: impl View, width: f64, tag: &str) -> ViewHost {
     let mut catalog = Catalog::new();
     let locale = Locale::parse(tag).unwrap();
@@ -42,8 +37,6 @@ fn bounds(host: &mut ViewHost, name: &str) -> Rect {
     host.tree().bounds(node).unwrap()
 }
 
-/// A field labelled "Email" around an input named "address", with help
-/// text.
 fn email(orientation: FieldOrientation) -> impl View {
     struct Email(FieldOrientation);
     impl View for Email {
@@ -122,7 +115,6 @@ fn a_horizontal_field_mirrors_in_right_to_left_layouts() {
     assert_eq!(input.min_x(), 0.0);
 }
 
-/// A field whose error shows while `invalid` is true.
 struct Username;
 
 impl View for Username {
@@ -144,7 +136,6 @@ fn an_error_shows_and_marks_the_control_invalid() {
     let input = node(&mut host, "name");
     let semantic = host.semantic(input).unwrap();
     assert!(semantic.state.invalid);
-    // The error does not replace the help text: both describe the input.
     assert_eq!(semantic.description, "Too short\nPick a name");
     let label = node(&mut host, "Username");
     let help = node(&mut host, "Pick a name");
@@ -172,8 +163,6 @@ fn an_error_shows_and_marks_the_control_invalid() {
         bounds(&mut host, "Pick a name").max_y() + 12.0
     );
 
-    // The switch clears the error: the text goes, and the control is
-    // valid with the description again.
     let switch = node(&mut host, "Invalid");
     assert!(host.perform(switch, choscorui_core::SemanticAction::Activate, None));
     host.layout();
@@ -191,7 +180,6 @@ fn an_error_shows_and_marks_the_control_invalid() {
     );
 }
 
-/// The color of the painted text `text`.
 fn text_color(host: &mut ViewHost, text: &str) -> Option<Color> {
     host.paint()
         .commands()
@@ -204,7 +192,6 @@ fn text_color(host: &mut ViewHost, text: &str) -> Option<Color> {
         })
 }
 
-/// True when the paint strokes an edge in `color`.
 fn strokes(host: &mut ViewHost, color: Color) -> bool {
     host.paint().commands().iter().any(|command| {
         matches!(command, DisplayCommand::StrokeRoundedRect { color: stroke, .. } if *stroke == color)
@@ -235,7 +222,6 @@ fn an_error_gives_the_control_the_invalid_look_and_the_label_the_destructive_col
     assert!(!strokes(&mut host, destructive));
 }
 
-/// A required switch in a field with an error.
 struct Consent;
 
 impl View for Consent {
@@ -344,7 +330,6 @@ fn sets_and_groups_stack_with_their_recipe_gaps() {
         }
     }
     let mut host = host(Payment, 600.0, "en");
-    // The set is a group named by its legend, before the legend text.
     let set = node(&mut host, "Payment");
     assert_eq!(host.semantic(set).unwrap().role, SemanticRole::Group);
     let legend = host.tree().children(set).unwrap()[0];

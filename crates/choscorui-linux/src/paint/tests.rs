@@ -1,7 +1,3 @@
-//! The vector fixtures of `crates/choscorui/tests/parity`, checked
-//! against expected pixels computed from the core geometry: interiors
-//! must match, and edges one device pixel wide may blend.
-
 use super::*;
 use choscorui_core::{GradientStop, ImageSampling, Point, Shadow};
 
@@ -37,15 +33,12 @@ fn rgba(color: Color) -> [u8; 4] {
     [color.red, color.green, color.blue, color.alpha]
 }
 
-/// `color` over opaque white.
 fn over_white(color: [u8; 4]) -> [u8; 4] {
     let a = f64::from(color[3]) / 255.0;
     let mix = |c: u8| (f64::from(c) * a + 255.0 * (1.0 - a)).round() as u8;
     [mix(color[0]), mix(color[1]), mix(color[2]), 255]
 }
 
-/// Checks every device pixel whose center is clearly inside or outside
-/// a shape: `expect` returns the color, or `None` near an edge.
 fn check_all(image: &Image, scale: f64, tolerance: u8, expect: impl Fn(Point) -> Option<[u8; 4]>) {
     for y in 0..image.height() {
         for x in 0..image.width() {
@@ -326,12 +319,9 @@ fn backdrop_blur_reads_beneath_an_opacity_group() {
         }
         for scale in [1.0, 2.0] {
             let image = render(&list, scale);
-            // At the black and white edge, the blur leaves a middle gray.
-            // A group at half opacity mixes it with the sharp white.
             let [gray, ..] = pixel(&image, 32.0, 24.0, scale);
             let range = if opacity.is_some() { 160..224 } else { 64..192 };
             assert!(range.contains(&gray), "{gray}");
-            // Deep inside each side, the blur keeps the color.
             near(
                 pixel(&image, 18.0, 24.0, scale),
                 [0, 0, 0, 255],
@@ -339,7 +329,6 @@ fn backdrop_blur_reads_beneath_an_opacity_group() {
                 "black side",
             );
             near(pixel(&image, 46.0, 24.0, scale), WHITE, 2, "white side");
-            // Outside the blurred rectangle, the edge stays sharp.
             near(pixel(&image, 32.0, 4.0, scale), WHITE, 0, "sharp edge");
         }
     }
@@ -378,7 +367,6 @@ fn a_clip_limits_painting_and_clears_first() {
         let at = y * stride + x * 4;
         u32::from_ne_bytes(pixels[at..at + 4].try_into().unwrap())
     };
-    // The clip covers whole device pixels 2..7 and 1..3.
     assert_eq!(word(&pixels, 2, 1), 0x8080_0000);
     assert_eq!(word(&pixels, 6, 2), 0x8080_0000);
     assert_eq!(word(&pixels, 1, 1), 0x5555_5555);
@@ -393,13 +381,10 @@ fn a_clip_limits_painting_and_clears_first() {
 
 #[test]
 fn an_origin_moves_the_list_and_its_clip_into_the_margin() {
-    // A surface with a margin of 3 points at the left and 2 at the top,
-    // at scale 2: the content starts at device pixel (6, 4).
     let (width, height) = (24u32, 16u32);
     let stride = Format::Argb32.stride_for_width(width).unwrap();
     let mut pixels = vec![0x55u8; stride * height as usize];
     let mut list = DisplayList::new();
-    // The shadow of a frame paints at negative content coordinates.
     list.fill_rect(Rect::from_xywh(-3.0, -2.0, 12.0, 8.0), Color::BLACK);
     list.fill_rect(Rect::from_xywh(0.0, 0.0, 2.0, 2.0), Color::WHITE);
     let clip = Rect::from_xywh(-3.0, -2.0, 6.0, 4.0);
@@ -414,7 +399,6 @@ fn an_origin_moves_the_list_and_its_clip_into_the_margin() {
     assert_eq!(word(&pixels, 6, 4), 0xFFFF_FFFF, "the content origin");
     assert_eq!(word(&pixels, 9, 7), 0xFFFF_FFFF);
     assert_eq!(word(&pixels, 10, 7), 0xFF00_0000);
-    // The clip moves with the list: outside it, pixels keep their value.
     assert_eq!(word(&pixels, 12, 4), 0x5555_5555);
     assert_eq!(word(&pixels, 6, 8), 0x5555_5555);
 }

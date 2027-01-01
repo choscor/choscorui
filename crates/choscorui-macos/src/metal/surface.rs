@@ -1,11 +1,3 @@
-//! The Metal surface of a window: its `CAMetalLayer`, the display link
-//! that paces its frames, presentation, and capture.
-//!
-//! A display-list change with damage marks the window pending. The
-//! window draws at once when fewer than [`IN_FLIGHT`] frames are on the
-//! GPU and it is visible; otherwise the display link draws it at the next
-//! refresh. The link pauses when nothing is pending.
-
 use super::encode::{Targets, clear, encode};
 use super::plan;
 use super::{COLOR_FORMAT, Gpu, gpu};
@@ -46,49 +38,31 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// The painter of a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Painter {
-    /// Metal draws the window on the GPU.
     Metal,
-    /// Core Graphics draws the window on the CPU.
     CoreGraphics,
 }
 
-/// The Metal resources of the windows, for leak checks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MetalUsage {
-    /// The windows that paint with Metal, closed windows included. For
-    /// one window, 1 when it paints with Metal.
     pub surfaces: usize,
-    /// The textures that the windows keep between frames.
     pub textures: usize,
-    /// The sum of the pixels of the frame that each window presented
-    /// last. A closed window presented a frame of one pixel.
     pub presented_pixels: usize,
-    /// The frames that wait for a Metal handler but have no window. It is
-    /// 0 for one window that is alive.
     pub orphaned_frames: usize,
 }
 
-/// The most frames of one window that the GPU works on at a time.
 pub(super) const IN_FLIGHT: usize = 2;
 
-/// The drawables of a layer.
 const DRAWABLES: usize = 3;
 
-/// How long a visible window waits for the presented handler of a frame
-/// that the GPU finished. Sometimes the handler never runs, and the frame
-/// may not be on the display; the window then draws the frame again.
 const STALLED: Duration = Duration::from_millis(200);
 
-/// The state of a window that the Metal handlers share, on any thread.
 struct Shared {
     window: usize,
     in_flight: AtomicUsize,
-    /// Frames sent to the display whose presented handler has not run.
     unpresented: AtomicUsize,
     failed: AtomicBool,
     poster: Poster,
@@ -102,48 +76,34 @@ struct Surface {
     shared: Arc<Shared>,
     targets: Targets,
     pending: bool,
-    /// True while the pending frame follows a change of the size or the
-    /// scale, so it draws the whole window whatever the list draws.
     resized: bool,
-    /// True once AppKit reported the occlusion state of the window. Until
-    /// then, a window on screen counts as visible.
     occlusion_reported: bool,
     presented_once: bool,
-    /// When the last frame went to the GPU.
     committed: Option<Instant>,
     transaction: bool,
-    /// The pixel size of the drawables of the layer, which can be larger
-    /// than the frame. See [`drawable_size`].
     drawable: (usize, usize),
-    /// The pixel size of the last frame.
     frame: (usize, usize),
     scale: f64,
-    /// The pixel size of the frame that the window presented last.
     presented: (usize, usize),
 }
 
 thread_local! {
-    /// The surfaces of the windows that paint with Metal, by window.
     static SURFACES: RefCell<AddressMap<Surface>> = RefCell::new(AddressMap::default());
 }
 
-/// A frame on its way to the display.
 struct Presentation {
     paint: PaintHandle,
     shared: Arc<Shared>,
 }
 
-/// A frame on the GPU.
 struct Submitted {
     paint: PaintHandle,
     shared: Arc<Shared>,
     started: Instant,
 }
 
-/// The frames waiting for their presented handler, by drawable.
 static PRESENTATIONS: LazyLock<Mutex<AddressMap<Presentation>>> =
     LazyLock::new(|| Mutex::new(AddressMap::default()));
-/// The frames waiting for their completed handler, by command buffer.
 static COMMANDS: LazyLock<Mutex<AddressMap<Submitted>>> =
     LazyLock::new(|| Mutex::new(AddressMap::default()));
 
@@ -151,14 +111,12 @@ static PRESENTED: LazyLock<GlobalBlock<DrawableArgs>> = LazyLock::new(presented_
 static COMPLETED: LazyLock<GlobalBlock<CommandBufferArgs>> =
     LazyLock::new(completed_block::<Completed>);
 
-/// The instant of a host time on the clock of `CACurrentMediaTime`.
 fn host_instant(host: f64) -> Instant {
     let now = Instant::now();
     let age = (CACurrentMediaTime() - host).max(0.0);
     now.checked_sub(Duration::from_secs_f64(age)).unwrap_or(now)
 }
 
-/// Records when a frame reached the display.
 struct Presented;
 
 impl ObjectHandler<MTLDrawable> for Presented {
@@ -176,8 +134,6 @@ impl ObjectHandler<MTLDrawable> for Presented {
             .shared
             .unpresented
             .fetch_sub(1, Ordering::AcqRel);
-        // `presentedTime` is 0 for a frame that the display never showed,
-        // and for a frame presented inside a Core Animation transaction.
         let presented = PRESENTED_TIME.send(drawable, ());
         if presented > 0.0 {
             let mut paint = presentation.paint.lock().unwrap();
@@ -187,8 +143,6 @@ impl ObjectHandler<MTLDrawable> for Presented {
     }
 }
 
-/// Frees a frame slot and records the paint when the GPU finished the
-/// frame, or moves the window to Core Graphics when the GPU failed it.
 struct Completed;
 
 impl ObjectHandler<MTLCommandBuffer> for Completed {
@@ -213,12 +167,10 @@ impl ObjectHandler<MTLCommandBuffer> for Completed {
             super::lose();
             if !shared.failed.swap(true, Ordering::AcqRel) {
                 let window = shared.window;
-                // Without an application, no window remains to repaint.
                 let _ = shared.poster.post(move || fall_back(window));
             }
             return;
         }
-        // `GPUEndTime` is on the clock of `CACurrentMediaTime`.
         let end = GPU_END_TIME.send(buffer, ());
         let finished = if end > 0.0 {
             host_instant(end)
@@ -232,8 +184,6 @@ impl ObjectHandler<MTLCommandBuffer> for Completed {
     }
 }
 
-/// Makes the content view of `window` host a Metal layer. Returns `false`
-/// when the window paints with Core Graphics instead.
 pub(crate) fn attach(window: &Obj<NSWindow>, paint: PaintHandle, poster: Poster) -> bool {
     let Some(gpu) = gpu() else {
         return false;
@@ -252,12 +202,8 @@ pub(crate) fn attach(window: &Obj<NSWindow>, paint: PaintHandle, poster: Poster)
     SET_FRAMEBUFFER_ONLY.send(&layer, (true,));
     SET_MAXIMUM_DRAWABLE_COUNT.send(&layer, (DRAWABLES,));
     SET_LAYER_OPAQUE.send(&layer, (false,));
-    // A frame fills the top-left part of a drawable that can be larger
-    // (see `drawable_size`). The layer shows nothing outside its bounds,
-    // and `render` makes it show that part without a scale.
     SET_MASKS_TO_BOUNDS.send(&layer, (true,));
     SET_PRESENTS_WITH_TRANSACTION.send(&layer, (true,));
-    // A layer-hosting view: the layer first, then `wantsLayer`.
     SET_VIEW_LAYER.send(view, (Some(layer.upcast()),));
     SET_WANTS_LAYER.send(view, (true,));
     let link = view_display_link(view);
@@ -304,7 +250,6 @@ pub(crate) fn attach(window: &Obj<NSWindow>, paint: PaintHandle, poster: Poster)
     true
 }
 
-/// The painter of `window`.
 pub(crate) fn painter(window: usize) -> Painter {
     if SURFACES.with(|surfaces| surfaces.borrow().contains_key(&window)) {
         Painter::Metal
@@ -313,13 +258,6 @@ pub(crate) fn painter(window: usize) -> Painter {
     }
 }
 
-/// Prepares the surface of a closed window. The window presents a
-/// transparent frame of one pixel, because the window server can keep
-/// the last frame of a closed window: on the virtual GPU of a CI Mac, it
-/// keeps that frame after the window is released. The window also
-/// releases its textures and stops waiting for the presented handlers of
-/// its frames. The display link of a hidden window pauses when it fires.
-/// When the window shows again, it draws a full frame.
 pub(crate) fn retire(window: usize) {
     SURFACES.with(|surfaces| {
         let mut surfaces = surfaces.borrow_mut();
@@ -332,22 +270,14 @@ pub(crate) fn retire(window: usize) {
         }
         forget_presentations(&surface.shared);
         surface.targets = Targets::default();
-        // `show` asks for a new frame.
         surface.pending = false;
     });
 }
 
-/// Releases the surface of a window that closes for good: its layer, its
-/// textures, its display link, and the frames that wait for a presented
-/// handler, which can fail to run. A handler that runs later finds no
-/// frame. The completed handler of each frame runs when the GPU finishes
-/// the frame, and it removes the frame.
 pub(crate) fn detach(window: usize) {
     remove(window);
 }
 
-/// Removes the surface of `window`, stops its display link, and stops
-/// waiting for the presented handlers of its frames.
 fn remove(window: usize) -> Option<Surface> {
     let surface = SURFACES.with(|surfaces| surfaces.borrow_mut().remove(&window))?;
     if let Some(link) = &surface.link {
@@ -357,7 +287,6 @@ fn remove(window: usize) -> Option<Surface> {
     Some(surface)
 }
 
-/// The Metal resources of `window`, or of all windows for `None`.
 pub(crate) fn usage(window: Option<usize>) -> MetalUsage {
     SURFACES.with(|surfaces| {
         let surfaces = surfaces.borrow();
@@ -394,10 +323,7 @@ pub(crate) fn usage(window: Option<usize>) -> MetalUsage {
     })
 }
 
-/// Presents a transparent frame of one pixel in place of the last frame
-/// of a window that presented one.
 fn present_blank(gpu: &Gpu, surface: &mut Surface) {
-    // As in `render`, `nextDrawable` must not block.
     if surface.presented == (0, 0)
         || surface.shared.unpresented.load(Ordering::Acquire) >= DRAWABLES
     {
@@ -428,30 +354,20 @@ fn present_blank(gpu: &Gpu, surface: &mut Surface) {
     }
     PRESENT_DRAWABLE.send(&command_buffer, (drawable.as_drawable(),));
     COMMIT.send(&command_buffer, ());
-    // The frame must reach the window server before the window closes.
     WAIT_UNTIL_SCHEDULED.send(&command_buffer, ());
     surface.presented = (1, 1);
-    // The window has no content again. The window server can report such
-    // a window as occluded, so its next first frame draws when the window
-    // is visible, as at startup.
     surface.presented_once = false;
 }
 
-/// Moves `window` to Core Graphics for the rest of its life and repaints
-/// it in full.
 fn fall_back(window: usize) {
     let _pool = Pool::new();
     let Some(surface) = remove(window) else {
         return;
     };
-    // Without its own layer, the view is layer-backed again and AppKit
-    // calls `drawRect:`.
     SET_VIEW_LAYER.send(&surface.view, (None,));
     SET_NEEDS_DISPLAY.send(&surface.view, (true,));
 }
 
-/// Marks `window` pending and draws it when it can. Returns `false` when
-/// the window paints with Core Graphics.
 pub(crate) fn request_frame(window: usize) -> bool {
     let attached = SURFACES.with(|surfaces| {
         let mut surfaces = surfaces.borrow_mut();
@@ -467,14 +383,6 @@ pub(crate) fn request_frame(window: usize) -> bool {
     attached
 }
 
-/// Draws `window` again at the next display refresh after it was shown,
-/// changed size, or moved to another display. The frame waits for the
-/// refresh, so a display list that the application sets in the meantime
-/// goes into the same frame.
-///
-/// A closed window that shows again has only its blank frame. The window
-/// server can report it as occluded, and the display link of an occluded
-/// window does not fire. Thus, such a window draws at once.
 pub(crate) fn window_changed(window: usize) {
     let link = SURFACES.with(|surfaces| {
         let mut surfaces = surfaces.borrow_mut();
@@ -491,9 +399,6 @@ pub(crate) fn window_changed(window: usize) {
     }
 }
 
-/// True when the next frame of `window` draws all of it, because the
-/// window was shown or changed size or scale, and the frame did not draw
-/// yet. False for a window that paints with Core Graphics.
 pub(crate) fn redraws_all(window: usize) -> bool {
     SURFACES.with(|surfaces| {
         surfaces
@@ -503,9 +408,6 @@ pub(crate) fn redraws_all(window: usize) -> bool {
     })
 }
 
-/// Draws a waiting frame of `window` when AppKit reports a new occlusion
-/// state. A window that becomes visible keeps the frame that it showed
-/// last, so it draws only a frame that waits.
 pub(crate) fn occlusion_changed(window: usize) {
     SURFACES.with(|surfaces| {
         if let Some(surface) = surfaces.borrow_mut().get_mut(&window) {
@@ -515,7 +417,6 @@ pub(crate) fn occlusion_changed(window: usize) {
     drive(window);
 }
 
-/// The display-link callback of a content view.
 pub(crate) fn display_link_fired(
     view: &Obj<ChoscoruiV2ContentView>,
     _: Option<&Obj<CADisplayLink>>,
@@ -525,12 +426,8 @@ pub(crate) fn display_link_fired(
     }
 }
 
-/// Draws a pending window when it is visible and a frame slot is free,
-/// and runs the display link only while a frame waits.
 fn drive(window: usize) {
     let Some(gpu) = gpu() else {
-        // A command buffer of some window failed, and the GPU may be gone,
-        // so each Metal window moves to Core Graphics when it next draws.
         fall_back(window);
         return;
     };
@@ -540,9 +437,6 @@ fn drive(window: usize) {
             return false;
         };
         let _pool = Pool::new();
-        // A window that never presented has an empty layer. The window
-        // server can report such a window as occluded until it has
-        // content, so its first frame draws when the window is visible.
         let visible = VIEW_WINDOW.send(&surface.view, ()).is_some_and(|window| {
             if surface.occlusion_reported && surface.presented_once {
                 OCCLUSION_STATE.send(window, ()) & OCCLUSION_STATE_VISIBLE != 0
@@ -551,8 +445,6 @@ fn drive(window: usize) {
             }
         });
         let mut wait = false;
-        // A pending frame can wait for a drawable that a stalled frame
-        // holds, so the check also runs for a pending window.
         let stalled = visible
             && surface.shared.in_flight.load(Ordering::Acquire) == 0
             && surface.shared.unpresented.load(Ordering::Acquire) > 0
@@ -578,9 +470,6 @@ fn drive(window: usize) {
             }
         }
         if let Some(link) = &surface.link {
-            // The link also runs until the last frame is on the display:
-            // displays with a variable refresh rate may hold a frame back
-            // while no display link runs.
             let showing = surface.shared.unpresented.load(Ordering::Acquire) > 0;
             SET_LINK_PAUSED.send(link, (!wait && !showing,));
         }
@@ -591,8 +480,6 @@ fn drive(window: usize) {
     }
 }
 
-/// Stops waiting for the presented handlers of the frames of a window. A
-/// handler that runs later finds no frame and records no paint.
 fn forget_presentations(shared: &Arc<Shared>) {
     let mut presentations = PRESENTATIONS.lock().unwrap();
     let before = presentations.len();
@@ -601,22 +488,17 @@ fn forget_presentations(shared: &Arc<Shared>) {
     shared.unpresented.fetch_sub(forgotten, Ordering::AcqRel);
 }
 
-/// The outcome of one attempt to draw.
 enum Frame {
     Presented,
-    /// No drawable was free; the display link tries again.
     NoDrawable,
-    /// Metal could not record the frame.
     Failed,
 }
 
-/// The size of the view's backing store in pixels, and the scale.
 fn backing_size(view: &Obj<NSView>) -> Option<((usize, usize), f64)> {
     let window = VIEW_WINDOW.send(view, ())?;
     view_size(view, BACKING_SCALE_FACTOR.send(window, ()))
 }
 
-/// The pixel size of `view` at `scale` pixels per point, and the scale.
 fn view_size(view: &Obj<NSView>, scale: f64) -> Option<((usize, usize), f64)> {
     let bounds = BOUNDS.send(view, ());
     let width = (bounds.size.width * scale).round();
@@ -625,15 +507,6 @@ fn view_size(view: &Obj<NSView>, scale: f64) -> Option<((usize, usize), f64)> {
         .then_some(((width as usize, height as usize), scale))
 }
 
-/// The drawable size for a frame of `frame` pixels, after a frame of
-/// `last` pixels on drawables of `current` pixels.
-///
-/// A new drawable size makes the layer allocate new drawables, and the
-/// GPU must map and clear the memory of each one before the first frame
-/// in it. While the size changes from frame to frame, as in a resize, the
-/// drawables therefore stay at the largest size so far, and the frame
-/// fills their top-left part. The first frame at an unchanged size gives
-/// the drawables the size of the frame again.
 pub(super) fn drawable_size(
     current: (usize, usize),
     last: (usize, usize),
@@ -648,7 +521,6 @@ pub(super) fn drawable_size(
 
 fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
     let Some((size, scale)) = backing_size(&surface.view) else {
-        // An empty view shows nothing.
         return Frame::Presented;
     };
     let drawable = if scale == surface.scale {
@@ -665,9 +537,6 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
                 height: drawable.1 as f64,
             },),
         );
-        // "Top" is the largest y of the layer. AppKit flips the layer of
-        // the flipped content view, and then its top is at the bottom of
-        // the window.
         let gravity = if CONTENTS_ARE_FLIPPED.send(&surface.layer, ()) {
             kCAGravityBottomLeft
         } else {
@@ -678,17 +547,11 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
         surface.scale = scale;
     }
     surface.frame = size;
-    // Startup and live resize present inside the Core Animation
-    // transaction, so the content matches the window frame.
     let transaction = !surface.presented_once || IN_LIVE_RESIZE.send(&surface.view, ());
     if transaction != surface.transaction {
         SET_PRESENTS_WITH_TRANSACTION.send(&surface.layer, (transaction,));
         surface.transaction = transaction;
     }
-    // Each frame that waits for its presented handler can hold a
-    // drawable. When the frames hold all of them, `nextDrawable` blocks
-    // until the display frees one, so the display link tries again at the
-    // next refresh instead.
     if surface.shared.unpresented.load(Ordering::Acquire) >= DRAWABLES {
         return Frame::NoDrawable;
     }
@@ -743,10 +606,6 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
     Frame::Presented
 }
 
-/// Draws the current display list of a Metal window offscreen and reads
-/// it back as straight-alpha sRGB pixels, at `scale` pixels per point or
-/// at the backing scale. Returns `None` when the window paints with Core
-/// Graphics. A capture is not a paint.
 pub(crate) fn capture(window: usize, scale: Option<f64>) -> Option<Result<Image, ImageError>> {
     let gpu = gpu()?;
     SURFACES.with(|surfaces| {

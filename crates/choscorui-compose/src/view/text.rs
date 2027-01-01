@@ -1,6 +1,3 @@
-//! Text: catalog strings through the environment's localizer, or literal
-//! user data, drawn with the inherited text appearance.
-
 use super::View;
 use super::env::{Env, Fill};
 use super::host::Cx;
@@ -18,8 +15,6 @@ use std::cell::RefCell;
 use std::fmt::Display;
 use std::rc::Rc;
 
-/// A catalog string with its arguments, resolved through the
-/// environment's catalog and locale. Build one with [`crate::t!`].
 #[derive(Clone)]
 pub struct Localized {
     key: String,
@@ -28,7 +23,6 @@ pub struct Localized {
 }
 
 impl Localized {
-    /// The catalog string `key`, without arguments.
     pub fn new(key: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -37,22 +31,18 @@ impl Localized {
         }
     }
 
-    /// Adds the argument `name`: a value, a state handle, or a closure.
     #[must_use]
     pub fn arg<M>(mut self, name: impl Into<String>, value: impl IntoTextArg<M>) -> Self {
         self.args.push((name.into(), value.into_arg()));
         self
     }
 
-    /// Selects the plural form for `count`.
     #[must_use]
     pub fn count<M>(mut self, count: impl IntoLive<u64, M>) -> Self {
         self.count = Some(count.into_live());
         self
     }
 
-    /// The translation in `env`. Inside a live property, the locale and
-    /// argument reads are recorded.
     pub fn resolve(&self, env: &Env) -> String {
         let values: Vec<(String, String)> = self
             .args
@@ -76,10 +66,7 @@ impl std::fmt::Debug for Localized {
     }
 }
 
-/// Converts a text argument: a displayable value, a state handle, or a
-/// closure. `M` only tells the conversions apart.
 pub trait IntoTextArg<M> {
-    /// The argument as a live string.
     fn into_arg(self) -> Live<String>;
 }
 
@@ -104,9 +91,6 @@ where
     }
 }
 
-/// A catalog string with arguments: `t!("count", n = count)`. Each
-/// argument is a value, a state handle, or a closure, and the text
-/// updates when one of them or the locale changes.
 #[macro_export]
 macro_rules! t {
     ($key:expr) => {
@@ -117,7 +101,6 @@ macro_rules! t {
     };
 }
 
-/// What a [`Text`] shows: literal user data, or a catalog string.
 #[derive(Clone, Debug)]
 pub enum TextContent {
     Plain(String),
@@ -125,7 +108,6 @@ pub enum TextContent {
 }
 
 impl TextContent {
-    /// The text in `env`: the literal text, or the translation.
     pub fn resolve(&self, env: &Env) -> String {
         match self {
             Self::Plain(text) => text.clone(),
@@ -152,27 +134,6 @@ impl From<Localized> for TextContent {
     }
 }
 
-/// A run of text. It takes a catalog string (`Text::new(t!("title"))`),
-/// or literal text for user data. The text wraps to the width it gets
-/// and mirrors in right-to-left layouts.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_compose::t;
-/// struct Greeting;
-///
-/// impl View for Greeting {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let name = cx.state(String::from("Ada"));
-///         VStack::new((
-///             Text::new(t!("greeting.title")),
-///             Text::new(move || format!("Hello, {}", name.get())).single_line(),
-///         ))
-///     }
-/// }
-/// ```
 pub struct Text {
     content: Live<TextContent>,
     align: TextAlign,
@@ -180,8 +141,6 @@ pub struct Text {
 }
 
 impl Text {
-    /// Text that shows `content`: a string, a catalog string, a state
-    /// handle, or a closure.
     pub fn new<M>(content: impl IntoLive<TextContent, M>) -> Self {
         Self {
             content: content.into_live(),
@@ -190,14 +149,12 @@ impl Text {
         }
     }
 
-    /// Aligns each line in the width the text gets.
     #[must_use]
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
         self
     }
 
-    /// Keeps the text on one line.
     #[must_use]
     pub fn single_line(mut self) -> Self {
         self.wrap = false;
@@ -205,7 +162,6 @@ impl Text {
     }
 }
 
-/// What the text leaf draws.
 #[derive(Clone, Debug)]
 struct TextData {
     content: String,
@@ -240,8 +196,6 @@ impl TextData {
     }
 }
 
-/// Breaks `text` into lines that `measure` finds no wider than `width`,
-/// at spaces where it can and inside words where it must.
 pub(super) fn wrap_lines(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
@@ -264,7 +218,6 @@ pub(super) fn wrap_lines(text: &str, width: f64, measure: &dyn Fn(&str) -> f64) 
     lines
 }
 
-/// The leaf control that a [`Text`] mounts.
 struct TextLeaf {
     data: Rc<RefCell<TextData>>,
 }
@@ -360,7 +313,6 @@ impl View for Text {
         let node = cx.control(Box::new(TextLeaf { data: data.clone() }));
         cx.inner.data(node).text = true;
         if self.wrap {
-            // Wrapping text gives up width to its stack and takes more lines.
             update_style(cx.inner, node, |style| style.shrink = true);
         }
         let content = self.content;

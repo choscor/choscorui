@@ -1,5 +1,3 @@
-//! Chat messages: an avatar, a header, bubbles, and a footer.
-
 use crate::Avatar;
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::form::measured::{measured_layout, paint_wrapped, wrapped_height};
@@ -12,7 +10,6 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// One chat bubble: wrapped text in a box of the bubble recipe.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bubble {
     text: String,
@@ -35,8 +32,6 @@ impl Bubble {
         self
     }
 
-    /// Shows a reactions pill, such as "👍 2", over the bottom end of the
-    /// bubble.
     #[must_use]
     pub fn with_reactions(mut self, reactions: impl Into<String>) -> Self {
         self.reactions = reactions.into();
@@ -48,7 +43,6 @@ impl Bubble {
     }
 }
 
-/// Where the parts of one bubble are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct BubbleLayout {
     pub frame: Rect,
@@ -56,7 +50,6 @@ pub(crate) struct BubbleLayout {
     pub reactions: Option<Rect>,
 }
 
-/// Where the parts of one message are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct MessageLayout {
     pub height: f64,
@@ -66,10 +59,6 @@ pub(crate) struct MessageLayout {
     pub footer: Rect,
 }
 
-/// A chat message. The avatar sits at the start, or at the end for
-/// `align_end()`, such as the messages of the current user. The header,
-/// the bubbles, and the footer stack beside it. A bubble is at most 80%
-/// of the content width, except a ghost bubble.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
     author: String,
@@ -83,8 +72,6 @@ pub struct Message {
 }
 
 impl Message {
-    /// A message from `author`. The author names the message for
-    /// assistive apps.
     pub fn new(author: impl Into<String>, bubbles: Vec<Bubble>) -> Self {
         Self {
             author: author.into(),
@@ -104,21 +91,18 @@ impl Message {
         self
     }
 
-    /// Text above the bubbles, such as the author and the time.
     #[must_use]
     pub fn with_header(mut self, header: impl Into<String>) -> Self {
         self.header = header.into();
         self
     }
 
-    /// Text below the bubbles, such as a read receipt.
     #[must_use]
     pub fn with_footer(mut self, footer: impl Into<String>) -> Self {
         self.footer = footer.into();
         self
     }
 
-    /// Aligns the message to the end.
     #[must_use]
     pub fn align_end(mut self) -> Self {
         self.end = true;
@@ -129,9 +113,6 @@ impl Message {
         StyleQuery::new(ControlKind::Message, slot)
     }
 
-    /// The bubble texts, for assistive apps.
-    /// The message node: a Group named by the author, described by the
-    /// header and the footer.
     pub(crate) fn node(&self) -> SemanticNode {
         let mut node = hosted::node(SemanticRole::Group, &self.author, Vec::new());
         node.description = [self.header.as_str(), self.footer.as_str()]
@@ -142,8 +123,6 @@ impl Message {
         node
     }
 
-    /// Adds a StaticText part under `parent` for each bubble of `layout`,
-    /// with a StaticText part under it for its reactions.
     pub(crate) fn push_parts(
         &self,
         layout: &MessageLayout,
@@ -159,8 +138,6 @@ impl Message {
         }
     }
 
-    /// Lays the message out across `rect`; the height of `rect` is
-    /// ignored.
     pub(crate) fn layout(&self, cx: &MeasureContext<'_>, rect: Rect) -> MessageLayout {
         let root = cx.style(Self::query(Slot::Root));
         let content = cx.style(Self::query(Slot::Content));
@@ -174,8 +151,6 @@ impl Message {
             0.0
         };
         let width = (rect.size.width - avatar_used).max(1.0);
-        // Parts go at the right for an end message in a left-to-right
-        // layout, and for a start message in a right-to-left one.
         let right = self.end != cx.rtl();
         let start_x = if right {
             rect.origin.x
@@ -250,8 +225,6 @@ impl Message {
                     cx.text.width(&bubble.reactions, &pill.text) + pill.padding.horizontal(),
                     pill.text.line_height + pill.padding.vertical(),
                 );
-                // The pill hangs half below the bubble, inset from its end,
-                // and stays inside the content area.
                 let inset = style.padding.inline_end;
                 let x = if right {
                     frame.origin.x + inset
@@ -286,8 +259,6 @@ impl Message {
             rect.origin.x
         };
         let avatar_y = first_bubble.map_or(rect.origin.y, |frame| frame.origin.y);
-        // The avatar sits beside the first bubble, below the header, so
-        // the message is as tall as the avatar bottom at least.
         let height = (y - rect.origin.y).max(avatar_y + side - rect.origin.y);
         MessageLayout {
             height,
@@ -298,8 +269,6 @@ impl Message {
         }
     }
 
-    /// Paints the message with `layout`. `hovered` is the bubble under
-    /// the pointer.
     pub(crate) fn paint_layout(
         &self,
         cx: &mut PaintContext<'_>,
@@ -336,7 +305,6 @@ impl Message {
         });
     }
 
-    /// The bubble under `point` in `layout`.
     pub(crate) fn bubble_at(layout: &MessageLayout, point: choscorui_core::Point) -> Option<usize> {
         layout
             .bubbles
@@ -348,7 +316,6 @@ impl Message {
 impl CustomControl for Message {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max.width;
-        // An unbounded message takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -391,7 +358,6 @@ impl CustomControl for Message {
         self.node()
     }
 
-    /// A part for each bubble, with its reactions under it.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         self.push_parts(&self.layout, parts, None);
     }

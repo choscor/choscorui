@@ -1,8 +1,3 @@
-//! Remaining basic widgets: standalone scroll bar, decimal spin box, dial,
-//! tool and command-link buttons, button groups, toolbox (accordion),
-//! numeric (LCD) display, focus frame, size grip, and key-sequence capture.
-//! Each documents its value, keyboard, and accessibility contract.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlHost, ControlMessage, ControlValue, CustomControl,
     MeasureContext,
@@ -38,8 +33,6 @@ pub use tool_buttons::{
     CommandLink, HostedCommandLink, HostedToolButton, ToolButton, ToolButtonAction, ToolButtonMenu,
 };
 
-// ---------------------------------------------------------------- ScrollBar
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScrollOrientation {
     Horizontal,
@@ -48,25 +41,13 @@ pub enum ScrollOrientation {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ScrollBarInput {
-    /// Press at a position along the bar (points from the track start).
-    Press {
-        at: f64,
-    },
-    Drag {
-        at: f64,
-    },
+    Press { at: f64 },
+    Drag { at: f64 },
     Release,
     Key(Key),
     Semantic(SemanticAction),
 }
 
-/// Standalone scroll bar over `content` with a `viewport`-sized window.
-/// Value is the leading offset in `0..=content - viewport`. Pressing the
-/// track pages toward the press; dragging the thumb tracks the pointer;
-/// arrows step by `line_step`, Page keys by the viewport, Home/End to the
-/// ends. Exposed as a slider-like range with increment/decrement actions.
-/// In a control host, the bar is a tab stop, and a held press on the
-/// track repeats the paging until the thumb reaches the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrollBar {
     name: String,
@@ -77,11 +58,8 @@ pub struct ScrollBar {
     line_step: f64,
     track_length: f64,
     drag: Option<(f64, f64)>,
-    /// Whether a horizontal bar starts at the right.
     rtl: bool,
     enabled: bool,
-    /// The paging repeat of a held press on the track, and the press
-    /// position along the bar.
     paging: (Repeat, f64),
 }
 
@@ -104,9 +82,6 @@ impl ScrollBar {
     pub fn orientation(&self) -> ScrollOrientation {
         self.orientation
     }
-    /// Starts a horizontal bar at the right in a right-to-left layout:
-    /// the thumb, the track presses, and ArrowLeft and ArrowRight mirror.
-    /// A hosted bar takes the direction from `arrange`.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
@@ -121,7 +96,6 @@ impl ScrollBar {
             self.line_step = step;
         }
     }
-    /// Updates sizes; the value is clamped into the new range.
     pub fn set_range(&mut self, content: f64, viewport: f64, track_length: f64) {
         self.content = content.max(0.0);
         self.viewport = viewport.max(0.0);
@@ -138,7 +112,6 @@ impl ScrollBar {
         self.value = value;
         changed
     }
-    /// Thumb start and length along the track.
     pub fn thumb(&self) -> (f64, f64) {
         if self.content <= 0.0 || self.viewport >= self.content {
             return (0.0, self.track_length);
@@ -158,7 +131,6 @@ impl ScrollBar {
         self.content > self.viewport
     }
 
-    /// Returns true when the value changed.
     pub fn handle(&mut self, input: ScrollBarInput) -> bool {
         match input {
             ScrollBarInput::Press { at } => {
@@ -237,18 +209,14 @@ impl ScrollBar {
         }
     }
 
-    /// The flags the scroll area recipe reads: pressed while dragging.
     pub fn visual_state(&self) -> VisualState {
         VisualState::NONE.set(VisualState::PRESSED, self.drag.is_some())
     }
 
-    /// Paints the thumb in the context's bounds with the `ScrollArea`
-    /// scrollbar look. A bar that is not needed paints nothing.
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         self.paint_state(cx, self.visual_state());
     }
 
-    /// Paints the thumb with the flags in `state`.
     fn paint_state(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         if self.is_needed() {
             let bounds = cx.bounds;
@@ -256,8 +224,6 @@ impl ScrollBar {
         }
     }
 
-    /// Paints the bar fill in `track`, and the thumb inside it, with the
-    /// `ScrollArea` slots in `state`.
     fn paint_track(&self, cx: &mut PaintContext<'_>, track: Rect, state: VisualState) {
         let query = |slot| StyleQuery::new(ControlKind::ScrollArea, slot).state(state);
         let (bar, thumb) = (
@@ -270,7 +236,6 @@ impl ScrollBar {
         fill_shape(cx.list, rect, &thumb.radius, cx.rtl, &thumb.background);
     }
 
-    /// The thumb in `track`, across the full thickness of the bar.
     pub(crate) fn thumb_rect(&self, track: Rect) -> Rect {
         let (start, length) = self.thumb();
         match self.orientation {
@@ -295,8 +260,6 @@ impl ScrollBar {
         }
     }
 
-    /// The offset of `point` along the bar from the start of `bounds`,
-    /// in reading order.
     pub(crate) fn along(&self, bounds: Rect, point: Point) -> f64 {
         match self.orientation {
             ScrollOrientation::Vertical => point.y - bounds.origin.y,
@@ -305,7 +268,6 @@ impl ScrollBar {
         }
     }
 
-    /// Reports a value change in a host.
     fn report(&self, cx: &mut ControlContext<'_>, changed: bool) {
         if changed {
             cx.emit(ControlMessage::Changed(ControlValue::Number(self.value)));
@@ -315,8 +277,6 @@ impl ScrollBar {
     }
 }
 
-/// The bar is a tab stop that takes its keys. It captures the pointer
-/// during a thumb drag and while a track press repeats.
 impl CustomControl for ScrollBar {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let bar = cx.style(StyleQuery::new(ControlKind::ScrollArea, Slot::Scrollbar));
@@ -425,7 +385,6 @@ impl CustomControl for ScrollBar {
         self.paging.0.deadline()
     }
 
-    /// Steps one page. Returns false at the end of the range.
     fn perform(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -460,11 +419,6 @@ impl CustomControl for ScrollBar {
     }
 }
 
-// ----------------------------------------------------------- DecimalSpinBox
-
-/// Locale-aware decimal spin box: text editing with a caret, a selection,
-/// and the number filter; arrows step, Page keys step ten times, and
-/// Return commits only a valid value.
 pub struct DecimalSpinBox {
     name: String,
     input: NumberInput,
@@ -474,18 +428,11 @@ pub struct DecimalSpinBox {
     value: f64,
     fraction_digits: usize,
     text: StepText,
-    /// The error of the last commit, until the next edit.
     error: Option<ValidationError>,
-    /// In a control host: the direction.
     rtl: bool,
 }
 
 impl DecimalSpinBox {
-    /// A spin box from `minimum` to `maximum` that steps by `step` and
-    /// shows `fraction_digits` digits after the decimal sign. `value` is
-    /// rounded and then clamped to the range. A NaN bound, a minimum
-    /// greater than the maximum, or a step that is not positive is an
-    /// error.
     pub fn new(
         name: impl Into<String>,
         locale: Locale,
@@ -529,21 +476,16 @@ impl DecimalSpinBox {
     pub fn text(&self) -> &str {
         self.text.text()
     }
-    /// The validation of the text: the error of a failed commit until
-    /// the next edit, and else the state while typing.
     pub fn validation(&self) -> ValidationState {
         match &self.error {
             Some(error) => ValidationState::Invalid(error.clone()),
             None => self.input.validate(self.text()).0,
         }
     }
-    /// Replaces the edited text (validation is reported, value unchanged).
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.text.set(&text.into());
         self.edited();
     }
-    /// Rounds `value` to the fraction digits, and then clamps it to the
-    /// range.
     fn settle(&self, value: f64) -> f64 {
         let scale = 10f64.powi(self.fraction_digits as i32);
         ((value * scale).round() / scale).clamp(self.minimum, self.maximum)
@@ -556,27 +498,22 @@ impl DecimalSpinBox {
         self.edited();
         changed
     }
-    /// Clears the commit error after the text changes.
     fn edited(&mut self) {
         self.error = None;
         let validation = self.validation();
         self.text.set_validation(validation);
     }
-    /// Takes valid pending text as the value before a step.
     fn take_pending(&mut self) {
         if let (ValidationState::Valid, Some(value)) = self.input.validate(self.text()) {
             self.value = self.settle(value);
         }
     }
-    /// Steps by `steps` steps from the value, after the pending text.
     fn step_by(&mut self, steps: f64) -> bool {
         let before = self.value;
         self.take_pending();
         self.set_value(self.value + self.step * steps);
         self.value != before
     }
-    /// True when `key` steps past the end of the range, so the spin box
-    /// refuses it.
     fn at_bound(&self, key: Key) -> bool {
         match key {
             Key::ArrowUp | Key::PageUp | Key::End => self.value >= self.maximum,
@@ -584,7 +521,6 @@ impl DecimalSpinBox {
             _ => false,
         }
     }
-    /// Returns true when the value changed.
     pub fn handle_key(&mut self, key: Key) -> bool {
         match key {
             Key::ArrowUp => self.step_by(1.0),
@@ -601,8 +537,6 @@ impl DecimalSpinBox {
             _ => false,
         }
     }
-    /// Commits valid text and formats it; invalid text stays for
-    /// correction with its error.
     pub fn commit(&mut self) -> bool {
         match self.input.commit(self.text()) {
             (ValidationState::Valid, Some(value)) => self.set_value(value),
@@ -617,8 +551,6 @@ impl DecimalSpinBox {
             }
         }
     }
-    /// Commits valid text when focus leaves; invalid text gives way to
-    /// the last committed value.
     fn blur(&mut self) -> bool {
         let changed = self.commit();
         if self.error.is_some() {
@@ -626,19 +558,15 @@ impl DecimalSpinBox {
         }
         changed
     }
-    /// Re-formats for a new locale without changing the value.
     pub fn set_locale(&mut self, locale: Locale) {
         self.input = NumberInput::new(locale, self.fraction_digits)
             .with_range(Some(self.minimum), Some(self.maximum));
         self.text.set_filter(self.input.filter());
         self.set_value(self.value);
     }
-    /// The semantics, with the built-in English messages.
     pub fn semantics(&self) -> SemanticNode {
         self.semantics_with(Localizer::builtin())
     }
-    /// The semantics, with the validation message in the locale of
-    /// `strings`.
     pub fn semantics_with(&self, strings: &Localizer) -> SemanticNode {
         let validation = self.validation();
         let text = self.text.semantics(strings).text;
@@ -687,8 +615,6 @@ impl DecimalSpinBox {
         }
     }
 
-    /// The flags the input recipe reads: the host's focus flags in
-    /// `host`, and invalid while the text does not parse.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(
             VisualState::INVALID,
@@ -696,7 +622,6 @@ impl DecimalSpinBox {
         )
     }
 
-    /// The stepper column at the end of `bounds`, in reading order.
     pub fn stepper_rect(bounds: Rect, rtl: bool) -> Rect {
         let width = STEPPER_WIDTH.min(bounds.size.width);
         let x = if rtl {
@@ -707,8 +632,6 @@ impl DecimalSpinBox {
         Rect::from_xywh(x, bounds.origin.y, width, bounds.size.height)
     }
 
-    /// Paints the input box, the edited text with its caret and
-    /// selection, and the steppers, like [`crate::SpinBox::paint`].
     pub fn paint(&self, cx: &mut PaintContext<'_>, host: VisualState) {
         let steppers = Self::stepper_rect(cx.bounds, cx.rtl);
         let state = self.text.state(self.visual_state(host));
@@ -716,7 +639,6 @@ impl DecimalSpinBox {
         self.text.paint(cx, state, steppers, ends);
     }
 
-    /// Reports a value change in a host.
     fn report(&mut self, cx: &mut ControlContext<'_>, changed: bool) {
         if changed {
             cx.emit(ControlMessage::Changed(ControlValue::Number(self.value)));
@@ -725,8 +647,6 @@ impl DecimalSpinBox {
         cx.request_semantics();
     }
 
-    /// Runs a step or commit key in a host. A step past the end of the
-    /// range beeps.
     fn hosted_key(&mut self, cx: &mut ControlContext<'_>, key: Key) {
         let refused = self.at_bound(key);
         let changed = self.handle_key(key);
@@ -737,12 +657,6 @@ impl DecimalSpinBox {
     }
 }
 
-/// The text edits like an input: a press places the caret, typed text
-/// replaces the selection, and the number filter rejects text that cannot
-/// become a number. Focus selects the whole text. Arrows, Page keys, Home,
-/// End, and the steppers take valid pending text first and then step.
-/// Return commits; a loss of focus commits valid text and restores the
-/// value after invalid text.
 impl CustomControl for DecimalSpinBox {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
@@ -858,13 +772,6 @@ impl CustomControl for DecimalSpinBox {
     }
 }
 
-// --------------------------------------------------------------------- Dial
-
-/// Rotary range control. Angle 0 points up; values increase clockwise over
-/// `sweep` radians. A wrapping dial uses a full turn of `span + 1` steps,
-/// so the maximum sits one step before the minimum, and its steps and
-/// page steps wrap. Pointer input snaps to the step. Keyboard and
-/// accessibility actions match [`crate::Slider`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dial {
     range: IntegerRange,
@@ -881,29 +788,21 @@ impl Dial {
     fn sweep(&self) -> f64 {
         if self.wrapping { 2.0 * PI } else { 1.5 * PI }
     }
-    /// The number of values on the scale: one more than the span, so that
-    /// a wrapping dial does not put the maximum on the minimum.
     fn scale(&self) -> f64 {
         let span = f64::from(self.range.maximum()) - f64::from(self.range.minimum());
         if self.wrapping { span + 1.0 } else { span }
     }
 
-    /// Sets the value from a pointer position around `center`, snapped to
-    /// the step.
     pub fn point_to(&mut self, center: Point, point: Point) -> bool {
         self.aim(center, point, false)
     }
 
-    /// Sets the value from a pointer position around `center`. During a
-    /// drag (`dragging`), a non-wrapping dial stays at the end that the
-    /// pointer left, and does not jump across the gap to the other end.
     fn aim(&mut self, center: Point, point: Point, dragging: bool) -> bool {
         let dx = point.x - center.x;
         let dy = point.y - center.y;
         if dx == 0.0 && dy == 0.0 {
             return false;
         }
-        // Clockwise angle from straight up, in 0..2π.
         let mut angle = dx.atan2(-dy);
         if angle < 0.0 {
             angle += 2.0 * PI;
@@ -913,8 +812,6 @@ impl Dial {
         let fraction = if self.wrapping {
             angle / sweep
         } else {
-            // Non-wrapping dials start at -135°. In the dead zone, a drag
-            // keeps its end, and a press takes the nearer end.
             let shifted = (angle + 0.75 * PI) % (2.0 * PI);
             let fraction = if shifted <= sweep {
                 shifted / sweep
@@ -938,8 +835,6 @@ impl Dial {
         self.range.set_value(self.range.snap(value)) != old
     }
 
-    /// The value `delta` away from the value, around the scale of a
-    /// wrapping dial.
     fn wrapped(&self, delta: i64) -> i32 {
         let minimum = i64::from(self.range.minimum());
         let scale = self.scale() as i64;
@@ -947,8 +842,6 @@ impl Dial {
         (minimum + offset) as i32
     }
 
-    /// Moves by `steps` steps of `size`: around the scale of a wrapping
-    /// dial, and else clamped to the range.
     fn step(&mut self, steps: i64, size: u32) {
         let delta = steps * i64::from(size);
         if self.wrapping {
@@ -978,7 +871,6 @@ impl Dial {
         }
         self.range.value() != old
     }
-    /// Angle of the indicator, clockwise from up.
     pub fn angle(&self) -> f64 {
         let scale = self.scale();
         let fraction = if scale == 0.0 {
@@ -992,7 +884,6 @@ impl Dial {
             fraction * self.sweep() - 0.75 * PI
         }
     }
-    /// The semantics, described in the language of `strings`.
     pub fn semantics(&self, name: &str, strings: &Localizer) -> SemanticNode {
         SemanticNode {
             role: SemanticRole::Slider,
@@ -1013,14 +904,9 @@ impl Dial {
             text: None,
         }
     }
-    /// Paints the dial in the context's bounds with the `Dial` recipe: a
-    /// track arc over the sweep, the value arc, and a thumb at the value.
-    /// `state` carries hover, focus, and disabled flags.
     pub fn paint(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let bounds = cx.bounds;
         let query = |slot| StyleQuery::new(ControlKind::Dial, slot).state(state);
-        // The root shows the one focus ring, so the thumb takes no
-        // focus flag.
         let knob_state = state.without(VisualState::FOCUS_VISIBLE);
         let (mut root, track, range, thumb) = (
             cx.style(query(Slot::Root)),
@@ -1039,7 +925,6 @@ impl Dial {
             radius * 2.0,
             radius * 2.0,
         );
-        // The ring goes inside the circle, which touches the bounds.
         let ring = root.ring.take();
         cx.slot(circle, &root, |_, _| {});
         root.ring = ring;
@@ -1053,7 +938,6 @@ impl Dial {
             )
         };
         let arc = |from: f64, to: f64| {
-            // Line segments of at most 4 degrees follow the circle.
             let steps = (((to - from).abs() / (PI / 45.0)).ceil() as usize).max(1);
             let mut path = Path::new();
             path.move_to(at(from));
@@ -1106,14 +990,12 @@ impl Dial {
         cx.slot(knob, &thumb, |_, _| {});
     }
 
-    /// True when `point` is on the dial circle in `bounds`.
     fn hit(bounds: Rect, point: Point) -> bool {
         let radius = bounds.size.width.min(bounds.size.height) / 2.0;
         let center = bounds.center();
         (point.x - center.x).hypot(point.y - center.y) <= radius
     }
 
-    /// The dial with `name`, for a control host.
     pub fn hosted(self, name: impl Into<String>) -> HostedDial {
         HostedDial {
             dial: self,
@@ -1124,11 +1006,6 @@ impl Dial {
     }
 }
 
-/// A [`Dial`] with its name, mounted in a control host. `Dial` is `Copy`
-/// and takes its name in `semantics`, so it cannot keep the name itself.
-/// A press on the dial circle or a drag points the dial, and keys and
-/// assistive actions step it. It shows the pressed state during a drag.
-/// It reports `Changed(Number)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostedDial {
     dial: Dial,
@@ -1273,20 +1150,12 @@ impl CustomControl for HostedDial {
     }
 }
 
-// ------------------------------------------------------------------ ToolBox
-
-/// Accordion of titled pages: one page open at a time. Up/Down move
-/// between headers, Space/Return opens the focused page. Each header is a
-/// button exposing its page's expanded state.
 #[derive(Clone, Debug)]
 pub struct ToolBox {
     titles: Vec<String>,
-    /// The text that a host paints in each page.
     texts: Vec<String>,
     current: usize,
     focused: usize,
-    /// In a control host: the header height, the bounds, and the hovered
-    /// and pressed headers.
     header: f64,
     bounds: Rect,
     parts: Parts,
@@ -1304,9 +1173,6 @@ impl ToolBox {
             parts: Parts::default(),
         }
     }
-    /// Gives the pages `texts`, in the order of the titles. A host paints
-    /// the text of the open page wrapped in the page, with the
-    /// `Accordion` content look, and cuts the lines past its end.
     #[must_use]
     pub fn with_page_texts(mut self, texts: Vec<String>) -> Self {
         self.texts = texts;
@@ -1338,7 +1204,6 @@ impl ToolBox {
         }
         false
     }
-    /// Header rectangles and the open page's rectangle inside `bounds`.
     pub fn layout(&self, bounds: Rect, header_height: f64) -> (Vec<Rect>, Rect) {
         let page_height = (bounds.size.height - header_height * self.titles.len() as f64).max(0.0);
         let mut y = bounds.origin.y;
@@ -1380,8 +1245,6 @@ impl ToolBox {
             .collect()
     }
 
-    /// The header height of the `Accordion` trigger: one line of text and
-    /// its padding.
     pub fn header_height(&self, styles: &Styles, tokens: &DesignTokens) -> f64 {
         let style = styles.resolve(
             tokens,
@@ -1390,9 +1253,6 @@ impl ToolBox {
         style.text.line_height + style.padding.vertical()
     }
 
-    /// Paints the headers with the `Accordion` look: a bottom border under
-    /// each item, the title, and a chevron that points up on the open page.
-    /// `focus_visible` rings the focused header. The host paints the page.
     pub fn paint(&self, cx: &mut PaintContext<'_>, header_height: f64, focus_visible: bool) {
         let (headers, page) = self.layout(cx.bounds, header_height);
         let query = |slot| StyleQuery::new(ControlKind::Accordion, slot);
@@ -1446,7 +1306,6 @@ impl ToolBox {
         hosted::hit(&self.layout(self.bounds, self.header).0, point)
     }
 
-    /// Opens `page` in a host and reports it.
     fn open_page(&mut self, cx: &mut ControlContext<'_>, page: usize) {
         if self.open(page) {
             cx.emit(ControlMessage::Changed(ControlValue::Index(Some(page))));
@@ -1456,11 +1315,7 @@ impl ToolBox {
     }
 }
 
-/// One node publishes the focused header. A click on a header opens its
-/// page. It reports `Changed(Index)` with the open page.
 impl CustomControl for ToolBox {
-    /// The headers, and all of the height that the constraints give for
-    /// the open page.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max;
         let headers = self.header_height(cx.styles, cx.tokens) * self.titles.len() as f64;
@@ -1537,8 +1392,6 @@ impl CustomControl for ToolBox {
         let _ = cx.list.pop_clip();
     }
 
-    /// The node of the focused header, as `header_semantics` gives it,
-    /// which assistive technology can also focus.
     fn semantics(&self) -> SemanticNode {
         let mut node = self
             .header_semantics()
@@ -1589,8 +1442,6 @@ impl CustomControl for ToolBox {
     }
 }
 
-// ----------------------------------------------------------- NumericDisplay
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NumberBase {
     Decimal,
@@ -1599,9 +1450,6 @@ pub enum NumberBase {
     Binary,
 }
 
-/// Seven-segment style numeric display. Values that do not fit in
-/// `digits` show as dashes and set the overflow flag; the accessible value
-/// is the plain number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NumericDisplay {
     digits: usize,
@@ -1640,7 +1488,6 @@ impl NumericDisplay {
     pub fn overflow(&self) -> bool {
         self.formatted().chars().count() > self.digits
     }
-    /// Right-aligned text, padded with spaces, or dashes on overflow.
     pub fn text(&self) -> String {
         if self.overflow() {
             "-".repeat(self.digits)
@@ -1648,8 +1495,6 @@ impl NumericDisplay {
             format!("{:>width$}", self.formatted(), width = self.digits)
         }
     }
-    /// The semantics, with an overflow described in the language of
-    /// `strings`.
     pub fn semantics(&self, name: &str, strings: &Localizer) -> SemanticNode {
         SemanticNode {
             role: SemanticRole::StaticText,
@@ -1667,7 +1512,6 @@ impl NumericDisplay {
         }
     }
 
-    /// Segments lit for one character: a, b, c, d, e, f, g.
     pub fn segments(character: char) -> [bool; 7] {
         match character.to_ascii_uppercase() {
             '0' => [true, true, true, true, true, true, false],
@@ -1691,9 +1535,6 @@ impl NumericDisplay {
         }
     }
 
-    /// Paints the display in the context's bounds with the
-    /// `NumericDisplay` recipe: lit segments take the `Value` color and
-    /// unlit ones the `Track` color. `state` carries focus flags.
     pub fn paint(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let query = |slot| StyleQuery::new(ControlKind::NumericDisplay, slot).state(state);
         let (root, value, track) = (
@@ -1707,8 +1548,6 @@ impl NumericDisplay {
         });
     }
 
-    /// Fills each lit segment with `on` and each unlit one with `off`,
-    /// both placed on the whole display.
     fn paint_segments(&self, list: &mut DisplayList, bounds: Rect, on: &Paint, off: &Paint) {
         let text = self.text();
         let cell = bounds.size.width / self.digits as f64;
@@ -1747,7 +1586,6 @@ impl NumericDisplay {
         }
     }
 
-    /// The display with `name`, for a control host.
     pub fn hosted(self, name: impl Into<String>) -> HostedNumericDisplay {
         HostedNumericDisplay {
             display: self,
@@ -1757,12 +1595,6 @@ impl NumericDisplay {
     }
 }
 
-/// A [`NumericDisplay`] with its name, mounted in a control host.
-/// `NumericDisplay` is `Copy` and takes its name in `semantics`, so it
-/// cannot keep the name itself. It takes no input and reports nothing,
-/// unless it is a [`counter`](Self::counter). It takes and reports its
-/// value as `Text` with the decimal digits, so that each `i64` stays
-/// exact.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostedNumericDisplay {
     display: NumericDisplay,
@@ -1771,19 +1603,12 @@ pub struct HostedNumericDisplay {
 }
 
 impl HostedNumericDisplay {
-    /// Makes the display a counter: a tab stop whose keys change the
-    /// value. ArrowUp and ArrowRight add 1, ArrowDown and ArrowLeft
-    /// subtract 1, PageUp multiplies by 10, and PageDown divides by 10.
-    /// Each change saturates at the `i64` bounds and reports
-    /// `Changed(Text)`. A counter is a spin button with the increment and
-    /// decrement actions.
     #[must_use]
     pub fn counter(mut self) -> Self {
         self.counter = true;
         self
     }
 
-    /// The value after `key`, for the keys that change a counter.
     fn stepped(&self, key: Key) -> Option<i64> {
         let value = self.display.value;
         Some(match key {
@@ -1795,7 +1620,6 @@ impl HostedNumericDisplay {
         })
     }
 
-    /// Sets the value and reports it.
     fn change(&mut self, cx: &mut ControlContext<'_>, value: i64) {
         self.display.set_value(value);
         cx.emit(ControlMessage::Changed(ControlValue::Text(
@@ -1855,7 +1679,6 @@ impl CustomControl for HostedNumericDisplay {
         node
     }
 
-    /// A counter steps by 1.
     fn perform(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1884,7 +1707,6 @@ impl CustomControl for HostedNumericDisplay {
         self.counter
     }
 
-    /// Takes `Text` with an `i64`, or a whole `Number`.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let value = match value {
             ControlValue::Text(text) => text.trim().parse::<i64>().ok(),
@@ -1902,15 +1724,10 @@ impl CustomControl for HostedNumericDisplay {
     }
 }
 
-// ------------------------------------------------------- FocusFrame, SizeGrip
-
-/// Draws the focus ring around whichever node has keyboard focus, outside
-/// its bounds, so containers that clip their children still show focus.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FocusFrame;
 
 impl FocusFrame {
-    /// The bounds of the focused node, or None when it is hidden.
     pub fn rect(&self, tree: &Tree) -> Option<Rect> {
         let focused = tree.focus()?;
         if tree.visible(focused) == Some(false) {
@@ -1919,13 +1736,6 @@ impl FocusFrame {
         tree.bounds(focused)
     }
 
-    /// Draws the focus ring while focus is visible. The ring is the one
-    /// that the focused control in `host` left at its last paint, with
-    /// the shape of its part and the color of its state; a host painted
-    /// with [`HostEnv::framed`](crate::HostEnv::framed) leaves it in place
-    /// of painting it, so the ring shows once. A control that left no ring
-    /// gets the focus ring of `cx.tokens` at radius md: give the context
-    /// the tokens of the focused node.
     pub fn paint(&self, cx: &mut PaintContext<'_>, tree: &Tree, host: &ControlHost) {
         let Some(rect) = self.rect(tree) else {
             return;
@@ -1949,25 +1759,17 @@ impl FocusFrame {
     }
 }
 
-/// Bottom-trailing resize affordance. Dragging yields a new window content
-/// size clamped to the window's minimum and maximum; RTL grips sit at the
-/// bottom-left and grow leftward.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SizeGrip {
     pub minimum: Size,
     pub maximum: Size,
     pub rtl: bool,
     start: Option<(Point, Size)>,
-    /// In a control host: the window content size, and the last size the
-    /// drag reported.
     viewport: Size,
     reported: Option<Size>,
-    /// In a control host: the size that the application gave as the
-    /// value, which a drag starts from in place of the viewport.
     size: Option<Size>,
 }
 
-/// Escape, which reaches a dragging grip from anywhere in its window.
 const ESCAPE: [crate::Shortcut; 1] = [crate::Shortcut {
     key: Key::Escape,
     modifiers: crate::ShortcutModifiers {
@@ -2000,7 +1802,6 @@ impl SizeGrip {
     pub fn press(&mut self, at: Point, size: Size) {
         self.start = Some((at, size));
     }
-    /// New size while dragging (apply with `Window::set_content_size`).
     pub fn drag(&self, at: Point) -> Option<Size> {
         let (origin, size) = self.start?;
         let dx = if self.rtl {
@@ -2017,8 +1818,6 @@ impl SizeGrip {
         self.start = None;
     }
 
-    /// Paints three diagonal grip lines toward the corner in the context's
-    /// bounds, in the `SizeGrip` color.
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         let style = cx.style(StyleQuery::new(ControlKind::SizeGrip, Slot::Root));
         let bounds = cx.bounds;
@@ -2050,11 +1849,6 @@ impl SizeGrip {
     }
 }
 
-/// A drag reports the new window content size as `Changed(Range(width,
-/// height))`; a `Range` value sets the size that a drag starts from, for
-/// a grip that resizes a pane. Escape during a drag reports the start size
-/// and ends the drag. The grip takes the direction of the host and has no
-/// focus. Its node is hidden, because the grip has no semantic node.
 impl CustomControl for SizeGrip {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let style = cx.style(StyleQuery::new(ControlKind::SizeGrip, Slot::Root));
@@ -2098,7 +1892,6 @@ impl CustomControl for SizeGrip {
             }
             ControlEvent::Shortcut(_) => match self.start {
                 Some((_, size)) => {
-                    // Escape puts the size back where the drag started.
                     if self.reported.is_some() {
                         cx.emit(ControlMessage::Changed(ControlValue::Range(
                             size.width,

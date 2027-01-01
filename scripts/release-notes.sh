@@ -1,16 +1,4 @@
 #!/bin/sh
-# Prints Markdown release notes for a git range, grouped by conventional
-# commit type. The output depends only on the commits in the range, so the
-# same range always produces the same notes.
-#
-#   scripts/release-notes.sh v0.1.0 v0.2.0
-#   scripts/release-notes.sh v0.1.0          # up to HEAD
-#   scripts/release-notes.sh                 # whole history
-#
-# Commits whose body contains "BREAKING CHANGE:" or whose type ends in
-# "!" (feat!: …) are also listed under "Breaking changes", each with its
-# "BREAKING CHANGE:" paragraphs. Commits whose body says "deprecated" are
-# also listed under "Deprecated", each with the sentences that say it.
 set -eu
 
 from=${1:-}
@@ -44,7 +32,6 @@ breaking=$(printf '%s' "$log" | awk -v RS='\036' -v FS='\037' '
     { sub(/^\n/, "") }
     $2 ~ /^[a-z]+(\([^)]*\))?!: / || $3 ~ /BREAKING CHANGE:/ {
         printf "- %s (%s)\n", $2, substr($1, 1, 7)
-        # Each "BREAKING CHANGE:" paragraph becomes one nested item.
         n = split($3, body, "\n")
         note = ""
         for (i = 1; i <= n; i++) {
@@ -62,7 +49,6 @@ breaking=$(printf '%s' "$log" | awk -v RS='\036' -v FS='\037' '
         if (note != "") printf "  - %s\n", note
     }')
 
-# Commits whose body says "deprecated", with each sentence that does.
 deprecated=$(printf '%s' "$log" | awk -v RS='\036' -v FS='\037' '
     { sub(/^\n/, "") }
     tolower($3) ~ /deprecated/ {

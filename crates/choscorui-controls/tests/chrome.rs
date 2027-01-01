@@ -1,7 +1,3 @@
-//! The window chrome of client-side decorations: the title bar requests,
-//! its keyboard and semantics, and the frame: its hit test, its margin,
-//! and its input area.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -56,7 +52,6 @@ fn a_drag_on_the_title_moves_the_window() {
             button: PointerButton::Primary,
         },
     );
-    // A small move is not a drag yet.
     h.host.dispatch_pointer(
         &mut h.tree,
         PointerEvent::Move {
@@ -115,7 +110,6 @@ fn each_window_button_makes_its_request() {
         h.click(button_rect(button, false).center());
         assert_eq!(handle.take_requests(), vec![request], "{button:?}");
     }
-    // A release away from the pressed button does nothing.
     let close = button_rect(TitleBarButton::Close, false).center();
     h.host.dispatch_pointer(
         &mut h.tree,
@@ -143,7 +137,6 @@ fn the_buttons_are_tab_stops_that_enter_and_space_press() {
     assert_eq!(handle.take_requests(), vec![TitleBarRequest::Minimize]);
     h.key(Key::Tab);
     assert_eq!(h.focused_part(), "Maximize");
-    // Space presses on the way down and runs on the release.
     h.host.dispatch_key(
         &mut h.tree,
         KeyEvent::Down {
@@ -275,7 +268,6 @@ fn the_frame_finds_the_region_under_a_point() {
         Some(TitleBarRequest::Resize(ResizeEdge::Left))
     );
     assert_eq!(WindowRegion::TitleBar.press_request(), None);
-    // A maximized window has no resize band.
     let maximized = frame.clone().with_maximized(true);
     assert_eq!(
         maximized.region(Point::new(11.0, 11.0)),
@@ -301,10 +293,8 @@ fn the_frame_margin_holds_the_shadow_and_the_outer_band() {
         assert!(side >= frame.outer_edge, "{margin:?}");
         assert_eq!(side, side.ceil(), "whole points: {margin:?}");
     }
-    // The active shadow drops below the frame, so the bottom is widest.
     assert!(margin.bottom > margin.top, "{margin:?}");
 
-    // The paint stays inside the margin.
     let mut list = DisplayList::new();
     let mut cx = PaintContext::new(&mut list, window, &tokens, &styles, &EstimatedText);
     frame.paint(&mut cx, true);
@@ -325,7 +315,6 @@ fn the_frame_margin_holds_the_shadow_and_the_outer_band() {
         "{painted:?} in {surface:?}"
     );
 
-    // The outer band takes input, and the shadow beyond it does not.
     assert_eq!(
         frame.input_area(),
         rect(-8.0, -8.0, 416.0, 316.0),
@@ -340,7 +329,6 @@ fn the_frame_margin_holds_the_shadow_and_the_outer_band() {
         WindowRegion::Outside
     );
 
-    // A maximized window has no margin, and only the frame takes input.
     let maximized = frame.with_maximized(true);
     assert_eq!(maximized.margin(&styles, &tokens), Insets::default());
     assert_eq!(maximized.input_area(), window);

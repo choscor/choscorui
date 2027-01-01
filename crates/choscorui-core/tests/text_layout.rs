@@ -6,8 +6,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::sync::Arc;
 
-/// Monospace shaper: every grapheme is 10 points wide, ascent 8, descent 2.
-/// RTL paragraphs lay graphemes out right to left. Wraps at whole graphemes.
 struct Mono {
     calls: Cell<usize>,
 }
@@ -141,7 +139,6 @@ fn hit_testing_round_trips_every_caret() {
         let rect = layout.caret_rect(caret).unwrap();
         let center = Point::new(rect.origin.x, rect.origin.y + rect.size.height / 2.0);
         let hit = layout.hit_test(center);
-        // A soft-wrap boundary has two visual positions; both are the same caret.
         assert_eq!(hit, caret, "caret {caret}");
     }
     assert_eq!(layout.hit_test(Point::new(-50.0, -50.0)), 0);
@@ -253,8 +250,8 @@ fn cache_is_lru_bounded_and_invalidates_on_font_scale_and_style() {
     assert!(Arc::ptr_eq(&a, &again));
     assert_eq!(shaper.calls.get(), 1);
     cache.layout(&shaper, "b", &style(), None).unwrap();
-    cache.layout(&shaper, "a", &style(), None).unwrap(); // refresh a
-    cache.layout(&shaper, "c", &style(), None).unwrap(); // evicts b
+    cache.layout(&shaper, "a", &style(), None).unwrap();
+    cache.layout(&shaper, "c", &style(), None).unwrap();
     assert_eq!(cache.stats().entries, 2);
     assert_eq!(cache.stats().evictions, 1);
     cache.layout(&shaper, "a", &style(), None).unwrap();
@@ -262,7 +259,6 @@ fn cache_is_lru_bounded_and_invalidates_on_font_scale_and_style() {
     cache.layout(&shaper, "b", &style(), None).unwrap();
     assert_eq!(shaper.calls.get(), 4);
 
-    // Width, size, and locale are part of the key.
     cache.layout(&shaper, "b", &style(), Some(30.0)).unwrap();
     cache
         .layout(&shaper, "b", &style().with_locale("vi"), None)

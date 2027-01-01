@@ -1,30 +1,19 @@
-//! Coverage masks for the GLES painter. Cairo rasterizes a fill, a
-//! stroke, or glyphs in device pixels, and the GLES painter composites
-//! the coverage with its paint. Both painters thus cover the same pixels.
-
 use super::{add_path, glyphs};
 use crate::ffi::cairo::{Context, Format, Matrix, Surface};
 use choscorui_core::{Color, FillRule, GlyphRun, LineJoin, Path, Point, StrokeStyle};
 
-/// What a mask covers, in user space.
 pub(crate) enum Shape<'a> {
     Fill(&'a Path, FillRule),
     Stroke(&'a Path, &'a StrokeStyle),
-    /// A glyph run with its baseline origin.
     Run(Point, &'a GlyphRun),
 }
 
-/// Why a mask was not made.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MaskFailure {
-    /// Cairo did not load or ran out of memory.
     Cairo,
-    /// The face of a glyph run did not open.
     Text,
 }
 
-/// The coverage of a shape in device pixels: one byte for each pixel of
-/// `width` × `height`, in rows from the top, at `(x, y)`.
 pub(crate) struct Mask {
     pub(crate) x: i32,
     pub(crate) y: i32,
@@ -34,8 +23,6 @@ pub(crate) struct Mask {
 }
 
 impl Mask {
-    /// The smallest mask with every covered pixel, or `None` when no
-    /// pixel is covered.
     pub(crate) fn trimmed(self) -> Option<Self> {
         let (width, height) = (self.width as usize, self.height as usize);
         let covered = |x: usize, y: usize| self.coverage[y * width + x] != 0;
@@ -64,19 +51,14 @@ impl Mask {
     }
 }
 
-/// How far a stroke of `style` reaches past its path, in user units.
 pub(crate) fn stroke_reach(style: &StrokeStyle) -> f64 {
     let half = style.width.abs() / 2.0;
-    // Cairo's default miter limit is 10: a miter reaches at most five
-    // widths past the path.
     match style.join {
         LineJoin::Miter => half * 10.0,
         _ => half * std::f64::consts::SQRT_2,
     }
 }
 
-/// Rasterizes `shape` with `matrix` from user space to device pixels,
-/// in the device pixels `[x0, y0, x1, y1]`.
 pub(crate) fn rasterize(
     shape: &Shape<'_>,
     matrix: Matrix,

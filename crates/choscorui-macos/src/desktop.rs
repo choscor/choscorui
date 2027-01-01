@@ -1,7 +1,3 @@
-//! Desktop integration: application activation, reopen, and open-document
-//! events; menu-bar status items; user notifications; and opening URLs
-//! with the system handler.
-
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
@@ -30,34 +26,20 @@ use crate::ffi::user_notifications::{
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// Application-level events, delivered in AppKit callback order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppEvent {
     Activated,
     Deactivated,
-    /// The Dock icon was clicked (or the app relaunched) while running.
-    /// Show a window when `has_visible_windows` is false.
-    Reopen {
-        has_visible_windows: bool,
-    },
-    /// Documents opened from Finder, the Dock, or `open -a`.
+    Reopen { has_visible_windows: bool },
     OpenFiles(Vec<PathBuf>),
-    /// Non-file URLs for registered URL schemes.
     OpenUrls(Vec<String>),
-    /// The user clicked a notification or one of its actions.
-    NotificationActivated {
-        identifier: String,
-        action: String,
-    },
+    NotificationActivated { identifier: String, action: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopError {
     InvalidUrl,
-    /// No installed application handles the URL's scheme.
     NoHandler,
-    /// User notifications need a bundled app (`Info.plist` with a
-    /// `CFBundleIdentifier`); a bare executable cannot post them.
     RequiresAppBundle,
     PermissionDenied,
     InvalidText,
@@ -95,7 +77,6 @@ fn app_events() -> &'static Mutex<VecDeque<AppEvent>> {
     EVENTS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-/// Takes the queued application events, oldest first.
 pub(crate) fn take_app_events() -> Vec<AppEvent> {
     app_events()
         .lock()
@@ -138,8 +119,6 @@ pub(crate) fn app_did_resign_active(
     push_event(AppEvent::Deactivated);
 }
 
-/// Queues a reopen event. The application decides what to show, so AppKit
-/// does nothing more.
 pub(crate) fn app_should_handle_reopen(
     _: &Obj<ChoscoruiV2AppDelegate>,
     _: Option<&Obj<NSApplication>>,
@@ -168,8 +147,6 @@ pub(crate) fn app_open_urls(
     }
 }
 
-/// Calls a completion handler when it drops, also while a panic unwinds,
-/// so the handler runs exactly one time.
 struct CompletionHandler<'a>(Option<&'a Block<()>>);
 
 impl Drop for CompletionHandler<'_> {
@@ -180,8 +157,6 @@ impl Drop for CompletionHandler<'_> {
     }
 }
 
-/// Queues the activation of a notification and then calls the completion
-/// handler.
 pub(crate) fn notification_did_receive(
     _: &Obj<ChoscoruiV2AppDelegate>,
     _: Option<&Obj<UNUserNotificationCenter>>,
@@ -205,21 +180,17 @@ pub(crate) fn notification_did_receive(
     push_event(AppEvent::NotificationActivated { identifier, action });
 }
 
-/// Shows banners while the app is frontmost too.
 pub(crate) fn notification_will_present(
     _: &Obj<ChoscoruiV2AppDelegate>,
     _: Option<&Obj<UNUserNotificationCenter>>,
     _: Option<&Obj<UNNotification>>,
     handler: Option<&Block<(usize,)>>,
 ) {
-    // UNNotificationPresentationOptionSound | List | Banner.
     if let Some(handler) = handler {
         handler.call(PRESENTATION_SOUND | PRESENTATION_LIST | PRESENTATION_BANNER);
     }
 }
 
-/// The process-wide delegate object. NSApplication and the notification
-/// center hold delegates weakly, so it lives for the whole process.
 fn app_delegate() -> Result<&'static Obj<NSObject>, Error> {
     static DELEGATE: OnceLock<Result<ProcessObject<NSObject>, Error>> = OnceLock::new();
     let result = DELEGATE.get_or_init(|| {
@@ -233,8 +204,6 @@ fn app_delegate() -> Result<&'static Obj<NSObject>, Error> {
     }
 }
 
-/// Installs the delegate before `finishLaunching`, so open-document
-/// events delivered at launch are not lost.
 pub(super) fn install_app_delegate(application: &Obj<NSApplication>) -> Result<(), Error> {
     let delegate = app_delegate()?;
     let installed = APPLICATION_DELEGATE.send(application, ());
@@ -244,7 +213,6 @@ pub(super) fn install_app_delegate(application: &Obj<NSApplication>) -> Result<(
     Ok(())
 }
 
-/// The shared `NSApplication`.
 fn shared_application() -> Result<&'static Obj<NSApplication>, Error> {
     SHARED_APPLICATION
         .class_send(())?
@@ -252,14 +220,10 @@ fn shared_application() -> Result<&'static Obj<NSApplication>, Error> {
 }
 
 impl Application {
-    /// Drains activation, reopen, open-document, and notification events.
-    /// The portable services of `choscorui` drain the same queue.
     pub fn take_app_events(&self) -> Vec<AppEvent> {
         take_app_events()
     }
 
-    /// Delivers an open-URLs callback through the installed delegate, as
-    /// Finder would. Test support for the native callback path.
     #[doc(hidden)]
     pub fn simulate_open_urls(&self, urls: &[&str]) -> Result<(), DesktopError> {
         let _pool = Pool::new()?;
@@ -277,7 +241,6 @@ impl Application {
         Ok(())
     }
 
-    /// Delivers a Dock reopen callback through the installed delegate.
     #[doc(hidden)]
     pub fn simulate_reopen(&self, has_visible_windows: bool) -> bool {
         let _pool = Pool::new();
@@ -292,7 +255,6 @@ impl Application {
     }
 }
 
-/// An `NSString`, or `InvalidText` when `value` contains a NUL.
 fn ns_string(value: &str) -> Result<Retained<NSString>, DesktopError> {
     ffi::foundation::ns_string(value).map_err(|error| match error {
         TextError::InteriorNul => DesktopError::InvalidText,
@@ -311,8 +273,6 @@ fn ns_url(url: &str) -> Result<Retained<NsUrl>, DesktopError> {
     Ok(url)
 }
 
-/// The application that would open `url` (for example Safari for
-/// `https:`), without opening it.
 pub fn url_handler(url: &str) -> Result<Option<PathBuf>, DesktopError> {
     let _pool = Pool::new()?;
     let url = ns_url(url)?;
@@ -328,8 +288,6 @@ pub fn url_handler(url: &str) -> Result<Option<PathBuf>, DesktopError> {
         .map(PathBuf::from))
 }
 
-/// Opens `url` with the system's default handler (browser, mail client,
-/// Finder for `file:` URLs). Sandboxed apps may open any URL this way.
 pub fn open_url(url: &str) -> Result<(), DesktopError> {
     if url_handler(url)?.is_none() {
         return Err(DesktopError::NoHandler);
@@ -345,7 +303,6 @@ pub fn open_url(url: &str) -> Result<(), DesktopError> {
     Ok(())
 }
 
-/// A menu-bar extra (`NSStatusItem`) with a title, tooltip, and menu.
 pub struct StatusItem {
     item: Retained<NSStatusItem>,
     menu: Option<ContextMenu>,
@@ -353,14 +310,11 @@ pub struct StatusItem {
 }
 
 impl StatusItem {
-    /// Creates a variable-length item. Call on the main thread after
-    /// `Application::new`.
     pub fn new(title: &str) -> Result<Self, Error> {
         let _pool = Pool::new()?;
         let bar = SYSTEM_STATUS_BAR
             .class_send(())?
             .ok_or(Error::AppKitUnavailable)?;
-        // NSVariableStatusItemLength = -1.
         let item = STATUS_ITEM_WITH_LENGTH
             .send(bar, (-1.0,))
             .ok_or(Error::AppKitUnavailable)?;
@@ -391,7 +345,6 @@ impl StatusItem {
             .unwrap_or_default()
     }
 
-    /// Tooltip, also used as the accessibility help text.
     pub fn set_tooltip(&self, tooltip: &str) -> Result<(), Error> {
         let _pool = Pool::new()?;
         let tooltip = ffi::foundation::ns_string(tooltip)?;
@@ -411,8 +364,6 @@ impl StatusItem {
         IS_STATUS_ITEM_VISIBLE.send(&self.item, ())
     }
 
-    /// Attaches the menu shown on click. The item owns the menu so its
-    /// action target outlives every possible click.
     pub fn set_menu(&mut self, menu: Option<ContextMenu>) {
         let _pool = Pool::new();
         SET_STATUS_ITEM_MENU.send(&self.item, (menu.as_ref().map(ContextMenu::menu),));
@@ -452,8 +403,6 @@ fn permission_from(value: u8) -> NotificationPermission {
     }
 }
 
-/// True when the process runs from an app bundle with an identifier,
-/// which UserNotifications requires.
 pub fn has_bundle_identifier() -> bool {
     let Ok(_pool) = Pool::new() else {
         return false;
@@ -476,7 +425,6 @@ fn notification_center() -> Result<&'static Obj<UNUserNotificationCenter>, Deskt
     Ok(center)
 }
 
-/// Stores the answer of the authorization request.
 struct PermissionAnswer;
 
 impl AuthorizationHandler for PermissionAnswer {
@@ -485,15 +433,12 @@ impl AuthorizationHandler for PermissionAnswer {
     }
 }
 
-/// Asks for alert, sound, and badge permission. The answer arrives
-/// asynchronously; poll `notification_permission`.
 pub fn request_notification_permission() -> Result<(), DesktopError> {
     static BLOCK: OnceLock<GlobalBlock<AuthorizationArgs>> = OnceLock::new();
     let block = BLOCK.get_or_init(GlobalBlock::authorization::<PermissionAnswer>);
     let _pool = Pool::new()?;
     let center = notification_center()?;
     PERMISSION.store(1, Ordering::SeqCst);
-    // UNAuthorizationOptionBadge | Sound | Alert.
     let options = AUTHORIZATION_BADGE | AUTHORIZATION_SOUND | AUTHORIZATION_ALERT;
     REQUEST_AUTHORIZATION.send(center, (options, block.as_block()));
     Ok(())
@@ -503,8 +448,6 @@ pub fn notification_permission() -> NotificationPermission {
     permission_from(PERMISSION.load(Ordering::SeqCst))
 }
 
-/// Posts (or replaces, by identifier) a notification. Clicking it yields
-/// `AppEvent::NotificationActivated`.
 pub fn post_notification(identifier: &str, title: &str, body: &str) -> Result<(), DesktopError> {
     if notification_permission() == NotificationPermission::Denied {
         return Err(DesktopError::PermissionDenied);
@@ -525,8 +468,6 @@ pub fn post_notification(identifier: &str, title: &str, body: &str) -> Result<()
     Ok(())
 }
 
-/// What this backend provides on the running system. Notifications need
-/// the process to run from an app bundle with a bundle identifier.
 pub fn capabilities() -> choscorui_core::BackendCapabilities {
     use choscorui_core::Condition;
     use choscorui_core::Support::{Conditional, Supported, Unsupported};

@@ -1,6 +1,3 @@
-//! The status item: a `StatusNotifierItem` that registers with the
-//! `org.kde.StatusNotifierWatcher`, with its menu on `com.canonical.dbusmenu`.
-
 use super::dbusmenu::{self, MenuModel};
 use super::introspect;
 use crate::dbus::{
@@ -19,8 +16,6 @@ pub const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
 pub const MENU_PATH: &str = "/MenuBar";
 
-/// True when a watcher runs and a host shows its items. A watcher that
-/// does not answer the host property counts as one with a host.
 pub fn host_available(connection: &Connection) -> bool {
     if !connection.name_has_owner(WATCHER).unwrap_or(false) {
         return false;
@@ -37,7 +32,6 @@ pub fn host_available(connection: &Connection) -> bool {
         .unwrap_or(true)
 }
 
-/// What the item shows.
 struct ItemState {
     app_id: String,
     title: String,
@@ -120,7 +114,6 @@ fn handle_item(state: &ItemState, message: &Message) -> Reply {
         return reply;
     }
     match (message.interface().as_deref(), message.member().as_deref()) {
-        // The host opens the menu itself; a click has no other action.
         (
             Some(ITEM_INTERFACE),
             Some("ContextMenu" | "Activate" | "SecondaryActivate" | "Scroll"),
@@ -129,8 +122,6 @@ fn handle_item(state: &ItemState, message: &Message) -> Reply {
     }
 }
 
-/// A status item on the bus. Its drop removes the objects and gives the
-/// name back, so the watcher forgets the item.
 pub struct StatusItem {
     connection: Connection,
     name: String,
@@ -141,8 +132,6 @@ pub struct StatusItem {
 }
 
 impl StatusItem {
-    /// Exports the item of `spec` and registers it with the watcher.
-    /// Menu clicks go to `events`.
     pub fn new(
         connection: &Connection,
         app_id: &str,
@@ -212,7 +201,6 @@ impl StatusItem {
             .map(drop)
     }
 
-    /// The bus name of the item.
     pub fn bus_name(&self) -> &str {
         &self.name
     }
@@ -227,7 +215,6 @@ impl StatusItem {
         self.connection.emit(path, interface, member, args)
     }
 
-    /// Shows `spec`: it sends a signal for each part that changed.
     pub fn update(&self, spec: &StatusItemSpec) -> Result<(), Error> {
         let tooltip = spec.tooltip.clone().unwrap_or_default();
         let (title_changed, tooltip_changed, menu_revision) = {
@@ -266,7 +253,6 @@ impl StatusItem {
         Ok(())
     }
 
-    /// Shows or hides the item: the `Active` or `Passive` status.
     pub fn set_visible(&self, visible: bool) -> Result<(), Error> {
         let status = {
             let mut state = self.state.borrow_mut();
@@ -284,7 +270,6 @@ impl StatusItem {
         )
     }
 
-    /// Registers again after a new watcher took the name.
     pub fn poll(&self) {
         let restarted = self.watcher.take().iter().any(|signal| {
             signal

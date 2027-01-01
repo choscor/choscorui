@@ -1,14 +1,3 @@
-//! The desktop services of the Linux backend, over the session bus:
-//! notifications, the status item, URLs, the appearance settings, file
-//! dialogs of the portal, and `org.freedesktop.Application`.
-//!
-//! `NativeServices` implements `choscorui_core::ServiceBackend`. Without
-//! a session bus every D-Bus service reports `Unsupported`, and
-//! `open_url` uses `xdg-open`. The backend owns the event loop: it waits
-//! on the descriptors of `NativeServices::connection` and dispatches it.
-//! The clipboard and the drawn file dialog belong to the windows, so the
-//! backend sets them with `set_clipboard` and `set_file_dialog_fallback`.
-
 mod appearance;
 mod application;
 mod dbusmenu;
@@ -42,16 +31,11 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// Why a desktop request failed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DesktopError {
-    /// The text is not a URL with a scheme.
     InvalidUrl,
-    /// No installed application opens the URL.
     NoHandler,
-    /// The text contains an interior NUL character.
     InvalidText,
-    /// The service is not on the session bus.
     Unavailable,
     Failed(String),
 }
@@ -70,18 +54,13 @@ impl std::fmt::Display for DesktopError {
 
 impl std::error::Error for DesktopError {}
 
-/// The application and its environment.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ServiceOptions {
-    /// The application id, such as `org.example.App`: the bus name of
-    /// `org.freedesktop.Application` and the desktop entry.
     pub app_id: String,
-    /// True in a Flatpak sandbox: notifications go through the portal.
     pub flatpak: bool,
 }
 
 impl ServiceOptions {
-    /// The options of `app_id`. A sandbox has `/.flatpak-info`.
     pub fn new(app_id: impl Into<String>) -> Self {
         Self {
             app_id: app_id.into(),
@@ -90,11 +69,9 @@ impl ServiceOptions {
     }
 }
 
-/// The drawn file dialog, for a session without a portal.
 pub type FileDialogFallback =
     Box<dyn Fn(&FileChooserRequest) -> Result<FileDialogResponse, ServiceError>>;
 
-/// The text clipboard of the windows.
 pub trait TextClipboard {
     fn text(&self) -> Result<Option<String>, ServiceError>;
     fn set_text(&self, text: &str) -> Result<(), ServiceError>;
@@ -102,7 +79,6 @@ pub trait TextClipboard {
 
 type EventQueue = Rc<RefCell<VecDeque<DesktopEvent>>>;
 
-/// The desktop services of one application on the session bus.
 pub struct NativeServices {
     connection: Option<Connection>,
     options: ServiceOptions,
@@ -112,13 +88,10 @@ pub struct NativeServices {
     notifier: Option<Notifier>,
     status_item: RefCell<Option<StatusItem>>,
     appearance: Option<AppearanceWatch>,
-    /// The font name that `update_desktop_font` gave `system-ui`, after
-    /// its first call.
     desktop_font: RefCell<Option<Option<String>>>,
     application: Option<ApplicationService>,
     events: EventQueue,
     visible_windows: Rc<Cell<bool>>,
-    /// True while a window of the application has the keyboard focus.
     active: Cell<bool>,
     parent_window: RefCell<String>,
     file_dialog_fallback: RefCell<Option<FileDialogFallback>>,
@@ -142,13 +115,10 @@ fn failed(service: Service) -> impl Fn(dbus::Error) -> ServiceError {
 }
 
 impl NativeServices {
-    /// The services on a new connection to the session bus, or without
-    /// D-Bus services when there is no session bus.
     pub fn new(options: ServiceOptions) -> Self {
         Self::with_connection(Connection::session().ok(), options)
     }
 
-    /// The services on `connection`. It probes each service one time.
     pub fn with_connection(connection: Option<Connection>, options: ServiceOptions) -> Self {
         let events = EventQueue::default();
         let visible_windows = Rc::new(Cell::new(false));
@@ -195,8 +165,6 @@ impl NativeServices {
         services
     }
 
-    /// The session bus connection. The backend loop waits on its
-    /// descriptors and dispatches it.
     pub fn connection(&self) -> Option<&Connection> {
         self.connection.as_ref()
     }
@@ -205,31 +173,22 @@ impl NativeServices {
         &self.options
     }
 
-    /// The capabilities of the windows, which the service fields extend.
     pub fn set_base_capabilities(&self, base: BackendCapabilities) {
         self.base.set(base);
     }
 
-    /// The portal handle of the window that owns the dialogs:
-    /// `wayland:<handle>` or `x11:<xid>`.
     pub fn set_parent_window(&self, handle: impl Into<String>) {
         *self.parent_window.borrow_mut() = handle.into();
     }
 
-    /// The dialog to show when no portal shows file dialogs.
     pub fn set_file_dialog_fallback(&self, fallback: Option<FileDialogFallback>) {
         *self.file_dialog_fallback.borrow_mut() = fallback;
     }
 
-    /// The text clipboard of the windows. Without one, the clipboard is
-    /// unsupported.
     pub fn set_clipboard(&self, clipboard: Option<Box<dyn TextClipboard>>) {
         *self.clipboard.borrow_mut() = clipboard;
     }
 
-    /// Records whether a window of the application has the keyboard
-    /// focus. A change queues `Activated` or `Deactivated`; an activation
-    /// also reads the appearance settings again.
     pub fn set_active(&self, active: bool) {
         if self.active.replace(active) == active {
             return;
@@ -244,32 +203,24 @@ impl NativeServices {
         });
     }
 
-    /// Queues `OpenFiles` and `OpenUrls` for the files and URLs in the
-    /// command-line arguments, without the program name.
     pub fn open_launch_arguments(&self, args: impl IntoIterator<Item = std::ffi::OsString>) {
         self.events.borrow_mut().extend(launch_events(args));
     }
 
-    /// Whether a window shows, for `DesktopEvent::Reopen`.
     pub fn set_has_visible_windows(&self, visible: bool) {
         self.visible_windows.set(visible);
     }
 
-    /// True when this process owns the application name on the bus;
-    /// `None` without a bus or a valid application id.
     pub fn is_primary_instance(&self) -> Option<bool> {
         self.application
             .as_ref()
             .map(ApplicationService::is_primary)
     }
 
-    /// The route of the notifications, when a service posts them.
     pub fn notification_route(&self) -> Option<NotificationRoute> {
         self.notifier.as_ref().map(Notifier::route)
     }
 
-    /// Opens `url` with the default application: through the `OpenURI`
-    /// portal when one runs, else with `xdg-open`.
     pub fn open_url(&self, url: &str) -> Result<(), DesktopError> {
         urls::open_url(
             self.connection.as_ref(),
@@ -279,8 +230,6 @@ impl NativeServices {
         )
     }
 
-    /// What the desktop asks for: light with default preferences when no
-    /// portal answers.
     pub fn appearance(&self) -> SystemAppearance {
         self.appearance
             .as_ref()
@@ -296,26 +245,18 @@ impl NativeServices {
         self.appearance().accessibility
     }
 
-    /// True once after an appearance setting changed.
     pub fn take_appearance_changed(&self) -> bool {
         self.appearance
             .as_ref()
             .is_some_and(AppearanceWatch::take_changed)
     }
 
-    /// Reads the appearance settings again, for example when a window
-    /// gains focus.
     pub fn reload_appearance(&self) {
         if let (Some(appearance), Some(connection)) = (&self.appearance, &self.connection) {
             appearance.reload(connection);
         }
     }
 
-    /// Gives `system-ui` the interface font of the appearance settings,
-    /// such as `Inter 10`, through `set_desktop_font`. Without a font
-    /// name, `system-ui` is `sans-serif`. Returns true when the font
-    /// changed since the previous call. Text that lays out after the
-    /// change uses the new family.
     pub fn update_desktop_font(&self) -> bool {
         let font = self.appearance().font_name;
         let mut applied = self.desktop_font.borrow_mut();
@@ -327,7 +268,6 @@ impl NativeServices {
         true
     }
 
-    /// Shows or hides the status item.
     pub fn set_status_item_visible(&self, visible: bool) -> Result<(), ServiceError> {
         match self.status_item.borrow().as_ref() {
             Some(item) => item
@@ -337,7 +277,6 @@ impl NativeServices {
         }
     }
 
-    /// The bus name of the status item, while one shows.
     pub fn status_item_name(&self) -> Option<String> {
         self.status_item
             .borrow()
@@ -345,8 +284,6 @@ impl NativeServices {
             .map(|item| item.bus_name().to_owned())
     }
 
-    /// Shows the file dialog of `request`: the portal's, else the
-    /// fallback. The wait for the portal runs a nested loop.
     pub fn show_file_dialog(
         &self,
         request: &FileChooserRequest,
@@ -372,7 +309,6 @@ impl NativeServices {
         }
     }
 
-    /// Moves the signals that came since the last call into events.
     fn poll(&self) {
         if let Some(notifier) = &self.notifier {
             let clicks = notifier.take_events();
@@ -427,7 +363,6 @@ impl ServiceBackend for NativeServices {
         }
     }
 
-    /// The desktop has no permission step for notifications.
     fn notification_permission(&self) -> Result<NotificationPermission, ServiceError> {
         match self.notifier {
             Some(_) => Ok(NotificationPermission::Granted),
@@ -448,8 +383,6 @@ impl ServiceBackend for NativeServices {
             .map_err(failed(Service::Notifications))
     }
 
-    /// The `Name` of the desktop entry of the handler, else its file
-    /// name without `.desktop`.
     fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
         let handler = urls::url_handler(url).map_err(|error| match error {
             DesktopError::InvalidUrl => ServiceError::InvalidUrl,
@@ -495,8 +428,6 @@ impl ServiceBackend for NativeServices {
             .map(|response| response.paths().to_vec())
     }
 
-    /// The application events, the notification clicks, and the status
-    /// menu commands, oldest first.
     fn take_events(&self) -> Vec<DesktopEvent> {
         self.poll();
         self.events.borrow_mut().drain(..).collect()

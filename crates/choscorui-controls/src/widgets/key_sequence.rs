@@ -1,5 +1,3 @@
-//! Keyboard shortcut capture and the text of a shortcut.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -12,34 +10,18 @@ use choscorui_core::{
     SemanticState, Size,
 };
 
-/// The pause after a chord, in seconds, that commits a shorter sequence
-/// in a control host.
 const PAUSE: f64 = 1.0;
 
-/// Records up to `max_chords` shortcuts. Presses of keys without a
-/// `Key` mapping (`Key::Other`, which includes modifier-only presses) are
-/// ignored. The first chord needs Command, Control, or Option, except a
-/// function key. Plain Return commits the chords so far, and Tab ends the
-/// recording; neither is a chord. Backspace with no modifiers clears;
-/// Escape cancels and keeps the previous sequence; recording finishes
-/// when full or on [`KeySequenceEdit::finish`] (for example after a pause
-/// or focus loss).
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeySequenceEdit {
     committed: Vec<Shortcut>,
     recording: Option<Vec<Shortcut>>,
     max_chords: usize,
-    /// The name and the placeholder in a control host.
     name: String,
     placeholder: String,
-    /// The host time at which a pause commits the recording.
     deadline: Option<f64>,
-    /// Shows a clear button while a sequence is set.
     clear_button: bool,
-    /// The layout direction of a hosted field, from `arrange`.
     rtl: bool,
-    /// The keyboard conventions of the labels of a hosted field, from
-    /// `arrange`.
     key_convention: KeyConvention,
 }
 
@@ -50,8 +32,6 @@ pub enum KeySequenceChange {
     Committed,
     Cancelled,
     Cleared,
-    /// The key cannot start a chord: it has no Command, Control, or
-    /// Option, and it is not a function key.
     Rejected,
 }
 
@@ -70,22 +50,18 @@ impl KeySequenceEdit {
         }
     }
 
-    /// The accessible name in a control host.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
     }
 
-    /// The text that an empty sequence shows in a control host.
     #[must_use]
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
-    /// Shows a clear button at the end of a hosted field while a sequence
-    /// is set. A click on it clears the sequence.
     #[must_use]
     pub fn with_clear_button(mut self, clear_button: bool) -> Self {
         self.clear_button = clear_button;
@@ -105,7 +81,6 @@ impl KeySequenceEdit {
             return KeySequenceChange::None;
         };
         let plain = modifiers == ShortcutModifiers::default();
-        // Shift alone does not make a shortcut: Shift+A types "A".
         let unmodified = !(modifiers.command || modifiers.control || modifiers.option);
         match key {
             Key::Escape if plain => {
@@ -123,7 +98,6 @@ impl KeySequenceEdit {
         }
     }
 
-    /// Adds `chord` to the recording, and finishes when it is full.
     fn push(&mut self, chord: Shortcut) -> KeySequenceChange {
         let Some(recording) = &mut self.recording else {
             return KeySequenceChange::None;
@@ -152,7 +126,6 @@ impl KeySequenceEdit {
             None => KeySequenceChange::None,
         }
     }
-    /// macOS-style text such as "⌃⌥⇧⌘S, ⌘K".
     pub fn text(&self) -> String {
         self.committed
             .iter()
@@ -161,9 +134,6 @@ impl KeySequenceEdit {
             .join(", ")
     }
 
-    /// The label of the sequence in the language of `strings`: the key
-    /// names, such as Space, are localized. The labels follow the keyboard
-    /// conventions of the host.
     fn localized_text(&self, strings: &Localizer) -> String {
         self.committed
             .iter()
@@ -171,8 +141,6 @@ impl KeySequenceEdit {
             .collect::<Vec<_>>()
             .join(", ")
     }
-    /// The semantics, with the recording hint in the language of
-    /// `strings`.
     pub fn semantics(&self, name: &str, strings: &Localizer) -> SemanticNode {
         SemanticNode {
             role: SemanticRole::TextField,
@@ -193,10 +161,6 @@ impl KeySequenceEdit {
         }
     }
 
-    /// Paints the input box with one `Kbd` key cap per chord, or
-    /// `placeholder` when the sequence is empty. While recording, the
-    /// chords so far show, or a prompt to type a shortcut. `host` carries
-    /// focus flags.
     pub fn paint(&self, cx: &mut PaintContext<'_>, host: VisualState, placeholder: &str) {
         let input = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root).state(host));
         let muted = cx.style(StyleQuery::new(ControlKind::Input, Slot::Placeholder));
@@ -241,8 +205,6 @@ impl KeySequenceEdit {
 }
 
 impl KeySequenceEdit {
-    /// Reports a committed or cleared sequence in a host, and beeps for a
-    /// rejected key. A new chord starts the pause that commits.
     fn report(&mut self, cx: &mut ControlContext<'_>, change: KeySequenceChange) {
         match change {
             KeySequenceChange::Committed | KeySequenceChange::Cleared => {
@@ -264,7 +226,6 @@ impl KeySequenceEdit {
         }
     }
 
-    /// The clear button at the end of `bounds`, while it shows.
     fn clear_rect(&self, bounds: Rect) -> Option<Rect> {
         if !self.clear_button || self.is_recording() || self.committed.is_empty() {
             return None;
@@ -284,11 +245,6 @@ impl KeySequenceEdit {
     }
 }
 
-/// A click, Space, Enter, or `Activate` starts the recording. While it
-/// records, the control takes every key but Tab, and a pause commits the
-/// chords so far. A loss of focus finishes the recording. Plain Backspace
-/// or Delete clears a set sequence. It reports `Changed(Text)` with the
-/// sequence text.
 impl CustomControl for KeySequenceEdit {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let style = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
@@ -324,14 +280,12 @@ impl CustomControl for KeySequenceEdit {
             ControlEvent::Key(KeyEvent::Down { key, repeat: false }) if self.is_recording() => {
                 let change = self.press(*key, cx.modifiers());
                 self.report(cx, change);
-                // Tab ends the recording and moves the focus.
                 if *key == Key::Tab && !self.is_recording() {
                     EventReply::Continue
                 } else {
                     EventReply::Stop
                 }
             }
-            // Recording takes every key, repeats and releases included.
             ControlEvent::Key(_) if self.is_recording() => EventReply::Stop,
             ControlEvent::Key(KeyEvent::Down {
                 key: Key::Space | Key::Enter,
@@ -383,8 +337,6 @@ impl CustomControl for KeySequenceEdit {
         self.deadline.filter(|_| self.is_recording())
     }
 
-    /// True while it records: the window gives it the keys of menu
-    /// shortcuts first.
     fn captures_keys(&self) -> bool {
         self.is_recording()
     }
@@ -409,9 +361,6 @@ impl CustomControl for KeySequenceEdit {
         }
     }
 
-    /// Takes a sequence in the text that `text` gives, for example
-    /// `⌘K, ⇧⌘S`. A key name can also be in the language of a built-in
-    /// catalog, such as `⌘Phím cách`. An empty text clears the sequence.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Text(text) = value else {
             return false;
@@ -426,7 +375,6 @@ impl CustomControl for KeySequenceEdit {
     }
 }
 
-/// The PC name of each named key.
 const PC_KEY_NAMES: [(Key, &str); 15] = [
     (Key::Enter, "Enter"),
     (Key::Tab, "Tab"),
@@ -445,10 +393,8 @@ const PC_KEY_NAMES: [(Key, &str); 15] = [
     (Key::ContextMenu, "Menu"),
 ];
 
-/// The modifier glyphs in canonical order.
 const MODIFIER_GLYPHS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 
-/// The canonical text of each named key.
 const KEY_NAMES: [(Key, &str); 15] = [
     (Key::Enter, "↩"),
     (Key::Tab, "⇥"),
@@ -467,45 +413,19 @@ const KEY_NAMES: [(Key, &str); 15] = [
     (Key::ContextMenu, "Menu"),
 ];
 
-/// The message ids of the key names that are words, not symbols. The
-/// field shows these names in the window language.
 const KEY_MESSAGES: [(Key, &str); 2] = [
     (Key::Space, "choscorui.key.space"),
     (Key::ContextMenu, "choscorui.key.menu"),
 ];
 
-/// macOS modifier glyphs in canonical order, then the key. The key names
-/// are the canonical English names, such as `Space`, which `set_value`
-/// reads in each language.
 pub fn shortcut_text(shortcut: Shortcut) -> String {
     compose_text(shortcut, None)
 }
 
-/// The label of `shortcut` that people read on `convention`. On `Mac` it
-/// is the text of [`shortcut_text`], such as `⇧⌘S`. On `Pc` it is words
-/// joined by `+`, such as `Ctrl+Shift+S` or `Alt+F4`: `command` is Ctrl,
-/// and `control` is Super.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_controls::{Shortcut, ShortcutModifiers, shortcut_label};
-/// use choscorui_core::{Key, KeyConvention};
-///
-/// let save = Shortcut {
-///     key: Key::Character('s'),
-///     modifiers: ShortcutModifiers { command: true, ..ShortcutModifiers::default() },
-/// };
-/// assert_eq!(shortcut_label(save, KeyConvention::Mac), "⌘S");
-/// assert_eq!(shortcut_label(save, KeyConvention::Pc), "Ctrl+S");
-/// ```
 pub fn shortcut_label(shortcut: Shortcut, convention: KeyConvention) -> String {
     compose_label(shortcut, convention, None)
 }
 
-/// The shortcut text `text` as people read it on `convention`. On `Pc`, a
-/// text that [`shortcut_text`] makes, such as `⇧⌘S` or `⌘K, ⌘S`, changes
-/// to its PC label. Other text stays the same.
 pub(crate) fn display_shortcut(text: &str, convention: KeyConvention) -> std::borrow::Cow<'_, str> {
     match parse_sequence(text) {
         Some(chords) if convention == KeyConvention::Pc && !chords.is_empty() => chords
@@ -518,8 +438,6 @@ pub(crate) fn display_shortcut(text: &str, convention: KeyConvention) -> std::bo
     }
 }
 
-/// The label of `shortcut` on `convention`, with the localized key names
-/// of `strings` when it is given.
 fn compose_label(
     shortcut: Shortcut,
     convention: KeyConvention,
@@ -531,9 +449,7 @@ fn compose_label(
     }
 }
 
-/// The modifier words and the key name, joined by `+`.
 fn pc_label(shortcut: Shortcut, strings: Option<&Localizer>) -> String {
-    // Ctrl is `command`, and Super is `control`.
     let modifiers = shortcut.modifiers;
     let mut words: Vec<String> = [
         (modifiers.command, "Ctrl"),
@@ -557,8 +473,6 @@ fn pc_label(shortcut: Shortcut, strings: Option<&Localizer>) -> String {
     words.join("+")
 }
 
-/// The modifier glyphs, then the key name: the localized name from
-/// `strings` when it is given, otherwise the canonical name.
 fn compose_text(shortcut: Shortcut, strings: Option<&Localizer>) -> String {
     let modifiers = shortcut.modifiers;
     let held = [
@@ -585,8 +499,6 @@ fn compose_text(shortcut: Shortcut, strings: Option<&Localizer>) -> String {
     text
 }
 
-/// The key of a localized key name in a language of the built-in
-/// catalog.
 fn localized_key(name: &str) -> Option<Key> {
     let catalog = Catalog::builtin();
     catalog
@@ -600,8 +512,6 @@ fn localized_key(name: &str) -> Option<Key> {
         })
 }
 
-/// The chords of a sequence text such as `⌘K, ⇧⌘S`, or `None` for a
-/// text that `shortcut_text` does not make.
 fn parse_sequence(text: &str) -> Option<Vec<Shortcut>> {
     if text.is_empty() {
         return Some(Vec::new());

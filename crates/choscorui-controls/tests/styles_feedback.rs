@@ -1,6 +1,3 @@
-//! Reference tables of the alerts, toasts, progress bars, skeletons,
-//! spinners, and empty states, as `docs/controls.md` pins them.
-
 use choscorui_controls::{
     AlertVariant, ControlKind, Corners, Edges, EmptyMediaVariant, ResolvedStyle, Ring, Slot,
     StyleQuery, Styles, ToastVariant, VisualState,
@@ -9,7 +6,6 @@ use choscorui_core::{
     Color, ColorRole, DesignTokens, FontWeight, RadiusScale, ShadowScale, TextSize, Tracking,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -43,7 +39,6 @@ fn text(
 fn alert_matches_its_reference_table() {
     for tokens in schemes() {
         let c = |role| tokens.color(role);
-        // (variant, text, description)
         for (variant, tone, detail) in [
             (
                 AlertVariant::Default,
@@ -125,7 +120,6 @@ fn toast_matches_its_reference_table() {
             (toast.padding, toast.gap, toast.max_width, toast.motion_ms),
             (Edges::all(16.0), 12.0, 384.0, 500)
         );
-        // Every variant shares the box; only the icon differs.
         for variant in ToastVariant::ALL {
             assert_eq!(
                 get(&tokens, query(Slot::Root).variant(*variant)),

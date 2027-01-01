@@ -1,10 +1,3 @@
-//! The Wayland display server.
-//!
-//! `Client` owns the connection, the globals, the seat, the outputs, and
-//! the windows. Each event of the connection names its object by id, and
-//! `routes` maps the id to the role of the object, so `handle` sends the
-//! event to its seat, output, or window.
-
 mod data;
 mod shm;
 mod text_input;
@@ -32,7 +25,6 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-/// The role of a protocol object, for routing its events.
 #[derive(Clone)]
 pub(crate) enum Role {
     Registry,
@@ -59,7 +51,6 @@ pub(crate) enum Role {
     Popup(Weak<WaylandWindow>),
 }
 
-/// The globals that the client binds.
 #[derive(Default)]
 pub(crate) struct Globals {
     pub(crate) compositor: Option<Proxy>,
@@ -82,14 +73,11 @@ pub(crate) struct Globals {
 
 struct Output {
     proxy: Proxy,
-    /// The registry name of the global.
     name: u32,
     xdg: Option<Proxy>,
     scale: i32,
     position: Point,
-    /// The mode size in pixels.
     pixels: Size,
-    /// The logical rectangle from `xdg-output`, when it is known.
     logical: Option<Rect>,
 }
 
@@ -105,11 +93,9 @@ impl Output {
     }
 }
 
-/// Scroll values that wait for `wl_pointer.frame`.
 #[derive(Default)]
 struct Axis {
     delta: Point,
-    /// High-resolution wheel steps, in 120ths of a detent.
     steps: Point,
     discrete: bool,
     any: bool,
@@ -117,14 +103,11 @@ struct Axis {
 
 struct Seat {
     pointer: Option<Proxy>,
-    /// The pinch gesture of `pointer`, with `zwp_pointer_gestures_v1`.
     pinch: Option<Proxy>,
     pinch_scale: PinchScale,
     keyboard_proxy: Option<Proxy>,
     touch_proxy: Option<Proxy>,
-    /// The primary touch point, which acts as the pointer.
     touch: TouchPointer,
-    /// The window of the primary touch point.
     touch_focus: Option<Weak<WaylandWindow>>,
     input: LinuxInput,
     keyboard: Keyboard,
@@ -132,48 +115,33 @@ struct Seat {
     keyboard_focus: Option<Weak<WaylandWindow>>,
     position: Point,
     enter_serial: u32,
-    /// The serial of the latest keyboard focus, key, or button event,
-    /// for the selection.
     input_serial: u32,
-    /// The serial of the latest button press, for move, resize, and
-    /// activation.
     press_serial: Option<u32>,
     pressed: u32,
     clicks: ClickCounter,
     axis: Axis,
     cursor_device: Option<Proxy>,
     cursor_surface: Option<(Proxy, Buffers)>,
-    /// The Xcursor theme and its buffer scale, when the compositor has
-    /// no cursor shapes.
     cursor_theme: Option<(i32, wl::cursor::CursorTheme)>,
 }
 
-/// A connection to a Wayland compositor and its windows.
 pub(crate) struct Client {
     pub(crate) connection: Connection,
     _registry: Proxy,
     pub(crate) globals: RefCell<Globals>,
-    /// The crate's global state machine.
     pub(crate) connection_state: RefCell<WaylandConnection>,
     pub(crate) routes: RefCell<HashMap<ObjectId, Role>>,
     windows: RefCell<Vec<Rc<WaylandWindow>>>,
     outputs: RefCell<Vec<Output>>,
     seat: RefCell<Seat>,
-    /// The activation token from the launcher, used by the first window.
     launch_token: RefCell<Option<String>>,
-    /// Activation tokens that wait for their `done` event.
     pending_tokens: RefCell<Vec<Proxy>>,
-    /// Set when the compositor closed the connection.
     lost: Cell<bool>,
-    /// The clipboard and drag-and-drop state.
     data: RefCell<data::DataState>,
-    /// The text input of the seat, for input methods.
     text_input: RefCell<Option<text_input::TextInput>>,
-    /// The GLES painter, or `None` when windows paint with Cairo.
     gles: RefCell<Option<Rc<gles::Device>>>,
 }
 
-// Event opcodes.
 const REGISTRY_GLOBAL: u16 = 0;
 const REGISTRY_GLOBAL_REMOVE: u16 = 1;
 const WM_BASE_PING: u16 = 0;
@@ -230,11 +198,8 @@ const OUTPUT_MANAGER_GET_XDG_OUTPUT: u16 = 1;
 const EXPORTER_EXPORT_TOPLEVEL: u16 = 1;
 const EXPORTED_HANDLE: u16 = 0;
 
-/// `WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1`.
 const KEYMAP_FORMAT_XKB_V1: u32 = 1;
 
-/// The interface and the highest version that the client binds of each
-/// global it uses.
 fn wanted(interface: &str) -> Option<(&'static Interface, u32)> {
     Some(match interface {
         "wl_compositor" => (&wl::WL_COMPOSITOR, 6),
@@ -258,7 +223,6 @@ fn wanted(interface: &str) -> Option<(&'static Interface, u32)> {
     })
 }
 
-/// The `wp_cursor_shape_device_v1` shape of a core cursor.
 fn cursor_shape(shape: &CursorShape) -> u32 {
     match shape {
         CursorShape::Arrow | CursorShape::Custom { .. } => 1,
@@ -275,8 +239,6 @@ fn cursor_shape(shape: &CursorShape) -> u32 {
     }
 }
 
-/// The Xcursor names of `shape`, then the names of the cursors that
-/// libwayland-cursor has built in, for a system without a theme.
 fn theme_names(shape: &CursorShape, names: [&'static str; 2]) -> Vec<&'static str> {
     let built_in = match shape {
         CursorShape::ResizeLeftRight => "right_side",
@@ -297,8 +259,6 @@ fn connection_error(error: wl::WaylandError) -> Error {
 }
 
 impl Client {
-    /// Connects to the compositor of `WAYLAND_DISPLAY` and binds the
-    /// globals. Fails when a global that windows need is missing.
     pub(crate) fn connect() -> Result<Rc<Self>, Error> {
         let connection = Connection::connect(None).map_err(connection_error)?;
         let registry = connection.display_request(1).map_err(connection_error)?;
@@ -350,24 +310,17 @@ impl Client {
             .routes
             .borrow_mut()
             .insert(client._registry.id(), Role::Registry);
-        // The first roundtrip lists the globals; the second one delivers
-        // the first events of the bound globals: seat capabilities,
-        // output modes, and the keymap.
         for _ in 0..2 {
             client.connection.roundtrip().map_err(connection_error)?;
             client.handle_events();
         }
         client.check_requirements()?;
         if !gles::cairo_requested() {
-            // Shaders compile now, so a driver failure shows before a
-            // window opens. Without the GLES painter, windows use Cairo.
             *client.gles.borrow_mut() = gles::Device::wayland(&client.connection).ok();
         }
         Ok(client)
     }
 
-    /// Checks the globals that windows need: `wl_compositor` version 4 or
-    /// later, `wl_shm`, `xdg_wm_base`, and `wl_seat`.
     fn check_requirements(&self) -> Result<(), Error> {
         let globals = self.globals.borrow();
         match &globals.compositor {
@@ -442,8 +395,6 @@ impl Client {
                 });
             }
             "zxdg_output_manager_v1" => {
-                // Outputs bound before the manager get their xdg-output
-                // now.
                 for output in self.outputs.borrow_mut().iter_mut() {
                     if output.xdg.is_none() {
                         output.xdg = proxy
@@ -488,8 +439,6 @@ impl Client {
         }
     }
 
-    /// The GLES painter, unless it is not available or a GPU failure
-    /// switched the process to Cairo.
     pub(crate) fn gles(&self) -> Option<Rc<gles::Device>> {
         if gles::failed() {
             return None;
@@ -497,7 +446,6 @@ impl Client {
         self.gles.borrow().clone()
     }
 
-    /// Creates a window. It maps on `show`.
     pub(crate) fn create_window(
         self: &Rc<Self>,
         shared: Rc<super::window::WindowShared>,
@@ -508,8 +456,6 @@ impl Client {
         Ok(window)
     }
 
-    /// Creates a popup of `parent` next to `anchor`. It grabs the input
-    /// with the serial of the latest press or key.
     pub(crate) fn create_popup(
         self: &Rc<Self>,
         shared: Rc<super::window::WindowShared>,
@@ -553,7 +499,6 @@ impl Client {
         }
     }
 
-    /// The number of open windows, without the popups.
     pub(crate) fn window_count(&self) -> usize {
         self.windows
             .borrow()
@@ -570,7 +515,6 @@ impl Client {
             .map(|output| output.scale)
     }
 
-    /// The logical rectangles of the outputs.
     pub(crate) fn screens(&self) -> Vec<Rect> {
         self.outputs.borrow().iter().map(Output::rect).collect()
     }
@@ -579,8 +523,6 @@ impl Client {
         self.seat.borrow().press_serial
     }
 
-    /// Asks the compositor to focus `window`: with the launcher's token
-    /// for the first window, else with a new token for the latest input.
     pub(crate) fn activate_window(&self, window: &WaylandWindow) {
         let globals = self.globals.borrow();
         let Some(activation) = &globals.activation else {
@@ -618,8 +560,6 @@ impl Client {
         self.pending_tokens.borrow_mut().push(token);
     }
 
-    /// Exports the toplevel of `window`, so a portal dialog can name it as
-    /// its parent. The handle arrives later.
     pub(crate) fn export_window(&self, window: &WaylandWindow) {
         let globals = self.globals.borrow();
         let Some(exporter) = &globals.exporter else {
@@ -641,7 +581,6 @@ impl Client {
         *window.exported.borrow_mut() = Some(exported);
     }
 
-    /// Shows the cursor of the window under the pointer.
     pub(crate) fn set_cursor(&self, surface: ObjectId, shape: &CursorShape) -> Result<(), Error> {
         let over = self
             .seat
@@ -675,7 +614,6 @@ impl Client {
                     _ => return,
                 },
             };
-            // A theme cursor may have set another scale on the surface.
             let _ = surface.request(SURFACE_SET_BUFFER_SCALE, &[Arg::Int(1)]);
             fill_surface(&surface, &mut buffers, shm, image);
             let _ = surface.request(SURFACE_COMMIT, &[]);
@@ -714,8 +652,6 @@ impl Client {
         }
     }
 
-    /// Shows a cursor of the Xcursor theme of `XCURSOR_THEME` at
-    /// `XCURSOR_SIZE`, at the scale of the window under the pointer.
     fn apply_theme_cursor(globals: &Globals, seat: &mut Seat, shape: &CursorShape) {
         let (Some(pointer), Some(compositor), Some(shm)) =
             (&seat.pointer, &globals.compositor, &globals.shm)
@@ -790,12 +726,10 @@ impl Client {
         seat.cursor_surface = Some((surface, buffers));
     }
 
-    /// The deadline of the next key repeat.
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
         self.seat.borrow().keyboard.next_repeat()
     }
 
-    /// Paints each window that is ready for a frame.
     pub(crate) fn paint(&self) {
         let windows: Vec<Rc<WaylandWindow>> = self.windows.borrow().clone();
         for window in windows {
@@ -803,9 +737,6 @@ impl Client {
         }
     }
 
-    /// Paints, sends the requests, waits up to `timeout` for the display
-    /// or for one of `extra`, and handles the events that arrived.
-    /// Returns the readiness of `extra`.
     pub(crate) fn wait(
         &self,
         extra: &[Watch<'_>],
@@ -825,7 +756,6 @@ impl Client {
             .connection
             .prepare_read()
             .map_err(|error| self.fail(error))?;
-        // Preparing the read may dispatch queued events.
         let queued = self.handle_events();
         let flushed = self.connection.flush().map_err(|error| self.fail(error))?;
         let now = Instant::now();
@@ -870,7 +800,6 @@ impl Client {
         Ok(ready[1..].to_vec())
     }
 
-    /// Marks the connection lost and sends `Closing` to every window.
     fn fail(&self, error: wl::WaylandError) -> Error {
         if !self.lost.replace(true) {
             for window in self.windows.borrow().iter() {
@@ -880,8 +809,6 @@ impl Client {
         connection_error(error)
     }
 
-    /// Rings the bell of the compositor for the focused window. Returns
-    /// false when the compositor has no bell.
     pub(crate) fn ring_bell(&self) -> bool {
         let globals = self.globals.borrow();
         let Some(bell) = &globals.system_bell else {
@@ -914,7 +841,6 @@ impl Client {
         }
     }
 
-    /// Handles the queued events. Returns true when there were any.
     fn handle_events(&self) -> bool {
         let mut any = false;
         loop {
@@ -1086,7 +1012,6 @@ impl Client {
         }
     }
 
-    /// Events of objects without a role: buffer releases.
     fn handle_unrouted(&self, event: &Event) {
         for window in self.windows.borrow().iter() {
             if window.buffer_released(event.object) {
@@ -1137,7 +1062,6 @@ impl Client {
                 routes.insert(proxy.id(), Role::Pinch);
             }
         } else if !pointer {
-            // The pinch belongs to the pointer, so it goes first.
             seat.pinch = None;
             seat.pinch_scale.end();
             seat.cursor_device = None;
@@ -1175,7 +1099,6 @@ impl Client {
                 output.position =
                     Point::new(f64::from(event.arg(0).int()), f64::from(event.arg(1).int()));
             }
-            // Only the current mode (flag 1) sets the size.
             OUTPUT_MODE if event.arg(0).uint() & 1 != 0 => {
                 output.pixels =
                     Size::new(f64::from(event.arg(1).int()), f64::from(event.arg(2).int()));
@@ -1241,9 +1164,6 @@ impl Client {
                 let mut seat = self.seat.borrow_mut();
                 seat.pointer_focus = None;
                 seat.clicks.reset();
-                // The compositor can take the pointer while a button is
-                // down, as in a move or a resize. The release then goes
-                // to no surface of the client.
                 seat.pressed = 0;
             }
             POINTER_MOTION => {
@@ -1317,7 +1237,6 @@ impl Client {
                     }
                     axis.any = true;
                 }
-                // Before version 5 there is no frame event.
                 if version < 5 {
                     self.flush_axis();
                 }
@@ -1329,7 +1248,6 @@ impl Client {
                     } else {
                         1.0
                     };
-                // A compositor that sends value120 sends no discrete.
                 if event.opcode == POINTER_AXIS_DISCRETE && version >= 8 {
                     return;
                 }
@@ -1348,9 +1266,6 @@ impl Client {
         }
     }
 
-    /// Sends a touchpad pinch as `GestureEvent::Magnify` about the
-    /// pointer. Each event carries the scale change since the previous
-    /// one, as on macOS.
     fn pinch_event(&self, event: &Event) {
         let (scale, position) = {
             let mut seat = self.seat.borrow_mut();
@@ -1379,9 +1294,6 @@ impl Client {
         }
     }
 
-    /// Sends the scroll of a pointer frame: lines for wheel detents,
-    /// points for smooth scrolling. Positive deltas scroll down and
-    /// right, as on macOS.
     fn flush_axis(&self) {
         let (axis, position) = {
             let mut seat = self.seat.borrow_mut();
@@ -1483,7 +1395,6 @@ impl Client {
     }
 }
 
-/// Attaches `image` to `surface` in a shm buffer, without a commit.
 fn fill_surface(
     surface: &Proxy,
     buffers: &mut Buffers,
@@ -1497,7 +1408,6 @@ fn fill_surface(
     let Some(buffer) = buffers.acquire(shm, image.width(), image.height(), everything) else {
         return;
     };
-    // Straight RGBA to premultiplied ARGB32 in native order.
     for (target, source) in buffer
         .memory
         .bytes_mut()
@@ -1534,11 +1444,6 @@ fn fill_surface(
 mod tests {
     use super::*;
 
-    /// Needs a compositor with `zwp_pointer_gestures_v1`: it runs only
-    /// with `CHOSCORUI_RUN_LINUX_SMOKE=1` in
-    /// `scripts/linux/headless-session.sh`. The virtual pointer of the
-    /// session cannot pinch, so the test feeds pinch events to the client
-    /// through the route of the seat's pinch object.
     #[test]
     fn wayland_session_pinch_becomes_magnify_gestures() {
         if std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_err()
@@ -1597,7 +1502,6 @@ mod tests {
             opcode: PINCH_END,
             args: vec![wl::Value::Uint(2), wl::Value::Uint(0), wl::Value::Int(0)],
         });
-        // An update after the end belongs to no pinch.
         client.handle(update(2.0));
         let gestures: Vec<GestureEvent> = window
             .shared
@@ -1625,8 +1529,6 @@ mod tests {
         );
     }
 
-    /// Needs a compositor: it runs only with `CHOSCORUI_RUN_LINUX_SMOKE=1`
-    /// in `scripts/linux/headless-session.sh`.
     #[test]
     fn wayland_session_cursor_theme_has_every_shape() {
         if std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_err()

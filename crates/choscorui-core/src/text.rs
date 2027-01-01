@@ -2,8 +2,6 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Byte offsets of every extended grapheme boundary, including 0 and
-/// `text.len()`. Lets callers map positions in O(log n) by binary search.
 pub fn grapheme_boundaries(text: &str) -> Vec<usize> {
     let mut boundaries: Vec<usize> = text.grapheme_indices(true).map(|(byte, _)| byte).collect();
     boundaries.push(text.len());
@@ -35,10 +33,6 @@ pub enum TextMotion {
     End,
 }
 
-/// One reversible change. Bytes `start..start + inserted.len()` hold
-/// `inserted`, which replaced `removed`. Selections are (anchor, caret)
-/// grapheme indices. Storing the delta instead of the whole text keeps
-/// history proportional to what was typed, not to document size.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TextEdit {
     start: usize,
@@ -48,11 +42,8 @@ struct TextEdit {
     after: (usize, usize),
 }
 
-/// Oldest edits are dropped beyond this many undo steps.
 pub const UNDO_LIMIT: usize = 10_000;
 
-/// UTF-8 text with explicit boundary conversions. Byte offsets may be inside
-/// a grapheme; grapheme APIs only accept whole extended grapheme clusters.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TextBuffer {
     text: String,
@@ -141,8 +132,6 @@ impl TextBuffer {
         &self.text[start..end]
     }
 
-    /// Returns display-only masking text. A password control must also restrict
-    /// copy, accessibility value exposure, and undo history at its boundary.
     pub fn password_display(&self) -> String {
         "•".repeat(self.grapheme_count())
     }
@@ -157,8 +146,6 @@ impl TextBuffer {
         Ok(())
     }
 
-    /// Places a caret obtained from visual hit testing. With `extend`, the
-    /// existing anchor is retained; otherwise the selection collapses.
     pub fn set_caret(&mut self, caret: usize, extend: bool) -> Result<(), TextError> {
         if caret > self.grapheme_count() {
             return Err(TextError::InvalidSelection);
@@ -170,8 +157,6 @@ impl TextBuffer {
         Ok(())
     }
 
-    /// Moves among extended grapheme boundaries. Without extension, a
-    /// horizontal move first collapses an existing selection to that edge.
     pub fn move_caret(&mut self, motion: TextMotion, extend: bool) -> usize {
         let selected = self.selection();
         let next = if !extend && !selected.is_empty() {
@@ -191,8 +176,6 @@ impl TextBuffer {
         next
     }
 
-    /// The grapheme index that `motion` reaches from the caret. The
-    /// selection does not change.
     pub fn motion_target(&self, motion: TextMotion) -> usize {
         let len = self.grapheme_count();
         match motion {
@@ -221,9 +204,6 @@ impl TextBuffer {
         }
     }
 
-    /// The word-boundary segment at grapheme `index`, as a grapheme
-    /// range: a word, a run of spaces, or one punctuation mark. At the end
-    /// of the text it is the last segment. A double click selects it.
     pub fn word_range(&self, index: usize) -> Range<usize> {
         let byte = self.grapheme_to_byte(index).unwrap_or(self.text.len());
         let segment = self
@@ -245,9 +225,6 @@ impl TextBuffer {
         start..end
     }
 
-    /// Deletes the selection. Without a selection, deletes the text
-    /// between the caret and grapheme `target`. The deletion is one undo
-    /// step.
     pub fn delete_to(&mut self, target: usize) -> Result<(), TextError> {
         if target > self.grapheme_count() {
             return Err(TextError::InvalidSelection);

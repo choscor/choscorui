@@ -1,6 +1,3 @@
-//! Button groups: joined toggle and button members with separators and
-//! text parts, and the hosted control that gives a group a node.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -15,23 +12,15 @@ use choscorui_core::{
     SemanticNode, SemanticParts, SemanticRole, Size,
 };
 
-/// One member of a [`ButtonGroup`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonGroupMember {
-    /// A checkable command with the outline toggle look.
     Toggle(CommandId),
-    /// A command button with the look of `ButtonVariant`. A click runs
-    /// the command; the member never stays checked.
     Button(CommandId, ButtonVariant),
-    /// A 1 pt line between two members. It takes no focus.
     Separator,
-    /// A text part with the `ButtonGroup` `Text` look, for example a unit
-    /// or a prefix. It takes no focus.
     Text,
 }
 
 impl ButtonGroupMember {
-    /// The command of a toggle or button member.
     pub fn command(self) -> Option<CommandId> {
         match self {
             Self::Toggle(command) | Self::Button(command, _) => Some(command),
@@ -39,7 +28,6 @@ impl ButtonGroupMember {
         }
     }
 
-    /// The style query of the member in `state` and `size`.
     fn query(self, state: VisualState, size: ControlSize) -> StyleQuery {
         match self {
             Self::Toggle(_) => StyleQuery::new(ControlKind::ToggleGroup, Slot::Item)
@@ -54,7 +42,6 @@ impl ButtonGroupMember {
         .state(state)
     }
 
-    /// The natural size of the member with `label` in `style`.
     fn size(self, style: &ResolvedStyle, label: &str, cx: &MeasureContext<'_>) -> Size {
         match self {
             Self::Separator => Size::new(style.min_width, style.min_height),
@@ -68,9 +55,6 @@ impl ButtonGroupMember {
     }
 }
 
-/// A group of joined members: checkable commands (for example text
-/// alignment buttons), command buttons, separators, and text parts.
-/// Exclusive groups keep exactly one toggle member checked.
 #[derive(Clone, Debug)]
 pub struct ButtonGroup {
     members: Vec<ButtonGroupMember>,
@@ -80,7 +64,6 @@ pub struct ButtonGroup {
 }
 
 impl ButtonGroup {
-    /// A group of toggle members, one for each command.
     pub fn new(members: Vec<CommandId>, exclusive: bool) -> Self {
         Self::from_members(
             members.into_iter().map(ButtonGroupMember::Toggle).collect(),
@@ -88,7 +71,6 @@ impl ButtonGroup {
         )
     }
 
-    /// A group of any members. `exclusive` applies to the toggle members.
     pub fn from_members(members: Vec<ButtonGroupMember>, exclusive: bool) -> Self {
         Self {
             members,
@@ -98,15 +80,12 @@ impl ButtonGroup {
         }
     }
 
-    /// The size of the toggle, button, and text members: `Sm`,
-    /// `Default`, or `Lg`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
 
-    /// Joins the members in a row (the default) or a column.
     pub fn with_orientation(mut self, orientation: Orientation) -> Self {
         self.orientation = orientation;
         self
@@ -120,7 +99,6 @@ impl ButtonGroup {
         &self.members
     }
 
-    /// The commands of the toggle members, in order.
     fn toggles(&self) -> impl Iterator<Item = CommandId> + '_ {
         self.members.iter().filter_map(|member| match member {
             ButtonGroupMember::Toggle(command) => Some(*command),
@@ -128,8 +106,6 @@ impl ButtonGroup {
         })
     }
 
-    /// The flags the member recipe reads: the host's focus and hover flags
-    /// in `host`, with the command's checked and disabled state.
     pub fn member_state(
         &self,
         commands: &CommandRegistry,
@@ -141,11 +117,6 @@ impl ButtonGroup {
             .set(VisualState::DISABLED, !state.enabled)
     }
 
-    /// Paints member `index` in the context's bounds. A toggle member has
-    /// the outline toggle look, and a button member the look of its
-    /// variant. Inner corners are square, and each member after the first
-    /// overlaps the border before it, so the members read as one control.
-    /// A member after a separator does not overlap the separator.
     pub fn paint_member(
         &self,
         cx: &mut PaintContext<'_>,
@@ -198,15 +169,12 @@ impl ButtonGroup {
         });
     }
 
-    /// The commands of the checked toggle members.
     pub fn checked(&self, commands: &CommandRegistry) -> Vec<CommandId> {
         self.toggles()
             .filter(|id| commands.state(*id).is_ok_and(|state| state.checked))
             .collect()
     }
 
-    /// Applies a click on the toggle member of `member`. Exclusive groups
-    /// ignore unchecking the checked member. Other members do nothing.
     pub fn toggle(&self, commands: &mut CommandRegistry, member: CommandId) -> bool {
         if !self.toggles().any(|id| id == member)
             || !commands.state(member).is_ok_and(|state| state.enabled)
@@ -227,7 +195,6 @@ impl ButtonGroup {
         true
     }
 
-    /// Arrow-key movement among the toggle members of an exclusive group.
     pub fn step(&self, commands: &mut CommandRegistry, forward: bool) -> Option<CommandId> {
         let toggles: Vec<CommandId> = self.toggles().collect();
         let current = self.checked(commands).first().copied();
@@ -256,10 +223,6 @@ impl ButtonGroup {
         None
     }
 
-    /// The group named `name` for a control host, with a label for each
-    /// member. A separator ignores its label. It keeps the members'
-    /// enabled and checked state itself, in place of an application
-    /// `CommandRegistry`.
     pub fn hosted(self, name: impl Into<String>, labels: Vec<String>) -> HostedButtonGroup {
         let mut commands = CommandRegistry::new();
         for command in self.members.iter().filter_map(|member| member.command()) {
@@ -283,30 +246,18 @@ impl ButtonGroup {
     }
 }
 
-/// A [`ButtonGroup`] mounted in a control host as one node. `ButtonGroup`
-/// has no node of its own and reads its members from an application
-/// `CommandRegistry`, so this type keeps the member state and paints the
-/// members. It reports `Changed(Indices)` with the checked toggle
-/// members, and `ItemActivated(index)` when a button member runs.
 pub struct HostedButtonGroup {
     group: ButtonGroup,
     name: String,
     labels: Vec<String>,
     commands: CommandRegistry,
-    /// The focused member: always a toggle or button member when the
-    /// group has one.
     focus: usize,
-    /// The hovered and pressed members.
     parts: Parts,
-    /// Each member's rectangle, in member order.
     rects: Vec<Rect>,
     rtl: bool,
 }
 
 impl HostedButtonGroup {
-    /// Enables or disables member `index`. A disabled member does not
-    /// take a click, a key, or an assistive action, and arrow keys skip
-    /// it in an exclusive group.
     #[must_use]
     pub fn with_enabled(mut self, index: usize, enabled: bool) -> Self {
         if let Some(command) = self.command(index) {
@@ -319,7 +270,6 @@ impl HostedButtonGroup {
         self.group.members.get(index)?.command()
     }
 
-    /// True for an enabled toggle or button member.
     fn enabled(&self, index: usize) -> bool {
         self.command(index).is_some_and(|command| {
             self.commands
@@ -328,7 +278,6 @@ impl HostedButtonGroup {
         })
     }
 
-    /// The indices of the enabled toggle and button members.
     fn focusable_members(&self) -> Vec<usize> {
         (0..self.group.members.len())
             .filter(|index| self.enabled(*index))
@@ -360,8 +309,6 @@ impl HostedButtonGroup {
         cx.request_semantics();
     }
 
-    /// Runs member `index`: a toggle member flips its check, and an
-    /// enabled button member reports `ItemActivated(index)`.
     fn activate(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         match self.group.members.get(index).copied() {
             Some(ButtonGroupMember::Toggle(member)) => {
@@ -382,10 +329,6 @@ impl HostedButtonGroup {
         self.group.orientation == Orientation::Horizontal
     }
 
-    /// Moves the focus with `key` over the enabled members. In an
-    /// exclusive group, a toggle member that gets the focus also gets the
-    /// check. In other groups, Tab and Shift+Tab also move the focus until
-    /// they pass the last or the first member.
     fn key(&mut self, cx: &mut ControlContext<'_>, key: Key) -> EventReply {
         let stops = self.focusable_members();
         let current = stops
@@ -412,7 +355,6 @@ impl HostedButtonGroup {
         EventReply::Stop
     }
 
-    /// The natural size of each member.
     fn sizes(&self, cx: &MeasureContext<'_>) -> Vec<Size> {
         self.group
             .members
@@ -436,8 +378,6 @@ impl CustomControl for HostedButtonGroup {
                 size.width
             }
         };
-        // A separator stretches across the group, so only the other
-        // members set the cross size.
         let across = self
             .group
             .members
@@ -453,11 +393,6 @@ impl CustomControl for HostedButtonGroup {
         })
     }
 
-    /// Separators and text parts keep their natural length. The toggle and
-    /// button members keep theirs too, and share the difference to the
-    /// bounds evenly, so that each label shows whole when the group has its
-    /// natural length. The first member is at the
-    /// start of the reading order.
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         let horizontal = self.horizontal();
         self.rtl = cx.rtl();
@@ -546,9 +481,6 @@ impl CustomControl for HostedButtonGroup {
             }
             ControlEvent::Key(KeyEvent::Down { key, .. }) => self.key(cx, *key),
             ControlEvent::FocusChanged(focused) => {
-                // Tab into a group with tab stops starts at its first
-                // member, and Shift+Tab at its last. An exclusive group
-                // starts at its checked member.
                 if *focused && self.parts.pressed.is_none() {
                     let stops = self.focusable_members();
                     let edge = if self.group.exclusive {
@@ -573,14 +505,11 @@ impl CustomControl for HostedButtonGroup {
         }
     }
 
-    /// Paints the `ButtonGroup` `Root` slot, then each member.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state;
         let bounds = cx.bounds;
         let root = cx.style(StyleQuery::new(ControlKind::ButtonGroup, Slot::Root).state(host));
         cx.slot(bounds, &root, |_, _| {});
-        // While it shows the ring, the focused member paints last, so
-        // that no neighbour covers the ring.
         let count = self.rects.len();
         let last = (host.focus_visible() && self.focus < count).then_some(self.focus);
         for index in (0..count).filter(|index| Some(*index) != last).chain(last) {
@@ -605,8 +534,6 @@ impl CustomControl for HostedButtonGroup {
         cx.bounds = bounds;
     }
 
-    /// A Group named by the group name, with the actions of the focused
-    /// member.
     fn semantics(&self) -> SemanticNode {
         let actions = if self.enabled(self.focus) {
             vec![SemanticAction::Activate, SemanticAction::Focus]
@@ -616,10 +543,6 @@ impl CustomControl for HostedButtonGroup {
         hosted::node(SemanticRole::Group, &self.name, actions)
     }
 
-    /// A part for each member but a separator: a StaticText for a text
-    /// part, a button for a button member, and a checkable button for a
-    /// toggle, or a radio button in an exclusive group. The focused
-    /// member is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         for (index, (member, &rect)) in self.group.members.iter().zip(&self.rects).enumerate() {
             let label = self.label(index);
@@ -671,8 +594,6 @@ impl CustomControl for HostedButtonGroup {
         }
     }
 
-    /// Takes the checked toggle members. An exclusive group takes exactly
-    /// one.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(indices) = value else {
             return false;

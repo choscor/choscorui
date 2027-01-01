@@ -1,16 +1,9 @@
-//! Command-line arguments: `--list`, a page id to open, or nothing to
-//! restore the last page.
-
 use crate::catalog::PAGES;
 
-/// What the command line asks for.
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    /// Open the window on page `Some(index)`, or the restored page.
     Run(Option<usize>),
-    /// Print every page id and title, then exit 0.
     List,
-    /// Print `message` to stderr and exit 2.
     Fail(String),
 }
 
@@ -48,7 +41,6 @@ pub fn parse(args: &[String]) -> Command {
     }
 }
 
-/// `--list` output: one `id<TAB>title` line per page.
 pub fn list() -> String {
     PAGES
         .iter()
@@ -56,8 +48,6 @@ pub fn list() -> String {
         .collect()
 }
 
-/// Up to three page ids closest to `id` by edit distance, ignoring ones
-/// too different to be a typo.
 pub fn suggestions(id: &str) -> Vec<&'static str> {
     let mut scored: Vec<(usize, &'static str)> = PAGES
         .iter()
@@ -68,7 +58,6 @@ pub fn suggestions(id: &str) -> Vec<&'static str> {
     scored.into_iter().take(3).map(|(_, page)| page).collect()
 }
 
-/// Levenshtein distance over characters.
 fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut previous: Vec<usize> = (0..=b.len()).collect();

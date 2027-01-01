@@ -1,7 +1,3 @@
-//! A fake `org.freedesktop.portal.Desktop` with `FileChooser`, `OpenURI`,
-//! `Settings`, and `Notification`. A request answers with a `Response`
-//! signal from its `Request` object.
-
 use super::fake::{Behavior, Call, Emit, FakeService, Object};
 use choscorui_linux::dbus::{Reply, Value};
 
@@ -10,19 +6,13 @@ pub const PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 const NOTIFICATION: &str = "org.freedesktop.portal.Notification";
 
-/// What the fake answers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortalScript {
-    /// The response code and the URIs of each file dialog.
     pub file_chooser: Option<(u32, Vec<String>)>,
-    /// The settings, as (namespace, key, value). `None` leaves out the
-    /// `Settings` interface.
     pub settings: Option<Vec<(String, String, Value)>>,
 }
 
 impl Default for PortalScript {
-    /// A portal that answers every file dialog with a cancel and has no
-    /// settings.
     fn default() -> Self {
         Self {
             file_chooser: Some((1, Vec::new())),
@@ -31,8 +21,6 @@ impl Default for PortalScript {
     }
 }
 
-/// The path of the request object of `call`, from its sender and the
-/// `handle_token` of its options.
 pub fn request_path(call: &Call) -> String {
     let sender = call.sender.trim_start_matches(':').replace('.', "_");
     let token = call
@@ -126,7 +114,6 @@ fn behavior(script: PortalScript) -> Behavior {
     })
 }
 
-/// The fake portal. It records every call.
 pub struct FakePortal {
     pub service: FakeService,
 }
@@ -142,7 +129,6 @@ impl FakePortal {
         }
     }
 
-    /// Sends `SettingChanged` for one setting.
     pub fn change_setting(&self, namespace: &str, key: &str, value: Value) {
         self.service.emit(Emit::new(
             PATH,
@@ -156,7 +142,6 @@ impl FakePortal {
         ));
     }
 
-    /// Sends `ActionInvoked` for the notification `id`.
     pub fn invoke_notification(&self, id: &str, action: &str) {
         self.service.emit(Emit::new(
             PATH,

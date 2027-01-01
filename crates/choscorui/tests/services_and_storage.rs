@@ -1,7 +1,3 @@
-//! The portable services and stored state, without a window: each
-//! service is gated by its capability and returns a domain error instead
-//! of a panic, and stored state round-trips through a settings file.
-
 use choscorui::Condition;
 use choscorui::compose::Runtime;
 use choscorui::compose::view::{Storage, StorageError};
@@ -15,8 +11,6 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// A backend whose capabilities are `capabilities`, and that fails the
-/// test when a service call reaches it.
 struct Guarded(BackendCapabilities);
 
 impl ServiceBackend for Guarded {
@@ -129,8 +123,6 @@ fn a_status_item_without_a_host_names_the_status_notifier_host() {
     );
 }
 
-/// A backend with notifications and a status item, whose permission
-/// answer and events the test sets.
 #[derive(Default)]
 struct Desk {
     permission: RefCell<Option<NotificationPermission>>,
@@ -223,7 +215,6 @@ fn a_notification_waits_for_permission_and_events_reach_the_listeners() {
         Ok(NotificationDelivery::Posted)
     );
 
-    // A dropped listener hears nothing, and the backend queue drains.
     drop(listener);
     desk.events.borrow_mut().push(DesktopEvent::Activated);
     services.poll();
@@ -263,7 +254,6 @@ fn host(env: Env, view: impl View) -> ViewHost {
     host
 }
 
-/// What a file importer reports.
 type Imported = Result<Vec<PathBuf>, ServiceError>;
 
 #[test]
@@ -290,13 +280,11 @@ fn a_file_importer_without_dialogs_returns_the_service_error() {
         *results.borrow(),
         [Err(ServiceError::Unsupported(Service::FileDialogs))]
     );
-    // The importer closed, so it can open again.
     assert!(host.perform(button, SemanticAction::Activate, None));
     host.flush();
     assert_eq!(results.borrow().len(), 2);
 }
 
-/// A view whose body the closure makes.
 struct Stateful<F>(F);
 
 impl<F, V> View for Stateful<F>
@@ -401,10 +389,6 @@ fn stored_state_without_a_storage_is_plain_state() {
 #[allow(dead_code, reason = "the facade tests use a part of the shared fakes")]
 mod support;
 
-/// The facade `Services` over the Linux desktop services, against fakes
-/// of the portal, the notification server, and the status notifier
-/// watcher on a private `dbus-daemon`. The fakes are the test support of
-/// `choscorui-linux`.
 #[cfg(target_os = "linux")]
 mod linux {
     use super::support::bus::TestBus;
@@ -422,7 +406,6 @@ mod linux {
 
     const APP_ID: &str = "org.choscorui.FacadeServicesTest";
 
-    /// The native services on `bus`, and the facade services over them.
     fn services(bus: &TestBus) -> (Rc<NativeServices>, Services) {
         let native = Rc::new(NativeServices::with_connection(
             Some(bus.connect()),
@@ -529,8 +512,6 @@ mod linux {
         );
     }
 
-    /// The settings of an application id go under `XDG_CONFIG_HOME`, and
-    /// a stored value reaches that file.
     #[test]
     fn the_settings_path_follows_xdg_config_home() {
         if in_child() {

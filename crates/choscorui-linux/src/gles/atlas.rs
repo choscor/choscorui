@@ -1,20 +1,9 @@
-//! The glyph atlas: one coverage texture with the glyphs that Cairo
-//! rasterized, packed in shelves.
-//!
-//! A glyph is keyed by its run's face, size, and device matrix, and by
-//! the quarter-pixel phase of its device position. Cairo rasterizes it
-//! at the middle of the phase, so the glyph lands on the pixel that
-//! Cairo's own rounding picks. When the atlas is full, it starts over.
-
 use crate::ffi::gles::{Gl, Texture, TextureFormat};
 use crate::paint::mask::Mask;
 use std::collections::HashMap;
 
-/// The phases of a pixel in each direction.
 pub(super) const PHASES: f64 = 4.0;
 
-/// The face, the size, and the linear part of the device matrix of a
-/// run, as bits.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct RunKey {
     pub(super) font: String,
@@ -22,11 +11,8 @@ pub(super) struct RunKey {
     pub(super) matrix: [u64; 4],
 }
 
-/// A glyph and its phase in x and y.
 type GlyphKey = (u16, u8, u8);
 
-/// Where a glyph is in the atlas, and the offset of its top-left pixel
-/// from the pixel of its origin.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Slot {
     pub(super) x: u32,
@@ -37,11 +23,9 @@ pub(super) struct Slot {
     pub(super) top: i32,
 }
 
-/// A row of glyphs of at most `height` pixels.
 struct Shelf {
     y: u32,
     height: u32,
-    /// The next free column.
     x: u32,
 }
 
@@ -49,11 +33,9 @@ pub(super) struct Atlas {
     pub(super) texture: Texture,
     pub(super) size: u32,
     shelves: Vec<Shelf>,
-    /// `None` records a glyph without ink.
     glyphs: HashMap<RunKey, HashMap<GlyphKey, Option<Slot>>>,
 }
 
-/// The atlas has no room for a glyph; it gives the coverage back.
 pub(super) struct Full(pub(super) Mask);
 
 impl Atlas {
@@ -66,20 +48,15 @@ impl Atlas {
         })
     }
 
-    /// The slot of a glyph that the atlas has, or `None` when it has not
-    /// rasterized the glyph yet.
     pub(super) fn get(&self, run: &RunKey, glyph: GlyphKey) -> Option<Option<Slot>> {
         self.glyphs.get(run)?.get(&glyph).copied()
     }
 
-    /// Drops every glyph. Draws that use the atlas must be issued first.
     pub(super) fn clear(&mut self) {
         self.shelves.clear();
         self.glyphs.clear();
     }
 
-    /// Adds the coverage of a glyph, with `(left, top)` the pixel of its
-    /// origin in the mask's coordinates. `None` is a glyph without ink.
     pub(super) fn insert(
         &mut self,
         gl: &Gl,
@@ -119,15 +96,12 @@ impl Atlas {
         Ok(slot)
     }
 
-    /// The top-left corner of a free `width` × `height` area, with one
-    /// pixel of space around it.
     fn allocate(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         let (width, height) = (width + 1, height + 1);
         if width > self.size || height > self.size {
             return None;
         }
         let size = self.size;
-        // The lowest shelf that fits wastes the least height.
         if let Some(shelf) = self
             .shelves
             .iter_mut()

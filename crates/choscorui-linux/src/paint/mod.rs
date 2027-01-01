@@ -1,17 +1,3 @@
-//! The Cairo CPU painter. It paints a `DisplayList` into an ARGB32 image
-//! surface, command by command as the macOS Core Graphics painter does.
-//!
-//! - Coordinates are logical points; the base transform scales them to
-//!   device pixels.
-//! - Each clip and transform push saves the Cairo state, and each opacity
-//!   push opens a group that its pop paints with the opacity.
-//! - Text draws the glyph runs of `LinuxTextShaper` with Cairo font faces
-//!   on the same font files, so both text commands place glyphs alike.
-//! - Shadows and backdrop blur use the core mask and blur, as the other
-//!   painters do.
-//! - `mask` rasterizes coverage for the GLES painter with the same Cairo
-//!   calls.
-
 mod effects;
 pub(crate) mod glyphs;
 pub(crate) mod mask;
@@ -23,19 +9,12 @@ use choscorui_core::{
 };
 use std::fmt;
 
-/// Why painting failed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CairoError {
-    /// libcairo did not load.
     Library(crate::LoadError),
-    /// The scale is not positive and finite.
     InvalidScale,
-    /// The size, the stride, or the buffer length is not valid for Cairo.
     InvalidBuffer,
-    /// Cairo reported an error, such as no memory.
     PaintFailed,
-    /// A text command could not be drawn, because the font libraries do
-    /// not load or no face was found. The other commands were painted.
     TextUnavailable,
 }
 
@@ -65,11 +44,6 @@ impl From<CairoFailure> for CairoError {
     }
 }
 
-/// Paints `list` into a caller's premultiplied ARGB32 buffer: `height`
-/// rows of `stride` bytes, each pixel one native-endian word (wl_shm
-/// ARGB8888, or a 32-bit X11 visual). `clip` is in logical points; the
-/// painter clears the device pixels that cover it and paints only there.
-/// `None` paints the whole buffer.
 pub(crate) fn paint_into(
     list: &DisplayList,
     pixels: &mut [u8],
@@ -83,9 +57,6 @@ pub(crate) fn paint_into(
     paint_into_at(list, pixels, (width, height, stride), scale, clip, origin)
 }
 
-/// Paints `list` as [`paint_into`] does, with the point (0, 0) of the
-/// list at `origin` points from the top-left corner of the buffer. `clip`
-/// is in the coordinates of the list.
 pub(crate) fn paint_into_at(
     list: &DisplayList,
     pixels: &mut [u8],
@@ -105,8 +76,6 @@ pub(crate) fn paint_into_at(
     paint_surface(&surface, list, scale, clip, origin)
 }
 
-/// Renders `list` at `size` points and `scale` pixels per point into a
-/// new straight-alpha RGBA8 image, with the painter of the windows.
 pub fn render_offscreen(list: &DisplayList, size: Size, scale: f64) -> Result<Image, CairoError> {
     if !scale.is_finite() || scale <= 0.0 {
         return Err(CairoError::InvalidScale);
@@ -137,7 +106,6 @@ pub fn render_offscreen(list: &DisplayList, size: Size, scale: f64) -> Result<Im
     Image::from_rgba8(width, height, rgba).map_err(|_| CairoError::InvalidBuffer)
 }
 
-/// A premultiplied ARGB32 word as straight-alpha RGBA8.
 fn straight_rgba(word: u32) -> [u8; 4] {
     let [a, r, g, b] = word.to_be_bytes();
     if a == 0 {
@@ -147,8 +115,6 @@ fn straight_rgba(word: u32) -> [u8; 4] {
     [un(r), un(g), un(b), a]
 }
 
-/// Paints `list` into `surface`, inside the device pixels of `clip`, with
-/// the point (0, 0) of the list at `origin`. `clip` is in buffer points.
 fn paint_surface(
     surface: &Surface<'_>,
     list: &DisplayList,
@@ -196,11 +162,8 @@ fn paint_surface(
     }
 }
 
-/// What a push opened.
 enum Pushed {
-    /// A saved state, for a clip or a transform.
     State,
-    /// An opacity group.
     Group(f64),
 }
 
@@ -357,7 +320,6 @@ impl Painter<'_, '_> {
         }
     }
 
-    /// Closes every push that the list left open.
     fn unwind(&mut self) {
         while !self.stack.is_empty() {
             self.pop();
@@ -365,12 +327,10 @@ impl Painter<'_, '_> {
     }
 }
 
-/// A core transform as a Cairo matrix.
 fn matrix(t: Transform) -> crate::ffi::cairo::Matrix {
     [t.a, t.b, t.c, t.d, t.tx, t.ty]
 }
 
-/// The channels of `color` in 0..=1.
 fn channels(color: Color) -> [f64; 4] {
     [color.red, color.green, color.blue, color.alpha].map(|c| f64::from(c) / 255.0)
 }
@@ -379,8 +339,6 @@ fn set_color(cx: &Context<'_>, color: Color) {
     cx.set_source_rgba(channels(color));
 }
 
-/// Sets `paint` as the source. Returns false when a gradient pattern
-/// could not be made.
 fn set_paint(cx: &Context<'_>, paint: &Paint) -> bool {
     let (pattern, stops) = match paint {
         Paint::Solid(color) => {
@@ -406,8 +364,6 @@ fn set_paint(cx: &Context<'_>, paint: &Paint) -> bool {
     true
 }
 
-/// Replaces the current path with `path`. A quadratic curve becomes the
-/// equal cubic curve.
 fn add_path(cx: &Context<'_>, path: &Path) {
     cx.new_path();
     let (mut current, mut start) = ((0.0, 0.0), (0.0, 0.0));

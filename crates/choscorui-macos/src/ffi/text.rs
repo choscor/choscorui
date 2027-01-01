@@ -1,5 +1,3 @@
-//! Core Text types and functions.
-
 use super::appkit::NSFont;
 use super::cf::{CFArray, CFAttributedString, CFDictionary, CFString, CFType, CfRetained, cf_type};
 use super::geometry::{CGAffineTransform, NSPoint, NSRect, NSSize};
@@ -31,14 +29,12 @@ sdk_const! {
 }
 
 ffi_struct! {
-    /// `CFRange`.
     #[derive(Clone, Copy, Debug)]
     pub(crate) struct CFRange = CFRange {
         pub(crate) location: isize,
         pub(crate) length: isize,
     }
 
-    /// `CTParagraphStyleSetting`.
     struct CTParagraphStyleSetting = CTParagraphStyleSetting {
         spec: u32,
         value_size as valueSize: usize,
@@ -152,32 +148,21 @@ c_functions! {
 }
 
 impl CTFont {
-    /// The font of a toll-free bridged `NSFont`.
     pub(crate) fn from_ns_font(font: Retained<NSFont>) -> CfRetained<CTFont> {
-        // SAFETY: NSFont is toll-free bridged to CTFont, so the +1 object
-        // reference is a +1 Core Foundation reference.
         unsafe { CfRetained::from_raw(font.into_raw().cast()) }
     }
 
-    /// `object` as a font, or `None` when it is another type.
     pub(crate) fn downcast(object: &CFType) -> Option<&CTFont> {
-        // SAFETY: the type identifier says that the object is a font.
         (object.type_id() == CTFontGetTypeID())
             .then(|| unsafe { &*std::ptr::from_ref(object).cast::<CTFont>() })
     }
 
-    /// Draws `glyphs` at `positions` in `context`. Extra glyphs or
-    /// positions past the shorter of the two are ignored.
     pub(crate) fn draw_glyphs(&self, glyphs: &[u16], positions: &[NSPoint], context: &CGContext) {
         let count = glyphs.len().min(positions.len());
-        // SAFETY: both arrays hold at least `count` values.
         unsafe { CTFontDrawGlyphs(self, glyphs.as_ptr(), positions.as_ptr(), count, context) }
     }
 
-    /// The bounding box of `glyph` in points, y up from the baseline.
     pub(crate) fn glyph_bounds(&self, glyph: u16) -> NSRect {
-        // SAFETY: one glyph, and a null rectangle array, which makes Core
-        // Text return only the overall box.
         unsafe {
             CTFontGetBoundingRectsForGlyphs(
                 self,
@@ -190,7 +175,6 @@ impl CTFont {
     }
 }
 
-/// A new paragraph style with a base writing direction.
 pub(crate) fn paragraph_style(right_to_left: bool) -> Option<CfRetained<CTParagraphStyle>> {
     let direction = if right_to_left {
         WRITING_DIRECTION_RIGHT_TO_LEFT
@@ -202,12 +186,9 @@ pub(crate) fn paragraph_style(right_to_left: bool) -> Option<CfRetained<CTParagr
         value_size: size_of::<i8>(),
         value: (&raw const direction).cast(),
     };
-    // SAFETY: the one setting points to a live `CTWritingDirection` byte,
-    // which Core Text copies.
     unsafe { CTParagraphStyleCreate(&setting, 1) }
 }
 
-/// The glyphs of one run, copied out of Core Text.
 pub(crate) struct RunGlyphs {
     pub(crate) glyphs: Vec<u16>,
     pub(crate) positions: Vec<NSPoint>,
@@ -216,7 +197,6 @@ pub(crate) struct RunGlyphs {
 }
 
 impl CTRun {
-    /// A copy of the glyphs, positions, advances, and string indices.
     pub(crate) fn glyphs(&self) -> RunGlyphs {
         let count = usize::try_from(CTRunGetGlyphCount(self)).unwrap_or(0);
         let mut glyphs = RunGlyphs {
@@ -232,24 +212,17 @@ impl CTRun {
             location: 0,
             length: 0,
         };
-        // SAFETY: each buffer holds the run's `count` values, and the empty
-        // range copies all of them.
         unsafe { CTRunGetGlyphs(self, all, glyphs.glyphs.as_mut_ptr()) };
-        // SAFETY: as above.
         unsafe { CTRunGetPositions(self, all, glyphs.positions.as_mut_ptr()) };
-        // SAFETY: as above.
         unsafe { CTRunGetAdvances(self, all, glyphs.advances.as_mut_ptr()) };
-        // SAFETY: as above.
         unsafe { CTRunGetStringIndices(self, all, glyphs.string_indices.as_mut_ptr()) };
         glyphs
     }
 
-    /// True when the run reads right to left.
     pub(crate) fn is_right_to_left(&self) -> bool {
         CTRunGetStatus(self) & RUN_STATUS_RIGHT_TO_LEFT != 0
     }
 
-    /// The font that Core Text chose for the run.
     pub(crate) fn font(&self) -> Option<&CTFont> {
         CTRunGetAttributes(self)
             .get(kCTFontAttributeName)
@@ -257,7 +230,6 @@ impl CTRun {
     }
 }
 
-/// The UTF-16 range `range` as a `CFRange`.
 pub(crate) fn cf_range(range: Range<usize>) -> Option<CFRange> {
     Some(CFRange {
         location: isize::try_from(range.start).ok()?,

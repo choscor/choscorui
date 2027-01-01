@@ -1,10 +1,3 @@
-//! Input methods on a real display server. The virtual input of
-//! `scripts/linux/headless-session.sh` is the input method of the sway
-//! seat. The tests run only with `CHOSCORUI_RUN_LINUX_SMOKE=1`, one at a
-//! time (`--test-threads=1`). The text-input tests run only on Wayland.
-//! On X11, one test runs with `XMODIFIERS=@im=none`, the local input
-//! method of Xlib. The XIM server test needs a real XIM server, which the
-//! CI image does not have.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{Point, Rect, Size, WindowOptions};
@@ -21,7 +14,6 @@ fn fifo() -> String {
     std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh")
 }
 
-/// Sends one command to the input method.
 fn input_method(command: &str) {
     let mut fifo = std::fs::OpenOptions::new()
         .write(true)
@@ -30,7 +22,6 @@ fn input_method(command: &str) {
     writeln!(fifo, "{command}").unwrap();
 }
 
-/// The lines that the input method logged.
 fn log() -> Vec<String> {
     std::fs::read_to_string(format!("{}.log", fifo()))
         .unwrap_or_default()
@@ -39,8 +30,6 @@ fn log() -> Vec<String> {
         .collect()
 }
 
-/// Dispatches events until `done` gives a value, for at most five
-/// seconds.
 fn pump_until<T>(application: &Application, mut done: impl FnMut() -> Option<T>) -> Option<T> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -56,7 +45,6 @@ fn pump_until<T>(application: &Application, mut done: impl FnMut() -> Option<T>)
     }
 }
 
-/// Waits for the next input method event of `window`.
 fn next_ime(application: &Application, window: &Window, seen: &mut Vec<ImeEvent>) -> ImeEvent {
     let start = seen.len();
     pump_until(application, || {
@@ -110,7 +98,6 @@ fn an_input_method_marks_commits_and_deletes_text() {
         logged[before..].contains(&"activate".to_owned()),
         "{logged:?}"
     );
-    // The cursor and the anchor are byte offsets.
     assert!(
         logged[before..].contains(&"surrounding héllo|6|6".to_owned()),
         "{logged:?}"
@@ -134,7 +121,6 @@ fn an_input_method_marks_commits_and_deletes_text() {
             replacement_utf16: None,
         }
     );
-    // Two bytes before the cursor are "o" and "l".
     input_method("delete 2 0");
     assert_eq!(
         next_ime(&application, &window, &mut seen),
@@ -156,22 +142,16 @@ fn an_input_method_marks_commits_and_deletes_text() {
     );
 }
 
-/// True for an X11 smoke run whose `XMODIFIERS` passes `accept`.
 fn x11_with_modifiers(accept: impl FnOnce(&str) -> bool) -> bool {
     std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
         && std::env::var("CHOSCORUI_BACKEND").is_ok_and(|backend| backend == "x11")
         && std::env::var("XMODIFIERS").is_ok_and(|modifiers| accept(&modifiers))
 }
 
-/// True when an XIM server runs for an X11 smoke run: `XMODIFIERS`
-/// names it. The CI image has none, so this test runs only by hand, with
-/// `xdotool` to type the keys.
 fn xim_enabled() -> bool {
     x11_with_modifiers(|modifiers| !modifiers.is_empty() && modifiers != "@im=none")
 }
 
-/// Dispatches events until `window` gave an event that `wanted` accepts.
-/// Keeps every event of the window in `seen`.
 fn wait_for(
     application: &Application,
     window: &Window,
@@ -186,13 +166,11 @@ fn wait_for(
     .is_some()
 }
 
-/// Types the key of the evdev code `code` through XTEST.
 fn press(window: &Window, code: u32) {
     window.simulate_key(code, true).unwrap();
     window.simulate_key(code, false).unwrap();
 }
 
-/// Accepts the text that a key types: the keyboard commits it.
 fn typed(text: &str) -> impl Fn(&WindowEvent) -> bool + '_ {
     move |event| {
         matches!(
@@ -203,15 +181,9 @@ fn typed(text: &str) -> impl Fn(&WindowEvent) -> bool + '_ {
     }
 }
 
-/// The evdev codes of the A and B keys.
 const KEY_A: u32 = 30;
 const KEY_B: u32 = 48;
 
-/// With `XMODIFIERS=@im=none`, Xlib opens its local input method. It
-/// takes no preedit callbacks, so the client closes it again and reports
-/// no input method. Windows with an active text input then get the focus,
-/// lose it, and close as usual. Keys type through xkbcommon, and no text
-/// is marked.
 #[test]
 fn the_local_input_method_of_xlib_leaves_the_keys_to_xkbcommon() {
     if !x11_with_modifiers(|modifiers| modifiers == "@im=none") {
@@ -237,7 +209,6 @@ fn the_local_input_method_of_xlib_leaves_the_keys_to_xkbcommon() {
         "{first_seen:?}"
     );
 
-    // A second window takes the focus from the first.
     let second = application
         .create_window(WindowOptions::new("XIM none 2", 240.0, 120.0))
         .unwrap();
@@ -256,7 +227,6 @@ fn the_local_input_method_of_xlib_leaves_the_keys_to_xkbcommon() {
         "{second_seen:?}"
     );
 
-    // Windows with an active text input close cleanly.
     second.close();
     first.set_text_input_state(state(false, "", 0));
     first.close();
@@ -278,7 +248,6 @@ fn the_local_input_method_of_xlib_leaves_the_keys_to_xkbcommon() {
     assert!(!second_seen.iter().any(marked), "{second_seen:?}");
 }
 
-/// Types `key` with `xdotool` into the window that has the focus.
 fn type_key(key: &str) {
     let status = std::process::Command::new("xdotool")
         .args(["key", key])
@@ -287,8 +256,6 @@ fn type_key(key: &str) {
     assert!(status.success());
 }
 
-/// With an XIM server whose engine composes `a` (such as ibus-libpinyin),
-/// a key gives marked text, and Return commits text.
 #[test]
 fn an_xim_server_marks_and_commits_text() {
     if !xim_enabled() {
@@ -335,7 +302,5 @@ fn an_xim_server_marks_and_commits_text() {
             _ => None,
         })
     });
-    // What Return commits depends on the engine: the marked text, or the
-    // keys that made it.
     assert!(committed.is_some_and(|text| !text.is_empty()), "{seen:?}");
 }

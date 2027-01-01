@@ -1,9 +1,3 @@
-//! The window chrome that the toolkit draws on Linux: the title bar of a
-//! window without server-side decorations, and the in-window menu bar.
-//! Both are controls that the facade puts above the content of a window.
-//! The policy is in the controls; this module connects them to the
-//! native window and to the menu queue.
-
 use choscorui_compose::view::{
     AnyView, Binding, Env, Frame, Localized, Menubar, TitleBar, VStack, View, ViewExt, ViewHost,
 };
@@ -22,21 +16,15 @@ use choscorui_linux::{MainMenu, ResizeEdge, Window};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The catalog id of the menu bar's accessible name.
 const MENU_BAR_NAME: &str = "choscorui.menubar.name";
 
-/// The menus that the menu bars of all windows show.
 #[derive(Default)]
 pub(super) struct Menus {
-    /// The installed menus, with the queue of chosen commands.
     pub(super) installed: Rc<RefCell<Option<MainMenu>>>,
-    /// The model that the menu bar views read, made with the runtime of
-    /// the first window.
     model: RefCell<Option<Property<Option<MenuBarModel>>>>,
 }
 
 impl Menus {
-    /// Replaces the installed menus. Each menu bar shows the new model.
     pub(super) fn install(&self, menu: MainMenu) {
         let model = menu.model();
         *self.installed.borrow_mut() = Some(menu);
@@ -45,7 +33,6 @@ impl Menus {
         }
     }
 
-    /// The model property of the menu bars.
     fn model(&self, runtime: &Runtime) -> Property<Option<MenuBarModel>> {
         let installed = self.installed.borrow().as_ref().map(MainMenu::model);
         self.model
@@ -55,23 +42,15 @@ impl Menus {
     }
 }
 
-/// The chrome of one window and the state that connects it to the
-/// native window.
 pub(super) struct Chrome {
-    /// The title bar of a window that draws its own decorations.
     title_bar: Option<TitleBarHandle>,
-    /// The menu bar's focus, and the menus that it shows.
     menu_bar: Option<(Property<bool>, Property<Option<MenuBarModel>>)>,
     installed: Rc<RefCell<Option<MainMenu>>>,
-    /// The resize edge under the pointer.
     hover: Option<ResizeEdge>,
     active: bool,
 }
 
 impl Chrome {
-    /// The chrome of `window`, and `content` below it. A window gets a
-    /// title bar when the display server does not draw decorations, and
-    /// a menu bar when the application installed menus.
     pub(super) fn compose(
         window: &Window,
         menus: &Menus,
@@ -112,9 +91,6 @@ impl Chrome {
         (chrome, AnyView::new(view))
     }
 
-    /// The frame of `window` in content coordinates, with the resize band
-    /// of the theme. A maximized, full-screen, or tiled window has no
-    /// band and no margin.
     fn window_frame(window: &Window, tokens: &DesignTokens) -> WindowFrame {
         let geometry = window.geometry();
         let attached = geometry.zoomed || geometry.full_screen || window.is_tiled();
@@ -127,9 +103,6 @@ impl Chrome {
         .with_maximized(attached)
     }
 
-    /// Handles a pointer event before the views: a primary press on the
-    /// resize band, inside the frame or in the margin around it, starts a
-    /// resize. Returns true when it used the event.
     pub(super) fn pointer(
         &mut self,
         window: &Window,
@@ -159,9 +132,6 @@ impl Chrome {
         }
     }
 
-    /// Handles a key before the views: a menu shortcut runs its command,
-    /// F10 focuses the menu bar, and Alt with a mnemonic opens a menu.
-    /// Returns true when it used the key.
     pub(super) fn key(
         &self,
         host: &mut ViewHost,
@@ -171,7 +141,6 @@ impl Chrome {
         let KeyEvent::Down { key, repeat } = event else {
             return false;
         };
-        // On Linux, Ctrl is the menu shortcut key: `command` in the model.
         let logical = modifiers.logical(KeyConvention::Pc);
         if let Key::Character(character) = key
             && logical.is_chord()
@@ -217,20 +186,15 @@ impl Chrome {
         focus.set(true);
         host.flush();
         if key != Key::F(10) {
-            // The focused bar opens the menu of the mnemonic.
             host.key(event, modifiers);
         }
         true
     }
 
-    /// Records the window's focus for the title bar.
     pub(super) fn set_active(&mut self, active: bool) {
         self.active = active;
     }
 
-    /// Runs the title bar's requests on `window` and shows the window's
-    /// state in the bar. It gives the surface a margin for the shadow and
-    /// the outer resize band. Returns true when the bar asked to close.
     pub(super) fn sync(&self, window: &Window, host: &ViewHost) -> bool {
         let Some(handle) = &self.title_bar else {
             return false;
@@ -257,8 +221,6 @@ impl Chrome {
         closing
     }
 
-    /// Paints the frame of a window with a drawn title bar into `list`:
-    /// the shadow, the background, and the border, below the views.
     pub(super) fn paint_frame(&self, window: &Window, host: &ViewHost, list: &mut DisplayList) {
         if self.title_bar.is_none() {
             return;
@@ -269,7 +231,6 @@ impl Chrome {
         frame.paint(&mut cx, self.active);
     }
 
-    /// The cursor over the resize band, or `shape` from the views.
     pub(super) fn cursor(&self, shape: CursorShape) -> CursorShape {
         match self.hover {
             Some(ResizeEdge::Left | ResizeEdge::Right) => CursorShape::ResizeLeftRight,
@@ -285,8 +246,6 @@ impl Chrome {
     }
 }
 
-/// The menu bar of `model`. A chosen command goes to the queue of the
-/// installed menus.
 fn menu_bar_view(
     focus: Property<bool>,
     model: Property<Option<MenuBarModel>>,
@@ -327,7 +286,6 @@ fn menu_bar_view(
     .frame(Frame::new().max_width(f64::INFINITY))
 }
 
-/// The rows of `entries` for a menu control.
 pub(super) fn menu_items(entries: &[MenuEntry]) -> Vec<MenuItem> {
     entries
         .iter()
@@ -353,7 +311,6 @@ pub(super) fn menu_items(entries: &[MenuEntry]) -> Vec<MenuItem> {
         .collect()
 }
 
-/// The enabled and checked state of each command in `entries`.
 pub(super) fn command_states(entries: &[MenuEntry]) -> Vec<(CommandId, CommandState)> {
     fn collect(entries: &[MenuEntry], states: &mut Vec<(CommandId, CommandState)>) {
         for entry in entries {
@@ -375,7 +332,6 @@ pub(super) fn command_states(entries: &[MenuEntry]) -> Vec<(CommandId, CommandSt
     states
 }
 
-/// The PC label of a menu shortcut, such as `Ctrl+S`.
 fn shortcut(shortcut: &MenuShortcut) -> Option<String> {
     let mut characters = shortcut.key.chars();
     let (Some(character), None) = (characters.next(), characters.next()) else {

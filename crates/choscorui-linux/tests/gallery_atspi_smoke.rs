@@ -1,18 +1,3 @@
-//! The gallery on a real accessibility bus. The test starts the gallery
-//! binary, and an AT-SPI client in the test process walks its window.
-//! The client selects pages through the sidebar buttons and finds the
-//! expected role and name of each `SemanticRole` that the gallery shows.
-//! It sees the effect of the declared actions that it invokes.
-//!
-//! The walk runs only with `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, which starts `at-spi2-registryd`.
-//! `tests/atspi_smoke.rs` checks every role on a synthetic window. This
-//! test does not verify a screen reader.
-//!
-//! The test lives here, not in the gallery, because the gallery depends on
-//! the facade alone. Build the gallery first (`cargo build -p
-//! choscorui-gallery`): the test runs the binary next to its own
-//! directory of test executables.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::SemanticRole;
@@ -30,20 +15,15 @@ const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const EVENTS: &str = "org.a11y.atspi.Event.Object";
 const BUS: &str = "org.freedesktop.DBus";
 
-/// The application id of the gallery, which is its accessible name.
 const APP_ID: &str = "com.choscor.gallery";
-/// The English window title, before the page title.
 const TITLE: &str = "choscorui gallery — ";
-/// The AT-SPI state `checked`.
 const CHECKED: u32 = 4;
-/// How long the client waits for one condition.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 fn enabled() -> bool {
     std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
 }
 
-/// Every semantic role.
 const ALL: &[SemanticRole] = &[
     SemanticRole::Application,
     SemanticRole::Window,
@@ -87,9 +67,6 @@ const ALL: &[SemanticRole] = &[
     SemanticRole::Switch,
 ];
 
-/// The AT-SPI role name and the `xml-roles` attribute that
-/// `docs/platform-linux.md` gives a role. A single-line text field is an
-/// `entry`. The match has no wildcard, so a new role needs a row here.
 fn atspi(role: SemanticRole) -> (&'static str, &'static str) {
     match role {
         SemanticRole::Application => ("application", ""),
@@ -135,11 +112,8 @@ fn atspi(role: SemanticRole) -> (&'static str, &'static str) {
     }
 }
 
-/// The AT-SPI roles of more than one semantic role.
 const SHARED_ROLES: &[&str] = &["panel", "entry", "combo box", "menu", "toggle button"];
 
-/// The roles that no gallery page shows, and why.
-/// `crates/choscorui-linux/tests/atspi_smoke.rs` checks them.
 const NOT_SHOWN: &[(SemanticRole, &str)] = &[
     (
         SemanticRole::Window,
@@ -151,27 +125,19 @@ const NOT_SHOWN: &[(SemanticRole, &str)] = &[
     ),
 ];
 
-/// What the client does on a page before it looks for the objects.
 #[derive(Clone, Copy, Debug)]
 enum Probe {
-    /// Nothing.
     Look,
-    /// It invokes `click` on the push button with this name.
     Click(&'static str),
-    /// It calls `Component.GrabFocus` on the object with this name.
     Focus(&'static str),
 }
 
-/// One page, the probe, and the role and the name of the objects that
-/// the walk must find.
 struct Visit {
-    /// The page title, which is also the name of its sidebar button.
     page: &'static str,
     probe: Probe,
     expect: &'static [(SemanticRole, &'static str)],
 }
 
-/// The pages in the order of the walk. The window opens on the first.
 const VISITS: &[Visit] = &[
     Visit {
         page: "Label",
@@ -302,7 +268,6 @@ const VISITS: &[Visit] = &[
         probe: Probe::Look,
         expect: &[(SemanticRole::Dialog, "Unsaved changes")],
     },
-    // The trigger opens the menu in the window.
     Visit {
         page: "Dropdown menu",
         probe: Probe::Click("Edit ▾"),
@@ -311,7 +276,6 @@ const VISITS: &[Visit] = &[
             (SemanticRole::MenuItem, "Cut"),
         ],
     },
-    // Keyboard focus shows the tooltip of a control at once.
     Visit {
         page: "Tooltip",
         probe: Probe::Focus("Bold"),
@@ -319,7 +283,6 @@ const VISITS: &[Visit] = &[
     },
 ];
 
-/// One accessible object of the gallery.
 #[derive(Clone, Debug)]
 struct Object {
     path: String,
@@ -349,14 +312,12 @@ fn gallery_binary() -> PathBuf {
         })
 }
 
-/// The gallery process. A drop stops it, also when an assertion fails.
 struct Gallery {
     child: Child,
     settings: PathBuf,
 }
 
 impl Gallery {
-    /// Starts the gallery on `page` in English, with private settings.
     fn start(page: &str) -> Self {
         let settings = std::env::temp_dir().join(format!(
             "choscorui-gallery-atspi-{}.txt",
@@ -366,7 +327,6 @@ impl Gallery {
             .arg(page)
             .env("CHOSCORUI_GALLERY_SETTINGS", &settings)
             .env("CHOSCORUI_GALLERY_LANG", "en")
-            // The gallery quits by itself if the test cannot stop it.
             .env("CHOSCORUI_GALLERY_AUTOCLOSE_MS", "300000")
             .spawn()
             .expect("the gallery starts");
@@ -376,8 +336,6 @@ impl Gallery {
 
 impl Drop for Gallery {
     fn drop(&mut self) {
-        // The process can be gone already; then there is nothing to stop
-        // or to remove.
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.settings);
@@ -406,8 +364,6 @@ fn reference(value: &Value) -> (String, String) {
     )
 }
 
-/// Calls `condition` until it gives a value, and fails with `what` after
-/// [`PATIENCE`].
 fn wait_for<T>(what: impl Fn() -> String, mut condition: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + PATIENCE;
     loop {
@@ -419,15 +375,12 @@ fn wait_for<T>(what: impl Fn() -> String, mut condition: impl FnMut() -> Option<
     }
 }
 
-/// The AT-SPI client of the test.
 struct Client {
     bus: Connection,
-    /// The unique name of the gallery on the accessibility bus.
     app: String,
 }
 
 impl Client {
-    /// Waits until the registry lists the application of process `pid`.
     fn find(pid: u32) -> Self {
         let bus = accessibility_bus();
         let app = wait_for(
@@ -469,8 +422,6 @@ impl Client {
             .ok()
     }
 
-    /// Every object of the application in tree order, or `None` when an
-    /// object went away during the walk.
     fn walk(&self) -> Option<Vec<Object>> {
         let mut found = Vec::new();
         let mut pending = vec![ROOT.to_owned()];
@@ -481,8 +432,6 @@ impl Client {
                 .get_property(&self.app, &path, ACCESSIBLE, "Name")
                 .ok()?;
             let role = role[0].as_str()?.to_owned();
-            // Only the roles that several semantic roles share have an
-            // `xml-roles` attribute.
             let xml_roles = if SHARED_ROLES.contains(&role.as_str()) {
                 let attributes = self.call(&path, ACCESSIBLE, "GetAttributes", &[])?;
                 let xml_roles = attributes[0].get("xml-roles").and_then(Value::as_str);
@@ -503,7 +452,6 @@ impl Client {
         Some(found)
     }
 
-    /// Walks until `condition` holds for the objects, and returns them.
     fn walk_until(&self, what: &str, condition: impl Fn(&[Object]) -> bool) -> Vec<Object> {
         let last = RefCell::new(Vec::new());
         wait_for(
@@ -519,8 +467,6 @@ impl Client {
         )
     }
 
-    /// Waits until a window of the application shows `page` in its
-    /// name.
     fn wait_title(&self, page: &str) {
         let title = format!("{TITLE}{page}");
         let last = RefCell::new(Vec::new());
@@ -549,7 +495,6 @@ impl Client {
         );
     }
 
-    /// Invokes the first action of `path`, which must be `click`.
     fn click(&self, path: &str) {
         let name = self
             .call(path, ACTION, "GetName", &[Value::from(0i32)])
@@ -561,7 +506,6 @@ impl Client {
         assert_eq!(done[0].as_bool(), Some(true), "{path}");
     }
 
-    /// True when the object `path` has the AT-SPI state `state`.
     fn has_state(&self, path: &str, state: u32) -> bool {
         let reply = self.call(path, ACCESSIBLE, "GetState", &[]).unwrap();
         let words = reply[0].as_array().unwrap();
@@ -575,8 +519,6 @@ impl Client {
             .unwrap()
     }
 
-    /// Waits for the event `member` with `detail` from `path`, and
-    /// returns its arguments.
     fn event(&self, events: &Subscription, member: &str, path: &str, detail: &str) -> Vec<Value> {
         let deadline = Instant::now() + PATIENCE;
         loop {
@@ -597,7 +539,6 @@ impl Client {
     }
 }
 
-/// The path of the first object with `role` and `name`.
 fn path_of(found: &[Object], role: SemanticRole, name: &str) -> String {
     found
         .iter()
@@ -641,8 +582,6 @@ fn a_client_walks_the_gallery_and_invokes_actions() {
 
     for visit in VISITS {
         if visit.page != first {
-            // Selecting a page is a declared action. Its effect is the
-            // new name of the window.
             client.click(&path_of(&found, SemanticRole::Button, visit.page));
             client.wait_title(visit.page);
         }
@@ -678,8 +617,6 @@ fn a_client_walks_the_gallery_and_invokes_actions() {
         );
     }
 
-    // The Enabled check box is on. A click turns it off, and the client
-    // receives the state change.
     let checkbox = path_of(&found, SemanticRole::Checkbox, "Enabled");
     assert!(client.has_state(&checkbox, CHECKED));
     let events = client.events();

@@ -1,16 +1,3 @@
-//! Scripted end-to-end checks of the gate evidence, run with
-//! `CHOSCORUI_GALLERY_AUTOPILOT=1`: every page, themes, a second
-//! language, windows, large data, the canvas, structured input, settings
-//! and dock restore, desktop capabilities, translations, and window
-//! release. The checks drive the views through their semantics, as
-//! assistive technology does. One line per check, then `OK (0 failures)`
-//! or `FAILED (<n> failures)`.
-//!
-//! This is the one gallery module that reads native state: the paint
-//! count of a window and the windows that the platform still tracks. It
-//! reads them through `choscorui::platform` on macOS and Linux; other
-//! targets never start the gallery, so they get stand-ins.
-
 use crate::catalog::PAGES;
 use crate::settings::{self, Saved};
 use crate::strings::{LANGUAGE_NAMES, Source};
@@ -30,50 +17,38 @@ use choscorui::core::{
 use choscorui::{AppContext, KeyConvention, WindowId};
 use std::time::{Duration, Instant};
 
-/// The most semantic nodes that paging through the 100k records may add.
 const REALIZED_ROW_LIMIT: usize = 200;
 
-/// The most semantic nodes the window may publish on the canvas page.
 const CANVAS_NODE_LIMIT: usize = 400;
 
-/// Runs the event loop for a short while.
 fn settle(cx: &mut AppContext) {
     let deadline = Instant::now() + Duration::from_millis(200);
     while Instant::now() < deadline && cx.pump() {}
 }
 
-/// The native state that the checks read.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod native {
     use choscorui::platform::NativeAccess;
     use choscorui::{AppContext, WindowId};
     use std::time::{Duration, Instant};
 
-    /// The frames that window `id` presented.
     pub fn paint_count(cx: &mut AppContext, id: WindowId) -> usize {
         cx.native_window(id)
             .map_or(0, |window| window.paint_count())
     }
 
-    /// When window `id` finished its first frame. A later frame may end
-    /// before the caller looks: a Metal frame ends on another thread,
-    /// which does not end the event wait of `AppContext::pump`.
     pub fn first_paint(cx: &mut AppContext, id: WindowId) -> Option<Instant> {
         cx.native_window(id)
             .and_then(|window| window.first_paint())
             .map(|paint| paint.finished)
     }
 
-    /// The windows that the platform still tracks.
     pub fn window_count(cx: &AppContext) -> usize {
         cx.native_application().window_count()
     }
 
-    /// Handles native events until the platform releases every window
-    /// or `deadline` passes.
     pub fn release(cx: &AppContext, deadline: Instant) {
         while window_count(cx) > 0 && Instant::now() < deadline {
-            // A lost display connection ends the wait at the deadline.
             let _ = cx
                 .native_application()
                 .dispatch_next_event(Duration::from_millis(20));
@@ -81,7 +56,6 @@ mod native {
     }
 }
 
-/// Stand-ins: a target without a backend never starts the gallery.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod native {
     use choscorui::{AppContext, WindowId};
@@ -104,8 +78,6 @@ mod native {
 
 use native::paint_count;
 
-/// Pumps until the main window presents its first frame and returns the
-/// time from `entered` to that frame, or `None` when no window opened.
 pub fn first_frame(gallery: &Gallery, cx: &mut AppContext, entered: Instant) -> Option<Duration> {
     loop {
         let main = (*gallery.main.borrow())?;
@@ -118,14 +90,11 @@ pub fn first_frame(gallery: &Gallery, cx: &mut AppContext, entered: Instant) -> 
     }
 }
 
-/// Chooses the menu bar item titled `title`, as the user does. Returns
-/// false when no enabled item has that title.
 fn choose(cx: &mut AppContext, title: &str) -> bool {
     let item = cx.menu_bar().and_then(|menu| menu.find(title));
     item.is_some_and(|id| cx.choose(id))
 }
 
-/// Whether the menu bar item titled `title` has a check mark.
 fn checked(cx: &AppContext, title: &str) -> bool {
     cx.menu_bar().is_some_and(|menu| {
         menu.find(title)
@@ -134,7 +103,6 @@ fn checked(cx: &AppContext, title: &str) -> bool {
     })
 }
 
-/// Pumps until window `id` presents a frame after `before`.
 fn painted_after(cx: &mut AppContext, id: WindowId, before: usize) -> bool {
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
@@ -159,14 +127,11 @@ fn host(cx: &mut AppContext, id: WindowId) -> &mut ViewHost {
     cx.host(id).expect("the autopilot window is open")
 }
 
-/// The published semantics of the node named `name`.
 fn semantic(host: &mut ViewHost, name: &str) -> Option<SemanticNode> {
     let node = host.find(name)?;
     host.semantic(node)
 }
 
-/// The canvas control, found by its control kind. The sidebar button and
-/// the page title share its name, which is translated.
 fn canvas_node(host: &mut ViewHost) -> Option<NodeId> {
     host.semantics()
         .0
@@ -177,7 +142,6 @@ fn canvas_node(host: &mut ViewHost) -> Option<NodeId> {
         .map(|entry| entry.id)
 }
 
-/// Performs `action` with `value` on the node named `name`.
 fn act(host: &mut ViewHost, name: &str, action: SemanticAction, value: Option<&str>) -> bool {
     let Some(node) = host.find(name) else {
         println!("     no node named {name:?}");
@@ -220,8 +184,6 @@ fn drag(host: &mut ViewHost, from: Point, to: Point) {
     host.layout();
 }
 
-/// Enters `text` in the field named `field` and returns whether the
-/// field then reads as valid and whether it flags an error.
 fn enter(host: &mut ViewHost, field: &str, text: &str) -> Option<(bool, bool)> {
     if !act(host, field, SemanticAction::SetValue, Some(text)) {
         return None;
@@ -233,25 +195,20 @@ fn enter(host: &mut ViewHost, field: &str, text: &str) -> Option<(bool, bool)> {
     ))
 }
 
-/// Sets `text` as the value of `field` and reports whether the field's
-/// filter refused it: the value stays as it was.
 fn refused(host: &mut ViewHost, field: &str, text: &str) -> bool {
     let before = semantic(host, field).and_then(|node| node.value);
     act(host, field, SemanticAction::SetValue, Some(text));
     before.is_some() && semantic(host, field).and_then(|node| node.value) == before
 }
 
-/// The value of `field`.
 fn value_of(host: &mut ViewHost, field: &str) -> Option<String> {
     semantic(host, field).and_then(|node| node.value)
 }
 
-/// The state of window `id`.
 fn state(gallery: &Gallery, id: WindowId) -> WindowState {
     gallery.windows.borrow()[&id].clone()
 }
 
-/// Shows page `page` in window `id` and waits for its frame.
 fn show(cx: &mut AppContext, gallery: &Gallery, id: WindowId, page: &str) -> bool {
     let index = page_index(page);
     let window = state(gallery, id);
@@ -267,7 +224,6 @@ fn show(cx: &mut AppContext, gallery: &Gallery, id: WindowId, page: &str) -> boo
     painted
 }
 
-/// A version 1 file (page under `page`) loads through the migration.
 fn migrates() -> bool {
     let dir = std::env::temp_dir().join(format!(
         "choscorui-gallery-autopilot-{}",
@@ -285,7 +241,6 @@ fn migrates() -> bool {
             .any(|issue| issue.contains("migrated from version 1"))
 }
 
-/// What the limited date/time editor reads at `hour`:00 on the demo day.
 fn limited_at(hour: u8) -> Option<String> {
     let locale = Locale::parse("en").expect("valid tag");
     DateTimeEdit::new(
@@ -298,8 +253,6 @@ fn limited_at(hour: u8) -> Option<String> {
     .value
 }
 
-/// Moves the focus of the limited editor to the section `name`, from
-/// any section.
 fn focus_section(host: &mut ViewHost, name: &str) -> Option<()> {
     let none = ShortcutModifiers::default();
     for key in [Key::ArrowRight, Key::ArrowLeft] {
@@ -313,9 +266,6 @@ fn focus_section(host: &mut ViewHost, name: &str) -> Option<()> {
     None
 }
 
-/// Types day `day` into the limited editor, which allows only one day.
-/// Returns whether the editor flags the typed value, and the value after
-/// Return clamps it.
 fn clamp_day(host: &mut ViewHost, day: &str) -> Option<(bool, Option<String>)> {
     let none = ShortcutModifiers::default();
     focus_section(host, "Day field")?;
@@ -328,11 +278,6 @@ fn clamp_day(host: &mut ViewHost, day: &str) -> Option<(bool, Option<String>)> {
     Some((flagged, semantic(host, LIMITED)?.value))
 }
 
-/// Types a day after and a day before the one day that the limited
-/// editor allows; Return clamps. The day moves the value out of the
-/// range in a 12-hour and in a 24-hour locale, at any time of day.
-/// Returns whether each typed day was flagged, and the two clamped
-/// values.
 fn clamp_limited(host: &mut ViewHost) -> Option<(bool, Option<String>, Option<String>)> {
     if !act(host, LIMITED, SemanticAction::Focus, None) {
         return None;
@@ -342,7 +287,6 @@ fn clamp_limited(host: &mut ViewHost) -> Option<(bool, Option<String>, Option<St
     Some((late && early, high, low))
 }
 
-/// The record count that the item view readout shows.
 fn record_matches(host: &mut ViewHost) -> Option<usize> {
     let suffix = format!(" of {RECORDS} records");
     host.semantics()
@@ -351,9 +295,6 @@ fn record_matches(host: &mut ViewHost) -> Option<usize> {
         .find_map(|entry| entry.node.name.strip_suffix(&suffix)?.parse().ok())
 }
 
-/// Searches the 100k records for "7" and pages through the matches.
-/// Returns all records, the matches, the most nodes that paging added,
-/// and the most paint commands of a frame.
 fn search_records(host: &mut ViewHost) -> Option<(usize, usize, usize, usize)> {
     let all = record_matches(host)?;
     if !act(host, "Search records", SemanticAction::SetValue, Some("7"))
@@ -372,13 +313,9 @@ fn search_records(host: &mut ViewHost) -> Option<(usize, usize, usize, usize)> {
     Some((all, matches, nodes, commands))
 }
 
-/// Zooms the canvas to 2x about its origin, pans it, hit-tests item 201,
-/// and rubber-band selects. Returns the hit item, whether the readout
-/// shows 4 selected at 200%, the paint commands, and the published nodes.
 fn exercise_canvas(host: &mut ViewHost) -> Option<(Option<String>, bool, usize, usize)> {
     let canvas = canvas_node(host)?;
     let bounds = host.tree().bounds(canvas)?;
-    // The physical key of `command`: Command on a Mac, Ctrl on a PC.
     let command = match host.key_convention() {
         KeyConvention::Mac => ShortcutModifiers {
             command: true,
@@ -389,10 +326,8 @@ fn exercise_canvas(host: &mut ViewHost) -> Option<(Option<String>, bool, usize, 
             ..ShortcutModifiers::default()
         },
     };
-    // Command (Ctrl) and the wheel zoom about the pointer: e^(-0.01 dy).
     let doubling = Point::new(0.0, -100.0 * std::f64::consts::LN_2);
     wheel(host, bounds.origin, doubling, command);
-    // Pan so item 0 sits 100 points inside the canvas.
     let inside = Point::new(bounds.origin.x + 10.0, bounds.origin.y + 10.0);
     let pan = Point::new(-100.0, -100.0);
     wheel(host, inside, pan, ShortcutModifiers::default());
@@ -405,16 +340,12 @@ fn exercise_canvas(host: &mut ViewHost) -> Option<(Option<String>, bool, usize, 
     };
     let hit = center(201);
     drag(host, hit, hit);
-    // The item under the click is the focused part of the canvas.
     let named = host
         .semantics()
         .0
         .into_iter()
         .find(|entry| entry.id == canvas && entry.part.is_some() && entry.focused)
         .map(|entry| entry.node.name);
-    // Items are 28 units square on a 40-unit grid; start and end the band
-    // 18 units outside them so the press lands on empty space. The band
-    // spans items 0, 1, 200 and 201 and stops short of column 2.
     let margin = 18.0 * 2.0;
     let (from, to) = (center(0), center(201));
     drag(
@@ -427,8 +358,6 @@ fn exercise_canvas(host: &mut ViewHost) -> Option<(Option<String>, bool, usize, 
     Some((named, selected, painted, host.semantics().0.len()))
 }
 
-/// Opens windows from `saved`, as a relaunch would, and checks what they
-/// restore: the page, filter, and canvas zoom, then the dock.
 fn restores(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext, saved: &Saved) -> bool {
     let start = settings::start_page(None, saved.page.as_deref());
     let Some(canvas) = gallery.open(cx, start, &saved.filter, &saved.state, false) else {
@@ -438,7 +367,6 @@ fn restores(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext, saved: &Saved) 
     settle(cx);
     let window = state(gallery, canvas);
     let host = host(cx, canvas);
-    // The canvas reports its zoom in the language of the window.
     let percent = (saved.state.canvas_zoom * 100.0).round().to_string();
     let zoom = host.env().text("choscorui.zoom", &[("percent", &percent)]);
     let shown = canvas_node(host)
@@ -461,12 +389,6 @@ fn restores(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext, saved: &Saved) 
     canvas_ok && dock_ok
 }
 
-/// Chooses a file in the drawn file dialog of the services, which opens
-/// on a Linux desktop without a file chooser portal. The dialog runs a
-/// nested loop, so a modal driver types into it: the directory in the
-/// location field, then the file name in the list. Returns `None` where
-/// the step does not run: outside Linux, and outside the headless
-/// session, where a portal can show its own dialog.
 #[cfg(target_os = "linux")]
 fn drawn_file_dialog(cx: &mut AppContext) -> Option<bool> {
     use choscorui::controls::EditCommand;
@@ -525,7 +447,6 @@ fn drawn_file_dialog(cx: &mut AppContext) -> Option<bool> {
     Some(chosen == Ok(vec![directory.join("chosen.txt")]))
 }
 
-/// The drawn file dialog runs only on Linux.
 #[cfg(not(target_os = "linux"))]
 fn drawn_file_dialog(_: &mut AppContext) -> Option<bool> {
     None
@@ -541,10 +462,8 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         println!("     note: {note}");
     }
     let shared = gallery.shared.clone();
-    // The rule fields carry the locale in their names; start in English.
     shared.language.set("en");
 
-    // Translations.
     let vi_file = !gallery
         .notes
         .borrow()
@@ -570,7 +489,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
     };
     check("first window painted", painted_after(cx, main, 0));
 
-    // Every page, selected through the window state and presented.
     let mut unpainted = Vec::new();
     for page in PAGES {
         if !show(cx, gallery, main, page.id) {
@@ -585,7 +503,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         unpainted.is_empty(),
     );
 
-    // Theme change through the state bar repaints.
     let before = paint_count(cx, main);
     let brand = shared.text("theme.brand", &[]);
     let pressed = act(host(cx, main), &brand, SemanticAction::Activate, None);
@@ -606,8 +523,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         chose_light && lit && chose_brand && shared.theme.get() == Theme::Brand,
     );
 
-    // A base color swatch restyles and repaints. The swatch differs from
-    // the base that the settings file restored.
     let base = if shared.base.get() == BaseColor::Mauve {
         BaseColor::Olive
     } else {
@@ -621,7 +536,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         pressed && shared.base.get() == base && painted_after(cx, main, before),
     );
 
-    // The Enabled toggle disables the page and enables it again.
     let enabled = shared.text("state.enabled", &[]);
     let window = state(gallery, main);
     act(host(cx, main), &enabled, SemanticAction::Activate, None);
@@ -632,8 +546,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         disabled && window.enabled.get(),
     );
 
-    // Structured inputs refuse text that cannot become valid, and mark
-    // invalid values.
     show(cx, gallery, main, "number-input");
     let amount = "Amount (0 – 1,000,000,000; 2 decimals, locale en)";
     let quantity = "Quantity (1 – 10,000; whole numbers)";
@@ -658,8 +570,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
             )
         ),
     );
-    // The plate mask `>AA-99999` needs two letters first and uppercases
-    // them.
     show(cx, gallery, main, "input-mask");
     let plate = "Licence plate, mask >AA-99999 (uppercased)";
     let mask = {
@@ -705,7 +615,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         }),
     );
 
-    // 100k records: search, then page through with bounded work.
     show(cx, gallery, main, "item-view");
     let large = search_records(host(cx, main));
     if let Some((all, matches, nodes, commands)) = large {
@@ -724,7 +633,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         }),
     );
 
-    // Canvas: zoomed hit test, rubber band, culling, bounded semantics.
     window.store.canvas_zoom.set(1.0);
     show(cx, gallery, main, "canvas");
     let canvas = exercise_canvas(host(cx, main));
@@ -741,7 +649,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         }),
     );
 
-    // Dock: the arrangement round-trips through the page state.
     window.store.dock.set(String::new());
     show(cx, gallery, main, "dock");
     let moved = act(
@@ -760,8 +667,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
             && saved_dock == expected_dock.save(),
     );
 
-    // View > Language > Vietnamese relabels the window and rebuilds the
-    // menu bar.
     let chose_vi = choose(cx, LANGUAGE_NAMES[1]);
     settle(cx);
     let file_title = shared.text("menu.file", &[]);
@@ -779,7 +684,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
             && checked(cx, LANGUAGE_NAMES[1]),
     );
 
-    // A second window through File > New Window.
     let via_menu = choose(cx, &shared.text("menu.new_window", &[]));
     settle(cx);
     let second = cx.windows().into_iter().find(|id| *id != main);
@@ -789,7 +693,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         via_menu && cx.windows().len() == 2 && native::window_count(cx) == 2 && second_painted,
     );
 
-    // Settings: save, reload from disk, rebuild, and compare.
     window.store.canvas_zoom.set(2.5);
     show(cx, gallery, main, "canvas");
     window.filter.set("canvas".to_owned());
@@ -843,7 +746,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
     }
     check("no view reported an error", errors.is_empty());
 
-    // Teardown: closing every window releases it.
     for id in cx.windows() {
         gallery.close(cx, id);
         settle(cx);
@@ -855,9 +757,6 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
     }
     check("closing every window releases it (0 left)", left == 0);
 
-    // Desktop capabilities. This runs after the release check because
-    // AppKit keeps its status bar windows in `NSApp.windows` after a status
-    // item is removed.
     let capabilities = choscorui::capabilities();
     for (key, support) in capability_rows(&capabilities) {
         println!("     {}: {support:?}", shared.text(key, &[]));

@@ -1,18 +1,3 @@
-//! The GLSL ES 3.00 source of the painter's one program. The driver
-//! compiles it when the window system starts.
-//!
-//! Each draw is a quad (or the quads of a glyph run) in device pixels,
-//! with y down from the top edge. The fragment shader multiplies three
-//! factors:
-//!
-//! - the paint: a solid color, a gradient ramp, an image, or a layer;
-//! - the coverage: the whole quad, an exact rectangle, a Cairo mask, or a
-//!   glyph in the atlas;
-//! - the clip: the coverage texture of the innermost masked clip.
-//!
-//! Colors are premultiplied, and the blend is source-over.
-
-/// The vertex shader: device pixels to clip space.
 pub(super) const VERTEX: &str = "#version 300 es
 uniform vec2 u_target;
 in vec2 a_position;
@@ -25,7 +10,6 @@ void main() {
 }
 ";
 
-/// The fragment shader.
 pub(super) const FRAGMENT: &str = "#version 300 es
 precision highp float;
 precision highp int;

@@ -1,5 +1,3 @@
-//! A fake `org.kde.StatusNotifierWatcher`.
-
 use super::fake::{Emit, FakeService, Object};
 use choscorui_linux::dbus::{Reply, Value};
 use std::sync::{Arc, Mutex};
@@ -7,8 +5,6 @@ use std::sync::{Arc, Mutex};
 pub const NAME: &str = "org.kde.StatusNotifierWatcher";
 pub const PATH: &str = "/StatusNotifierWatcher";
 
-/// The fake watcher. `host` is the `IsStatusNotifierHostRegistered`
-/// property.
 pub struct FakeWatcher {
     pub service: FakeService,
 }

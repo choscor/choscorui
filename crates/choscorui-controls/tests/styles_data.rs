@@ -1,7 +1,3 @@
-//! Reference tables of the tables, list views, cards, badges, avatars,
-//! charts, calendars, carousels, and gauges, as `docs/controls.md` pins
-//! them.
-
 use choscorui_controls::{
     BadgeVariant, CalendarDay, ControlKind, ControlSize, Corners, Edges, ResolvedStyle, Ring,
     Sides, Slot, StyleQuery, Styles, VisualState,
@@ -11,7 +7,6 @@ use choscorui_core::{
     ShadowScale, TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -24,7 +19,6 @@ fn schemes() -> [DesignTokens; 2] {
     [DesignTokens::light(), DesignTokens::dark()]
 }
 
-/// The light-scheme or the dark-scheme value.
 fn pick<T>(tokens: &DesignTokens, light: T, dark: T) -> T {
     if tokens.scheme == ColorScheme::Dark {
         dark
@@ -149,7 +143,6 @@ fn table_matches_its_reference_table() {
             (chevron.foreground, chevron.icon_size),
             (c(ColorRole::MutedForeground), 16.0)
         );
-        // The focused cell rings while focus is visible.
         let focused = get(&tokens, query(Slot::Root, VisualState::FOCUS_VISIBLE));
         assert_eq!(
             (focused.ring, focused.border, focused.radius),
@@ -179,7 +172,6 @@ fn list_view_matches_its_reference_table() {
         );
         let selected = get(&tokens, query(Slot::Row, VisualState::SELECTED));
         assert_eq!(bg(&selected), c(ColorRole::Muted));
-        // Selected in a focused view.
         let lit = get(
             &tokens,
             query(
@@ -279,7 +271,6 @@ fn badge_matches_its_reference_table() {
         let a = |role, alpha: f64| tokens.color(role).with_alpha(alpha);
         let clear = Color::TRANSPARENT;
         let muted = c(ColorRole::Muted);
-        // (variant, rest fill, rest text, hover fill, hover text)
         let variants = [
             (
                 BadgeVariant::Default,
@@ -380,7 +371,6 @@ fn badge_matches_its_reference_table() {
                 (c(ColorRole::Ring), ring),
                 "{name} focused"
             );
-            // A badge has no invalid look.
             assert_eq!(
                 look(VisualState::INVALID),
                 look(VisualState::NONE),
@@ -399,7 +389,6 @@ fn avatar_matches_its_reference_table() {
             width: 2.0,
             color: c(ColorRole::Background),
         });
-        // (size, edge, fallback text, fallback icon, badge, badge icon)
         for (size, edge, label, icon, badge, badge_icon) in [
             (ControlSize::Sm, 24.0, TextSize::Xs, 12.0, 8.0, 0.0),
             (ControlSize::Default, 32.0, TextSize::Sm, 16.0, 10.0, 8.0),
@@ -565,7 +554,6 @@ fn calendar_matches_its_reference_table() {
         let pressed = day(CalendarDay::Default, VisualState::PRESSED);
         assert_eq!(pressed.offset_y, 0.0);
         let primary = (c(ColorRole::Primary), c(ColorRole::PrimaryForeground));
-        // (role, fill and text, radius)
         for (variant, look, corner) in [
             (CalendarDay::Today, (muted, c(ColorRole::Foreground)), md),
             (
@@ -621,7 +609,6 @@ fn calendar_matches_its_reference_table() {
             (caption.min_height, caption.padding, caption.gap),
             (32.0, Edges::axes(32.0, 0.0), 6.0)
         );
-        // The month and year dropdowns of the caption.
         let dropdown = get(&tokens, query(Slot::Trigger));
         assert_eq!(
             (dropdown.border, bg(&dropdown), dropdown.radius),
@@ -676,7 +663,6 @@ fn carousel_matches_its_reference_table() {
     }
 }
 
-/// The track, the value range, and the thumb of a gauge.
 fn assert_gauge_parts(tokens: &DesignTokens, kind: ControlKind) {
     let c = |role| tokens.color(role);
     let query = |slot, state| StyleQuery::new(kind, slot).state(state);
@@ -720,8 +706,6 @@ fn assert_gauge_parts(tokens: &DesignTokens, kind: ControlKind) {
     );
 }
 
-/// The input box that frames a numeric display or a color picker: radius
-/// lg and 12 pt padding.
 fn assert_framed_box(tokens: &DesignTokens, kind: ControlKind) {
     let c = |role| tokens.color(role);
     let query = |state| StyleQuery::new(kind, Slot::Root).state(state);

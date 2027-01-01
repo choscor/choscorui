@@ -1,6 +1,3 @@
-//! The desktop services against a private `dbus-daemon` with fakes of the
-//! portal, the notification server, and the status notifier watcher.
-
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code, reason = "each test binary uses a part of the shared fakes")]
@@ -37,8 +34,6 @@ fn services(bus: &TestBus, flatpak: bool) -> NativeServices {
     NativeServices::with_connection(Some(bus.connect()), options(flatpak))
 }
 
-/// Calls a method of the services from `desktop`, as a shell would,
-/// and turns both loops until the reply comes.
 fn desktop_call(
     services: &NativeServices,
     desktop: &Connection,
@@ -57,7 +52,6 @@ fn desktop_call(
     pump_until(&[connection, desktop], || desktop.take_reply(pending))
 }
 
-/// Takes the events of `services`, turning its loop until there are some.
 fn next_events(services: &NativeServices) -> Vec<DesktopEvent> {
     let connection = services.connection().unwrap();
     pump_until(&[connection], || {
@@ -362,8 +356,6 @@ fn the_appearance_follows_the_portal_settings() {
     assert!(!services.take_appearance_changed());
 }
 
-/// True when `system-ui` gives "iiii" and "WWWW" the same width, as a
-/// monospace family does.
 fn system_ui_is_monospace() -> bool {
     let style = TextStyle::new("system-ui", 12.0);
     let width = |text| {

@@ -1,12 +1,6 @@
-//! The text of a node for the `Text` interface. AT-SPI counts offsets in
-//! characters (Unicode scalar values); the semantic tree counts UTF-16
-//! code units.
-
 use choscorui_core::{SemanticEntry, SemanticRole};
 use std::ops::Range;
 
-/// The text of a node that has the `Text` interface: the value of a text
-/// control, or the name of static text.
 pub fn content(entry: &SemanticEntry) -> Option<&str> {
     let node = &entry.node;
     if node.text.is_some() {
@@ -18,13 +12,10 @@ pub fn content(entry: &SemanticEntry) -> Option<&str> {
     }
 }
 
-/// The character count of `text`.
 pub fn char_count(text: &str) -> usize {
     text.chars().count()
 }
 
-/// The character offset of the UTF-16 offset `utf16` in `text`. An
-/// offset inside a character, or past the end, rounds down.
 pub fn char_offset(text: &str, utf16: usize) -> usize {
     let mut units = 0;
     for (index, character) in text.chars().enumerate() {
@@ -36,14 +27,12 @@ pub fn char_offset(text: &str, utf16: usize) -> usize {
     char_count(text)
 }
 
-/// The selection of a text node in characters.
 pub fn selection(entry: &SemanticEntry) -> Option<Range<usize>> {
     let text = content(entry)?;
     let range = &entry.node.text.as_ref()?.selection_utf16;
     Some(char_offset(text, range.start)..char_offset(text, range.end))
 }
 
-/// The characters `range` of `text`. The range is clamped to the text.
 pub fn slice(text: &str, range: Range<usize>) -> String {
     let start = range.start.min(range.end);
     text.chars()
@@ -52,17 +41,14 @@ pub fn slice(text: &str, range: Range<usize>) -> String {
         .collect()
 }
 
-/// A text unit of `GetTextAtOffset` and `GetStringAtOffset`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Unit {
     Char,
     Word,
-    /// A sentence, a line, or a paragraph. A line ends at a line break.
     Line,
 }
 
 impl Unit {
-    /// The unit of an `AtspiTextBoundaryType`.
     pub fn from_boundary(boundary: u32) -> Self {
         match boundary {
             0 => Self::Char,
@@ -71,7 +57,6 @@ impl Unit {
         }
     }
 
-    /// The unit of an `AtspiTextGranularity`.
     pub fn from_granularity(granularity: u32) -> Self {
         match granularity {
             0 => Self::Char,
@@ -81,8 +66,6 @@ impl Unit {
     }
 }
 
-/// The unit of `text` at the character `offset`: a character, a word
-/// with its trailing spaces, or a line with its line break.
 pub fn unit_at(text: &str, offset: usize, unit: Unit) -> Range<usize> {
     let chars: Vec<char> = text.chars().collect();
     if offset >= chars.len() {
@@ -93,7 +76,6 @@ pub fn unit_at(text: &str, offset: usize, unit: Unit) -> Range<usize> {
         Unit::Word => {
             let space = |index: usize| chars[index].is_whitespace();
             let mut start = offset;
-            // In the spaces after a word, the unit is that word.
             while start > 0 && space(start) {
                 start -= 1;
             }
@@ -126,8 +108,6 @@ pub fn unit_at(text: &str, offset: usize, unit: Unit) -> Range<usize> {
     }
 }
 
-/// The change from `old` to `new`: the character offset where they
-/// differ, the removed text, and the inserted text.
 pub fn change(old: &str, new: &str) -> Option<(usize, String, String)> {
     if old == new {
         return None;

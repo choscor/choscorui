@@ -1,5 +1,3 @@
-//! Reusable control behavior and simple visual recipes.
-
 use choscorui_core::{Key, KeyConvention, NodeId, TreeError};
 use std::collections::HashMap;
 
@@ -241,13 +239,6 @@ impl std::fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
-/// The modifier keys that are held with a key or a pointer event, or
-/// that a keyboard shortcut needs.
-///
-/// Controls and shortcuts use the names of the Mac keys. `command` is the
-/// key that runs shortcuts. On [`KeyConvention::Pc`], a control host gets
-/// the modifiers through [`ShortcutModifiers::logical`]: `command` is Ctrl,
-/// `option` is Alt, and `control` is the Super key.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ShortcutModifiers {
     pub shift: bool,
@@ -257,24 +248,6 @@ pub struct ShortcutModifiers {
 }
 
 impl ShortcutModifiers {
-    /// The modifiers of `self` in the names that controls and shortcuts
-    /// use, for the physical keys that a backend reports. A backend
-    /// reports Ctrl as `control` and the Super key as `command`. On
-    /// [`KeyConvention::Pc`] these two change places, so Ctrl runs a
-    /// shortcut that declares `command`, and Super never does. On
-    /// [`KeyConvention::Mac`] the modifiers stay the same.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use choscorui_controls::ShortcutModifiers;
-    /// use choscorui_core::KeyConvention;
-    ///
-    /// let ctrl = ShortcutModifiers { control: true, ..ShortcutModifiers::default() };
-    /// let command = ShortcutModifiers { command: true, ..ShortcutModifiers::default() };
-    /// assert_eq!(ctrl.logical(KeyConvention::Pc), command);
-    /// assert_eq!(ctrl.logical(KeyConvention::Mac), ctrl);
-    /// ```
     #[must_use]
     pub fn logical(self, convention: KeyConvention) -> Self {
         match convention {
@@ -287,8 +260,6 @@ impl ShortcutModifiers {
         }
     }
 
-    /// Whether Command or Control is held. A control that does not use
-    /// such a chord lets the key go on to the shortcuts.
     pub fn is_chord(self) -> bool {
         self.command || self.control
     }
@@ -301,8 +272,6 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    /// Whether this chord opens a context menu from the keyboard: Shift-F10
-    /// with no other modifier, or the Menu key of a PC keyboard.
     pub fn opens_context_menu(self) -> bool {
         let shift = ShortcutModifiers {
             shift: true,
@@ -350,7 +319,6 @@ impl std::error::Error for CommandSyncError {
     }
 }
 
-/// Application-owned command state shared by controls and future menu/toolbar views.
 #[derive(Default)]
 pub struct CommandRegistry {
     states: HashMap<CommandId, CommandState>,
@@ -389,8 +357,6 @@ impl CommandRegistry {
         Ok(self.state(id)?.enabled.then_some(id))
     }
 
-    /// Rejects a duplicate chord in the same scope. Different scopes may
-    /// bind the same chord; focused, window, then application wins.
     pub fn bind_shortcut(
         &mut self,
         scope: ShortcutScope,
@@ -413,7 +379,6 @@ impl CommandRegistry {
         Ok(())
     }
 
-    /// Removes bindings owned by a window or control when it is retired.
     pub fn unbind_scope(&mut self, scope: ShortcutScope) -> usize {
         let before = self.shortcuts.len();
         self.shortcuts.retain(|binding| binding.scope != scope);
@@ -429,8 +394,6 @@ impl CommandRegistry {
         before - self.shortcuts.len()
     }
 
-    /// A disabled winner consumes the chord so a less-specific action cannot
-    /// run unexpectedly. Unknown chords return None.
     pub fn resolve_shortcut(
         &self,
         shortcut: Shortcut,

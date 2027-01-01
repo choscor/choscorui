@@ -1,7 +1,3 @@
-//! A hosted dropdown menu: a [`DropdownMenu`] with its own command
-//! states, panel placement for each open level, and the reveal
-//! animation. `ContextMenu` and `Menubar` share it.
-
 use crate::custom::{ControlContext, ControlMessage, MeasureContext};
 use crate::hosted::Reveal;
 use crate::menu::{DropdownMenu, MenuCheck, MenuItem, MenuResponse};
@@ -12,33 +8,21 @@ use choscorui_core::{
     Key, LayoutDirection, Point, PointerEvent, Rect, SemanticParts, SemanticRole, Size, WheelUnit,
 };
 
-/// An open or closed dropdown menu that a hosted control owns.
 pub(crate) struct MenuPopup {
     pub menu: DropdownMenu,
     pub commands: CommandRegistry,
     pub reveal: Reveal,
-    /// What the root panel opens next to, in window coordinates. A menu
-    /// in place puts its root panel at the top-start corner.
     anchor: Rect,
-    /// True when the root panel stays in place, in the control's bounds.
     in_place: bool,
-    /// The side of the anchor that the root panel prefers.
     side: Placement,
-    /// The area that the panels fit in, from `popup_bounds`.
     bounds: Rect,
     width: f64,
     direction: LayoutDirection,
     motion_ms: u32,
-    /// How far the rows of each open level scroll, root first. A level
-    /// scrolls only when the window limits its panel.
     scroll: Vec<f64>,
-    /// The last pointer position over a panel, for the path toward an
-    /// open submenu.
     last: Option<Point>,
 }
 
-/// Where one open level is: the panel on screen, and the panel of all of
-/// its rows, moved up by the scroll offset.
 #[derive(Clone, Copy, Debug)]
 struct LevelPanel {
     panel: Rect,
@@ -46,7 +30,6 @@ struct LevelPanel {
 }
 
 impl MenuPopup {
-    /// A closed menu. Every action command starts enabled and unchecked.
     pub fn new(items: Vec<MenuItem>) -> Self {
         let mut commands = CommandRegistry::new();
         register(&items, &mut commands);
@@ -66,9 +49,6 @@ impl MenuPopup {
         }
     }
 
-    /// A menu whose root panel stays at the top-start corner of its
-    /// anchor, as in a [`crate::HostedDropdownMenu`]. Only its submenus
-    /// are placed as popups.
     pub fn in_place(items: Vec<MenuItem>) -> Self {
         Self {
             in_place: true,
@@ -80,14 +60,11 @@ impl MenuPopup {
         self.reveal.open
     }
 
-    /// Sets the state of `command`.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         self.commands.set_enabled(command, state.enabled)?;
         self.commands.set_checked(command, state.checked)
     }
 
-    /// Reads the row metrics, the panel width, and the direction. Every
-    /// level is as wide as the widest row, and at least `min_width`.
     pub fn arrange(&mut self, cx: &MeasureContext<'_>, min_width: f64) {
         self.menu.set_metrics(cx.styles, cx.tokens);
         let root = cx.style(StyleQuery::new(ControlKind::Menu, Slot::Root));
@@ -100,15 +77,10 @@ impl MenuPopup {
         self.motion_ms = root.motion_ms;
     }
 
-    /// Opens the menu below `anchor`: a trigger grown by its gap, or an
-    /// empty rectangle at the pointer. `place_popup` keeps every panel in
-    /// the window. A keyboard open highlights the first enabled item.
     pub fn open(&mut self, anchor: Rect, time: f64, keyboard: bool) {
         self.open_beside(anchor, Placement::Below, time, keyboard);
     }
 
-    /// Opens the menu on the `side` of `anchor` that it prefers, as
-    /// [`MenuPopup::open`] does below it.
     pub fn open_beside(&mut self, anchor: Rect, side: Placement, time: f64, keyboard: bool) {
         self.side = side;
         self.menu.reset();
@@ -124,17 +96,10 @@ impl MenuPopup {
         self.reveal.set(false, time);
     }
 
-    /// The size of the root panel with all of its rows.
     pub fn root_size(&self) -> Size {
         self.menu.level_size(0, self.width)
     }
 
-    /// The panel of each open level, root first. The root opens below
-    /// its anchor, and a submenu beside its row with the rows aligned.
-    /// Each panel flips and moves to stay inside the bounds. A panel
-    /// taller than the bounds gets their height, and its rows scroll.
-    /// A root panel in place is at most as tall as its anchor, and its
-    /// rows scroll in the same way.
     pub fn panels(&self) -> Vec<Rect> {
         self.levels().into_iter().map(|level| level.panel).collect()
     }
@@ -190,16 +155,12 @@ impl MenuPopup {
         levels
     }
 
-    /// A key for the open menu at host `time`. The highlighted row of
-    /// each level scrolls into view.
     pub fn key(&mut self, key: Key, time: f64) -> MenuResponse {
         let response = self.menu.handle_key_at(key, &self.commands, time);
         self.reveal_highlight();
         response
     }
 
-    /// Scrolls each open level so that its highlighted row shows inside
-    /// the panel padding.
     fn reveal_highlight(&mut self) {
         let depth = self.menu.depth();
         self.scroll.resize(depth, 0.0);
@@ -226,8 +187,6 @@ impl MenuPopup {
         }
     }
 
-    /// Scrolls the rows of the panel under a wheel event. Returns true
-    /// when the event is over an open panel, so the menu takes it.
     pub fn wheel(&mut self, event: &PointerEvent) -> bool {
         let PointerEvent::Wheel {
             position,
@@ -259,7 +218,6 @@ impl MenuPopup {
         true
     }
 
-    /// The rectangle around every open panel.
     pub fn frame(&self) -> Option<Rect> {
         if !self.reveal.open {
             return None;
@@ -267,10 +225,6 @@ impl MenuPopup {
         self.panels().into_iter().reduce(|a, b| a.union(b))
     }
 
-    /// Hover or a release at `point`. `None` when no panel contains it;
-    /// a hover there clears the highlight of the deepest level. While the
-    /// pointer moves toward an open submenu, the rows that it crosses do
-    /// not take the highlight.
     pub fn pointer(&mut self, point: Point, released: bool) -> Option<MenuResponse> {
         if !self.reveal.open {
             return None;
@@ -296,14 +250,10 @@ impl MenuPopup {
             released,
             &self.commands,
         );
-        // A submenu that opens starts at its first row.
         self.scroll.truncate(level + 1);
         Some(response)
     }
 
-    /// Acts on a menu response: an activated command updates its check,
-    /// reports `Command`, and closes the menu. A closed root reports
-    /// `Dismissed`. Returns true when the menu closed.
     pub fn finish(&mut self, cx: &mut ControlContext<'_>, response: MenuResponse) -> bool {
         match response {
             MenuResponse::None => false,
@@ -321,8 +271,6 @@ impl MenuPopup {
         }
     }
 
-    /// A checkbox action flips its check. A radio action checks itself
-    /// and clears the other radio actions between the same separators.
     fn toggle_check(&mut self, command: CommandId) {
         let Some((items, index)) = find(self.menu.items(), command) else {
             return;
@@ -360,10 +308,6 @@ impl MenuPopup {
         }
     }
 
-    /// Adds each open level as a `Menu` part, under `parent` for the root
-    /// and under the submenu item that opened it for the others, with its
-    /// items. A menu in place puts its root items under `parent`. The
-    /// highlighted item of the deepest level gets the focus.
     pub fn semantic_parts(&self, parent: Option<usize>, parts: &mut SemanticParts) {
         if !self.is_open() && !self.in_place {
             return;
@@ -387,8 +331,6 @@ impl MenuPopup {
         }
     }
 
-    /// Paints open level `level` in its panel, with its rows scrolled. A
-    /// submenu paints in the open state.
     pub fn paint_level(&self, cx: &mut PaintContext<'_>, level: usize) {
         let Some(LevelPanel { panel, rows }) = self.levels().get(level).copied() else {
             return;
@@ -401,7 +343,6 @@ impl MenuPopup {
             .paint_scrolled(&mut panel_cx, level, &self.commands, rows);
     }
 
-    /// Paints every open panel with the reveal animation.
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         let progress = self.reveal.progress(cx.tokens, self.motion_ms, cx.time);
         if progress <= 0.0 {
@@ -431,9 +372,6 @@ impl MenuPopup {
     }
 }
 
-/// Whether the pointer that moved from `from` to `to` heads into
-/// `panel`: `to` is inside the triangle from `from` to the near edge of
-/// the panel.
 fn toward(from: Point, to: Point, panel: Rect) -> bool {
     let x = if panel.origin.x >= from.x {
         panel.origin.x
@@ -454,14 +392,12 @@ fn toward(from: Point, to: Point, panel: Rect) -> bool {
     to != from && (sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0))
 }
 
-/// The result of changing a command state.
 pub(crate) type CommandResult = Result<(), CommandError>;
 
 fn register(items: &[MenuItem], commands: &mut CommandRegistry) {
     for item in items {
         match item {
             MenuItem::Action { command, .. } => {
-                // A command listed twice keeps one state.
                 let _ = commands.insert(*command, CommandState::default());
             }
             MenuItem::Submenu { items, .. } => register(items, commands),
@@ -470,7 +406,6 @@ fn register(items: &[MenuItem], commands: &mut CommandRegistry) {
     }
 }
 
-/// The level that holds the action for `command`, and its index.
 fn find(items: &[MenuItem], command: CommandId) -> Option<(&[MenuItem], usize)> {
     for (index, item) in items.iter().enumerate() {
         match item {
@@ -486,8 +421,6 @@ fn find(items: &[MenuItem], command: CommandId) -> Option<(&[MenuItem], usize)> 
     None
 }
 
-/// The widest row content of `items` and of every submenu level, with
-/// the row padding.
 fn widest(items: &[MenuItem], cx: &MeasureContext<'_>) -> f64 {
     let query = |slot| StyleQuery::new(ControlKind::Menu, slot);
     let item = cx.style(query(Slot::Item));
@@ -513,7 +446,6 @@ fn widest(items: &[MenuItem], cx: &MeasureContext<'_>) -> f64 {
                     keys + icon.map_or(0.0, |_| item.icon_size + item.gap)
                 }
                 MenuItem::Submenu { items, .. } => {
-                    // The submenu panels share the width.
                     return widest(items, cx).max(
                         item.padding.horizontal() + indent + label + item.gap + item.icon_size,
                     );

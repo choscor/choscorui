@@ -1,5 +1,3 @@
-//! Images, shadows, and backdrop blur for the Cairo painter.
-
 use super::add_path;
 use crate::ffi::cairo::{Context, Filter, Matrix, Pattern, Surface};
 use choscorui_core::{Image, ImageSampling, Path, Rect, Shadow, blur_pixels};
@@ -11,15 +9,10 @@ const IMAGE_CACHE_LIMIT: usize = 256;
 const SHADOW_CACHE_LIMIT: usize = 128;
 
 thread_local! {
-    /// Premultiplied surfaces keyed by core image identity. Bounded so a
-    /// stream of distinct images cannot grow memory without limit.
     static IMAGES: RefCell<HashMap<u64, Rc<Surface<'static>>>> = RefCell::new(HashMap::new());
-    /// Shadow masks by everything but position: a mask is translation
-    /// invariant.
     static SHADOW_MASKS: RefCell<HashMap<[u64; 13], Image>> = RefCell::new(HashMap::new());
 }
 
-/// Straight-alpha RGBA8 pixels as premultiplied native-endian ARGB32.
 fn premultiply(image: &Image) -> Vec<u8> {
     image
         .pixels()
@@ -34,7 +27,6 @@ fn premultiply(image: &Image) -> Vec<u8> {
         .collect()
 }
 
-/// The cached surface of `image`.
 fn image_surface(image: &Image) -> Option<Rc<Surface<'static>>> {
     IMAGES.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -51,8 +43,6 @@ fn image_surface(image: &Image) -> Option<Rc<Surface<'static>>> {
     })
 }
 
-/// Draws `image` scaled to fill `rect`. Samples near the edges repeat
-/// the edge pixels, as the reference renderer clamps them.
 pub(super) fn draw_image(cx: &Context<'_>, image: &Image, rect: Rect, sampling: ImageSampling) {
     if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
         return;
@@ -78,14 +68,11 @@ pub(super) fn draw_image(cx: &Context<'_>, image: &Image, rect: Rect, sampling: 
     cx.restore();
 }
 
-/// The scale from user space to device pixels.
 fn device_scale(matrix: Matrix) -> f64 {
     let [xx, yx, xy, yy, _, _] = matrix;
     (xx * yy - yx * xy).abs().sqrt()
 }
 
-/// Draws the core shadow mask of `rect` like an image. The mask has the
-/// device resolution, so it stays sharp at every scale.
 pub(super) fn draw_shadow(cx: &Context<'_>, rect: Rect, radii: [f64; 4], shadow: Shadow) {
     let scale = device_scale(cx.matrix()).max(1.0);
     let color = shadow.color;
@@ -121,8 +108,6 @@ pub(super) fn draw_shadow(cx: &Context<'_>, rect: Rect, radii: [f64; 4], shadow:
     }
 }
 
-/// The device pixels under `rect` and `margin` pixels around it, as
-/// `(x0, y0, x1, y1)` clamped to the surface.
 fn region(
     matrix: Matrix,
     rect: Rect,
@@ -162,10 +147,6 @@ fn region(
     )
 }
 
-/// Blurs the surface under `rect`, rounded with `radii` clockwise from
-/// the top left, with a Gaussian of standard deviation `blur` points. It
-/// reads the base surface, beneath any open opacity group, and paints
-/// into the current group.
 pub(super) fn backdrop_blur(
     cx: &Context<'_>,
     surface: &Surface<'_>,
@@ -199,7 +180,6 @@ pub(super) fn backdrop_blur(
     add_path(cx, &Path::rounded_rect_corners(rect, radii));
     cx.set_fill_rule(choscorui_core::FillRule::NonZero);
     cx.clip();
-    // Draw in device space, so each blurred pixel lands where it was read.
     cx.identity_matrix();
     cx.set_source_surface(&blurred, x0 as f64, y0 as f64);
     cx.paint();

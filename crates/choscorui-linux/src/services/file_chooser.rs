@@ -1,5 +1,3 @@
-//! File dialogs of the `FileChooser` portal.
-
 use super::portal::{self, RequestError};
 use super::urls;
 use crate::dbus::{Connection, Value};
@@ -9,7 +7,6 @@ use std::path::PathBuf;
 
 const INTERFACE: &str = "org.freedesktop.portal.FileChooser";
 
-/// What the user did in a file dialog.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FileDialogResponse {
     Selected(Vec<PathBuf>),
@@ -17,7 +14,6 @@ pub enum FileDialogResponse {
 }
 
 impl FileDialogResponse {
-    /// The chosen paths, empty after a cancel.
     pub fn paths(&self) -> &[PathBuf] {
         match self {
             Self::Selected(paths) => paths,
@@ -26,12 +22,9 @@ impl FileDialogResponse {
     }
 }
 
-/// Why the portal showed no dialog.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FileChooserError {
-    /// No portal implements `FileChooser`. Show the drawn dialog.
     NoPortal,
-    /// The portal failed.
     Failed(String),
 }
 
@@ -46,25 +39,18 @@ impl std::fmt::Display for FileChooserError {
 
 impl std::error::Error for FileChooserError {}
 
-/// A file dialog for the portal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileChooserRequest {
     pub kind: FileDialogKind,
     pub title: Option<String>,
-    /// The label of the button that accepts, such as "Export".
     pub accept_label: Option<String>,
-    /// The folder that a save dialog opens in.
     pub current_folder: Option<PathBuf>,
-    /// The file name that a save dialog starts with.
     pub current_name: Option<String>,
-    /// File name extensions without the dot. Empty allows every file.
     pub extensions: Vec<String>,
-    /// The parent window: `wayland:<handle>`, `x11:<xid>`, or empty.
     pub parent_window: String,
 }
 
 impl FileChooserRequest {
-    /// A dialog of `kind` that allows every file, without a parent.
     pub fn new(kind: FileDialogKind) -> Self {
         Self {
             kind,
@@ -77,7 +63,6 @@ impl FileChooserRequest {
         }
     }
 
-    /// The portal form of a core request, for the window `parent_window`.
     pub fn from_request(request: &FileDialogRequest, parent_window: &str) -> Self {
         Self {
             kind: request.kind,
@@ -90,8 +75,6 @@ impl FileChooserRequest {
         }
     }
 
-    /// The `filters` option: one filter of every extension, with the
-    /// lower and upper case forms of each pattern.
     fn filter(&self) -> Option<Value> {
         if self.extensions.is_empty() {
             return None;
@@ -118,7 +101,6 @@ impl FileChooserRequest {
         ]))
     }
 
-    /// The method and the options of the request.
     fn options(&self) -> (&'static str, Value) {
         let mut options: Vec<(&str, Value)> = vec![("modal", Value::from(true))];
         if let Some(label) = &self.accept_label {
@@ -134,7 +116,6 @@ impl FileChooserRequest {
                     options.push(("current_name", Value::from(name.as_str())));
                 }
                 if let Some(folder) = &self.current_folder {
-                    // A byte string that ends with NUL.
                     let mut bytes: Vec<Value> = folder
                         .as_os_str()
                         .as_bytes()
@@ -160,8 +141,6 @@ impl FileChooserRequest {
     }
 }
 
-/// Shows the dialog of `request` through the portal and waits for the
-/// answer in a nested loop.
 pub fn choose_files(
     connection: Option<&Connection>,
     request: &FileChooserRequest,

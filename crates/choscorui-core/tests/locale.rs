@@ -243,7 +243,7 @@ fn dates_round_trip_through_epoch_and_locale_formats() {
         CivilDate::from_days_since_epoch(date.days_since_epoch()).unwrap(),
         date
     );
-    assert_eq!(date.weekday(), Weekday(4)); // Thursday
+    assert_eq!(date.weekday(), Weekday(4));
     assert_eq!(
         date.add_days(1).unwrap(),
         CivilDate::new(2024, 3, 1).unwrap()
@@ -303,9 +303,9 @@ fn times_format_and_parse_twelve_and_twenty_four_hour_clocks() {
 #[test]
 fn month_grid_starts_on_locale_first_weekday() {
     let us = month_grid(2024, 9, &locale("en-US")).unwrap();
-    assert_eq!(us[0], CivilDate::new(2024, 9, 1).unwrap()); // Sunday
+    assert_eq!(us[0], CivilDate::new(2024, 9, 1).unwrap());
     let vi = month_grid(2024, 9, &locale("vi")).unwrap();
-    assert_eq!(vi[0], CivilDate::new(2024, 8, 26).unwrap()); // Monday
+    assert_eq!(vi[0], CivilDate::new(2024, 8, 26).unwrap());
     assert_eq!(vi[0].weekday(), Weekday(1));
     assert_eq!(vi[41], CivilDate::new(2024, 10, 6).unwrap());
     assert_eq!(weekday_short_name(&locale("vi"), Weekday(0)), "CN");
@@ -382,7 +382,6 @@ fn localizer_falls_back_to_the_builtin_messages() {
             .unwrap(),
         "Dùng tối đa 2 chữ số thập phân"
     );
-    // A locale without built-in messages gets the English ones.
     let french = Localizer::new(locale("fr"), Catalog::new());
     assert_eq!(french.text("choscorui.modal", &[]).unwrap(), "Modal");
     assert_eq!(
@@ -416,8 +415,6 @@ fn application_messages_override_builtin_ones() {
     assert_eq!(localizer.message("no.such.message", &[]), "no.such.message");
 }
 
-/// The ids of a documentation table row: the first id in full, and the
-/// ids that start with `.` after the prefix of the first id.
 fn documented_ids(row: &str) -> Vec<String> {
     let spans: Vec<&str> = row.split('`').skip(1).step_by(2).collect();
     let Some(first) = spans.first() else {
@@ -446,7 +443,6 @@ fn each_builtin_message_id_is_documented() {
         .lines()
         .filter_map(|line| line.split_once(" = ").map(|(id, _)| id.trim()))
         .filter(|id| id.starts_with("choscorui."))
-        // A plural message has one line for each category.
         .map(|id| id.split_once('[').map_or(id, |(id, _)| id))
         .filter(|id| !documented.iter().any(|documented| documented == id))
         .collect();

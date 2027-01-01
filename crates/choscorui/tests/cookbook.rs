@@ -1,6 +1,3 @@
-//! The customization recipes in docs/theming.md, compiled and checked. Each
-//! test is one recipe; keep the document's snippets in sync with these bodies.
-
 use choscorui::controls::{
     Button, ButtonInput, CommandId, CommandRegistry, CommandState, ControlKind, Corners, Edges,
     EstimatedText, ItemDelegate, ItemState, ItemView, PaintContext, Recipe, ResolvedStyle,
@@ -18,7 +15,6 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 
-// Recipe: a brand theme.
 fn brand(dark: bool) -> DesignTokens {
     let base = if dark {
         DesignTokens::dark()
@@ -50,7 +46,6 @@ fn brand_theme_switches_at_runtime() {
     );
 }
 
-// Recipe: restyle one subtree with a scoped override.
 #[test]
 fn scoped_override_restyles_one_subtree() {
     let mut tree = Tree::new(rect(0.0, 0.0, 400.0, 300.0));
@@ -84,7 +79,6 @@ fn scoped_override_restyles_one_subtree() {
     );
 }
 
-// Recipe: a custom button look.
 struct OutlineRecipe;
 
 impl Recipe for OutlineRecipe {
@@ -138,7 +132,6 @@ fn custom_recipe_changes_paint_but_not_behavior() {
     );
     let outline = paint(&styles, &tree, &button);
     assert_ne!(outline.commands(), default_look.commands());
-    // Behavior belongs to the control, whatever paints it.
     tree.set_focus(Some(node)).unwrap();
     let enter = choscorui::core::KeyEvent::Down {
         key: Key::Enter,
@@ -152,7 +145,6 @@ fn custom_recipe_changes_paint_but_not_behavior() {
     );
 }
 
-// Recipe: a custom item delegate.
 struct BadgeDelegate;
 
 impl ItemDelegate for BadgeDelegate {
@@ -216,7 +208,6 @@ fn custom_delegate_paints_realized_rows() {
     assert_eq!(texts, 3);
 }
 
-// Recipe: custom validation for a text field.
 fn validate_amount(
     field: &mut TextField,
     tree: &mut Tree,
@@ -262,7 +253,6 @@ fn custom_validation_follows_the_locale() {
     );
 }
 
-// Recipe: a focused-scope shortcut that overrides an application one.
 #[test]
 fn focused_shortcut_wins_over_application_shortcut() {
     let (find, find_in_list) = (CommandId(1), CommandId(2));

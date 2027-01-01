@@ -1,10 +1,3 @@
-//! An `xdg_toplevel` window, or an `xdg_popup` over one.
-//!
-//! `WaylandSurface` (the crate's configure state machine) decides when a
-//! buffer may be committed: after the initial commit, and only for the
-//! latest acknowledged configure. `FrameScheduler` paces the paints with
-//! `wl_surface.frame`.
-
 use super::shm::Buffers;
 use super::{Client, Role};
 use crate::ffi::wayland::{Arg, ObjectId, Proxy};
@@ -18,24 +11,20 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
-// wl_surface requests.
 const SURFACE_ATTACH: u16 = 1;
 const SURFACE_FRAME: u16 = 3;
 const SURFACE_SET_INPUT_REGION: u16 = 5;
 const SURFACE_COMMIT: u16 = 6;
 const SURFACE_SET_BUFFER_SCALE: u16 = 8;
 const SURFACE_DAMAGE_BUFFER: u16 = 9;
-// wl_compositor and wl_region requests.
 const COMPOSITOR_CREATE_REGION: u16 = 1;
 const REGION_DESTROY: u16 = 0;
 const REGION_ADD: u16 = 1;
-// xdg_surface requests.
 const XDG_SURFACE_DESTROY: u16 = 0;
 const XDG_SURFACE_GET_TOPLEVEL: u16 = 1;
 const XDG_SURFACE_GET_POPUP: u16 = 2;
 const XDG_SURFACE_SET_WINDOW_GEOMETRY: u16 = 3;
 const XDG_SURFACE_ACK_CONFIGURE: u16 = 4;
-// xdg_toplevel requests.
 const TOPLEVEL_DESTROY: u16 = 0;
 const TOPLEVEL_SET_PARENT: u16 = 1;
 const TOPLEVEL_SET_TITLE: u16 = 2;
@@ -49,7 +38,6 @@ const TOPLEVEL_UNSET_MAXIMIZED: u16 = 10;
 const TOPLEVEL_SET_FULLSCREEN: u16 = 11;
 const TOPLEVEL_UNSET_FULLSCREEN: u16 = 12;
 const TOPLEVEL_SET_MINIMIZED: u16 = 13;
-// xdg_wm_base and xdg_positioner requests.
 const WM_BASE_CREATE_POSITIONER: u16 = 1;
 const POSITIONER_DESTROY: u16 = 0;
 const POSITIONER_SET_SIZE: u16 = 1;
@@ -57,34 +45,24 @@ const POSITIONER_SET_ANCHOR_RECT: u16 = 2;
 const POSITIONER_SET_ANCHOR: u16 = 3;
 const POSITIONER_SET_GRAVITY: u16 = 4;
 const POSITIONER_SET_CONSTRAINT_ADJUSTMENT: u16 = 5;
-// xdg_positioner values: the bottom-left corner of the anchor, growing
-// down and to the right. At a screen edge it flips, then slides. A popup
-// that still does not fit gets a smaller size, and its content scrolls.
 const ANCHOR_BOTTOM_LEFT: u32 = 6;
 const GRAVITY_BOTTOM_RIGHT: u32 = 8;
 const ADJUST_SLIDE_FLIP_RESIZE: u32 = 1 | 2 | 4 | 8 | 16 | 32;
-// xdg_popup requests.
 const POPUP_DESTROY: u16 = 0;
 const POPUP_GRAB: u16 = 1;
-// xdg_toplevel states.
 const STATE_MAXIMIZED: u32 = 1;
 const STATE_FULLSCREEN: u32 = 2;
 const STATE_ACTIVATED: u32 = 4;
 const STATE_TILED_LEFT: u32 = 5;
 const STATE_TILED_BOTTOM: u32 = 8;
-// zxdg_toplevel_decoration_v1.
 const DECORATION_DESTROY: u16 = 0;
 const DECORATION_SET_MODE: u16 = 1;
 const MODE_SERVER_SIDE: u32 = 2;
-// xdg_wm_dialog_v1 and xdg_dialog_v1.
 const WM_DIALOG_GET_XDG_DIALOG: u16 = 1;
 const DIALOG_DESTROY: u16 = 0;
 const DIALOG_SET_MODAL: u16 = 1;
-// wp_viewport.
 const VIEWPORT_SET_DESTINATION: u16 = 2;
 
-/// A size and states from `xdg_toplevel.configure`, waiting for the
-/// `xdg_surface.configure` that applies them.
 #[derive(Clone, Copy, Default)]
 struct PendingConfigure {
     width: i32,
@@ -104,21 +82,12 @@ pub(crate) struct Inner {
     maximized: bool,
     full_screen: bool,
     tiled: bool,
-    /// The margin and the input area that the application asks for, in
-    /// content coordinates. They apply while the window is not
-    /// maximized, full screen, or tiled.
     decoration_frame: Option<(Insets, Rect)>,
-    /// The input region that the surface has, in surface points. None
-    /// for the whole surface.
     input_region: Option<Rect>,
     pub(crate) server_side: bool,
-    /// The scale from `wp_fractional_scale_v1`, in 120ths.
     fractional: Option<u32>,
-    /// The integer scale from `preferred_buffer_scale` or the outputs.
     integer: i32,
-    /// The outputs that the surface is on.
     outputs: Vec<ObjectId>,
-    /// The committed buffer scale, to avoid sending it again.
     buffer_scale: i32,
     mapped: bool,
 }
@@ -127,23 +96,17 @@ pub(crate) struct WaylandWindow {
     me: Weak<WaylandWindow>,
     client: Weak<Client>,
     pub(crate) shared: Rc<WindowShared>,
-    /// The EGL surface while the window paints with GLES.
     gles: RefCell<Option<GlesWindow>>,
     pub(crate) surface: Rc<Proxy>,
     xdg_surface: RefCell<Option<Proxy>>,
     pub(crate) toplevel: RefCell<Option<Proxy>>,
-    /// The `xdg_popup` of a popup window.
     popup: RefCell<Option<Proxy>>,
     decoration: RefCell<Option<Proxy>>,
     fractional: RefCell<Option<Proxy>>,
-    /// The `zxdg_exported_v2` of the toplevel, for the parent of portal
-    /// dialogs.
     pub(crate) exported: RefCell<Option<Proxy>>,
-    /// The `xdg_dialog_v1` of a modal dialog window.
     dialog: RefCell<Option<Proxy>>,
     viewport: RefCell<Option<Proxy>>,
     pub(crate) inner: RefCell<Inner>,
-    /// Set by `request_paint`; the loop paints at the next frame.
     wants_paint: Cell<bool>,
 }
 
@@ -204,8 +167,6 @@ impl WaylandWindow {
                 )
                 .map_err(protocol_error)?;
         }
-        // Server-side decorations when the compositor grants them, unless
-        // the environment asks for client-side ones.
         let wants_client =
             std::env::var("CHOSCORUI_DECORATIONS").is_ok_and(|value| value == "client");
         let decoration = match (&globals.decoration_manager, wants_client) {
@@ -287,9 +248,6 @@ impl WaylandWindow {
         Ok(window)
     }
 
-    /// A popup of `parent` next to `anchor`, in the parent's logical
-    /// coordinates. It takes the pointer and the keyboard when `serial`
-    /// names a recent press or key.
     pub(crate) fn new_popup(
         client: &Rc<Client>,
         shared: Rc<WindowShared>,
@@ -370,7 +328,6 @@ impl WaylandWindow {
         positioner
             .destroy(POSITIONER_DESTROY, &[])
             .map_err(protocol_error)?;
-        // The grab goes before the first commit.
         if let (Some(serial), Some(seat)) = (serial, &globals.seat) {
             popup
                 .request(POPUP_GRAB, &[Arg::Object(Some(seat)), Arg::Uint(serial)])
@@ -386,7 +343,6 @@ impl WaylandWindow {
             xdg_surface: RefCell::new(Some(xdg_surface)),
             toplevel: RefCell::new(None),
             popup: RefCell::new(Some(popup)),
-            // The first GLES paint makes the EGL surface.
             gles: RefCell::new(None),
             exported: RefCell::new(None),
             dialog: RefCell::new(None),
@@ -425,18 +381,15 @@ impl WaylandWindow {
         Ok(window)
     }
 
-    /// The point of the content at `surface`, a surface-local point.
     pub(crate) fn content_point(&self, surface: Point) -> Point {
         let origin = self.shared.origin();
         Point::new(surface.x - origin.x, surface.y - origin.y)
     }
 
-    /// True for a popup window.
     pub(crate) fn is_popup(&self) -> bool {
         self.popup.borrow().is_some()
     }
 
-    /// Handles `xdg_popup.configure`: the size that the compositor gives.
     pub(crate) fn popup_configure(&self, width: i32, height: i32) {
         self.inner.borrow_mut().pending = PendingConfigure {
             width,
@@ -445,7 +398,6 @@ impl WaylandWindow {
         };
     }
 
-    /// The scale of the buffers.
     pub(crate) fn scale(&self) -> f64 {
         let inner = self.inner.borrow();
         match inner.fractional {
@@ -454,7 +406,6 @@ impl WaylandWindow {
         }
     }
 
-    /// Handles `xdg_toplevel.configure`.
     pub(crate) fn toplevel_configure(&self, width: i32, height: i32, states: &[u8]) {
         let mut pending = PendingConfigure {
             width,
@@ -473,14 +424,11 @@ impl WaylandWindow {
         self.inner.borrow_mut().pending = pending;
     }
 
-    /// Handles `xdg_surface.configure`: applies the pending size and
-    /// states, and acknowledges the serial.
     pub(crate) fn surface_configure(&self, serial: u32) {
         let shared = &self.shared;
         let current = shared.size.get();
         let mut inner = self.inner.borrow_mut();
         let pending = inner.pending;
-        // A zero size lets the client choose: keep the current size.
         let width = if pending.width > 0 {
             f64::from(pending.width)
         } else {
@@ -528,9 +476,6 @@ impl WaylandWindow {
         self.wants_paint.set(true);
     }
 
-    /// Applies the margin that the application asks for, or no margin
-    /// while the window is maximized, full screen, or tiled: then its
-    /// edges must meet the edges of the screen or of the other windows.
     fn apply_margin(&self) {
         let margin = {
             let inner = self.inner.borrow();
@@ -546,8 +491,6 @@ impl WaylandWindow {
         }
     }
 
-    /// The input region that the surface needs, in surface points: the
-    /// input area of a frame with a margin, else None.
     fn wanted_input_region(&self, inner: &Inner) -> Option<Rect> {
         if self.shared.margin.get() == Insets::default() {
             return None;
@@ -558,8 +501,6 @@ impl WaylandWindow {
             .map(|(_, area)| area.translate(origin.x, origin.y))
     }
 
-    /// Sends the input region when it changed. The commit that follows
-    /// applies it.
     fn update_input_region(&self, client: &Client, inner: &mut Inner) {
         let wanted = self.wanted_input_region(inner);
         if wanted == inner.input_region {
@@ -591,19 +532,16 @@ impl WaylandWindow {
         let _ = self
             .surface
             .request(SURFACE_SET_INPUT_REGION, &[Arg::Object(region.as_ref())]);
-        // The surface keeps a copy of the region.
         if let Some(region) = region {
             let _ = region.destroy(REGION_DESTROY, &[]);
         }
         inner.input_region = wanted;
     }
 
-    /// Handles `zxdg_toplevel_decoration_v1.configure`.
     pub(crate) fn decoration_mode(&self, mode: u32) {
         self.inner.borrow_mut().server_side = mode == MODE_SERVER_SIDE;
     }
 
-    /// Handles `wp_fractional_scale_v1.preferred_scale`.
     pub(crate) fn fractional_scale(&self, scale: u32) {
         if scale == 0 {
             return;
@@ -614,7 +552,6 @@ impl WaylandWindow {
         }
     }
 
-    /// Handles `wl_surface.preferred_buffer_scale`.
     pub(crate) fn preferred_buffer_scale(&self, scale: i32) {
         let changed = {
             let mut inner = self.inner.borrow_mut();
@@ -626,8 +563,6 @@ impl WaylandWindow {
         }
     }
 
-    /// Handles `wl_surface.enter` and `leave`: without the preferred
-    /// scale event, the integer scale is the largest of the outputs.
     pub(crate) fn output_changed(&self, output: ObjectId, entered: bool, client: &Client) {
         let changed = {
             let mut inner = self.inner.borrow_mut();
@@ -666,7 +601,6 @@ impl WaylandWindow {
         self.wants_paint.set(true);
     }
 
-    /// Handles `wl_callback.done` of the frame callback.
     pub(crate) fn frame_done(&self, callback: ObjectId) {
         let mut inner = self.inner.borrow_mut();
         if let Some((proxy, token)) = inner.frame.take() {
@@ -678,20 +612,14 @@ impl WaylandWindow {
         }
     }
 
-    /// Handles `wl_buffer.release`.
     pub(crate) fn buffer_released(&self, buffer: ObjectId) -> bool {
         self.inner.borrow_mut().buffers.release(buffer)
     }
 
-    /// Paints when content is pending, a configure was acknowledged, no
-    /// frame is pending, and a buffer is free. Returns true when it
-    /// committed.
     pub(crate) fn paint_if_ready(&self, client: &Client) -> bool {
         if self.shared.closed.get() {
             return false;
         }
-        // A GPU failure in another window switches this one at its next
-        // paint.
         let device = match self.shared.paint.borrow().painter {
             Painter::Gles => client.gles(),
             Painter::Cairo => None,
@@ -711,7 +639,6 @@ impl WaylandWindow {
             return false;
         }
         let Some(region) = self.shared.take_pending() else {
-            // A configure without new content: commit to apply it.
             self.wants_paint.set(false);
             return self.commit_without_paint();
         };
@@ -732,7 +659,6 @@ impl WaylandWindow {
         true
     }
 
-    /// The buffer size in pixels: the logical size times the scale.
     fn pixel_size(&self) -> (u32, u32) {
         let (scale, size) = (self.scale(), self.shared.bounds().size);
         if self.viewport.borrow().is_none() {
@@ -747,12 +673,9 @@ impl WaylandWindow {
         )
     }
 
-    /// Switches the window to Cairo for the rest of its life, and asks
-    /// for a full repaint.
     fn use_cairo(&self) {
         self.gles.borrow_mut().take();
         self.shared.paint.borrow_mut().painter = Painter::Cairo;
-        // A frame callback of a failed swap never fires.
         let mut inner = self.inner.borrow_mut();
         if let Some((_, token)) = inner.frame.take() {
             let _ = inner.frames.presented(token);
@@ -762,13 +685,10 @@ impl WaylandWindow {
         self.wants_paint.set(true);
     }
 
-    /// Paints with GLES. EGL attaches the buffer, damages it, and commits
-    /// the surface in the swap.
     fn paint_gles(&self, client: &Client, device: &gles::Device, region: Rect) -> bool {
         let start = Instant::now();
         let (width, height) = self.pixel_size();
         if self.inner.borrow_mut().protocol.commit_buffer().is_err() {
-            // Put the region back for the next configure.
             self.shared.paint.borrow_mut().pending = Some(region);
             return false;
         }
@@ -812,9 +732,6 @@ impl WaylandWindow {
         true
     }
 
-    /// Sends the size, the scale, the window geometry, the input region,
-    /// and the frame callback of a frame. The commit that follows applies
-    /// them. `size` is the content, which the window geometry holds.
     fn frame_requests(&self, client: &Client, inner: &mut Inner, size: Size) {
         let surface = self.shared.bounds().size;
         let origin = self.shared.origin();
@@ -866,7 +783,6 @@ impl WaylandWindow {
         }
     }
 
-    /// Paints with Cairo into a shared-memory buffer.
     fn paint(&self, client: &Client, region: Rect) -> bool {
         let start = Instant::now();
         let scale = self.scale();
@@ -879,7 +795,6 @@ impl WaylandWindow {
         let bounds = self.shared.bounds();
         let mut inner = self.inner.borrow_mut();
         if inner.protocol.commit_buffer().is_err() {
-            // Put the region back for the next configure.
             drop(inner);
             self.shared.paint.borrow_mut().pending = Some(region);
             return false;
@@ -911,7 +826,6 @@ impl WaylandWindow {
             &[Arg::Object(Some(&buffer.proxy)), Arg::Int(0), Arg::Int(0)],
         );
         inner.buffers.mark_stale(region, id);
-        // Damage in buffer pixels, rounded out.
         let surface = region.translate(origin.x, origin.y);
         let x = (surface.origin.x * scale).floor() as i32;
         let y = (surface.origin.y * scale).floor() as i32;
@@ -934,19 +848,16 @@ impl WaylandWindow {
         true
     }
 
-    /// The serial of the most recent press, for move and resize.
     fn press_serial(&self) -> Option<(u32, Rc<Client>)> {
         let client = self.client.upgrade()?;
         let serial = client.last_press_serial()?;
         Some((serial, client))
     }
 
-    /// Destroys the native objects in protocol order.
     fn destroy(&self) {
         if let Some(client) = self.client.upgrade() {
             client.forget_window(self.surface.id());
         }
-        // EGL lets go of the surface before it is destroyed.
         self.gles.borrow_mut().take();
         self.inner.borrow_mut().frame = None;
         self.viewport.borrow_mut().take();
@@ -1010,13 +921,10 @@ impl Surface for WaylandWindow {
     }
 
     fn request_paint(&self) {
-        // The loop paints before it waits again.
         self.wants_paint.set(true);
     }
 
     fn set_content_size(&self, size: Size) {
-        // Wayland lets the client choose its size outside of maximized,
-        // full-screen, and tiled states.
         let shared = &self.shared;
         let size = Size::new(
             size.width.max(shared.minimum.width),
@@ -1044,8 +952,6 @@ impl Surface for WaylandWindow {
     }
 
     fn set_geometry(&self, geometry: &WindowGeometry) {
-        // Wayland clients cannot place their windows, so the origin is
-        // ignored.
         self.set_content_size(geometry.frame.size);
         let (maximized, full_screen) = {
             let inner = self.inner.borrow();
@@ -1080,8 +986,6 @@ impl Surface for WaylandWindow {
         self.destroy();
     }
 
-    /// Starts an interactive move, from a pointer press on a client-side
-    /// title bar.
     fn begin_move(&self) {
         let Some((serial, client)) = self.press_serial() else {
             return;
@@ -1113,7 +1017,6 @@ impl Surface for WaylandWindow {
         let Some((serial, client)) = self.press_serial() else {
             return;
         };
-        // The request takes surface-local coordinates.
         let origin = self.shared.origin();
         let position = Point::new(position.x + origin.x, position.y + origin.y);
         let seat = client.globals.borrow();
@@ -1162,8 +1065,6 @@ impl Surface for WaylandWindow {
         };
         if changed {
             self.apply_margin();
-            // The input area can change while the margin stays. A paint
-            // sends it.
             self.shared.invalidate();
             self.wants_paint.set(true);
         }
@@ -1224,7 +1125,6 @@ impl Surface for WaylandWindow {
         client.begin_drag(self, payload, allowed, preview)
     }
 
-    /// Wayland has no protocol for fake input of a client.
     fn simulate_pointer(&self, _position: Point, _button: Option<bool>) -> Result<(), Error> {
         Err(Error::MissingProtocol("fake pointer input"))
     }

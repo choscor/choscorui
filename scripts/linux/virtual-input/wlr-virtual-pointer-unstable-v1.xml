@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The client side of wlr-virtual-pointer-unstable-v1, as wlroots and
-     sway implement it. Only the requests that the test helper sends. -->
 <protocol name="wlr_virtual_pointer_unstable_v1">
   <interface name="zwlr_virtual_pointer_v1" version="1">
     <request name="motion">

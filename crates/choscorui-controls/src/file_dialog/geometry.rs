@@ -1,6 +1,3 @@
-//! Where each part of the dialog sits, from the recipes of the controls
-//! that the parts look like.
-
 use super::{Filter, Labels};
 use crate::custom::MeasureContext;
 use crate::style::{
@@ -8,10 +5,8 @@ use crate::style::{
 };
 use choscorui_core::{Point, Rect, Size};
 
-/// The size that the dialog asks for.
 pub(super) const NATURAL: Size = Size::new(560.0, 420.0);
 
-/// The rectangles of the parts, in window coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Geometry {
     pub bounds: Rect,
@@ -19,9 +14,7 @@ pub(super) struct Geometry {
     pub parent: Rect,
     pub location: Rect,
     pub location_text: Rect,
-    /// The frame of the list.
     pub list: Rect,
-    /// The rows of the list, inside the frame.
     pub rows: Rect,
     pub row_height: f64,
     pub name_label: Rect,
@@ -44,8 +37,6 @@ pub(super) fn parent_query() -> StyleQuery {
 }
 
 impl Geometry {
-    /// Places the parts in `bounds`. The layout is left to right, and a
-    /// right-to-left layout mirrors it.
     pub fn new(
         cx: &MeasureContext<'_>,
         bounds: Rect,
@@ -72,7 +63,6 @@ impl Geometry {
         let mut y = bounds.min_y() + pad;
         g.title = Rect::from_xywh(left, y, width, title.text.line_height);
         y += title.text.line_height + gap;
-        // The parent button, then the location field.
         let row = input.min_height;
         g.parent = Rect::from_xywh(
             left,
@@ -83,7 +73,6 @@ impl Geometry {
         let field_x = g.parent.max_x() + cx.tokens.space(2.0);
         g.location = Rect::from_xywh(field_x, y, (right - field_x).max(0.0), row);
         y += row + gap;
-        // The rows at the bottom, from the last one up.
         let mut bottom = bounds.max_y() - pad;
         let buttons = cx.style(button_query(ButtonVariant::Default));
         let cancel = Content::label(&labels.cancel).size(&buttons, cx.text);
@@ -152,7 +141,6 @@ impl Geometry {
         }
     }
 
-    /// The rectangle of row `index` with the list scrolled by `scroll`.
     pub fn row(&self, index: usize, scroll: f64) -> Rect {
         Rect::from_xywh(
             self.rows.origin.x,
@@ -162,7 +150,6 @@ impl Geometry {
         )
     }
 
-    /// The rows in view among `count` rows, found without a search.
     pub fn visible(&self, count: usize, scroll: f64) -> std::ops::Range<usize> {
         if self.row_height <= 0.0 {
             return 0..0;
@@ -172,7 +159,6 @@ impl Geometry {
         first.min(count)..last.min(count)
     }
 
-    /// The row under `point`, among `count` rows.
     pub fn row_at(&self, point: Point, count: usize, scroll: f64) -> Option<usize> {
         if !self.rows.contains(point) || self.row_height <= 0.0 {
             return None;
@@ -181,7 +167,6 @@ impl Geometry {
         (index < count).then_some(index)
     }
 
-    /// The number of rows that fit in the list, at least one.
     pub fn page(&self) -> usize {
         if self.row_height <= 0.0 {
             return 1;
@@ -189,7 +174,6 @@ impl Geometry {
         ((self.rows.size.height / self.row_height).floor() as usize).max(1)
     }
 
-    /// The largest scroll offset for `count` rows.
     pub fn max_scroll(&self, count: usize) -> f64 {
         (count as f64 * self.row_height - self.rows.size.height).max(0.0)
     }

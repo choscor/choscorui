@@ -1,10 +1,3 @@
-//! The drawn dialogs of Linux on a real display server: the alert of
-//! `DrawnDialogs::show_alert`, which takes keys from the virtual keyboard
-//! of the session, and the drawn file dialog of the services. The tests
-//! run only with `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, one at a time
-//! (`--test-threads=1`), and only on Wayland: the virtual keyboard is a
-//! Wayland device.
 #![cfg(target_os = "linux")]
 
 use choscorui::compose::view::ViewHost;
@@ -22,7 +15,6 @@ fn enabled() -> bool {
         && !std::env::var("CHOSCORUI_BACKEND").is_ok_and(|backend| backend == "x11")
 }
 
-/// Sends one command to the virtual input of the headless session.
 fn virtual_input(command: &str) {
     use std::io::Write;
     let path = std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh");
@@ -30,13 +22,11 @@ fn virtual_input(command: &str) {
     writeln!(fifo, "{command}").unwrap();
 }
 
-// Linux input event codes of the keys that the tests press.
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
 const KEY_SPACE: u32 = 57;
 
-/// An application with one painted window.
 fn parent() -> AppContext {
     let mut cx = App::new()
         .window(WindowOptions::new("Dialog parent", 320.0, 200.0), || {
@@ -56,8 +46,6 @@ fn parent() -> AppContext {
     cx
 }
 
-/// Shows `buttons` in an alert and presses `keys` on the virtual
-/// keyboard once the alert window has the focus.
 fn answer(buttons: &[&str], keys: &[u32]) -> AlertResponse {
     let mut cx = parent();
     let keys = keys.to_vec();
@@ -119,8 +107,6 @@ fn space_runs_the_focused_button_of_an_alert() {
     if !enabled() {
         return;
     }
-    // The focus starts on the first button in display order, Cancel;
-    // Tab moves it to Save.
     assert_eq!(
         answer(&["Save", "Cancel"], &[KEY_SPACE]),
         AlertResponse::Button(1)
@@ -131,7 +117,6 @@ fn space_runs_the_focused_button_of_an_alert() {
     );
 }
 
-/// Presses `key` in `host`.
 fn press(host: &mut ViewHost, key: Key) {
     let none = ShortcutModifiers::default();
     host.key(KeyEvent::Down { key, repeat: false }, none);
@@ -139,7 +124,6 @@ fn press(host: &mut ViewHost, key: Key) {
     host.layout();
 }
 
-/// True when the drawn file dialog of `host` lists a row named `name`.
 fn lists(host: &mut ViewHost, name: &str) -> bool {
     host.semantics().0.iter().any(|entry| {
         entry.part.is_some() && entry.node.role == SemanticRole::ListItem && entry.node.name == name
@@ -162,7 +146,6 @@ fn the_drawn_file_dialog_returns_the_chosen_file() {
     cx.set_modal_driver(Some(Box::new(move |turn: ModalTurn<'_>| {
         let host = turn.host;
         match step {
-            // Type the directory into the location field.
             0 => {
                 let dialog = host.semantics().0.into_iter().find(|entry| {
                     entry.part.is_none() && host.control_kind(entry.id) == Some(ControlKind::Dialog)
@@ -175,7 +158,6 @@ fn the_drawn_file_dialog_returns_the_chosen_file() {
                     step = 1;
                 }
             }
-            // Once the list shows the file, type its name and accept it.
             1 if lists(host, "beta.txt") => {
                 press(host, Key::Tab);
                 host.text("beta");

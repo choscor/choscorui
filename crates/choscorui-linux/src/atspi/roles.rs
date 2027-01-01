@@ -1,10 +1,5 @@
-//! The AT-SPI roles, states, and action names of the semantic nodes.
-//! The numbers are the values of `AtspiRole` and `AtspiStateType` in
-//! `atspi-constants.h`.
-
 use choscorui_core::{SemanticAction, SemanticEntry, SemanticRole};
 
-/// One AT-SPI role: its number and its name, as `GetRoleName` gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Role {
     pub number: u32,
@@ -53,8 +48,6 @@ pub const LINK: Role = role(88, "link");
 pub const TABLE_ROW: Role = role(90, "table row");
 pub const TREE_ITEM: Role = role(91, "tree item");
 
-/// The AT-SPI role of a semantic role. A multi-line text field is a
-/// `text` object; other text fields are entries.
 pub fn atspi_role(role: SemanticRole, multiline: bool) -> Role {
     match role {
         SemanticRole::Application => APPLICATION,
@@ -96,8 +89,6 @@ pub fn atspi_role(role: SemanticRole, multiline: bool) -> Role {
     }
 }
 
-/// The `xml-roles` attribute that tells a role apart when AT-SPI has no
-/// role of its own for it.
 pub fn xml_role(role: SemanticRole) -> Option<&'static str> {
     match role {
         SemanticRole::SearchField => Some("searchbox"),
@@ -110,7 +101,6 @@ pub fn xml_role(role: SemanticRole) -> Option<&'static str> {
     }
 }
 
-/// The AT-SPI states, by number.
 pub mod state {
     pub const ACTIVE: u32 = 1;
     pub const BUSY: u32 = 3;
@@ -138,7 +128,6 @@ pub mod state {
     pub const HAS_POPUP: u32 = 42;
     pub const READ_ONLY: u32 = 43;
 
-    /// The event detail of a state, as in `object:state-changed:focused`.
     pub fn name(state: u32) -> &'static str {
         match state {
             ACTIVE => "active",
@@ -171,7 +160,6 @@ pub mod state {
     }
 }
 
-/// A set of AT-SPI states: bit `n` is state `n`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StateSet(pub u64);
 
@@ -184,19 +172,16 @@ impl StateSet {
         self.0 & (1 << state) != 0
     }
 
-    /// The two 32-bit words of `GetState`.
     pub fn words(self) -> [u32; 2] {
         [(self.0 & 0xffff_ffff) as u32, (self.0 >> 32) as u32]
     }
 
-    /// The states in `self` or `other` but not in both.
     pub fn changed(self, other: Self) -> impl Iterator<Item = u32> {
         let diff = self.0 ^ other.0;
         (0..64).filter(move |bit| diff & (1 << bit) != 0)
     }
 }
 
-/// The states of a semantic node.
 pub fn states(entry: &SemanticEntry) -> StateSet {
     let node = &entry.node;
     let state = &node.state;
@@ -278,9 +263,6 @@ pub fn states(entry: &SemanticEntry) -> StateSet {
     set
 }
 
-/// The actions of the `Action` interface, in the order of the node's
-/// declaration. `SetValue` goes through `Value` and `EditableText`, and
-/// `Focus` through `Component.GrabFocus`, so they are not in the list.
 pub fn action_name(action: SemanticAction) -> Option<&'static str> {
     match action {
         SemanticAction::Activate => Some("click"),
@@ -294,7 +276,6 @@ pub fn action_name(action: SemanticAction) -> Option<&'static str> {
     }
 }
 
-/// The description of an action name.
 pub fn action_description(name: &str) -> &'static str {
     match name {
         "click" => "Activates the object",

@@ -1,10 +1,3 @@
-//! View constructors for labels, structured inputs, and value pickers:
-//! labels, input groups, masked inputs, decimal spin boxes, date and time
-//! editors, key sequence editors, color pickers, dials, and numeric
-//! displays. Like the views in `widgets`, each takes its content, a
-//! `Binding` where the control edits a value, and an action where it
-//! fires one.
-
 use super::builtins::{as_whole, percent, to_number};
 use super::configured::Configured;
 use super::state::{Binding, IntoLive};
@@ -25,18 +18,9 @@ pub(super) fn as_number(value: &ControlValue) -> Option<f64> {
     }
 }
 
-/// Static text with the label recipe, for a caption next to a control.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// let caption = Label::new("Email");
-/// ```
 pub type Label = Configured<controls::Label>;
 
 impl Configured<controls::Label> {
-    /// A label that shows `content`.
     pub fn new<M>(content: impl IntoLive<TextContent, M>) -> Self {
         let content = label(content);
         Configured::custom(ControlKind::Label, move |env| {
@@ -45,30 +29,9 @@ impl Configured<controls::Label> {
     }
 }
 
-/// A text input with addons: text, icons, and buttons before, after,
-/// above, or below the text. `value` edits the text. A button addon
-/// reports its index through `.on_item`.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::{AddonAlign, InputGroupAddon};
-/// # use choscorui_core::Icon;
-/// struct Search;
-///
-/// impl View for Search {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let query = cx.state(String::new());
-///         let addons = vec![InputGroupAddon::icon(AddonAlign::InlineStart, Icon::Search)];
-///         InputGroup::new("Search", addons, query.binding())
-///     }
-/// }
-/// ```
 pub type InputGroup = Configured<controls::InputGroup>;
 
 impl Configured<controls::InputGroup> {
-    /// An input group named `name` with `addons` that edits `value`.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         addons: impl Items<InputGroupAddon>,
@@ -84,29 +47,6 @@ impl Configured<controls::InputGroup> {
 }
 
 impl Configured<controls::Input> {
-    /// An input that fits what the user types into `mask` and shows its
-    /// literals. `value` edits the text with the literals, for example
-    /// `(090) 512-3456`. A key that fits no slot changes nothing and
-    /// beeps. A paste keeps the characters that fit. The caret keeps its
-    /// place among the typed characters, and a deletion of a literal
-    /// deletes the typed character before it. Check the value with
-    /// [`InputMask::validate`].
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::InputMask;
-    /// struct Phone;
-    ///
-    /// impl View for Phone {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let phone = cx.state(String::new());
-    ///         let mask = InputMask::parse("(000) 000-0000").expect("a valid mask");
-    ///         Input::masked("Phone", mask, phone.binding())
-    ///     }
-    /// }
-    /// ```
     pub fn masked<M>(
         name: impl IntoLive<TextContent, M>,
         mask: InputMask,
@@ -123,27 +63,9 @@ impl Configured<controls::Input> {
     }
 }
 
-/// A locale-aware decimal field with steppers that edits `value` inside
-/// `bounds`. It shows `fraction_digits` digits after the decimal sign,
-/// and Return commits only a valid value.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// struct Price;
-///
-/// impl View for Price {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let price = cx.state(9.99);
-///         DecimalSpinBox::new("Price", 0.0..=1000.0, 0.01, 2, price.binding())
-///     }
-/// }
-/// ```
 pub type DecimalSpinBox = Configured<controls::DecimalSpinBox>;
 
 impl Configured<controls::DecimalSpinBox> {
-    /// A decimal field named `name` that edits `value` inside `bounds`.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         bounds: std::ops::RangeInclusive<f64>,
@@ -168,7 +90,6 @@ impl Configured<controls::DecimalSpinBox> {
     }
 }
 
-/// The value that a date and time editor of `kind` takes and reports.
 fn to_date_time(kind: DateTimeKind, value: CivilDateTime) -> ControlValue {
     let time = format!(
         "{:02}:{:02}:{:02}",
@@ -183,8 +104,6 @@ fn to_date_time(kind: DateTimeKind, value: CivilDateTime) -> ControlValue {
     }
 }
 
-/// The value in a message of a date and time editor of `kind`. A date or
-/// a time alone keeps the other part of `current`.
 fn from_date_time(
     kind: DateTimeKind,
     current: CivilDateTime,
@@ -210,32 +129,9 @@ fn from_date_time(
     }
 }
 
-/// A date, time, or date and time editor with one field for each part,
-/// in the order of the environment's locale. `value` edits the value; a
-/// date or time editor keeps the other part of it. Use `.with` and
-/// `DateTimeEdit::set_range` to limit the value.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::DateTimeKind;
-/// # use choscorui_core::{CivilDate, CivilDateTime, CivilTime};
-/// struct Meeting;
-///
-/// impl View for Meeting {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let date = CivilDate::new(2026, 10, 13).expect("a valid date");
-///         let time = CivilTime::new(9, 30, 0).expect("a valid time");
-///         let start = cx.state(CivilDateTime { date, time });
-///         DateTimeEdit::new("Start", DateTimeKind::DateTime, start.binding())
-///     }
-/// }
-/// ```
 pub type DateTimeEdit = Configured<controls::DateTimeEdit>;
 
 impl Configured<controls::DateTimeEdit> {
-    /// An editor named `name` for a `kind` value that edits `value`.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         kind: DateTimeKind,
@@ -243,8 +139,6 @@ impl Configured<controls::DateTimeEdit> {
     ) -> Self {
         let name = label(name);
         Configured::try_custom(ControlKind::Input, move |env| {
-            // The view gives each new editor the bound value, so the build
-            // does not depend on it.
             let start = Runtime::untracked(|| value.try_get())?;
             Ok::<_, crate::ReactiveError>(controls::DateTimeEdit::new(
                 text(&name, env),
@@ -254,8 +148,6 @@ impl Configured<controls::DateTimeEdit> {
             ))
         })
         .value(move || {
-            // An empty text fits no editor, so a disposed binding changes
-            // nothing.
             value
                 .try_get()
                 .map_or(ControlValue::Text(String::new()), |current| {
@@ -273,27 +165,9 @@ impl Configured<controls::DateTimeEdit> {
     }
 }
 
-/// A field that records a keyboard shortcut of up to `max_chords` chords.
-/// `sequence` edits it as text, for example `⌘K, ⇧⌘S`; empty text is no
-/// shortcut.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// struct Shortcut;
-///
-/// impl View for Shortcut {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let keys = cx.state(String::new());
-///         KeySequenceEdit::new("Shortcut", 2, keys.binding())
-///     }
-/// }
-/// ```
 pub type KeySequenceEdit = Configured<controls::KeySequenceEdit>;
 
 impl Configured<controls::KeySequenceEdit> {
-    /// A shortcut field named `name` of up to `max_chords` chords that edits `sequence`.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         max_chords: usize,
@@ -306,44 +180,21 @@ impl Configured<controls::KeySequenceEdit> {
         .bind(sequence, ControlValue::Text, as_text)
     }
 
-    /// The text that an empty field shows, for example
-    /// `t!("shortcut.placeholder")`.
     #[must_use]
     pub fn placeholder<M>(self, placeholder: impl IntoLive<TextContent, M>) -> Self {
         let placeholder = label(placeholder);
         self.with_env(move |edit, env| edit.with_placeholder(text(&placeholder, env)))
     }
 
-    /// Shows a clear button at the end of the field while a shortcut is
-    /// set.
     #[must_use]
     pub fn clear_button(self) -> Self {
         self.with(|edit| edit.with_clear_button(true))
     }
 }
 
-/// A color picker: a swatch and hue, saturation, value, and alpha
-/// strips. `hex` edits the color as `#RRGGBB` text, or `#RRGGBBAA` when
-/// the color is not opaque; the picker takes `#RGB` too. Accepting the
-/// color runs `.on_activate`.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// struct Accent;
-///
-/// impl View for Accent {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let hex = cx.state("#3366FF".to_owned());
-///         ColorPicker::new("Accent color", hex.binding())
-///     }
-/// }
-/// ```
 pub type ColorPicker = Configured<controls::ColorPicker>;
 
 impl Configured<controls::ColorPicker> {
-    /// A color picker named `name` that edits `hex`.
     pub fn new<M>(name: impl IntoLive<TextContent, M>, hex: Binding<String>) -> Self {
         let name = label(name);
         Configured::custom(ControlKind::ColorPicker, move |env| {
@@ -352,10 +203,6 @@ impl Configured<controls::ColorPicker> {
         .bind(hex, ControlValue::Text, as_text)
     }
 
-    /// Runs `action` with the hue, saturation, value, and alpha after
-    /// each change by the user, each as a fraction of its range. It also
-    /// runs when the hex text stays the same, for example for a new hue
-    /// of a gray.
     #[must_use]
     pub fn on_channels(self, action: impl Fn([f64; 4]) + 'static) -> Self {
         self.on_message(move |message| {
@@ -368,29 +215,9 @@ impl Configured<controls::ColorPicker> {
     }
 }
 
-/// A rotary control that edits `value`. Like a slider, it covers
-/// `0..=100` with a step of 1 and a page of 10 until `.range`, `.step`,
-/// and `.page` change them. A `.wrapping(true)` dial, such as a compass,
-/// turns past its maximum to its minimum.
-///
-/// # Examples
-///
-/// ```
-/// use choscorui_compose::view::{Cx, Dial, View};
-///
-/// struct Heading;
-///
-/// impl View for Heading {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let degrees = cx.state(90);
-///         Dial::new("Heading", degrees.binding()).range(0..=359).wrapping(true)
-///     }
-/// }
-/// ```
 pub type Dial = Configured<controls::HostedDial>;
 
 impl Configured<controls::HostedDial> {
-    /// A dial named `name` that edits `value`.
     pub fn new<M>(name: impl IntoLive<TextContent, M>, value: Binding<i32>) -> Self {
         let name = label(name);
         let limits = percent();
@@ -406,27 +233,15 @@ impl Configured<controls::HostedDial> {
         .bind(value, to_number, as_whole)
     }
 
-    /// Turns past the maximum to the minimum, and back.
     #[must_use]
     pub fn wrapping(self, wrapping: bool) -> Self {
         self.set_wrapping(wrapping)
     }
 }
 
-/// A seven-segment display of `value` in `base`, with `digits` digits.
-/// It takes no input; a value that does not fit shows dashes.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::NumberBase;
-/// let counter = NumericDisplay::new("Counter", 4, NumberBase::Decimal, 42);
-/// ```
 pub type NumericDisplay = Configured<controls::HostedNumericDisplay>;
 
 impl Configured<controls::HostedNumericDisplay> {
-    /// A display named `name` of `value` with `digits` digits in `base`.
     pub fn new<M, N, O>(
         name: impl IntoLive<TextContent, M>,
         digits: usize,
@@ -441,9 +256,6 @@ impl Configured<controls::HostedNumericDisplay> {
         .value(value.into_live().map(exact))
     }
 
-    /// A display that is also a counter: a tab stop that edits `value`.
-    /// ArrowUp and ArrowRight add 1, ArrowDown and ArrowLeft subtract 1,
-    /// PageUp multiplies by 10, and PageDown divides by 10.
     pub fn counter<M, N>(
         name: impl IntoLive<TextContent, M>,
         digits: usize,
@@ -464,7 +276,6 @@ impl Configured<controls::HostedNumericDisplay> {
     }
 }
 
-/// An `i64` as a `Text` value, which keeps each digit.
 fn exact(value: i64) -> ControlValue {
     ControlValue::Text(value.to_string())
 }

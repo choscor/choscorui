@@ -1,10 +1,3 @@
-//! Native stress and resource-lifetime checks: window churn, resize
-//! storms, rapid display-list (theme) swaps, worker-thread wakeups, and
-//! timer churn. After a warm-up round, repeating each workload must not
-//! grow the native window count or the process footprint without bound.
-//!
-//! The test runs only with `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, on Wayland and on X11.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
@@ -19,7 +12,6 @@ fn enabled() -> bool {
     std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
 }
 
-/// The memory that only this process holds, in bytes.
 fn footprint() -> u64 {
     process_usage()
         .expect("the kernel reports the process usage")
@@ -33,7 +25,6 @@ fn pump(app: &Application, duration: Duration) {
     }
 }
 
-/// Dispatches events until `done` is true, for at most `limit`.
 fn pump_until(app: &Application, limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
@@ -51,9 +42,6 @@ fn wait_for_paint(app: &Application, window: &Window, before: usize) -> bool {
     })
 }
 
-/// Waits until the window reports the content size `size`. Wayland
-/// reports it at once; X11 reports it after the server configures the
-/// window.
 fn wait_for_resize(app: &Application, window: &Window, size: Size) -> bool {
     let mut resized = false;
     pump_until(app, Duration::from_secs(2), || {
@@ -103,8 +91,6 @@ fn themed(size: Size, tokens: &DesignTokens, light: bool) -> DisplayList {
     list
 }
 
-/// Opens, paints, resizes, and closes `count` windows. After the closes,
-/// the native window count is back at its value before the churn.
 fn window_churn(app: &Application, count: usize) {
     let before = app.window_count();
     let mut open = Vec::new();
@@ -149,8 +135,6 @@ fn window_churn(app: &Application, count: usize) {
 
 fn resize_and_theme_storm(app: &Application, window: &Window, steps: usize) {
     for step in 0..steps {
-        // Steps alternate away from the window's current size, so every
-        // step is a real resize.
         let size = if step % 2 == 0 {
             Size::new(900.0, 600.0)
         } else {
@@ -222,7 +206,6 @@ fn timer_churn(app: &Application, count: usize) {
         }
     }
     pump_until(app, Duration::from_secs(5), || fired.get() >= count / 2);
-    // Canceled timers must not fire late.
     pump(app, Duration::from_millis(50));
     assert_eq!(fired.get(), count / 2, "exactly the uncanceled timers fire");
     assert!(keep.iter().all(|timer| !timer.is_active()));
@@ -253,9 +236,6 @@ fn churn_leaks_no_window_and_keeps_the_footprint_floor() {
         timer_churn(app, 200);
         pump(app, Duration::from_millis(200));
     };
-    // The footprint swings as window buffers come and go, so compare the
-    // low points: a leak raises the floor every round. The first round
-    // warms caches, fonts, and allocator pools.
     round(&app, &window);
     let mut samples = Vec::new();
     for _ in 0..6 {

@@ -1,11 +1,3 @@
-//! Copyable state handles, two-way bindings, and live values.
-//!
-//! A [`State`] is a small `Copy` handle to a [`Property`] that lives in a
-//! per-thread slot table. The component that created it owns the slot,
-//! and the slot is freed when the component's scope unmounts. A handle
-//! that outlives its slot reports [`ReactiveError::Disposed`] and never
-//! panics.
-
 use crate::reactive::{Property, ReactiveError, Runtime};
 use std::any::Any;
 use std::cell::RefCell;
@@ -21,7 +13,6 @@ struct Entry {
 struct Slots {
     entries: Vec<Entry>,
     free: Vec<u32>,
-    /// Errors from handles used after their slot was freed.
     errors: Vec<ReactiveError>,
 }
 
@@ -29,14 +20,12 @@ thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::new(Slots::default());
 }
 
-/// A slot in the per-thread table, with the generation it was filled in.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct SlotId {
     index: u32,
     generation: u32,
 }
 
-/// Stores `value` in a free slot.
 pub(crate) fn allocate(value: Box<dyn Any>) -> SlotId {
     SLOTS.with(|slots| {
         let mut slots = slots.borrow_mut();
@@ -61,7 +50,6 @@ pub(crate) fn allocate(value: Box<dyn Any>) -> SlotId {
     })
 }
 
-/// Empties a slot. Later reads through old handles report `Disposed`.
 pub(crate) fn free(slot: SlotId) {
     SLOTS.with(|slots| {
         let mut slots = slots.borrow_mut();
@@ -76,7 +64,6 @@ pub(crate) fn free(slot: SlotId) {
     });
 }
 
-/// Clones the `T` stored in `slot`.
 fn read<T: Clone + 'static>(slot: SlotId) -> Result<T, ReactiveError> {
     SLOTS.with(|slots| {
         let slots = slots.borrow();
@@ -91,20 +78,14 @@ fn read<T: Clone + 'static>(slot: SlotId) -> Result<T, ReactiveError> {
     })
 }
 
-/// Records an error from a handle that has no slot any more.
 fn report(error: ReactiveError) {
     SLOTS.with(|slots| slots.borrow_mut().errors.push(error));
 }
 
-/// Takes the errors of handles used after their component unmounted.
 pub fn take_handle_errors() -> Vec<ReactiveError> {
     SLOTS.with(|slots| std::mem::take(&mut slots.borrow_mut().errors))
 }
 
-/// A value that a component owns. Reading it inside a live property or a
-/// memo records the read, and setting it updates only what read it.
-///
-/// `State` is `Copy`, so closures capture it without clones.
 pub struct State<T> {
     slot: SlotId,
     _value: PhantomData<fn() -> T>,
@@ -146,13 +127,10 @@ impl<T: Clone + PartialEq + 'static> State<T> {
         read::<Property<T>>(self.slot)
     }
 
-    /// The value, or `Disposed` when the owning component has unmounted.
     pub fn try_get(&self) -> Result<T, ReactiveError> {
         self.property().map(|property| property.get())
     }
 
-    /// The value. After the owning component unmounts, this reports
-    /// `Disposed` (see [`take_handle_errors`]) and returns the default.
     pub fn get(&self) -> T
     where
         T: Default,
@@ -163,30 +141,24 @@ impl<T: Clone + PartialEq + 'static> State<T> {
         })
     }
 
-    /// Calls `read` with the value without cloning it.
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Result<R, ReactiveError> {
         self.property().map(|property| property.with(read))
     }
 
-    /// The value, without recording the read.
     pub fn get_untracked(&self) -> Result<T, ReactiveError> {
         self.property().map(|property| property.get_untracked())
     }
 
-    /// Replaces the value. Dependents update when it differs.
     pub fn try_set(&self, value: T) -> Result<(), ReactiveError> {
         self.property().map(|property| property.set(value))
     }
 
-    /// Replaces the value; after the owner unmounts, reports `Disposed`.
     pub fn set(&self, value: T) {
         if let Err(error) = self.try_set(value) {
             report(error);
         }
     }
 
-    /// Changes the value in place; after the owner unmounts, reports
-    /// `Disposed`.
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         match self.property() {
             Ok(property) => property.update(change),
@@ -194,21 +166,17 @@ impl<T: Clone + PartialEq + 'static> State<T> {
         }
     }
 
-    /// A two-way binding to this state.
     pub fn binding(&self) -> Binding<T> {
         Binding {
             source: BindingSource::State(*self),
         }
     }
 
-    /// The runtime that the state belongs to.
     pub fn runtime(&self) -> Result<Runtime, ReactiveError> {
         self.property().map(|property| property.runtime().clone())
     }
 }
 
-/// A read-only value computed from state. It computes again only when a
-/// value that it read last time changes. `Memo` is `Copy`.
 pub struct Memo<T>(State<T>);
 
 impl<T> Clone for Memo<T> {
@@ -234,13 +202,10 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
         self.0.slot
     }
 
-    /// The value, or `Disposed` when the owning component has unmounted.
     pub fn try_get(&self) -> Result<T, ReactiveError> {
         self.0.try_get()
     }
 
-    /// The value; after the owner unmounts, reports `Disposed` and returns
-    /// the default.
     pub fn get(&self) -> T
     where
         T: Default,
@@ -248,19 +213,16 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
         self.0.get()
     }
 
-    /// Calls `read` with the value without cloning it.
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Result<R, ReactiveError> {
         self.0.with(read)
     }
 }
 
-/// How a binding reads and writes its value.
 trait Source<T> {
     fn get(&self) -> Result<T, ReactiveError>;
     fn set(&self, value: T) -> Result<(), ReactiveError>;
 }
 
-/// A binding through a lens into a larger value.
 struct Projection<S, U> {
     parent: Binding<S>,
     lens: Rc<dyn Fn(&mut S) -> &mut U>,
@@ -283,7 +245,6 @@ where
     }
 }
 
-/// A binding made of two closures.
 struct Custom<T> {
     get: Rc<dyn Fn() -> T>,
     set: Rc<dyn Fn(T)>,
@@ -313,9 +274,6 @@ impl<T> Clone for BindingSource<T> {
 
 impl<T> Copy for BindingSource<T> {}
 
-/// A two-way handle to a value that something else owns: a [`State`], a
-/// part of one, or a pair of closures. Controls that edit a value take a
-/// binding. `Binding` is `Copy`.
 pub struct Binding<T> {
     source: BindingSource<T>,
 }
@@ -338,8 +296,6 @@ impl<T> std::fmt::Debug for Binding<T> {
 }
 
 impl<T: Clone + PartialEq + 'static> Binding<T> {
-    /// A binding that reads with `get` and writes with `set`. The
-    /// component being mounted owns it.
     pub fn new(get: impl Fn() -> T + 'static, set: impl Fn(T) + 'static) -> Self {
         let source: Rc<dyn Source<T>> = Rc::new(Custom {
             get: Rc::new(get),
@@ -356,7 +312,6 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
         }
     }
 
-    /// The value, or `Disposed` when the owner has unmounted.
     pub fn try_get(&self) -> Result<T, ReactiveError> {
         match self.source {
             BindingSource::State(state) => state.try_get(),
@@ -364,8 +319,6 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
         }
     }
 
-    /// The value; after the owner unmounts, reports `Disposed` and returns
-    /// the default.
     pub fn get(&self) -> T
     where
         T: Default,
@@ -376,8 +329,6 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
         })
     }
 
-    /// Writes the value, or returns `Disposed` when the owner has
-    /// unmounted.
     pub fn try_set(&self, value: T) -> Result<(), ReactiveError> {
         match self.source {
             BindingSource::State(state) => state.try_set(value),
@@ -385,14 +336,12 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
         }
     }
 
-    /// Writes the value; after the owner unmounts, reports `Disposed`.
     pub fn set(&self, value: T) {
         if let Err(error) = self.try_set(value) {
             report(error);
         }
     }
 
-    /// Changes the value in place.
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         match self.try_get() {
             Ok(mut value) => {
@@ -403,8 +352,6 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
         }
     }
 
-    /// A binding to the part of the value that `lens` selects, for
-    /// example `person.map(|p| &mut p.name)`.
     pub fn map<U>(self, lens: impl Fn(&mut T) -> &mut U + 'static) -> Binding<U>
     where
         U: Clone + PartialEq + 'static,
@@ -416,8 +363,6 @@ impl<T: Clone + PartialEq + 'static> Binding<T> {
     }
 }
 
-/// A view property: a fixed value, or a closure that reads state and runs
-/// again when that state changes.
 pub enum Live<T> {
     Value(T),
     Computed(Rc<dyn Fn() -> T>),
@@ -442,7 +387,6 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Live<T> {
 }
 
 impl<T: Clone + 'static> Live<T> {
-    /// The current value. Inside a live property, the reads are recorded.
     pub fn get(&self) -> T {
         match self {
             Self::Value(value) => value.clone(),
@@ -450,12 +394,10 @@ impl<T: Clone + 'static> Live<T> {
         }
     }
 
-    /// True when the value can change.
     pub fn is_computed(&self) -> bool {
         matches!(self, Self::Computed(_))
     }
 
-    /// A live value that applies `map` to this one.
     pub fn map<U: 'static>(self, map: impl Fn(T) -> U + 'static) -> Live<U> {
         match self {
             Self::Value(value) => Live::Value(map(value)),
@@ -464,19 +406,13 @@ impl<T: Clone + 'static> Live<T> {
     }
 }
 
-/// Marks a fixed value for [`IntoLive`].
 pub struct Fixed;
 
-/// Marks a closure for [`IntoLive`].
 pub struct Reading;
 
-/// Marks a state handle for [`IntoLive`].
 pub struct Handle;
 
-/// Converts a value, a closure, or a state handle into a [`Live`]
-/// property. `M` only tells the conversions apart.
 pub trait IntoLive<T, M> {
-    /// The value as a live property.
     fn into_live(self) -> Live<T>;
 }
 

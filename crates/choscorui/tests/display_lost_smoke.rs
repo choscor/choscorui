@@ -1,14 +1,3 @@
-//! When the display server goes away, `App::run` stops with
-//! `AppError::Disconnected`. It runs only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, because it opens windows.
-//!
-//! The test starts a private display server of the `CHOSCORUI_BACKEND`
-//! kind: a headless sway for `wayland`, or an Xvfb for `x11`. A child
-//! process runs an application on that server. After the first paint of
-//! its window, the child kills the server, and `run` must return the
-//! error.
-
 #[cfg(target_os = "linux")]
 fn main() {
     if std::env::var_os("CHOSCORUI_RUN_LINUX_SMOKE").is_none() {
@@ -34,17 +23,13 @@ mod smoke {
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    /// The variable that gives the child the process id of the server.
     pub const SERVER_PID: &str = "CHOSCORUI_TEST_SERVER_PID";
 
-    /// How long a server may take to start, and the child to finish.
     const DEADLINE: Duration = Duration::from_secs(60);
 
-    /// A private display server, and the variables that connect to it.
     struct Server {
         process: Child,
         env: Vec<(&'static str, Option<String>)>,
-        /// What to remove after the server stops.
         files: Vec<PathBuf>,
     }
 
@@ -59,7 +44,6 @@ mod smoke {
         }
     }
 
-    /// Waits until `ready` is true, or fails after the deadline.
     fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
         let deadline = Instant::now() + DEADLINE;
         while !ready() {
@@ -68,7 +52,6 @@ mod smoke {
         }
     }
 
-    /// An Xvfb on a free display number.
     fn xvfb() -> Server {
         let number = (400..600)
             .map(|offset| offset + std::process::id() % 200)
@@ -106,9 +89,6 @@ mod smoke {
         server
     }
 
-    /// A headless sway in a private runtime directory. Sway refuses to
-    /// run as root, so a root test runs it as nobody, as the headless
-    /// session does.
     fn sway() -> Server {
         let runtime =
             std::env::temp_dir().join(format!("choscorui-display-lost-{}", std::process::id()));
@@ -178,7 +158,6 @@ mod smoke {
                 });
             socket.is_some()
         });
-        // An absolute WAYLAND_DISPLAY names the socket directly.
         let socket = socket.expect("the socket").display().to_string();
         server.env = vec![
             ("CHOSCORUI_BACKEND", Some("wayland".to_owned())),
@@ -188,7 +167,6 @@ mod smoke {
         server
     }
 
-    /// Starts the private server and runs the child on it.
     pub fn parent() {
         let backend = std::env::var("CHOSCORUI_BACKEND").unwrap_or_default();
         let mut server = match backend.as_str() {
@@ -221,13 +199,10 @@ mod smoke {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(status.success(), "the {backend} child failed: {status}");
-        // The child killed the server; this collects its status.
         let _ = server.process.wait();
         println!("display lost smoke ({backend}): ok");
     }
 
-    /// Runs an application on the private server, and kills the server
-    /// after the first paint of the window.
     pub fn child(server: &str) {
         let server = server.to_owned();
         let killed = Rc::new(Cell::new(false));

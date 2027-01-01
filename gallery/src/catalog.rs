@@ -1,8 +1,3 @@
-//! The gallery's single source of truth: which pages exist, which
-//! `choscorui-controls` export each page shows, and why the remaining
-//! exports have no page. `cargo test -p choscorui-gallery` fails when a
-//! public name of `choscorui-controls` is missing here.
-
 use crate::page::{Category, PageInfo};
 
 macro_rules! page {
@@ -15,7 +10,6 @@ macro_rules! page {
     };
 }
 
-/// Every page, in sidebar order within each category.
 pub const PAGES: &[PageInfo] = &[
     page!("label", "Label", Static),
     page!("separator", "Separator", Static),
@@ -120,7 +114,6 @@ pub const PAGES: &[PageInfo] = &[
     page!("desktop", "Desktop integration", System),
 ];
 
-/// Public names of `choscorui-controls` demonstrated by a page.
 #[cfg(test)]
 pub const SHOWN: &[(&str, &str)] = &[
     ("Label", "label"),
@@ -362,7 +355,6 @@ pub const SHOWN: &[(&str, &str)] = &[
     ("MeasureContext", "custom-control"),
 ];
 
-/// Public names of `choscorui-controls` without a page, with the reason.
 #[cfg(test)]
 pub const EXEMPT: &[(&str, &str)] = &[
     (

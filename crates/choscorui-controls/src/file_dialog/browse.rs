@@ -1,6 +1,3 @@
-//! The directory that the dialog shows: its model, its filtered rows,
-//! the current row, and the selection.
-
 use choscorui_core::{
     DirectoryState, EditableModel, FileSystemModel, ItemKey, ItemModel, format_size,
 };
@@ -11,14 +8,12 @@ use std::time::Duration;
 
 type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// One entry of the shown directory.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Row {
     pub key: ItemKey,
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
-    /// The size text of a file, empty for a directory.
     pub size: String,
 }
 
@@ -27,17 +22,12 @@ pub(super) struct Browse {
     path: PathBuf,
     show_hidden: bool,
     waker: Option<Waker>,
-    /// The model revision and state that the rows show, or `None` before
-    /// the first rebuild.
     shown: Option<(u64, DirectoryState)>,
     rows: Vec<Row>,
-    /// The position of each row by key, so that input does not search.
     index: HashMap<ItemKey, usize>,
     current: Option<ItemKey>,
-    /// The row where a Shift range starts.
     anchor: Option<ItemKey>,
     selected: HashSet<ItemKey>,
-    /// The scroll offset of the list, in points.
     pub scroll: f64,
 }
 
@@ -58,7 +48,6 @@ impl Browse {
         }
     }
 
-    /// Starts the listing of the directory.
     pub fn load(&mut self) {
         self.model.set_show_hidden(self.show_hidden);
         self.model.set_waker(self.waker.clone());
@@ -69,12 +58,10 @@ impl Browse {
         &self.path
     }
 
-    /// The path as the location field shows it.
     pub fn path_text(&self) -> String {
         self.path.display().to_string()
     }
 
-    /// The parent directory, or `None` at the root of the path.
     pub fn parent(&self) -> Option<PathBuf> {
         self.path
             .parent()
@@ -82,7 +69,6 @@ impl Browse {
             .map(Path::to_path_buf)
     }
 
-    /// Shows `path`: a new listing, with no current row and no selection.
     pub fn navigate(&mut self, path: PathBuf) {
         self.model = FileSystemModel::new(path.clone());
         self.path = path;
@@ -100,13 +86,9 @@ impl Browse {
         self.show_hidden
     }
 
-    /// Lists the directory again with or without the hidden files. The
-    /// rows keep their keys, so the selection stays.
     pub fn set_show_hidden(&mut self, show: bool) {
         self.show_hidden = show;
         self.model.set_show_hidden(show);
-        // A refresh fails only when the thread cannot start; the state
-        // then stays as it was.
         let _ = self.model.refresh(None);
     }
 
@@ -134,14 +116,10 @@ impl Browse {
         self.model.wait(timeout);
     }
 
-    /// True when the model changed since the last rebuild.
     pub fn stale(&self) -> bool {
         self.shown.as_ref() != Some(&(self.model.revision(), self.state()))
     }
 
-    /// Makes the rows from the entries that `keep` accepts, in the model
-    /// order: directories first, then by name. The current row and the
-    /// selection keep the entries that still show.
     pub fn rebuild(&mut self, keep: impl Fn(&Row) -> bool) {
         let count = self.model.row_count(None);
         self.rows = (0..count)
@@ -183,7 +161,6 @@ impl Browse {
         self.rows.get(index)
     }
 
-    /// The position of the current row.
     pub fn current(&self) -> Option<usize> {
         self.current.and_then(|key| self.index.get(&key).copied())
     }
@@ -198,7 +175,6 @@ impl Browse {
             .is_some_and(|row| self.selected.contains(&row.key))
     }
 
-    /// The selected rows, in row order.
     pub fn selected_rows(&self) -> Vec<&Row> {
         self.rows
             .iter()
@@ -206,7 +182,6 @@ impl Browse {
             .collect()
     }
 
-    /// Makes `index` the current row and the start of the next range.
     pub fn set_current(&mut self, index: usize) {
         if let Some(row) = self.rows.get(index) {
             self.current = Some(row.key);
@@ -214,7 +189,6 @@ impl Browse {
         }
     }
 
-    /// Selects only `index` when `selectable` accepts it, else nothing.
     pub fn select_only(&mut self, index: usize, selectable: impl Fn(&Row) -> bool) {
         self.selected.clear();
         if let Some(row) = self.rows.get(index).filter(|row| selectable(row)) {
@@ -222,7 +196,6 @@ impl Browse {
         }
     }
 
-    /// Adds `index` to the selection, or removes it.
     pub fn toggle(&mut self, index: usize, selectable: impl Fn(&Row) -> bool) {
         if let Some(row) = self.rows.get(index).filter(|row| selectable(row))
             && !self.selected.remove(&row.key)
@@ -231,8 +204,6 @@ impl Browse {
         }
     }
 
-    /// Selects the rows from the anchor to `index` that `selectable`
-    /// accepts, and makes `index` current. The anchor stays.
     pub fn extend(&mut self, index: usize, selectable: impl Fn(&Row) -> bool) {
         let anchor = self
             .anchor
@@ -249,7 +220,6 @@ impl Browse {
         }
     }
 
-    /// Selects every row that `selectable` accepts.
     pub fn select_all(&mut self, selectable: impl Fn(&Row) -> bool) {
         self.selected = self
             .rows

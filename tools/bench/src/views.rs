@@ -1,6 +1,3 @@
-//! The view-update scenario: one state change in a large view tree. The
-//! work and the number of changed nodes must not grow with the tree.
-
 use crate::platform::{self, Application, Shaper, Window};
 use crate::scenarios::{Config, DisplayLatency, ms, present, settle};
 use crate::stats::Results;
@@ -15,11 +12,8 @@ use std::time::Instant;
 
 static SHAPER: Shaper = Shaper;
 
-/// The tree size that the dirty count of the large tree is compared with.
 const SMALL_ROWS: usize = 1_000;
 
-/// A scrolling column of `rows` rows. Each row has a fixed label and a
-/// value that reads its own property.
 fn mount(size: Size, rows: usize) -> (ViewHost, Vec<Property<u32>>) {
     let runtime = Runtime::new();
     let values: Vec<Property<u32>> = (0..rows).map(|_| runtime.property(0)).collect();
@@ -55,7 +49,6 @@ fn mount(size: Size, rows: usize) -> (ViewHost, Vec<Property<u32>>) {
     (host, values)
 }
 
-/// Changes one visible row and returns how many nodes changed.
 fn change(host: &mut ViewHost, values: &[Property<u32>], step: usize) -> usize {
     let value = &values[step % 20];
     value.set(value.get() + 1);

@@ -1,6 +1,5 @@
 use choscorui_core::UndoStack;
 
-/// Each entry is (index, old, new) applied to a Vec<i32> document.
 type Edit = (usize, i32, i32);
 
 fn apply_undo(doc: &mut [i32], stack: &mut UndoStack<Edit>) -> bool {
@@ -73,7 +72,6 @@ fn merging_coalesces_typing_until_broken() {
     assert_eq!(stack.undo().unwrap().entries, vec!["z".to_string()]);
     assert_eq!(stack.undo().unwrap().entries, vec!["xy".to_string()]);
     assert_eq!(stack.undo().unwrap().entries, vec!["ab".to_string()]);
-    // After undoing, a new edit does not merge into redo history.
     stack.push_merging("Typing", "c".into(), merge);
     assert!(!stack.can_redo());
     assert_eq!(stack.undo().unwrap().entries, vec!["c".to_string()]);
@@ -87,7 +85,6 @@ fn clean_state_tracks_saves_and_survives_limit_trimming() {
     assert!(!stack.is_clean());
     stack.set_clean();
     assert!(stack.is_clean());
-    // A save point blocks merging so the saved state stays reachable.
     stack.push_merging("1", 2, |_, _| true);
     assert!(!stack.is_clean());
     stack.undo();
@@ -95,7 +92,6 @@ fn clean_state_tracks_saves_and_survives_limit_trimming() {
     stack.redo();
     stack.push("3", 3);
     stack.push("4", 4);
-    // The saved state was trimmed away by the limit.
     assert!(!stack.is_clean());
     stack.undo();
     stack.undo();

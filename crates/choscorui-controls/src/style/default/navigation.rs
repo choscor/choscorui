@@ -1,6 +1,3 @@
-//! Navigation: tabs, breadcrumbs, pagination, the navigation menu, the
-//! sidebar, and the window chrome bars.
-
 use super::{Cx, disabled, focus, muted_text, surface, text};
 use crate::style::{
     ButtonVariant, ControlKind, ControlSize, Corners, Edges, ResolvedStyle, SidebarItemVariant,
@@ -30,7 +27,6 @@ fn tabs(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Group => {
-            // The tab list.
             let mut style = cx.base();
             style.foreground = cx.c(ColorRole::MutedForeground);
             style.padding = Edges::all(3.0);
@@ -74,15 +70,12 @@ fn tabs(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Indicator => {
-            // The underline of the active tab in the line variant.
             let mut style = cx.base();
             if line && s.selected() {
                 style.background = cx.c(ColorRole::Foreground).into();
             }
             style.min_height = 2.0;
             style.min_width = 2.0;
-            // The negative padding places the line outside the tab: 5 pt
-            // under a horizontal tab, 4 pt beyond a vertical one.
             style.padding = Edges::axes(-4.0, -5.0);
             style
         }
@@ -355,7 +348,6 @@ fn sidebar(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Handle => {
-            // The rail along the inner edge.
             let mut style = cx.base();
             style.min_width = cx.sp(4.0);
             if s.interactive_hover() {
@@ -364,7 +356,6 @@ fn sidebar(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Panel => {
-            // The main area beside the sidebar.
             let mut style = cx.base();
             style.background = cx.c(ColorRole::Background).into();
             if variant == SidebarVariant::Inset {
@@ -406,13 +397,10 @@ fn sidebar(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// Toolbars, status bars, and dock panels, which have no reference
-/// counterpart: they take the card and border roles.
 fn chrome(cx: &Cx) -> ResolvedStyle {
     match (cx.q.kind, cx.q.slot) {
         (_, Slot::Item | Slot::Action) => {
             let mut style = super::form::button(cx, ButtonVariant::Ghost, ControlSize::IconSm);
-            // A checked item takes the on fill of a toggle.
             if cx.s().checked() {
                 style.background = cx.c(ColorRole::Muted).into();
                 style.foreground = cx.c(ColorRole::Foreground);
@@ -439,9 +427,7 @@ fn chrome(cx: &Cx) -> ResolvedStyle {
             style.gap = cx.sp(3.0);
             style
         }
-        // A floating panel: the popover surface.
         (ControlKind::Dock, Slot::Panel) => surface(cx, RadiusScale::Md),
-        // The drop target of a tab drag.
         (ControlKind::Dock, Slot::Indicator) => {
             let mut style = cx.base();
             style.background = cx.a(ColorRole::Primary, 0.15).into();
@@ -477,14 +463,8 @@ fn chrome(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The title bar and the frame that a window draws without server-side
-/// decorations. They have no reference counterpart: they take the
-/// background, border, and muted roles. The `focused` state of the
-/// `Title` and `Panel` slots is the active window, and the `checked`
-/// state of the `Root` and `Panel` slots is the maximized window.
 fn title_bar(cx: &Cx) -> ResolvedStyle {
     let s = cx.s();
-    // A maximized window fills the screen, so it has square corners.
     let radius = if s.checked() {
         0.0
     } else {

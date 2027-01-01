@@ -1,5 +1,3 @@
-//! AppKit window bootstrap. All public handles stay on the main thread.
-
 #![cfg(target_os = "macos")]
 #![deny(unsafe_code)]
 
@@ -53,9 +51,6 @@ pub use feedback::SystemFeedback;
 mod process;
 pub use ffi::alloc::{CountingAllocator, allocation_count};
 pub use process::{ProcessUsage, ProcessUsageError, process_usage};
-// All `unsafe` of the crate is in `ffi`: each block is one raw FFI
-// operation with its `SAFETY` comment, and the checks in `ffi::checks`
-// compare every binding with the runtime and the SDK headers.
 #[allow(unsafe_code)]
 mod ffi;
 use ffi::Obj;
@@ -120,12 +115,8 @@ pub enum Error {
     ClipboardWriteFailed,
     AppKitUnavailable,
     InvalidInterval,
-    /// A custom cursor image was empty, larger than 256 points, or its
-    /// hotspot lay outside the image.
     InvalidCursor,
-    /// A payload used an unsupported or malformed format.
     UnsupportedFormat,
-    /// A drag can only start while handling a mouse-down or mouse-drag.
     NoDragEvent,
 }
 
@@ -152,7 +143,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Owned native window notifications, delivered in AppKit callback order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WindowEvent {
     Resized {
@@ -167,42 +157,28 @@ pub enum WindowEvent {
     Pointer {
         event: PointerEvent,
         modifiers: Modifiers,
-        /// The click count of a button press or release. Other pointer
-        /// events have the default details.
         details: PointerDetails,
     },
     Key {
         event: KeyEvent,
         modifiers: Modifiers,
     },
-    /// A trackpad gesture over the content view.
     Gesture {
         event: GestureEvent,
         modifiers: Modifiers,
     },
-    /// Owned committed text from an ordinary key event. IME marked text uses
-    /// a separate text-input-client path and is not represented here.
     Text {
         text: String,
     },
     Ime(ImeEvent),
-    /// The window became fully hidden (`true`) or partly visible again.
     Occluded(bool),
-    /// A drag over the content view, after format and operation filtering
-    /// by [`Window::accept_drops`].
     Drag(choscorui_core::DragEvent),
-    /// A drag started by [`Window::begin_drag`] finished.
     DragEnded(choscorui_core::DragOperation),
 }
 
-/// Timing of one paint. With Metal, a paint finishes when the GPU
-/// finishes the frame; with Core Graphics, when `drawRect:` completes.
-/// [`Window::last_display`] tells when a Metal frame reached the display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaintTiming {
-    /// When the paint finished.
     pub finished: std::time::Instant,
-    /// The time from the start of the paint to `finished`.
     pub duration: std::time::Duration,
 }
 
@@ -236,8 +212,6 @@ struct PaintState {
     first_paint: Option<PaintTiming>,
     displays: usize,
     last_display: Option<std::time::Instant>,
-    /// The sorted draw regions of `list`, for the damage of the next list,
-    /// or `None` when no damage needed them yet.
     regions: Option<choscorui_core::DrawRegions>,
     last_damage: Option<choscorui_core::Rect>,
     cursor: choscorui_core::CursorShape,
@@ -248,7 +222,6 @@ struct PaintState {
 }
 
 impl PaintState {
-    /// Counts a finished paint.
     fn record_paint(&mut self, timing: PaintTiming) {
         self.count += 1;
         self.last_paint = Some(timing);
@@ -276,8 +249,6 @@ fn view_draw_rect(view: &Obj<ChoscoruiV2ContentView>, dirty: NSRect) {
     };
     let started = std::time::Instant::now();
     let list = Arc::clone(&paint.lock().unwrap().list);
-    // drawRect: runs with a current graphics context. Its CGContext is
-    // borrowed only during this callback.
     let Some(graphics) = CURRENT_GRAPHICS_CONTEXT.class_send(()).ok().flatten() else {
         return;
     };
@@ -306,14 +277,12 @@ fn native_rect(rect: choscorui_core::Rect) -> NSRect {
     }
 }
 
-/// The window that posted a window delegate notification.
 fn notification_window(notification: Option<&Obj<NSNotification>>) -> Option<&Obj<NSWindow>> {
     notification
         .and_then(|notification| NOTIFICATION_OBJECT.send(notification, ()))
         .and_then(|object| object.downcast::<NSWindow>())
 }
 
-/// Queues the event of a window delegate notification.
 fn record_window_event(
     notification: Option<&Obj<NSNotification>>,
     make_event: fn(&Obj<NSWindow>) -> WindowEvent,
@@ -377,7 +346,6 @@ fn view_accepts_first_mouse(_: &Obj<ChoscoruiV2ContentView>, _: Option<&Obj<NSEv
     true
 }
 
-/// The event of an event callback and the window of the view.
 fn event_arguments<'a>(
     view: &'a Obj<ChoscoruiV2ContentView>,
     event: Option<&'a Obj<NSEvent>>,
@@ -389,8 +357,6 @@ fn view_pointer_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&
     let Some((window, native_event)) = event_arguments(view, native_event) else {
         return;
     };
-    // `convertPoint:fromView:nil` maps the window point into the
-    // flipped view's logical coordinates.
     let location = LOCATION_IN_WINDOW.send(native_event, ());
     let point = CONVERT_POINT_FROM_VIEW.send(view, (location, None));
     let position = Point::new(point.x, point.y);
@@ -448,7 +414,6 @@ fn view_pointer_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&
     };
     let modifiers = Modifiers::from_native(EVENT_MODIFIER_FLAGS.send(native_event, ()));
     let mut details = PointerDetails::default();
-    // AppKit reports a click count only for button presses and releases.
     if matches!(event, PointerEvent::Down { .. } | PointerEvent::Up { .. }) {
         details.click_count = u32::try_from(CLICK_COUNT.send(native_event, ())).unwrap_or(1);
     }
@@ -462,8 +427,6 @@ fn view_pointer_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&
     }
 }
 
-/// Queues a trackpad pinch as a `Magnify` gesture. AppKit reports the
-/// change of scale, so the gesture scale is one plus it.
 fn view_gesture_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&Obj<NSEvent>>) {
     let Some((window, native_event)) = event_arguments(view, native_event) else {
         return;
@@ -488,8 +451,6 @@ fn view_gesture_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&
     }
 }
 
-/// Maps a macOS virtual keycode for a named key to its [`Key`]. A keycode
-/// that is not here becomes a character or [`Key::Other`] from the event text.
 fn key_from_code(code: u16) -> Option<Key> {
     use ffi::keys::*;
     Some(match code {
@@ -532,7 +493,6 @@ fn key_from_code(code: u16) -> Option<Key> {
     })
 }
 
-/// True for a character that a key event inserts as text.
 fn is_text_character(character: &char) -> bool {
     !character.is_control() && !('\u{f700}'..='\u{f8ff}').contains(character)
 }
@@ -541,8 +501,6 @@ fn view_key_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&Obj<
     let Some((window, native_event)) = event_arguments(view, native_event) else {
         return;
     };
-    // Keycodes are macOS virtual keycodes; text insertion remains a
-    // separate path.
     let code = KEY_CODE.send(native_event, ());
     let key = match key_from_code(code) {
         Some(key) => key,
@@ -566,8 +524,6 @@ fn view_key_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&Obj<
         EVENT_KEY_UP => KeyEvent::Up { key },
         _ => return,
     };
-    // While the input method composes, it owns the keys: they reach the
-    // application only as composition events.
     if ime::view_has_marked_text(view) {
         if matches!(event, KeyEvent::Down { .. })
             && let Ok(events) = ns_array(&[native_event.upcast()])
@@ -608,13 +564,10 @@ fn view_key_event(view: &Obj<ChoscoruiV2ContentView>, native_event: Option<&Obj<
     }
 }
 
-/// Main-thread AppKit process handle. The marker prevents worker transfer.
 pub struct Application {
     application: &'static Obj<NSApplication>,
     runloop: MainRunLoop,
     posted: Arc<PostInner>,
-    /// The source of posted work, held for its `Drop`, which runs after
-    /// `Application::drop` clears the signal.
     _source: RunLoopSource<PostInner>,
     timers: RefCell<Vec<Weak<TimerInner>>>,
     timer_panics: Rc<Cell<usize>>,
@@ -625,19 +578,12 @@ impl Application {
         if !ffi::is_main_thread() {
             return Err(Error::WrongThread);
         }
-        // The main thread draws every frame. Without this class, a process
-        // started outside an app bundle can draw on efficiency cores, and
-        // a frame then takes several times longer. The class is a hint, so
-        // a failure leaves the application usable.
         ffi::make_user_interactive();
         metal::prepare();
         let _pool = Pool::new()?;
         let application = SHARED_APPLICATION
             .class_send(())?
             .ok_or(Error::AppKitUnavailable)?;
-        // Launched from an app bundle, AppKit may already be in the Regular
-        // policy and refuse the redundant switch; only a policy that stays
-        // non-regular is a failure.
         if !SET_ACTIVATION_POLICY.send(application, (ACTIVATION_POLICY_REGULAR,))
             && ACTIVATION_POLICY.send(application, ()) != ACTIVATION_POLICY_REGULAR
         {
@@ -684,8 +630,6 @@ impl Application {
             origin: NSPoint { x: 0.0, y: 0.0 },
             size: NSSize { width, height },
         };
-        // Titled, closable, miniaturizable, and resizable, with a buffered
-        // backing store and no deferred creation.
         let style = WINDOW_STYLE_TITLED
             | WINDOW_STYLE_CLOSABLE
             | WINDOW_STYLE_MINIATURIZABLE
@@ -696,7 +640,6 @@ impl Application {
                 (frame, style, BACKING_STORE_BUFFERED, false),
             )
             .ok_or(Error::AppKitUnavailable)?;
-        // The handle owns the window, so closing must not release it.
         SET_RELEASED_WHEN_CLOSED.send(&window, (false,));
         SET_TITLE.send(&window, (&title,));
         ChoscoruiV2ContentView::register()?;
@@ -764,7 +707,6 @@ impl Application {
         })
     }
 
-    /// Enters AppKit's blocking event loop; `stop` exits it on the UI thread.
     pub fn run(&self) {
         RUN.send(self.application, ());
     }
@@ -773,8 +715,6 @@ impl Application {
         runloop::stop_application();
     }
 
-    /// Number of native windows AppKit still tracks (open or not yet
-    /// released). Leak checks compare it before and after window churn.
     pub fn window_count(&self) -> usize {
         let _pool = Pool::new().expect("AppKit autorelease pool unavailable");
         APPLICATION_WINDOWS
@@ -782,7 +722,6 @@ impl Application {
             .map_or(0, |windows| COUNT.send(windows, ()))
     }
 
-    /// Requests foreground activation. AppKit may complete it asynchronously.
     pub fn activate(&self) {
         let _pool = Pool::new();
         ACTIVATE.send(self.application, ());
@@ -794,16 +733,11 @@ impl Application {
         }
     }
 
-    /// Processes at most one run-loop source or timer, blocking up to `timeout`.
-    /// This supports native integration tests and future embedded loops.
     pub fn pump_once(&self, timeout: Duration) {
         let _pool = Pool::new().expect("AppKit autorelease pool unavailable");
         MainRunLoop::run_once(timeout.as_secs_f64());
     }
 
-    /// Waits for and dispatches one native AppKit event, returning whether one
-    /// arrived. The OS run loop also services timers and posted work while
-    /// waiting. A caller can drain each window's owned events afterward.
     pub fn dispatch_next_event(&self, timeout: Duration) -> bool {
         let _pool = Pool::new().expect("AppKit autorelease pool unavailable");
         let date = DATE_WITH_TIME_INTERVAL_SINCE_NOW
@@ -821,8 +755,6 @@ impl Application {
             None => false,
         }
     }
-    /// The Metal resources that the windows hold. Leak checks compare it
-    /// before and after window churn. With Core Graphics, all counts are 0.
     pub fn metal_usage(&self) -> MetalUsage {
         metal::surface::usage(None)
     }
@@ -831,11 +763,6 @@ impl Application {
         self.posted.state.lock().unwrap().panics
     }
 
-    /// Schedules a one-shot callback on the main run loop. Posted work is FIFO;
-    /// timers run by deadline, with no ordering promise at equal deadlines or
-    /// relative to posted work that becomes ready in the same run-loop turn.
-    /// Runs `action` once on the UI thread after `delay`. Timers fire in
-    /// all common run-loop modes, including live resize and menu tracking.
     pub fn schedule_once(
         &self,
         delay: Duration,
@@ -844,8 +771,6 @@ impl Application {
         self.schedule_timer(delay, None, TimerAction::Once(Box::new(action)))
     }
 
-    /// Runs `action` every `interval` until the timer is canceled or
-    /// dropped. Core Foundation skips missed ticks instead of bursting.
     pub fn schedule_repeating(
         &self,
         interval: Duration,
@@ -899,18 +824,13 @@ impl Drop for Application {
                 timer.cancel();
             }
         }
-        // The mutex excludes worker signals; the source field then removes
-        // and invalidates the source on this thread.
         let mut state = self.posted.state.lock().unwrap();
         state.source = None;
         state.tasks.clear();
     }
 }
 
-/// Retained NSWindow. Closing does not release it; Drop releases it once.
 pub struct Window {
-    /// The window's delegate, held for its `Drop`. It releases before the
-    /// window, as fields drop in order.
     _delegate: Retained<ChoscoruiV2WindowDelegate>,
     window: Retained<NSWindow>,
     events: WindowQueue,
@@ -919,13 +839,10 @@ pub struct Window {
     accessibility: RefCell<NativeAccessibilityState>,
     accessibility_actions: AccessibilityActionQueue,
     closed: bool,
-    /// The pool that `Drop` creates. It drops after the other fields, so it
-    /// drains what releasing the window and the delegate autoreleases.
     drop_pool: Option<Pool>,
     _main_thread: PhantomData<Rc<()>>,
 }
 impl Window {
-    /// The native window, borrowed for as long as this handle lives.
     fn ns_window(&self) -> &Obj<NSWindow> {
         &self.window
     }
@@ -934,9 +851,6 @@ impl Window {
         *self.ime.lock().unwrap() = state;
     }
 
-    /// The painter that draws this window: Metal, or Core Graphics when
-    /// the process has no usable GPU, `CHOSCORUI_PAINTER=core-graphics` is
-    /// set, or the GPU failed a frame of this window.
     pub fn painter(&self) -> Painter {
         metal::surface::painter(self.window.addr())
     }
@@ -945,32 +859,18 @@ impl Window {
         self.paint.lock().unwrap().count
     }
 
-    /// When the most recent paint finished and how long it took. With
-    /// Metal it ends when the GPU finishes the frame; with Core Graphics,
-    /// when `drawRect:` completes. Benchmarks use this as the end of the
-    /// frame cost. The frame reaches the display later; see
-    /// [`Window::last_display`].
     pub fn last_paint(&self) -> Option<PaintTiming> {
         self.paint.lock().unwrap().last_paint
     }
 
-    /// When the first paint of the window finished and how long it took,
-    /// as for [`Window::last_paint`]. Startup benchmarks use it, because
-    /// later frames may end before the caller looks.
     pub fn first_paint(&self) -> Option<PaintTiming> {
         self.paint.lock().unwrap().first_paint
     }
 
-    /// The number of Metal frames that reached the display. It stays 0
-    /// with Core Graphics. Frames presented inside a Core Animation
-    /// transaction, at startup and during a live resize, do not count.
     pub fn display_count(&self) -> usize {
         self.paint.lock().unwrap().displays
     }
 
-    /// When the most recent counted Metal frame reached the display, from
-    /// its `presentedTime`. Benchmarks report this as the latency to the
-    /// display.
     pub fn last_display(&self) -> Option<std::time::Instant> {
         self.paint.lock().unwrap().last_display
     }
@@ -1005,7 +905,6 @@ impl Window {
         IS_WINDOW_VISIBLE.send(&self.window, ())
     }
 
-    /// The content-view extent in logical points.
     pub fn content_size(&self) -> Size {
         read_content_size(&self.window)
     }
@@ -1034,8 +933,6 @@ impl Window {
         BACKING_SCALE_FACTOR.send(&self.window, ())
     }
 
-    /// The Metal resources of this window. With Core Graphics, all
-    /// counts are 0.
     pub fn metal_usage(&self) -> MetalUsage {
         metal::surface::usage(Some(self.window.addr()))
     }
@@ -1043,9 +940,7 @@ impl Window {
     pub fn close(&mut self) {
         if !self.closed {
             let _pool = Pool::new();
-            // setReleasedWhenClosed:NO keeps ownership after close.
             CLOSE.send(&self.window, ());
-            // After the close, the blank frame does not show.
             metal::surface::retire(self.window.addr());
             self.closed = true;
         }
@@ -1053,17 +948,12 @@ impl Window {
 }
 impl Drop for Window {
     fn drop(&mut self) {
-        // `close` and `release` autorelease internally; this pool drains
-        // them, so a caller without its own pool does not keep the window
-        // alive. It drops after the window and delegate fields.
         self.drop_pool = Pool::new().ok();
         self.close();
         metal::surface::detach(self.window.addr());
         for (_, element) in self.accessibility.get_mut().elements.drain() {
             accessibility_bridge::unbind(&element);
         }
-        // NSWindow.delegate is weak. Detach it before the delegate field
-        // releases it, then unregister the window's state.
         SET_WINDOW_DELEGATE.send(&self.window, (None,));
         let window = self.window.addr();
         window_queues().lock().unwrap().remove(&window);
@@ -1076,7 +966,6 @@ impl Drop for Window {
     }
 }
 
-/// The content-view extent of `window`, or empty without a content view.
 fn read_content_size(window: &Obj<NSWindow>) -> Size {
     CONTENT_VIEW
         .send(window, ())
@@ -1098,7 +987,6 @@ mod key_code_tests {
         assert_eq!(key_from_code(0x5a), Some(Key::F(20)));
         assert_eq!(key_from_code(0x6e), Some(Key::ContextMenu));
         assert_eq!(key_from_code(0x30), Some(Key::Tab));
-        // The keycode of the A key is a character, read from the event text.
         assert_eq!(key_from_code(0x00), None);
     }
 }

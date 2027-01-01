@@ -1,8 +1,3 @@
-//! The command menus. Linux has no global menu bar: the facade draws the
-//! menus of `MainMenu` in each window, and shows a `ContextMenu` in a
-//! popup. Both keep the macOS contract: a chosen command waits in a
-//! queue until the application takes it.
-
 use choscorui_core::{
     MenuBarModel, MenuCommandId, MenuError, MenuItemState, MenuShortcut, MenuShortcutModifiers,
     MenuSpec,
@@ -12,7 +7,6 @@ use std::collections::VecDeque;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-/// The model of a menu and the commands that the user chose.
 struct Menus {
     model: MenuBarModel,
     activations: VecDeque<MenuCommandId>,
@@ -28,7 +22,6 @@ impl Menus {
     }
 }
 
-/// The menus of the menu bar. Clones share the model and the queue.
 #[derive(Clone)]
 pub struct MainMenu {
     menus: Rc<RefCell<Menus>>,
@@ -46,32 +39,22 @@ impl MainMenu {
         }
     }
 
-    /// A copy of the model with the current item states.
     pub fn model(&self) -> MenuBarModel {
         self.menus.borrow().model.clone()
     }
 
-    /// Replaces the state of `command`.
     pub fn set_state(&self, command: MenuCommandId, state: MenuItemState) -> Result<(), MenuError> {
         self.menus.borrow_mut().model.set_state(command, state)
     }
 
-    /// The commands that the user chose since the last call, in order.
     pub fn take_activations(&self) -> Vec<MenuCommandId> {
         self.menus.borrow_mut().activations.drain(..).collect()
     }
 
-    /// Chooses `command` as a click does. An enabled item queues its
-    /// activation and returns true; a disabled item returns false.
     pub fn perform_action(&self, command: MenuCommandId) -> Result<bool, MenuError> {
         self.menus.borrow_mut().perform(command)
     }
 
-    /// Runs the command whose shortcut is `key` with `modifiers`, as a
-    /// key press does, and returns whether an enabled item took it. The
-    /// item's command then waits in [`MainMenu::take_activations`]. The
-    /// modifiers use the menu terms: `command` is Ctrl. Fails for a key
-    /// with a NUL character.
     pub fn perform_key_equivalent(
         &self,
         key: &str,
@@ -91,22 +74,17 @@ impl MainMenu {
         }
     }
 
-    /// The panics that native menu callbacks caught. The menus run no
-    /// native callbacks on Linux, so the count stays zero.
     pub fn callback_panic_count(&self) -> usize {
         0
     }
 }
 
-/// A menu that opens at a point. The facade shows it in a popup.
 pub struct ContextMenu {
     menus: RefCell<Menus>,
     _ui_thread: PhantomData<Rc<()>>,
 }
 
 impl ContextMenu {
-    /// A context menu of `spec`. Fails for text with a NUL character or
-    /// a command that appears twice.
     pub fn new(spec: MenuSpec) -> Result<Self, MenuError> {
         Ok(Self {
             menus: RefCell::new(Menus {
@@ -117,28 +95,22 @@ impl ContextMenu {
         })
     }
 
-    /// The menu with the current item states.
     pub fn spec(&self) -> MenuSpec {
         self.menus.borrow().model.menus()[0].clone()
     }
 
-    /// The number of entries at the top level.
     pub fn item_count(&self) -> usize {
         self.menus.borrow().model.menus()[0].entries.len()
     }
 
-    /// Replaces the state of `command`.
     pub fn set_state(&self, command: MenuCommandId, state: MenuItemState) -> Result<(), MenuError> {
         self.menus.borrow_mut().model.set_state(command, state)
     }
 
-    /// The commands that the user chose since the last call, in order.
     pub fn take_activations(&self) -> Vec<MenuCommandId> {
         self.menus.borrow_mut().activations.drain(..).collect()
     }
 
-    /// Chooses `command` as a click does. An enabled item queues its
-    /// activation and returns true; a disabled item returns false.
     pub fn perform_action(&self, command: MenuCommandId) -> Result<bool, MenuError> {
         self.menus.borrow_mut().perform(command)
     }

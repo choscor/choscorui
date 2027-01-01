@@ -1,8 +1,3 @@
-//! A reference to the control that a [`Configured`] view mounted, and the
-//! shared control behind it.
-//!
-//! [`Configured`]: super::Configured
-
 use choscorui_controls::{
     ControlContext, ControlEvent, ControlValue, CustomControl, MeasureContext, PaintContext,
     Shortcut,
@@ -14,35 +9,6 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The control that a view mounted, which the app can read after the
-/// mount, for example the scroll offset of a list. Give it to the view
-/// with [`Configured::control_ref`]. It is empty until the view mounts,
-/// and it follows each new build of the control.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::{ItemModel, StringListModel};
-/// struct Fruits;
-///
-/// impl View for Fruits {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let selection = cx.state(Vec::new());
-///         let model = || Box::new(StringListModel::from_strings(["Apple"])) as Box<dyn ItemModel>;
-///         let list = ControlRef::new();
-///         let offset = list.clone();
-///         VStack::new((
-///             List::new("Fruits", model, selection.binding()).control_ref(&list),
-///             Button::new("Offset", move || {
-///                 println!("{:?}", offset.with(|view| view.offset()));
-///             }),
-///         ))
-///     }
-/// }
-/// ```
-///
-/// [`Configured::control_ref`]: super::Configured::control_ref
 pub struct ControlRef<C>(Rc<RefCell<Option<Rc<RefCell<C>>>>>);
 
 impl<C> Clone for ControlRef<C> {
@@ -58,33 +24,25 @@ impl<C> Default for ControlRef<C> {
 }
 
 impl<C> ControlRef<C> {
-    /// An empty reference.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Reads the mounted control with `read`. Returns `None` before the
-    /// view mounts, and while the control handles an event.
     pub fn with<R>(&self, read: impl FnOnce(&C) -> R) -> Option<R> {
         let control = self.0.borrow().clone()?;
         let control = control.try_borrow().ok()?;
         Some(read(&control))
     }
 
-    /// The mounted control.
     pub(super) fn get(&self) -> Option<Rc<RefCell<C>>> {
         self.0.borrow().clone()
     }
 
-    /// Points the reference at a new build of the control.
     pub(super) fn set(&self, control: Rc<RefCell<C>>) {
         *self.0.borrow_mut() = Some(control);
     }
 }
 
-/// A control that the host and a [`ControlRef`] share. It keeps a copy
-/// of the window shortcuts of the control, which it cannot lend through
-/// the cell.
 pub(super) struct Shared<C> {
     control: Rc<RefCell<C>>,
     shortcuts: Vec<Shortcut>,
@@ -96,7 +54,6 @@ impl<C: CustomControl> Shared<C> {
         Self { control, shortcuts }
     }
 
-    /// Runs `change` on the control, then copies its window shortcuts.
     fn change<R>(&mut self, change: impl FnOnce(&mut C) -> R) -> R {
         let mut control = self.control.borrow_mut();
         let result = change(&mut control);

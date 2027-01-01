@@ -1,10 +1,3 @@
-//! Command menus: the menu bar of an application, declared with the
-//! [`MenuChoice`] rows that menus in views use. The application lowers
-//! them to the core menu model, with a generated id for each item, and
-//! runs the item's action when the user chooses its id. The lowering
-//! reads the live labels and states, so a change of what it read makes
-//! the menu bar again.
-
 use super::env::Env;
 use super::menus::{MenuChoice, Row};
 use super::state::{IntoLive, Live};
@@ -16,9 +9,6 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// One menu of the menu bar, with `MenuChoice` rows: actions, check and
-/// radio rows, submenus, and separators. A row's
-/// [`MenuChoice::keyboard_shortcut`] chooses it from the keyboard.
 #[derive(Clone)]
 pub struct CommandMenu {
     title: Live<TextContent>,
@@ -26,8 +16,6 @@ pub struct CommandMenu {
 }
 
 impl CommandMenu {
-    /// A menu titled `title` with the rows that `items` gives. The first
-    /// menu is the application menu on macOS.
     pub fn new<M>(title: impl IntoLive<TextContent, M>, items: impl Items<MenuChoice>) -> Self {
         Self {
             title: title.into_live(),
@@ -36,16 +24,12 @@ impl CommandMenu {
     }
 }
 
-/// Command menus lowered to the core menu model. Each action and check
-/// row has a generated id, in menu order from 1.
 pub struct LoweredMenus {
     model: MenuBarModel,
     actions: Vec<Rc<dyn Fn()>>,
 }
 
 impl LoweredMenus {
-    /// Lowers `menus` in `env`. Inside a live property or effect, the
-    /// reads of labels and states are recorded.
     pub fn lower(menus: &[CommandMenu], env: &Env) -> Result<Self, MenuError> {
         let mut actions = Vec::new();
         let specs = menus
@@ -61,12 +45,10 @@ impl LoweredMenus {
         })
     }
 
-    /// The menu bar model.
     pub fn model(&self) -> &MenuBarModel {
         &self.model
     }
 
-    /// The action of the item with `id`, if any.
     pub fn action(&self, id: MenuCommandId) -> Option<Rc<dyn Fn()>> {
         let index = usize::try_from(id.0).ok()?.checked_sub(1)?;
         self.actions.get(index).cloned()
@@ -86,7 +68,6 @@ fn lower_rows(rows: &[MenuChoice], env: &Env, actions: &mut Vec<Rc<dyn Fn()>>) -
                     );
                 }
                 Row::Separator => return MenuEntry::Separator,
-                // The native menu shows a heading as a disabled item.
                 Row::Label(label) => {
                     actions.push(Rc::new(|| {}));
                     let state = MenuItemState {

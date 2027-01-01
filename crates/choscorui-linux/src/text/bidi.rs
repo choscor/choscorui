@@ -1,17 +1,3 @@
-//! A reduced bidirectional algorithm for one paragraph, by grapheme.
-//!
-//! - Each grapheme is right-to-left, left-to-right (letters and digits),
-//!   or neutral.
-//! - A neutral between two graphemes of one direction takes it; other
-//!   neutrals take the paragraph direction.
-//! - Levels follow rules I1 and I2: 0 or 1 in a left-to-right paragraph,
-//!   1 or 2 in a right-to-left paragraph.
-//! - Whitespace at the end of a line takes the paragraph level (L1), and
-//!   runs reorder by rule L2.
-//!
-//! Explicit embeddings and isolates are not applied.
-
-/// The direction class of a grapheme.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Class {
     Left,
@@ -28,7 +14,6 @@ fn class(grapheme: &str) -> Class {
     }
 }
 
-/// The embedding level of each grapheme of a paragraph.
 pub(crate) fn levels(graphemes: &[&str], rtl: bool) -> Vec<u8> {
     let classes: Vec<Class> = graphemes.iter().map(|g| class(g)).collect();
     let paragraph = if rtl { Class::Right } else { Class::Left };
@@ -61,8 +46,6 @@ pub(crate) fn levels(graphemes: &[&str], rtl: bool) -> Vec<u8> {
         .collect()
 }
 
-/// Applies rule L1 to the levels of one line: trailing whitespace takes
-/// the paragraph level.
 pub(crate) fn reset_trailing_whitespace(levels: &mut [u8], graphemes: &[&str], rtl: bool) {
     let base = u8::from(rtl);
     for (level, grapheme) in levels.iter_mut().zip(graphemes).rev() {
@@ -73,9 +56,6 @@ pub(crate) fn reset_trailing_whitespace(levels: &mut [u8], graphemes: &[&str], r
     }
 }
 
-/// The visual order of runs with `levels`, by rule L2: from the highest
-/// level down to the lowest odd level, reverse each sequence at that
-/// level or higher.
 pub(crate) fn visual_order(levels: &[u8]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..levels.len()).collect();
     let Some(&highest) = levels.iter().max() else {

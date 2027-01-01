@@ -1,7 +1,3 @@
-//! The keyboard conventions of a view host: a view shortcut that declares
-//! `command` runs with Command on `Mac` and with Ctrl on `Pc`, and the
-//! text views follow the editing keys of the conventions.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{Cx, Env, Input, Text, VStack, View, ViewExt, ViewHost};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
@@ -11,7 +7,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Ctrl, as a backend reports it.
 const CTRL: ShortcutModifiers = ShortcutModifiers {
     shift: false,
     control: true,
@@ -19,7 +14,6 @@ const CTRL: ShortcutModifiers = ShortcutModifiers {
     command: false,
 };
 
-/// Command on a Mac, or the Super key on a PC, as a backend reports it.
 const COMMAND: ShortcutModifiers = ShortcutModifiers {
     shift: false,
     control: false,
@@ -51,7 +45,6 @@ fn chord(host: &mut ViewHost, modifiers: ShortcutModifiers, key: Key) -> bool {
     handled
 }
 
-/// A text with a Command+S shortcut that counts its runs.
 fn saving(count: Rc<Cell<u32>>) -> impl View {
     Text::new("Document").keyboard_shortcut(Key::Character('s'), COMMAND, move || {
         count.set(count.get() + 1);
@@ -80,7 +73,6 @@ fn a_new_host_runs_command_shortcuts_with_command() {
     assert_eq!(count.get(), 1);
 }
 
-/// An input whose text starts as "hello world".
 struct Name;
 
 impl View for Name {

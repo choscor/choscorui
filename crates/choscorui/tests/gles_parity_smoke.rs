@@ -1,16 +1,3 @@
-//! The GLES painter draws every parity fixture like the software
-//! renderer, and text like the Cairo painter. It runs only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside
-//! `scripts/linux/headless-session.sh`, because it opens windows.
-//!
-//! Each fixture renders with `render_offscreen_gles` at 1x and at 2x.
-//! A window also paints each fixture with the GLES painter. The text
-//! captures of Cairo come from a child process with
-//! `CHOSCORUI_PAINTER=cairo`, which also checks the fallback painter.
-//!
-//! Two fixtures render at a scale that makes the target 2,560 pixels
-//! wide: a path clip of that width, and overlapping path fills.
-
 #[cfg(target_os = "linux")]
 mod parity;
 
@@ -33,7 +20,6 @@ fn main() {
 #[cfg(not(target_os = "linux"))]
 fn main() {}
 
-/// The argument that runs the Cairo child.
 #[cfg(target_os = "linux")]
 const CHILD_FLAG: &str = "--cairo-captures";
 
@@ -51,11 +37,9 @@ mod smoke {
     use choscorui_render::{Raster, compare};
     use std::time::{Duration, Instant};
 
-    /// The share of pixels that may differ by more than the tolerance.
     const SHARE: f64 = 0.005;
     const TOLERANCE: u8 = 24;
     const SCALES: [f64; 2] = [1.0, 2.0];
-    /// A scale that makes the target 2,560 pixels wide.
     const LARGE_SCALE: f64 = 40.0;
 
     fn polygon(points: &[(f64, f64)]) -> Path {
@@ -161,7 +145,6 @@ mod smoke {
         Size::new(WIDTH, HEIGHT)
     }
 
-    /// A shown window of the fixture size.
     fn window(app: &Application) -> Window {
         let window = app
             .create_window(WindowOptions::new("gles parity", WIDTH, HEIGHT))
@@ -170,7 +153,6 @@ mod smoke {
         window
     }
 
-    /// Sets `list` and waits until the window paints it.
     fn present(app: &Application, window: &Window, list: DisplayList) {
         let before = window.paint_count();
         window.set_display_list(list);
@@ -218,7 +200,6 @@ mod smoke {
             let software = Raster::render(&list, gles.width(), gles.height(), LARGE_SCALE).unwrap();
             check(name, LARGE_SCALE, software.pixels(), &gles);
         }
-        // The window paints each fixture with GLES and stays on it.
         for (_, list) in &fixtures {
             present(&app, &window, list.clone());
         }
@@ -271,17 +252,14 @@ mod smoke {
         let width = gles.width() as usize;
         let at = |x: f64, y: f64| ((y * scale) as usize * width + (x * scale) as usize) * 4;
         let pixels = gles.pixels();
-        // At the black and white edge, the blur leaves a middle gray.
         assert!(
             (64..192).contains(&pixels[at(32.0, 24.0)]),
             "{}",
             pixels[at(32.0, 24.0)]
         );
-        // Outside the blurred rectangle, the edge stays sharp.
         assert_eq!(pixels[at(32.0, 4.0)], 255);
     }
 
-    /// Captures the text fixtures from a Cairo window into `directory`.
     pub(super) fn cairo_child(directory: &std::path::Path) {
         assert_eq!(capabilities().gpu_painting, Support::Unsupported);
         let app = Application::new().expect("the display must connect");

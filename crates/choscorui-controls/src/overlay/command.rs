@@ -1,6 +1,3 @@
-//! A command palette: a search input over grouped commands that filters
-//! as the user types, inline or in a modal dialog.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -16,17 +13,12 @@ use choscorui_core::{
     SemanticRole, Size, TextInputInfo, WheelUnit, fold_for_search,
 };
 
-/// The tallest the list grows before it scrolls, in points.
 const LIST_MAX_HEIGHT: f64 = 300.0;
 
-/// One command of a [`Command`] palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandItem {
     pub label: String,
     pub icon: Option<Icon>,
-    /// Display text such as "⌘P", at the end of the row. On
-    /// [`KeyConvention::Pc`], a text that [`shortcut_text`](crate::shortcut_text)
-    /// makes shows as its PC label, such as "Ctrl+P".
     pub shortcut: Option<String>,
     pub enabled: bool,
 }
@@ -53,7 +45,6 @@ impl CommandItem {
         self
     }
 
-    /// A command that shows but cannot run.
     #[must_use]
     pub fn disabled(mut self) -> Self {
         self.enabled = false;
@@ -64,12 +55,10 @@ impl CommandItem {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RowKind {
     Label(usize),
-    /// An item by its index across all groups.
     Item(usize),
     Separator,
 }
 
-/// A row of the filtered list: its kind, top offset, and height.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Row {
     kind: RowKind,
@@ -77,7 +66,6 @@ struct Row {
     height: f64,
 }
 
-/// Row heights read from the `Command` recipe.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Metrics {
     item: f64,
@@ -87,37 +75,26 @@ struct Metrics {
     empty: f64,
 }
 
-/// The modal form: a trigger button and the reveal of the palette.
 struct DialogForm {
     trigger: String,
     reveal: Reveal,
     press: Press,
 }
 
-/// A command palette: a search input and grouped commands. Typing
-/// filters the commands by label. ArrowDown and ArrowUp move the
-/// highlight, and Enter runs the highlighted command.
-/// `Command::dialog` puts the palette in a modal dialog behind a button.
 pub struct Command {
     name: String,
     groups: Vec<(String, Vec<CommandItem>)>,
     editor: TextField,
     empty: String,
     rows: Vec<Row>,
-    /// Each shown item and its row, in order.
     shown: Vec<(usize, usize)>,
-    /// The number of items that match the search text.
     matched: usize,
-    /// The item under the press, which runs when the release lands on it.
     pressed: Option<usize>,
-    /// The top of the dialog form, kept while the list filters.
     top: Option<f64>,
-    /// The highlighted item, by its index across all groups.
     highlighted: Option<usize>,
     scroll: f64,
     metrics: Metrics,
     viewport: Rect,
-    /// The keyboard conventions of the shortcut labels, from `arrange`.
     key_convention: KeyConvention,
     panel: Rect,
     input: Rect,
@@ -129,8 +106,6 @@ pub struct Command {
 }
 
 impl Command {
-    /// An inline palette with `groups` of commands. The input shows
-    /// `placeholder` while empty.
     pub fn new(
         name: impl Into<String>,
         placeholder: impl Into<String>,
@@ -165,8 +140,6 @@ impl Command {
         command
     }
 
-    /// The palette in a modal dialog that an outline button labeled
-    /// `trigger` opens.
     pub fn dialog(
         trigger: impl Into<String>,
         name: impl Into<String>,
@@ -183,14 +156,12 @@ impl Command {
         }
     }
 
-    /// The text the list shows when no command matches.
     #[must_use]
     pub fn with_empty(mut self, text: impl Into<String>) -> Self {
         self.empty = text.into();
         self
     }
 
-    /// The search text.
     pub fn query(&self) -> &str {
         self.editor.value()
     }
@@ -222,7 +193,6 @@ impl Command {
             .map(|(index, (group, item))| (index, group, item))
     }
 
-    /// The item at `index` across all groups, found group by group.
     fn item(&self, mut index: usize) -> Option<&CommandItem> {
         for (_, items) in &self.groups {
             match items.get(index) {
@@ -233,7 +203,6 @@ impl Command {
         None
     }
 
-    /// The items that match the search text, in order.
     fn matches(&self) -> Vec<usize> {
         let needle = fold_for_search(&self.query().to_lowercase());
         self.items()
@@ -246,15 +215,12 @@ impl Command {
         self.item(index).is_some_and(|item| item.enabled)
     }
 
-    /// The position in `shown` of item `index`.
     fn position(&self, index: usize) -> Option<usize> {
         self.shown
             .binary_search_by_key(&index, |(item, _)| *item)
             .ok()
     }
 
-    /// The first enabled item from position `from` of `shown`, toward
-    /// the end or the start.
     fn enabled_from(&self, from: usize, forward: bool) -> Option<usize> {
         let found = if forward {
             self.shown
@@ -271,8 +237,6 @@ impl Command {
         found.map(|(index, _)| *index)
     }
 
-    /// Rebuilds the rows for the search text and highlights the first
-    /// enabled match.
     fn filter(&mut self) {
         let matches = self.matches();
         let m = self.metrics;
@@ -339,7 +303,6 @@ impl Command {
         (self.content_height() - self.list.size.height).max(0.0)
     }
 
-    /// The rectangle of `row` with the scroll applied.
     fn row_rect(&self, row: &Row) -> Rect {
         let inset = self.metrics.group_padding;
         Rect::from_xywh(
@@ -350,7 +313,6 @@ impl Command {
         )
     }
 
-    /// The rows in view, found by a binary search.
     fn visible_rows(&self) -> &[Row] {
         let first = self
             .rows
@@ -360,7 +322,6 @@ impl Command {
         &self.rows[first..end]
     }
 
-    /// The enabled item under `point`, found by a binary search.
     fn item_at(&self, point: choscorui_core::Point) -> Option<usize> {
         if !self.list.contains(point) {
             return None;
@@ -393,8 +354,6 @@ impl Command {
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
     }
 
-    /// Moves the highlight `count` shown items forward or back, to the
-    /// nearest enabled item. It stops at the ends.
     fn step(&mut self, forward: bool, count: usize) {
         let last = self.shown.len().saturating_sub(1);
         let next = match self.highlighted.and_then(|index| self.position(index)) {
@@ -412,7 +371,6 @@ impl Command {
         }
     }
 
-    /// The number of items that fit in the list, for PageUp and PageDown.
     fn page(&self) -> usize {
         let item = self.metrics.item.max(1.0);
         ((self.list.size.height / item).floor() as usize).max(1)
@@ -425,8 +383,6 @@ impl Command {
         }
     }
 
-    /// Opens or closes the dialog form at `time`; opening clears the
-    /// search. Returns true when it changed.
     fn apply_open(&mut self, open: bool, time: f64) -> bool {
         let Some(dialog) = &mut self.dialog else {
             return false;
@@ -494,7 +450,6 @@ impl Command {
                 cx.request_focus();
                 Some(EventReply::Stop)
             }
-            // A command runs when the press and the release land on it.
             PointerEvent::Up { position, .. } if self.list.contains(position) => {
                 let pressed = self.pressed.take();
                 if let Some(index) = self
@@ -536,7 +491,6 @@ impl Command {
         }
     }
 
-    /// Places the input and the list inside `panel`.
     fn place(&mut self, cx: &MeasureContext<'_>, panel: Rect) {
         let root = cx.style(self.style_query(Slot::Root, VisualState::NONE));
         let input = cx.style(self.style_query(Slot::Input, VisualState::NONE));
@@ -711,8 +665,6 @@ impl CustomControl for Command {
             .style(self.style_query(Slot::Overlay, VisualState::NONE))
             .motion_ms;
         let panel = if self.dialog.is_some() {
-            // The dialog form opens centered in the window. Its top stays
-            // while the list filters, and the form stays in the window.
             let viewport = cx.viewport;
             let width = root.max_width.min(viewport.size.width - 32.0);
             let height = self.natural_height(cx);
@@ -759,7 +711,6 @@ impl CustomControl for Command {
             cx.request_semantics();
         }
         if self.dialog.is_some() {
-            // Input stays in the open dialog.
             return EventReply::Stop;
         }
         reply
@@ -785,7 +736,6 @@ impl CustomControl for Command {
 
     fn overlay(&self) -> Option<Rect> {
         let dialog = self.dialog.as_ref()?;
-        // The scrim covers the window, so every press reaches the palette.
         dialog.reveal.open.then_some(self.viewport)
     }
 
@@ -857,10 +807,6 @@ impl CustomControl for Command {
         node
     }
 
-    /// The list is a `List` part with the matching item count. Only the
-    /// rows in view are parts, found by a binary search, so the work does
-    /// not grow with the number of commands. The highlighted item has the
-    /// focus, as the active descendant.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         if self
             .dialog
@@ -943,7 +889,6 @@ impl CustomControl for Command {
                 cx.request_layout();
                 changed
             }
-            // The inline form has nothing to dismiss.
             SemanticAction::Dismiss if self.dialog.is_none() => false,
             SemanticAction::Dismiss => {
                 self.change_open(cx, false);
@@ -966,7 +911,6 @@ impl CustomControl for Command {
         }
     }
 
-    /// Takes `Text` as the search, and filters the commands.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let taken = self.editor.take_text(value);
         if taken {
@@ -975,7 +919,6 @@ impl CustomControl for Command {
         taken
     }
 
-    /// Works for the dialog form only.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if self.dialog.is_none() || (open && !self.enabled) {
             return false;

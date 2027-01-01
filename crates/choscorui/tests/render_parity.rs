@@ -1,9 +1,3 @@
-//! The software renderer and the native painter must agree on every
-//! vector fixture at 1x and 2x. The native painter is Core Graphics on
-//! macOS, and the Cairo painter of the offscreen export on Linux, which
-//! needs no display server. Antialiasing differs slightly between the
-//! rasterizers, so a small share of edge pixels may differ by more than the
-//! per-channel tolerance; interiors must match.
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod parity;
@@ -12,7 +6,6 @@ use choscorui_core::{Color, DisplayList, Image, Rect};
 use choscorui_render::{Raster, compare};
 use parity::{HEIGHT, WIDTH, background, fixtures};
 
-/// Renders `list` with Core Graphics into a `width × height` bitmap.
 #[cfg(target_os = "macos")]
 fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
     choscorui_macos::MacBitmap::render(list, width, height, scale)
@@ -21,7 +14,6 @@ fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
         .unwrap()
 }
 
-/// Renders `list` with the Cairo painter into a `width × height` image.
 #[cfg(target_os = "linux")]
 fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
     let size = choscorui_core::Size::new(f64::from(width) / scale, f64::from(height) / scale);
@@ -58,10 +50,8 @@ fn backdrop_blur_softens_what_is_beneath() {
     let native = native(&list, WIDTH as u32, HEIGHT as u32, 1.0);
     let software = Raster::render(&list, WIDTH as u32, HEIGHT as u32, 1.0).unwrap();
     for pixels in [native.pixels(), software.pixels()] {
-        // At the black and white edge, the blur leaves a middle gray.
         let at = (24 * WIDTH as usize + 32) * 4;
         assert!((64..192).contains(&pixels[at]), "{}", pixels[at]);
-        // Outside the blurred rectangle, the edge stays sharp.
         let outside = (4 * WIDTH as usize + 32) * 4;
         assert_eq!(pixels[outside], 255);
     }

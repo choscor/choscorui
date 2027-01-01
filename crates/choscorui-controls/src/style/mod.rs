@@ -1,6 +1,3 @@
-//! The general recipe system: style queries, resolved styles, the recipe
-//! registry with its cache, the default recipe set, and the slot painter.
-
 mod default;
 mod kind;
 mod paint;

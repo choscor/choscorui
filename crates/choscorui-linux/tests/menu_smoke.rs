@@ -1,8 +1,3 @@
-//! The menu queue and the popups of the native backend. The tests open
-//! a display connection, so they run only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside `scripts/linux/headless-session.sh`,
-//! one at a time (`--test-threads=1`): they share the focus and the
-//! pointer.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
@@ -93,7 +88,6 @@ fn a_popup_opens_and_a_click_outside_closes_it() {
     }
     place(&application, "Popup parent", 100, 100);
     pump(&application, Duration::from_millis(300));
-    // A press in the window gives the popup the serial of its grab.
     virtual_input("move 150 150");
     virtual_input("button 273 1");
     pump(&application, Duration::from_millis(200));
@@ -113,7 +107,6 @@ fn a_popup_opens_and_a_click_outside_closes_it() {
         window.open_popup(anchor, Size::new(0.0, 10.0)),
         Err(Error::InvalidSize)
     ));
-    // A click outside the popup ends its grab: the popup gets Closing.
     virtual_input("move 1000 700");
     virtual_input("button 272 1");
     virtual_input("button 272 0");
@@ -129,8 +122,6 @@ fn a_popup_opens_and_a_click_outside_closes_it() {
     pump(&application, Duration::from_millis(100));
 }
 
-/// The popup case on X11, with XTEST for the pointer. Xvfb runs no
-/// window manager, and its screen is 1280x800 points.
 fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
     let parent = window.geometry().frame.origin;
     let popup = window
@@ -144,7 +135,6 @@ fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
         "a popup is not a window of its own"
     );
     assert_eq!(popup.content_size(), Size::new(120.0, 80.0));
-    // The popup opens below the bottom-left corner of the anchor.
     assert_eq!(
         popup.geometry().frame.origin,
         Point::new(parent.x + 20.0, parent.y + 31.0)
@@ -153,7 +143,6 @@ fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
         window.open_popup(anchor, Size::new(0.0, 10.0)),
         Err(Error::InvalidSize)
     ));
-    // The grab sends a press inside the popup to the popup.
     popup.take_events();
     popup
         .simulate_pointer(Point::new(30.0, 20.0), Some(true))
@@ -179,8 +168,6 @@ fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
             .iter()
             .any(|event| matches!(event, WindowEvent::Closing))
     );
-    // A click outside the popup ends its grab: the popup gets Closing,
-    // and the parent gets no press.
     window.take_events();
     window
         .simulate_pointer(Point::new(1000.0, 700.0), Some(true))
@@ -203,8 +190,6 @@ fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
         }
     )));
     popup.close();
-    // Near the bottom edge of the screen, the popup flips above the
-    // anchor.
     let low = Rect::new(Point::new(20.0, 780.0 - parent.y), Size::new(1.0, 1.0));
     let flipped = window.open_popup(low, Size::new(120.0, 80.0)).unwrap();
     flipped.show();
@@ -218,7 +203,6 @@ fn x11_popup(application: &Application, window: &Window, anchor: Rect) {
     pump(application, Duration::from_millis(100));
 }
 
-/// Dispatches events until `done` is true, for up to five seconds.
 fn wait_until(application: &Application, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
@@ -238,7 +222,6 @@ fn pump(application: &Application, duration: Duration) {
     }
 }
 
-/// Sends one command to the virtual input of the headless session.
 fn virtual_input(command: &str) {
     use std::io::Write;
     let path = std::env::var("CHOSCORUI_VIRTUAL_INPUT").expect("run in headless-session.sh");
@@ -246,8 +229,6 @@ fn virtual_input(command: &str) {
     writeln!(fifo, "{command}").unwrap();
 }
 
-/// Moves the window titled `title` to `x`, `y` in sway, once sway
-/// knows the window.
 fn place(application: &Application, title: &str, x: u32, y: u32) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

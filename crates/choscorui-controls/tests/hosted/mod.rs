@@ -1,6 +1,3 @@
-//! A small harness that mounts controls in a `ControlHost`, lays them
-//! out, and drives them with pointer, key, and assistive input.
-
 #![allow(
     dead_code,
     reason = "each test file uses a different part of the harness"
@@ -26,7 +23,6 @@ pub struct Harness {
     pub styles: Styles,
     pub direction: LayoutDirection,
     pub node: NodeId,
-    /// Host time in seconds for input and paint.
     pub time: f64,
 }
 
@@ -35,7 +31,6 @@ pub fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 impl Harness {
-    /// Mounts `control` at its natural size at (10, 10).
     pub fn new(control: impl CustomControl + 'static) -> Self {
         Self::with_direction(control, LayoutDirection::Ltr)
     }
@@ -52,7 +47,6 @@ impl Harness {
         )
     }
 
-    /// Mounts `control` with `themes` and `styles` at its natural size.
     pub fn mount(
         control: Box<dyn CustomControl>,
         themes: ThemeResolver,
@@ -62,8 +56,6 @@ impl Harness {
         Self::mount_with(|_| control, themes, styles, direction)
     }
 
-    /// Mounts the control that `build` makes in the harness tree, so that
-    /// it can refer to nodes that it attaches first.
     pub fn mount_with(
         build: impl FnOnce(&mut Tree) -> Box<dyn CustomControl>,
         themes: ThemeResolver,
@@ -95,12 +87,10 @@ impl Harness {
             .time(self.time)
     }
 
-    /// Sets the modifier keys that later events carry.
     pub fn modifiers(&mut self, modifiers: ShortcutModifiers) {
         self.host.set_modifiers(modifiers);
     }
 
-    /// Sets the time that input and paint see.
     pub fn set_time(&mut self, time: f64) {
         self.time = time;
         self.host.set_time(time);
@@ -119,7 +109,6 @@ impl Harness {
             .size
     }
 
-    /// The unbounded baseline that the control reports.
     pub fn baseline(&mut self) -> Option<f64> {
         let env =
             HostEnv::new(&self.themes, &self.styles, &EstimatedText).direction(self.direction);
@@ -130,7 +119,6 @@ impl Harness {
             .baseline
     }
 
-    /// Sets the control's bounds and arranges it.
     pub fn place(&mut self, bounds: Rect) {
         self.tree.set_bounds(self.node, bounds).unwrap();
         let env =
@@ -146,8 +134,6 @@ impl Harness {
         self.press_count(at, 1);
     }
 
-    /// A press and a release at `at` that count as click `count` of a
-    /// multiple click.
     pub fn press_count(&mut self, at: Point, count: u32) {
         let details = PointerDetails {
             click_count: count,
@@ -171,13 +157,11 @@ impl Harness {
         );
     }
 
-    /// The presses of a double click at `at`.
     pub fn double_click(&mut self, at: Point) {
         self.press_count(at, 1);
         self.press_count(at, 2);
     }
 
-    /// The presses of a triple click at `at`.
     pub fn triple_click(&mut self, at: Point) {
         self.double_click(at);
         self.press_count(at, 3);
@@ -188,7 +172,6 @@ impl Harness {
             .dispatch_pointer(&mut self.tree, PointerEvent::Move { position: at });
     }
 
-    /// Focuses the control as keyboard navigation would.
     pub fn focus(&mut self) {
         self.tree.set_input_modality(InputModality::Keyboard);
         self.host.move_focus(&mut self.tree, Some(self.node));
@@ -204,15 +187,12 @@ impl Harness {
         self.host.dispatch_text(&mut self.tree, text)
     }
 
-    /// Presses `key` with `modifiers`, then releases the modifiers.
     pub fn chord(&mut self, modifiers: ShortcutModifiers, key: Key) {
         self.host.set_modifiers(modifiers);
         self.key(key);
         self.host.set_modifiers(ShortcutModifiers::default());
     }
 
-    /// Gives the host `clipboard`, as a backend with clipboard support
-    /// does.
     pub fn clipboard(&mut self, clipboard: &Rc<FakeClipboard>) {
         let backend: Rc<dyn ServiceBackend> = clipboard.clone();
         self.host.set_services(Services::new(backend));
@@ -226,19 +206,16 @@ impl Harness {
         self.host.get(self.node).unwrap().semantics()
     }
 
-    /// The parts that the control publishes as child nodes.
     pub fn parts(&self) -> SemanticParts {
         self.host.parts(self.node)
     }
 
-    /// The name of the part that has the focus, or an empty string.
     pub fn focused_part(&self) -> String {
         self.focused_node()
             .map(|node| node.name)
             .unwrap_or_default()
     }
 
-    /// The node of the part that has the focus.
     pub fn focused_node(&self) -> Option<SemanticNode> {
         let parts = self.parts();
         parts
@@ -246,7 +223,6 @@ impl Harness {
             .map(|position| parts.parts()[position].node.clone())
     }
 
-    /// The name of the first selected part, or an empty string.
     pub fn selected_part(&self) -> String {
         self.parts()
             .parts()
@@ -256,7 +232,6 @@ impl Harness {
             .unwrap_or_default()
     }
 
-    /// Runs `action` on the part with `key`.
     pub fn perform_part(&mut self, key: u64, action: SemanticAction) -> bool {
         self.host
             .perform_part(&mut self.tree, self.node, key, action)
@@ -283,7 +258,6 @@ impl Harness {
     }
 }
 
-/// A clipboard in memory, as the system clipboard of a backend.
 #[derive(Default)]
 pub struct FakeClipboard {
     pub text: RefCell<Option<String>>,
@@ -318,7 +292,6 @@ impl ServiceBackend for FakeClipboard {
     }
 }
 
-/// The text runs of `list`, in paint order.
 pub fn texts(list: &DisplayList) -> Vec<String> {
     list.commands()
         .iter()
@@ -329,7 +302,6 @@ pub fn texts(list: &DisplayList) -> Vec<String> {
         .collect()
 }
 
-/// True when `list` fills a shape in `color`.
 pub fn fills(list: &DisplayList, color: choscorui_core::Color) -> bool {
     list.commands().iter().any(|command| match command {
         DisplayCommand::FillRect { color: c, .. }
@@ -342,7 +314,6 @@ pub fn fills(list: &DisplayList, color: choscorui_core::Color) -> bool {
     })
 }
 
-/// The rounded rectangles `list` fills in `color`.
 pub fn rounded_fills(list: &DisplayList, color: choscorui_core::Color) -> Vec<Rect> {
     list.commands()
         .iter()
@@ -353,13 +324,10 @@ pub fn rounded_fills(list: &DisplayList, color: choscorui_core::Color) -> Vec<Re
         .collect()
 }
 
-/// True when any command of `list` paints in `color`.
 pub fn paints(list: &DisplayList, color: choscorui_core::Color) -> bool {
     format!("{:?}", list.commands()).contains(&format!("{color:?}"))
 }
 
-/// True when `list` draws `icon` at any place and size: a run of paths
-/// that are the paths of the icon after one move and one scale.
 pub fn draws_icon(list: &DisplayList, icon: choscorui_core::Icon) -> bool {
     use choscorui_core::{Path, PathElement, Transform};
     fn path(command: &DisplayCommand) -> Option<&Path> {

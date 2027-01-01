@@ -1,11 +1,3 @@
-//! Work from other threads and timers on the UI thread.
-//!
-//! `Poster::post` queues a closure and writes the eventfd that the event
-//! loop watches. The loop runs the closures in FIFO order. Timers keep a
-//! deadline; the loop arms its timerfd for the earliest one and runs each
-//! due timer. A panic in a closure or a timer stops at this boundary and
-//! is counted.
-
 use crate::ffi::libc::{EventFd, TimerFd};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -18,9 +10,7 @@ type PostedTask = Box<dyn FnOnce() + Send + 'static>;
 
 struct PostState {
     tasks: VecDeque<PostedTask>,
-    /// False after the application drops: `post` then fails.
     open: bool,
-    /// True after `request_stop`, until `run` returns.
     stop: bool,
     panics: usize,
 }
@@ -30,16 +20,13 @@ pub(crate) struct PostInner {
     wake: EventFd,
 }
 
-/// Sends work to the UI thread from any thread.
 #[derive(Clone)]
 pub struct Poster {
     inner: Arc<PostInner>,
 }
 
-/// Why `Poster::post` failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PostError {
-    /// The application has stopped.
     Stopped,
 }
 
@@ -54,8 +41,6 @@ impl std::fmt::Display for PostError {
 impl std::error::Error for PostError {}
 
 impl Poster {
-    /// Queues `task` to run on the UI thread. After the application
-    /// drops, it returns `PostError::Stopped` and drops `task`.
     pub fn post(&self, task: impl FnOnce() + Send + 'static) -> Result<(), PostError> {
         let mut state = self.inner.state.lock().map_err(|_| PostError::Stopped)?;
         if !state.open {
@@ -67,7 +52,6 @@ impl Poster {
         Ok(())
     }
 
-    /// Asks `Application::run` to return.
     pub fn request_stop(&self) -> Result<(), PostError> {
         let mut state = self.inner.state.lock().map_err(|_| PostError::Stopped)?;
         if !state.open {
@@ -80,7 +64,6 @@ impl Poster {
     }
 }
 
-/// The posted work of an application.
 pub(crate) struct Posted {
     inner: Arc<PostInner>,
 }
@@ -106,13 +89,10 @@ impl Posted {
         }
     }
 
-    /// The descriptor that becomes readable when work is posted.
     pub(crate) fn wake(&self) -> &EventFd {
         &self.inner.wake
     }
 
-    /// Runs the queued tasks in order, including tasks that they post.
-    /// Returns true when a task ran.
     pub(crate) fn run(&self) -> bool {
         self.inner.wake.clear();
         let mut ran = false;
@@ -133,7 +113,6 @@ impl Posted {
         }
     }
 
-    /// Takes a stop request of `Poster::request_stop`.
     pub(crate) fn take_stop(&self) -> bool {
         self.inner
             .state
@@ -141,7 +120,6 @@ impl Posted {
             .is_ok_and(|mut state| std::mem::replace(&mut state.stop, false))
     }
 
-    /// Asks the loop to stop, from the UI thread.
     pub(crate) fn stop(&self) {
         if let Ok(mut state) = self.inner.state.lock() {
             state.stop = true;
@@ -156,7 +134,6 @@ impl Posted {
 
 impl Drop for Posted {
     fn drop(&mut self) {
-        // Later posts fail, and the waiting tasks drop without running.
         if let Ok(mut state) = self.inner.state.lock() {
             state.open = false;
             state.tasks.clear();
@@ -183,8 +160,6 @@ impl TimerInner {
     }
 }
 
-/// A scheduled callback. Dropping or canceling it stops further calls,
-/// also from inside the callback.
 pub struct Timer {
     inner: Rc<TimerInner>,
 }
@@ -205,7 +180,6 @@ impl Drop for Timer {
     }
 }
 
-/// The timers of an application and the timerfd of the earliest one.
 pub(crate) struct Timers {
     timers: RefCell<Vec<Weak<TimerInner>>>,
     fd: TimerFd,
@@ -252,7 +226,6 @@ impl Timers {
         Timer { inner }
     }
 
-    /// The deadline of the earliest active timer.
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
         self.timers
             .borrow()
@@ -263,7 +236,6 @@ impl Timers {
             .min()
     }
 
-    /// Arms the timerfd for the earliest deadline.
     pub(crate) fn arm(&self) {
         let delay = self
             .next_deadline()
@@ -271,8 +243,6 @@ impl Timers {
         let _ = self.fd.arm(delay);
     }
 
-    /// Runs each due timer. A repeating timer skips missed ticks instead
-    /// of bursting. Returns true when a timer ran.
     pub(crate) fn run_due(&self) -> bool {
         self.fd.clear();
         let now = Instant::now();
@@ -313,7 +283,6 @@ impl Timers {
                 if catch_unwind(AssertUnwindSafe(&mut action)).is_err() {
                     self.panics.set(self.panics.get() + 1);
                 }
-                // A cancel from inside the callback cleared `active`.
                 if timer.active.get() {
                     *timer.action.borrow_mut() = Some(TimerAction::Repeat(action));
                 }
@@ -325,7 +294,6 @@ impl Timers {
         self.panics.get()
     }
 
-    /// Cancels every timer, when the application drops.
     pub(crate) fn cancel_all(&self) {
         for timer in self.timers.borrow_mut().drain(..) {
             if let Some(timer) = timer.upgrade() {

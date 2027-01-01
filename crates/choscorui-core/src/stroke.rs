@@ -1,15 +1,7 @@
-//! Stroke geometry that every painter shares: dashes, and the outline of
-//! a stroke as polygons that a painter fills.
-
 use crate::{LineCap, LineJoin, Point, StrokeStyle};
 
-/// The miter limit of every painter: a miter join longer than this many
-/// half widths becomes a bevel join.
 pub const MITER_LIMIT: f64 = 10.0;
 
-/// Splits flattened subpaths into dashes of the alternating dash and gap
-/// lengths in `pattern`. A closed subpath becomes open dash pieces. An
-/// empty pattern, or one without length, returns the subpaths unchanged.
 pub fn dash_polylines(polys: Vec<(Vec<Point>, bool)>, pattern: &[f64]) -> Vec<(Vec<Point>, bool)> {
     if pattern.is_empty() || pattern.iter().sum::<f64>() <= 0.0 {
         return polys;
@@ -53,11 +45,6 @@ pub fn dash_polylines(polys: Vec<(Vec<Point>, bool)>, pattern: &[f64]) -> Vec<(V
     out
 }
 
-/// The outline of a stroke of `style` along flattened, already dashed
-/// subpaths, as polygons with a positive area in a y-down space. Their
-/// union under the non-zero rule is the stroke: one quadrilateral for
-/// each segment, one polygon for each join, and one for each round or
-/// square cap. Arcs deviate from the circle by at most `tolerance`.
 pub fn stroke_polygons(
     polys: &[(Vec<Point>, bool)],
     style: &StrokeStyle,
@@ -123,8 +110,6 @@ pub fn stroke_polygons(
     out
 }
 
-/// The points of a subpath without consecutive repeats, and for a closed
-/// subpath without a last point equal to the first.
 fn without_repeats(poly: &[Point], closed: bool) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::with_capacity(poly.len());
     for point in poly {
@@ -144,8 +129,6 @@ fn direction(a: Point, b: Point) -> Option<Point> {
         .then(|| Point::new((b.x - a.x) / length, (b.y - a.y) / length))
 }
 
-/// The join polygon at `vertex`, or `None` where the subpath goes straight
-/// on.
 fn join(
     previous: Point,
     vertex: Point,
@@ -163,7 +146,6 @@ fn join(
     if style == LineJoin::Round {
         return Some(disc(vertex, half, tolerance));
     }
-    // The normals on the outer side of the turn.
     let side = if turn > 0.0 { -1.0 } else { 1.0 };
     let n1 = Point::new(-d1.y * side, d1.x * side);
     let n2 = Point::new(-d2.y * side, d2.x * side);
@@ -182,7 +164,6 @@ fn join(
     Some(positive(vec![vertex, outer1, outer2]))
 }
 
-/// A polygon that stays within `tolerance` of the circle around `center`.
 fn disc(center: Point, radius: f64, tolerance: f64) -> Vec<Point> {
     let ratio = (1.0 - tolerance / radius).clamp(-1.0, 1.0);
     let step = ratio.acos().max(1e-3);
@@ -195,7 +176,6 @@ fn disc(center: Point, radius: f64, tolerance: f64) -> Vec<Point> {
         .collect()
 }
 
-/// `polygon` with its points in the order that gives a positive area.
 fn positive(mut polygon: Vec<Point>) -> Vec<Point> {
     let area: f64 = (0..polygon.len())
         .map(|index| {
@@ -214,7 +194,6 @@ fn positive(mut polygon: Vec<Point>) -> Vec<Point> {
 mod tests {
     use super::*;
 
-    /// The non-zero winding number of `point` in the union of `polygons`.
     fn winding(polygons: &[Vec<Point>], point: Point) -> i32 {
         let mut winding = 0;
         for polygon in polygons {
@@ -261,7 +240,6 @@ mod tests {
             &style,
             0.05,
         );
-        // Inside the corner, the two segments and the join overlap.
         assert!(winding(&polygons, Point::new(20.5, 0.5)) > 0);
         assert!(winding(&polygons, Point::new(-1.5, 0.0)) > 0, "round cap");
         assert_eq!(winding(&polygons, Point::new(10.0, 3.0)), 0);
@@ -282,7 +260,6 @@ mod tests {
         assert!(!covers_tip(&style), "bevel");
         style.join = LineJoin::Round;
         assert!(!covers_tip(&style), "round");
-        // A sharp turn exceeds the miter limit and becomes a bevel.
         let sharp = line(&[(0.0, 0.0), (20.0, 0.0), (0.0, 0.5)], false);
         let polygons = stroke_polygons(&sharp, &StrokeStyle::new(4.0), 0.05);
         assert_eq!(winding(&polygons, Point::new(40.0, 0.0)), 0);

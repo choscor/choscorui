@@ -1,19 +1,3 @@
-//! The AT-SPI2 bridge: the semantic tree of each window on the
-//! accessibility bus, over the D-Bus binding of the crate.
-//!
-//! 1. `Bridge::connect` asks the session bus for the address of the
-//!    accessibility bus (`org.a11y.Bus.GetAddress`), opens a private
-//!    connection to it, and exports every accessible object with one
-//!    fallback handler.
-//! 2. It embeds the application root in the registry with
-//!    `org.a11y.atspi.Socket.Embed`.
-//! 3. The event loop serves the connection: give it to
-//!    `Application::attach_bus`.
-//! 4. `Bridge::add_window` gives an `AccessibleWindow`. Its `publish`
-//!    keeps one object path for each live node and sends the change
-//!    events. Its `take_actions` returns the actions of assistive
-//!    technology. An action queues only when the node declares it.
-
 mod handler;
 mod interfaces;
 mod model;
@@ -40,19 +24,13 @@ const SOCKET: &str = "org.a11y.atspi.Socket";
 const EVENT_OBJECT: &str = "org.a11y.atspi.Event.Object";
 const EVENT_WINDOW: &str = "org.a11y.atspi.Event.Window";
 const EVENT_FOCUS: &str = "org.a11y.atspi.Event.Focus";
-/// The parent of every exported object path.
 const EXPORT_PATH: &str = "/org/a11y/atspi";
-/// How long the bridge waits for the bus launcher and the registry.
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Why the bridge did not start.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AccessibilityError {
-    /// The session bus or the accessibility bus did not answer.
     Bus(dbus::Error),
-    /// The bus launcher gave no address.
     NoAddress,
-    /// The registry refused to embed the application.
     Embed(dbus::Error),
 }
 
@@ -68,8 +46,6 @@ impl std::fmt::Display for AccessibilityError {
 
 impl std::error::Error for AccessibilityError {}
 
-/// The address of the accessibility bus: `AT_SPI_BUS_ADDRESS`, else the
-/// answer of the bus launcher on the session bus.
 fn bus_address() -> Result<String, AccessibilityError> {
     if let Ok(address) = std::env::var("AT_SPI_BUS_ADDRESS")
         && !address.is_empty()
@@ -91,13 +67,10 @@ fn bus_address() -> Result<String, AccessibilityError> {
         .ok_or(AccessibilityError::NoAddress)
 }
 
-/// A private connection to the accessibility bus.
 fn open_bus() -> Result<Connection, AccessibilityError> {
     Connection::open_private(&bus_address()?).map_err(AccessibilityError::Bus)
 }
 
-/// `Supported` when the accessibility bus is reachable now. Each call
-/// asks again, because the bus can start or stop at any time.
 pub fn accessibility_support() -> Support {
     if open_bus().is_ok() {
         Support::Supported
@@ -106,7 +79,6 @@ pub fn accessibility_support() -> Support {
     }
 }
 
-/// The application on the accessibility bus.
 pub struct Bridge {
     connection: Connection,
     model: Rc<RefCell<Model>>,
@@ -114,8 +86,6 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Connects to the accessibility bus and embeds the application,
-    /// which assistive technology then shows as `app_name`.
     pub fn connect(app_name: &str) -> Result<Rc<Self>, AccessibilityError> {
         let connection = open_bus()?;
         let model = Rc::new(RefCell::new(Model::new(app_name.to_owned())));
@@ -148,12 +118,10 @@ impl Bridge {
         }))
     }
 
-    /// The connection that the event loop must serve.
     pub fn connection(&self) -> &Connection {
         &self.connection
     }
 
-    /// Makes `window` a child of the application.
     pub fn add_window(self: &Rc<Self>, window: &Window) -> AccessibleWindow {
         let id = self.model.borrow_mut().add_window(WindowModel::new(
             Rc::clone(&window.shared),
@@ -167,8 +135,6 @@ impl Bridge {
         }
     }
 
-    /// Sends `member` of `interface` from `target`, with the AT-SPI event
-    /// arguments. A lost bus only loses the event.
     fn emit(
         &self,
         target: Target,
@@ -223,8 +189,6 @@ impl Bridge {
         );
     }
 
-    /// True when a listener of the registry asked for
-    /// `object:announcement` events, as AT-SPI 2.46 and later do.
     fn announcements_registered(&self) -> bool {
         let Ok(call) = Message::method_call(
             Some(REGISTRY),
@@ -257,28 +221,22 @@ impl Bridge {
     }
 }
 
-/// The accessible side of one window. Its drop removes the window and
-/// its nodes from the bus.
 pub struct AccessibleWindow {
     bridge: Rc<Bridge>,
     id: u32,
 }
 
 impl AccessibleWindow {
-    /// The object path of the window frame.
     pub fn path(&self) -> String {
         Target::Window(self.id).path()
     }
 
-    /// The object path of node `id` itself, while it is published.
     pub fn node_path(&self, id: choscorui_core::NodeId) -> Option<String> {
         let model = self.bridge.model.borrow();
         let node = model.windows.get(&self.id)?.tree.identity(id)?;
         Some(Target::Node(self.id, node).path())
     }
 
-    /// Publishes `snapshot`: new nodes get a path, removed nodes lose
-    /// theirs, and the differences become AT-SPI events.
     pub fn publish(&self, snapshot: &[SemanticEntry]) {
         let (events, title) = {
             let mut model = self.bridge.model.borrow_mut();
@@ -379,8 +337,6 @@ impl AccessibleWindow {
         }
     }
 
-    /// Tells assistive technology that the window became active or
-    /// inactive.
     pub fn set_active(&self, active: bool) {
         let title = {
             let model = self.bridge.model.borrow();
@@ -402,10 +358,6 @@ impl AccessibleWindow {
             .state_changed(window, roles::state::ACTIVE, active);
     }
 
-    /// Asks assistive technology to speak `text`. A listener of
-    /// `object:announcement` (AT-SPI 2.46 and later) gets the event from
-    /// the window. Otherwise the event comes from the focused node, which
-    /// older screen readers follow.
     pub fn announce(&self, text: &str, priority: AnnouncementPriority) {
         let focused = {
             let model = self.bridge.model.borrow();
@@ -418,7 +370,6 @@ impl AccessibleWindow {
             Some(node) if !self.bridge.announcements_registered() => Target::Node(self.id, node),
             _ => Target::Window(self.id),
         };
-        // `AtspiLive`: 1 polite, 2 assertive.
         let politeness = match priority {
             AnnouncementPriority::High => 2,
             AnnouncementPriority::Low | AnnouncementPriority::Medium => 1,
@@ -433,8 +384,6 @@ impl AccessibleWindow {
         );
     }
 
-    /// The actions that assistive technology asked for since the last
-    /// call, oldest first.
     pub fn take_actions(&self) -> Vec<AccessibilityActionRequest> {
         self.bridge
             .model

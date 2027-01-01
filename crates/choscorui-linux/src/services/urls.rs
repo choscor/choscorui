@@ -1,6 +1,3 @@
-//! URLs: the scheme check, `file:` URIs, the default handler of a URL,
-//! and opening a URL with the portal or `xdg-open`.
-
 use super::DesktopError;
 use super::mimeapps::{self, XdgDirs};
 use super::portal;
@@ -8,9 +5,6 @@ use crate::dbus::{Connection, Value};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// The scheme of `url` in lower case, such as `https`. `InvalidUrl` when
-/// the text is not a URL with a scheme (RFC 3986), or holds spaces or
-/// control characters.
 pub fn scheme(url: &str) -> Result<String, DesktopError> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(DesktopError::InvalidUrl);
@@ -25,8 +19,6 @@ pub fn scheme(url: &str) -> Result<String, DesktopError> {
     Ok(scheme.to_ascii_lowercase())
 }
 
-/// The path of a `file:` URI with an empty or `localhost` host, with its
-/// percent escapes decoded.
 pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let path = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -50,8 +42,6 @@ pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
-/// The MIME type whose default application opens `url`:
-/// `x-scheme-handler/<scheme>`, or the type of the file of a `file:` URI.
 fn handler_type(dirs: &XdgDirs, url: &str, scheme: &str) -> Option<String> {
     if scheme != "file" {
         return Some(format!("x-scheme-handler/{scheme}"));
@@ -64,8 +54,6 @@ fn handler_type(dirs: &XdgDirs, url: &str, scheme: &str) -> Option<String> {
     mimeapps::mime_type_of(dirs, &name)
 }
 
-/// The desktop file of the application that opens `url`, without opening
-/// it. `Ok(None)` when no installed application handles it.
 pub fn url_handler_in(dirs: &XdgDirs, url: &str) -> Result<Option<PathBuf>, DesktopError> {
     let scheme = scheme(url)?;
     Ok(
@@ -74,15 +62,10 @@ pub fn url_handler_in(dirs: &XdgDirs, url: &str) -> Result<Option<PathBuf>, Desk
     )
 }
 
-/// The desktop file of the application that opens `url`, from the XDG
-/// directories of the environment.
 pub fn url_handler(url: &str) -> Result<Option<PathBuf>, DesktopError> {
     url_handler_in(&XdgDirs::from_env(), url)
 }
 
-/// Opens `url` through the portal when `portal` is available, else with
-/// `xdg-open`. `parent_window` is the portal's window identifier, or
-/// empty.
 pub(crate) fn open_url(
     connection: Option<&Connection>,
     portal: bool,
@@ -90,7 +73,6 @@ pub(crate) fn open_url(
     url: &str,
 ) -> Result<(), DesktopError> {
     let scheme = scheme(url)?;
-    // The OpenURI portal refuses `file:` URIs, which need a descriptor.
     if let Some(connection) = connection.filter(|_| portal && scheme != "file") {
         let options = Value::vardict([("handle_token", Value::from(portal::token()))]);
         let opened = connection.call_method(
@@ -110,7 +92,6 @@ pub(crate) fn open_url(
     spawn_xdg_open(url)
 }
 
-/// Starts `xdg-open url` and reaps it on a thread.
 fn spawn_xdg_open(url: &str) -> Result<(), DesktopError> {
     let mut child = Command::new("xdg-open")
         .arg(url)

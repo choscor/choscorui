@@ -1,5 +1,3 @@
-//! The look and the semantics of the file dialog.
-
 use super::confirm::Confirm;
 use super::geometry::{button_query, parent_query};
 use super::{FileDialog, Part, Stop};
@@ -16,8 +14,6 @@ use choscorui_core::{
 };
 
 impl FileDialog {
-    /// The focus flags of the host for `stop`: set only while the stop has
-    /// the focus and the overwrite confirmation is closed.
     fn stop_state(&self, host: VisualState, stop: Stop) -> VisualState {
         let focused = self.focus == stop && self.confirm.is_none();
         let base = if self.enabled {
@@ -29,7 +25,6 @@ impl FileDialog {
             .set(VisualState::FOCUS_VISIBLE, focused && host.focus_visible())
     }
 
-    /// The state of a button-like part: hover, press, Space, and focus.
     fn part_state(&self, host: VisualState, part: Part, stop: Stop) -> VisualState {
         let held = self.space == Some(stop) && self.focus == stop;
         self.parts
@@ -43,7 +38,6 @@ impl FileDialog {
         let g = self.geometry;
         let title = cx.style(StyleQuery::new(ControlKind::Dialog, Slot::Title));
         cx.label(g.title, &self.labels.title, &title, TextAlign::Start);
-        // The parent button.
         let enabled = self.browse.parent().is_some() && self.enabled;
         let state = self
             .parts
@@ -139,7 +133,6 @@ impl FileDialog {
         field.paint_hosted_text(cx, text, state);
     }
 
-    /// The filter, painted as a native select: the choice and a chevron.
     fn paint_filter(&self, cx: &mut PaintContext<'_>, host: VisualState) {
         let state = self.part_state(host, Part::Filter, Stop::Filter);
         let query = |slot| StyleQuery::new(ControlKind::NativeSelect, slot).state(state);
@@ -160,8 +153,6 @@ impl FileDialog {
         });
     }
 
-    /// The list frame, the rows in view, and a status line when the list
-    /// has no rows. Only the rows in view paint.
     fn paint_list(&self, cx: &mut PaintContext<'_>, host: VisualState) {
         let g = self.geometry;
         let state = self.stop_state(host, Stop::List);
@@ -262,10 +253,6 @@ impl FileDialog {
         node
     }
 
-    /// The parts in focus order: the parent button, the location field,
-    /// the list with the rows in view, the name field, the filter, the
-    /// checkbox, and the buttons. An open confirmation is one `Dialog`
-    /// part with its buttons.
     pub(super) fn dialog_parts(
         &self,
         strings: &choscorui_core::Localizer,
@@ -353,9 +340,6 @@ impl FileDialog {
         }
     }
 
-    /// The list part and a `ListItem` part for each row in view. The
-    /// item parts carry their absolute index, so they keep their identity
-    /// while the list scrolls.
     fn list_parts(&self, parts: &mut SemanticParts) {
         let g = self.geometry;
         let rows = self.browse.rows();

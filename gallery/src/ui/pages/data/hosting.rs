@@ -1,11 +1,7 @@
-//! A model that a data page shares with the views that show it.
-
 use choscorui::core::{ItemKey, ItemModel, ModelChange, Role, SortFilterProxy, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// A model that a page edits and the hosted views read, through an
-/// optional sort and filter proxy. Keep the proxy in sync with the model.
 pub struct SharedModel<M> {
     pub model: Rc<RefCell<M>>,
     pub proxy: Option<Rc<RefCell<SortFilterProxy>>>,
@@ -21,7 +17,6 @@ impl<M> Clone for SharedModel<M> {
 }
 
 impl<M: ItemModel> SharedModel<M> {
-    /// A model read directly.
     pub fn new(model: M) -> Self {
         Self {
             model: Rc::new(RefCell::new(model)),
@@ -29,7 +24,6 @@ impl<M: ItemModel> SharedModel<M> {
         }
     }
 
-    /// A model read through a proxy that keeps every row in source order.
     pub fn proxied(model: M) -> Self {
         let mut proxy = SortFilterProxy::new();
         proxy.sync(&model);
@@ -39,7 +33,6 @@ impl<M: ItemModel> SharedModel<M> {
         }
     }
 
-    /// Changes the proxy with `change`, then syncs it with the model.
     pub fn reproxy(&self, change: impl FnOnce(&mut SortFilterProxy)) {
         if let Some(proxy) = &self.proxy {
             let mut proxy = proxy.borrow_mut();
@@ -56,7 +49,6 @@ impl<M: ItemModel> SharedModel<M> {
         }
     }
 
-    /// The positions of `keys` among the rows, ascending.
     pub fn positions(&self, keys: &[ItemKey]) -> Vec<usize> {
         let mut rows: Vec<usize> =
             self.read(|model| keys.iter().filter_map(|key| model.row(*key)).collect());
@@ -64,7 +56,6 @@ impl<M: ItemModel> SharedModel<M> {
         rows
     }
 
-    /// The keys of the rows at `rows`.
     pub fn keys(&self, rows: &[usize]) -> Vec<ItemKey> {
         self.read(|model| {
             rows.iter()
@@ -73,7 +64,6 @@ impl<M: ItemModel> SharedModel<M> {
         })
     }
 
-    /// Every column of the row `key`, for assistive technology.
     pub fn describe(&self, key: ItemKey) -> String {
         self.read(|model| {
             (0..model.column_count())

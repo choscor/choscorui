@@ -12,7 +12,6 @@ impl FrameToken {
 pub enum FrameError {
     AlreadyPending(FrameToken),
     UnknownCallback(FrameToken),
-    /// A Present completion with a serial that is not outstanding.
     UnknownSerial(u32),
 }
 
@@ -55,28 +54,16 @@ impl FrameScheduler {
     }
 }
 
-/// The Present `NotifyMSC` request of one X11 frame: the serial of the
-/// frame and the media stream counter (MSC) at which the server
-/// completes it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MscRequest {
     pub serial: u32,
-    /// 0 before the first completion, which then comes at once with the
-    /// current MSC. After that, the MSC that follows the latest
-    /// completion, which is the next vertical blank.
     pub target_msc: u64,
 }
 
-/// Paces the paints of an X11 window with the Present extension, as
-/// `FrameScheduler` paces the Wayland frame callbacks. At most one frame
-/// is outstanding. A paint asks for a frame, and the next paint waits for
-/// the `PresentCompleteNotify` event with the serial of that frame.
 #[derive(Debug, Default)]
 pub struct PresentFrames {
     frames: FrameScheduler,
-    /// The outstanding frame and its serial.
     pending: Option<(FrameToken, u32)>,
-    /// The MSC of the latest completion.
     msc: Option<u64>,
 }
 
@@ -90,12 +77,8 @@ impl PresentFrames {
         }
     }
 
-    /// Starts a frame after a paint. Returns `FrameError::AlreadyPending`
-    /// while a frame is outstanding.
     pub fn request(&mut self) -> Result<MscRequest, FrameError> {
         let token = self.frames.request()?;
-        // The serial is the low 32 bits of the token, so consecutive
-        // frames have different serials.
         let serial = (token.0 & u64::from(u32::MAX)) as u32;
         self.pending = Some((token, serial));
         Ok(MscRequest {
@@ -104,9 +87,6 @@ impl PresentFrames {
         })
     }
 
-    /// Handles the completion of the frame with `serial` at `msc`.
-    /// Returns `FrameError::UnknownSerial` for a serial that is not
-    /// outstanding.
     pub fn complete(&mut self, serial: u32, msc: u64) -> Result<(), FrameError> {
         match self.pending {
             Some((token, pending)) if pending == serial => {
@@ -119,7 +99,6 @@ impl PresentFrames {
         }
     }
 
-    /// Drops the outstanding frame, when its completion cannot come.
     pub fn cancel(&mut self) {
         if let Some((token, _)) = self.pending.take() {
             let _ = self.frames.presented(token);

@@ -1,25 +1,17 @@
-//! The confirmation before a save replaces a file that exists.
-
 use super::Labels;
 use crate::custom::MeasureContext;
 use crate::dialogs::{AlertDialog, DialogButton, DialogButtonRole};
 use choscorui_core::{Point, Rect, Size};
 use std::path::PathBuf;
 
-/// The index of the Cancel button among the buttons of the alert.
 pub(super) const CANCEL: usize = 0;
-/// The index of the Replace button.
 pub(super) const REPLACE: usize = 1;
 
-/// An alert over the dialog that asks to replace `path`. Cancel has the
-/// focus first, and Enter never runs Replace.
 pub(super) struct Confirm {
     pub path: PathBuf,
     pub alert: AlertDialog,
     pub panel: Rect,
-    /// The button rectangles in display order, by index into the buttons.
     pub buttons: Vec<(usize, Rect)>,
-    /// The focused button, by index into the buttons.
     pub focus: usize,
 }
 
@@ -46,8 +38,6 @@ impl Confirm {
         }
     }
 
-    /// Centers the alert panel in `bounds`, with a margin of four spacing
-    /// units.
     pub fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         let margin = cx.tokens.space(4.0);
         let available = Size::new(

@@ -1,8 +1,3 @@
-//! The AT-SPI bridge on a real accessibility bus. A test client walks a
-//! window with every `SemanticRole`, invokes a declared action, and
-//! receives the events and the announcements. The test runs only with
-//! `CHOSCORUI_RUN_LINUX_SMOKE=1`, inside `scripts/linux/headless-session.sh`,
-//! which starts `at-spi2-registryd`. It does not verify a screen reader.
 #![cfg(target_os = "linux")]
 
 use choscorui_core::{
@@ -26,8 +21,6 @@ const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const EVENTS: &str = "org.a11y.atspi.Event.Object";
 const TITLE: &str = "every role";
 
-/// Every semantic role and the AT-SPI role name that
-/// `docs/platform-linux.md` gives it.
 const ROLES: &[(SemanticRole, &str)] = &[
     (SemanticRole::Application, "application"),
     (SemanticRole::Window, "window"),
@@ -88,8 +81,6 @@ fn node(role: SemanticRole) -> SemanticNode {
     }
 }
 
-/// A view model with one node of every role. A table holds the row, the
-/// cell, and the column header.
 struct Model {
     tree: Tree,
     semantics: SemanticTree,
@@ -164,19 +155,14 @@ impl Model {
     }
 }
 
-/// What the client tells the application thread.
 #[derive(Debug)]
 enum Step {
-    /// The client invoked the action of the button and of a label.
     Invoked,
-    /// The client listens for events.
     Listening,
-    /// The client registered for `object:announcement`.
     Registered,
     Finished,
 }
 
-/// The paths that the client needs.
 struct Paths {
     app: String,
     window: String,
@@ -208,7 +194,6 @@ fn reference(value: &Value) -> (String, String) {
     )
 }
 
-/// Each object under `path`: its path, role name, and name.
 fn walk(bus: &Connection, app: &str, path: &str, found: &mut Vec<(String, String, String)>) {
     let role = bus
         .call_method(app, path, ACCESSIBLE, "GetRoleName", &[])
@@ -228,8 +213,6 @@ fn walk(bus: &Connection, app: &str, path: &str, found: &mut Vec<(String, String
     }
 }
 
-/// Waits for the next event `member` from `path` and returns its
-/// arguments.
 fn next_event(
     bus: &Connection,
     events: &choscorui_linux::dbus::Subscription,
@@ -252,8 +235,6 @@ fn next_event(
     }
 }
 
-/// The assistive technology side: it runs on its own thread with its
-/// own connection.
 fn client(paths: Paths, steps: Sender<Step>) {
     let bus = accessibility_bus();
     let desktop = bus
@@ -291,7 +272,6 @@ fn client(paths: Paths, steps: Sender<Step>) {
         .call_method(app, &paths.button, action, "DoAction", &[Value::from(0i32)])
         .unwrap();
     assert_eq!(done[0].as_bool(), Some(true));
-    // A node without declared actions has no `Action` interface.
     let label = found
         .iter()
         .find(|(_, _, name)| name == "StaticText")
@@ -331,8 +311,6 @@ fn client(paths: Paths, steps: Sender<Step>) {
         .subscribe(MatchRule::signal().sender(app).interface(EVENTS))
         .unwrap();
     steps.send(Step::Listening).unwrap();
-    // Without a listener of `object:announcement`, the focused node
-    // speaks.
     let announcement = next_event(&bus, &events, "Announcement", &paths.button, "");
     assert_eq!(announcement[3].as_str(), Some("Saved"));
     let checked = next_event(&bus, &events, "StateChanged", &paths.checkbox, "checked");

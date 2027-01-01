@@ -1,9 +1,5 @@
-//! The values of D-Bus messages as owned Rust data.
-
 use super::names;
 
-/// One value of a message body. A container names the signature of its
-/// items, so an empty array keeps its type.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Byte(u8),
@@ -18,12 +14,10 @@ pub enum Value {
     Str(String),
     ObjectPath(String),
     Signature(String),
-    /// An array of `items`, each of the single complete type `element`.
     Array {
         element: String,
         items: Vec<Value>,
     },
-    /// An array of dictionary entries: `a{<key><value>}`.
     Dict {
         key: String,
         value: String,
@@ -33,7 +27,6 @@ pub enum Value {
     Variant(Box<Value>),
 }
 
-/// Why a value cannot go into a message.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidValue(pub String);
 
@@ -46,22 +39,18 @@ impl std::fmt::Display for InvalidValue {
 impl std::error::Error for InvalidValue {}
 
 impl Value {
-    /// A string.
     pub fn str(text: impl Into<String>) -> Self {
         Self::Str(text.into())
     }
 
-    /// An object path.
     pub fn object_path(path: impl Into<String>) -> Self {
         Self::ObjectPath(path.into())
     }
 
-    /// A variant that holds `value`.
     pub fn variant(value: impl Into<Value>) -> Self {
         Self::Variant(Box::new(value.into()))
     }
 
-    /// An array of `items` of the type `element`.
     pub fn array(element: impl Into<String>, items: Vec<Value>) -> Self {
         Self::Array {
             element: element.into(),
@@ -69,7 +58,6 @@ impl Value {
         }
     }
 
-    /// An array of strings (`as`).
     pub fn strings<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self {
         Self::array(
             "s",
@@ -80,8 +68,6 @@ impl Value {
         )
     }
 
-    /// A dictionary of strings to variants (`a{sv}`). Each value goes in
-    /// a variant.
     pub fn vardict<S: Into<String>>(entries: impl IntoIterator<Item = (S, Value)>) -> Self {
         Self::Dict {
             key: "s".to_owned(),
@@ -93,7 +79,6 @@ impl Value {
         }
     }
 
-    /// The signature of the value: one complete type.
     pub fn signature(&self) -> String {
         match self {
             Self::Byte(_) => "y".to_owned(),
@@ -118,8 +103,6 @@ impl Value {
         }
     }
 
-    /// Checks that libdbus can marshal the value: valid text, paths, and
-    /// signatures, and container items of the declared type.
     pub fn check(&self) -> Result<(), InvalidValue> {
         let fail = |reason: String| Err(InvalidValue(reason));
         match self {
@@ -188,7 +171,6 @@ impl Value {
         }
     }
 
-    /// The value inside any variants.
     pub fn unvariant(&self) -> &Value {
         match self {
             Self::Variant(inner) => inner.unvariant(),
@@ -196,7 +178,6 @@ impl Value {
         }
     }
 
-    /// The text of a string, an object path, or a signature.
     pub fn as_str(&self) -> Option<&str> {
         match self.unvariant() {
             Self::Str(text) | Self::ObjectPath(text) | Self::Signature(text) => Some(text),
@@ -211,7 +192,6 @@ impl Value {
         }
     }
 
-    /// An unsigned integer value of any width.
     pub fn as_u64(&self) -> Option<u64> {
         match *self.unvariant() {
             Self::Byte(value) => Some(u64::from(value)),
@@ -225,12 +205,10 @@ impl Value {
         }
     }
 
-    /// An unsigned integer value that fits in 32 bits.
     pub fn as_u32(&self) -> Option<u32> {
         self.as_u64().and_then(|value| u32::try_from(value).ok())
     }
 
-    /// A signed integer value of any width.
     pub fn as_i64(&self) -> Option<i64> {
         match *self.unvariant() {
             Self::Int16(value) => Some(i64::from(value)),
@@ -240,7 +218,6 @@ impl Value {
         }
     }
 
-    /// A number: a double, or an integer as a double.
     pub fn as_f64(&self) -> Option<f64> {
         match *self.unvariant() {
             Self::Double(value) => Some(value),
@@ -248,7 +225,6 @@ impl Value {
         }
     }
 
-    /// The items of an array.
     pub fn as_array(&self) -> Option<&[Value]> {
         match self.unvariant() {
             Self::Array { items, .. } => Some(items),
@@ -256,7 +232,6 @@ impl Value {
         }
     }
 
-    /// The fields of a struct.
     pub fn as_struct(&self) -> Option<&[Value]> {
         match self.unvariant() {
             Self::Struct(fields) => Some(fields),
@@ -264,7 +239,6 @@ impl Value {
         }
     }
 
-    /// The entries of a dictionary.
     pub fn as_dict(&self) -> Option<&[(Value, Value)]> {
         match self.unvariant() {
             Self::Dict { entries, .. } => Some(entries),
@@ -272,8 +246,6 @@ impl Value {
         }
     }
 
-    /// The value of the string key `key` in a dictionary, inside any
-    /// variant.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_dict()?
             .iter()
@@ -281,7 +253,6 @@ impl Value {
             .map(|(_, value)| value.unvariant())
     }
 
-    /// The items of an array of strings.
     pub fn as_strings(&self) -> Option<Vec<String>> {
         self.as_array()?
             .iter()
