@@ -47,10 +47,16 @@ struct App {
 }
 
 impl App {
-    fn add(&mut self, parent: NodeId, node: SemanticNode) -> NodeId {
+    fn bounds(&self, parent: NodeId) -> Rect {
+        if parent == self.tree.root() {
+            return Rect::new(Point::new(0.0, 0.0), Size::new(400.0, 400.0));
+        }
         let row = self.ids.len() as f64;
-        let bounds = Rect::new(Point::new(10.0, row * 15.0), Size::new(20.0, 10.0));
-        let id = self.tree.attach(parent, bounds).unwrap();
+        Rect::new(Point::new(10.0, row * 15.0), Size::new(20.0, 10.0))
+    }
+
+    fn add(&mut self, parent: NodeId, node: SemanticNode) -> NodeId {
+        let id = self.tree.attach(parent, self.bounds(parent)).unwrap();
         self.ids.insert(node.name.clone(), id);
         self.set(id, node);
         id
