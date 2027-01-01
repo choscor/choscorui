@@ -365,8 +365,13 @@ impl RichDocument {
         self.check(range.start)?;
         self.check(range.end)?;
         let (start, end) = (range.start.min(range.end), range.start.max(range.end));
-        for index in start.block..=end.block {
-            let block = &mut self.blocks[index];
+        for (index, block) in self
+            .blocks
+            .iter_mut()
+            .enumerate()
+            .take(end.block + 1)
+            .skip(start.block)
+        {
             let from = if index == start.block {
                 start.offset
             } else {
@@ -393,8 +398,13 @@ impl RichDocument {
     pub fn has_flag(&self, range: Range<RichPosition>, flag: FormatFlag) -> bool {
         let (start, end) = (range.start.min(range.end), range.start.max(range.end));
         let mut any = false;
-        for index in start.block..=end.block.min(self.blocks.len() - 1) {
-            let block = &self.blocks[index];
+        for (index, block) in self
+            .blocks
+            .iter()
+            .enumerate()
+            .take(end.block + 1)
+            .skip(start.block)
+        {
             let from = if index == start.block {
                 start.offset
             } else {
