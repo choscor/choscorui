@@ -1,6 +1,6 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Faults, Kind};
-use crate::libraries::{self, AppFolders};
+use crate::libraries::{self, AppFolders, Record};
 use crate::mailbox::{Completion, Mailbox, Wake};
 use crate::modules::{Module, Modules, load_file};
 use crate::permissions::Permissions;
@@ -63,6 +63,7 @@ pub(crate) struct Inner {
     permissions: Arc<Permissions>,
     app_folders: Option<AppFolders>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
+    on_log: Rc<dyn Fn(&Record)>,
     pub(crate) run: Function,
     immediate: Function,
     waitable: Function,
@@ -147,6 +148,7 @@ impl Runtime {
             identifier: None,
             task_limit: TASK_LIMIT,
             wake: Box::new(|| {}),
+            on_log: Rc::new(|record| eprintln!("{record}")),
             on_error: Box::new(|failure| eprintln!("{failure}\n{}", failure.traceback)),
         }
     }
@@ -292,6 +294,10 @@ impl Runtime {
         self.inner.app_folders.clone()
     }
 
+    pub(crate) fn on_log(&self) -> Rc<dyn Fn(&Record)> {
+        self.inner.on_log.clone()
+    }
+
     pub(crate) fn faults(&self) -> Faults {
         self.inner.faults.clone()
     }
@@ -335,6 +341,7 @@ pub struct RuntimeBuilder {
     identifier: Option<String>,
     task_limit: Duration,
     wake: Wake,
+    on_log: Rc<dyn Fn(&Record)>,
     on_error: Box<dyn Fn(&Failure)>,
 }
 
@@ -366,6 +373,11 @@ impl RuntimeBuilder {
 
     pub fn on_wake(mut self, wake: impl Fn() + Send + Sync + 'static) -> Self {
         self.wake = Box::new(wake);
+        self
+    }
+
+    pub fn on_log(mut self, on_log: impl Fn(&Record) + 'static) -> Self {
+        self.on_log = Rc::new(on_log);
         self
     }
 
@@ -422,6 +434,7 @@ impl RuntimeBuilder {
             permissions: Arc::new(permissions),
             app_folders,
             on_error: self.on_error,
+            on_log: self.on_log,
             run,
             immediate,
             waitable,

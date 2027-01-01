@@ -1,16 +1,12 @@
-use super::{Bytes, Natives, blocking, invalid, random_name};
+use super::{Bytes, Natives, invalid, random_name};
 use crate::fault::{Fault, Kind};
 use crate::modules::Module;
+use crate::permissions::Access::{Read, Write};
 use crate::permissions::Links::{Follow, Keep};
-use crate::permissions::{
-    Access::{Read, Write},
-    Permissions,
-};
 use mlua::{Buffer, IntoLua, Lua, Value};
 use std::fs::{self, File, FileType, Metadata, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 struct Binary(Vec<u8>);
@@ -54,102 +50,71 @@ impl IntoLua for Info {
 
 pub(super) fn module() -> Module {
     Module::new("fs", include_str!("../../luau/fs.luau"), |runtime| {
-        Ok(Files {
-            natives: Natives::new(runtime, "fs")?,
-            permissions: runtime.permissions(),
-        }
-        .call("readText", |allowed, path: String| {
-            let file = allowed.path(&path, Read, Follow)?;
-            let bytes = fs::read(file).map_err(|error| Fault::io(&error, &path))?;
-            String::from_utf8(bytes).map_err(|_| invalid(format!("{path:?} is not UTF-8 text")))
-        })?
-        .call("readBytes", |allowed, path: String| {
-            let file = allowed.path(&path, Read, Follow)?;
-            fs::read(file)
-                .map(Binary)
-                .map_err(|error| Fault::io(&error, &path))
-        })?
-        .call("write", |allowed, (path, data): (String, Bytes)| {
-            let file = allowed.path(&path, Write, Follow)?;
-            replace(&file, &data.0).map_err(|error| Fault::io(&error, &path))
-        })?
-        .call("append", |allowed, (path, data): (String, Bytes)| {
-            let file = allowed.path(&path, Write, Follow)?;
-            OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(file)
-                .and_then(|mut file| file.write_all(&data.0))
-                .map_err(|error| Fault::io(&error, &path))
-        })?
-        .call("list", |allowed, path: String| {
-            let folder = allowed.path(&path, Read, Follow)?;
-            list(&folder).map_err(|error| Fault::io(&error, &path))
-        })?
-        .call("info", |allowed, path: String| {
-            let file = allowed.path(&path, Read, Follow)?;
-            match fs::metadata(file) {
-                Ok(metadata) => Ok(Some(info(&metadata))),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(Fault::io(&error, &path)),
-            }
-        })?
-        .call("createFolder", |allowed, path: String| {
-            let folder = allowed.path(&path, Write, Follow)?;
-            fs::create_dir_all(folder).map_err(|error| Fault::io(&error, &path))
-        })?
-        .call("copy", |allowed, (from, to): (String, String)| {
-            let source = allowed.path(&from, Read, Follow)?;
-            let target = allowed.path(&to, Write, Follow)?;
-            absent(&target, &to)?;
-            if source.is_dir() {
-                return Err(invalid(format!("{from:?} is a folder")));
-            }
-            fs::copy(source, target)
-                .map(|_| ())
-                .map_err(|error| Fault::io(&error, &format!("{from} to {to}")))
-        })?
-        .call("move", |allowed, (from, to): (String, String)| {
-            let source = allowed.path(&from, Write, Keep)?;
-            let target = allowed.path(&to, Write, Keep)?;
-            absent(&target, &to)?;
-            fs::rename(source, target)
-                .map_err(|error| Fault::io(&error, &format!("{from} to {to}")))
-        })?
-        .call("remove", |allowed, (path, recursive): (String, bool)| {
-            let target = allowed.path(&path, Write, Keep)?;
-            remove(&target, recursive).map_err(|error| Fault::io(&error, &path))
-        })?
-        .natives
-        .finish())
+        Ok(Natives::new(runtime, "fs")?
+            .files("readText", |allowed, path: String| {
+                let file = allowed.path(&path, Read, Follow)?;
+                let bytes = fs::read(file).map_err(|error| Fault::io(&error, &path))?;
+                String::from_utf8(bytes).map_err(|_| invalid(format!("{path:?} is not UTF-8 text")))
+            })?
+            .files("readBytes", |allowed, path: String| {
+                let file = allowed.path(&path, Read, Follow)?;
+                fs::read(file)
+                    .map(Binary)
+                    .map_err(|error| Fault::io(&error, &path))
+            })?
+            .files("write", |allowed, (path, data): (String, Bytes)| {
+                let file = allowed.path(&path, Write, Follow)?;
+                replace(&file, &data.0).map_err(|error| Fault::io(&error, &path))
+            })?
+            .files("append", |allowed, (path, data): (String, Bytes)| {
+                let file = allowed.path(&path, Write, Follow)?;
+                OpenOptions::new()
+                    .append(true)
+                    .create(true)
+                    .open(file)
+                    .and_then(|mut file| file.write_all(&data.0))
+                    .map_err(|error| Fault::io(&error, &path))
+            })?
+            .files("list", |allowed, path: String| {
+                let folder = allowed.path(&path, Read, Follow)?;
+                list(&folder).map_err(|error| Fault::io(&error, &path))
+            })?
+            .files("info", |allowed, path: String| {
+                let file = allowed.path(&path, Read, Follow)?;
+                match fs::metadata(file) {
+                    Ok(metadata) => Ok(Some(info(&metadata))),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                    Err(error) => Err(Fault::io(&error, &path)),
+                }
+            })?
+            .files("createFolder", |allowed, path: String| {
+                let folder = allowed.path(&path, Write, Follow)?;
+                fs::create_dir_all(folder).map_err(|error| Fault::io(&error, &path))
+            })?
+            .files("copy", |allowed, (from, to): (String, String)| {
+                let source = allowed.path(&from, Read, Follow)?;
+                let target = allowed.path(&to, Write, Follow)?;
+                absent(&target, &to)?;
+                if source.is_dir() {
+                    return Err(invalid(format!("{from:?} is a folder")));
+                }
+                fs::copy(source, target)
+                    .map(|_| ())
+                    .map_err(|error| Fault::io(&error, &format!("{from} to {to}")))
+            })?
+            .files("move", |allowed, (from, to): (String, String)| {
+                let source = allowed.path(&from, Write, Keep)?;
+                let target = allowed.path(&to, Write, Keep)?;
+                absent(&target, &to)?;
+                fs::rename(source, target)
+                    .map_err(|error| Fault::io(&error, &format!("{from} to {to}")))
+            })?
+            .files("remove", |allowed, (path, recursive): (String, bool)| {
+                let target = allowed.path(&path, Write, Keep)?;
+                remove(&target, recursive).map_err(|error| Fault::io(&error, &path))
+            })?
+            .finish())
     })
-}
-
-struct Files<'a> {
-    natives: Natives<'a>,
-    permissions: Arc<Permissions>,
-}
-
-impl Files<'_> {
-    fn call<A, T>(
-        self,
-        name: &str,
-        work: impl Fn(&Permissions, A) -> Result<T, Fault> + Copy + Send + 'static,
-    ) -> mlua::Result<Self>
-    where
-        A: mlua::FromLuaMulti + Send + 'static,
-        T: mlua::IntoLuaMulti + Send + 'static,
-    {
-        let permissions = self.permissions.clone();
-        let natives = self.natives.waitable(name, move |_, args: A| {
-            let permissions = permissions.clone();
-            Ok(blocking(move || work(&permissions, args)))
-        })?;
-        Ok(Self {
-            natives,
-            permissions: self.permissions,
-        })
-    }
 }
 
 fn kind(kind: FileType) -> &'static str {
@@ -232,6 +197,10 @@ impl Draft {
             file.set_permissions(metadata.permissions())?;
         }
         Ok((draft, file))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
     }
 
     pub(super) fn keep(self) -> Result<(), Fault> {

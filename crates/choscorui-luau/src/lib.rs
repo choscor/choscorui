@@ -12,6 +12,7 @@ mod watchdog;
 
 pub use failure::Failure;
 pub use fault::{Fault, Kind};
+pub use libraries::{Level, Record};
 pub use mlua;
 pub use modules::Module;
 pub use permissions::Permissions;

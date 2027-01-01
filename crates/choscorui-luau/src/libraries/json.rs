@@ -8,17 +8,14 @@ const MAX_DEPTH: usize = 128;
 const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
 
 #[derive(Clone)]
-struct Marks {
+pub(super) struct Marks {
     array: Table,
     object: Table,
 }
 
 pub(super) fn module() -> Module {
     Module::new("json", include_str!("../../luau/json.luau"), |runtime| {
-        let marks = Marks {
-            array: mark(runtime.lua())?,
-            object: mark(runtime.lua())?,
-        };
+        let marks = Marks::shared(runtime.lua())?;
         let encoder = marks.clone();
         Ok(Natives::new(runtime, "json")?
             .value("null", Value::NULL)?
@@ -51,7 +48,19 @@ fn mark(lua: &Lua) -> mlua::Result<Table> {
 }
 
 impl Marks {
-    fn decode(&self, lua: &Lua, json: Json) -> mlua::Result<Value> {
+    pub(super) fn shared(lua: &Lua) -> mlua::Result<Self> {
+        if let Some(marks) = lua.app_data_ref::<Self>() {
+            return Ok(marks.clone());
+        }
+        let marks = Self {
+            array: mark(lua)?,
+            object: mark(lua)?,
+        };
+        lua.set_app_data(marks.clone());
+        Ok(marks)
+    }
+
+    pub(super) fn decode(&self, lua: &Lua, json: Json) -> mlua::Result<Value> {
         Ok(match json {
             Json::Null => Value::NULL,
             Json::Bool(value) => Value::Boolean(value),
@@ -76,7 +85,7 @@ impl Marks {
         })
     }
 
-    fn encode(&self, value: &Value, depth: usize) -> Result<Json, Fault> {
+    pub(super) fn encode(&self, value: &Value, depth: usize) -> Result<Json, Fault> {
         if depth > MAX_DEPTH {
             return Err(invalid("the value contains itself or is nested too deeply"));
         }

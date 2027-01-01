@@ -2,11 +2,16 @@ use super::encoding::hex;
 use super::{Bytes, Natives, invalid};
 use crate::fault::{Fault, Kind};
 use crate::modules::Module;
+use aes_gcm::Aes256Gcm;
+use aes_gcm::aead::{Aead, Nonce, Payload};
+use argon2::Argon2;
 use hmac::{Hmac, KeyInit, Mac};
 use mlua::BString;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 const MAX_RANDOM: usize = 1 << 20;
+const KEY: usize = 32;
+const NONCE: usize = 12;
 
 pub(super) fn module() -> Module {
     Module::new(
@@ -49,9 +54,61 @@ pub(super) fn module() -> Module {
                     Ok(BString::from(bytes))
                 })?
                 .function("uuid", |_, ()| uuid())?
+                .function(
+                    "encrypt",
+                    |_, (key, data, context): (Bytes, Bytes, Option<Bytes>)| {
+                        let cipher = cipher(&key.0)?;
+                        let mut sealed = vec![0; NONCE];
+                        fill(&mut sealed)?;
+                        let nonce = nonce(&sealed)?;
+                        let secret = cipher
+                            .encrypt(&nonce, payload(&data, context.as_ref()))
+                            .map_err(|_| invalid("the data is too large"))?;
+                        sealed.extend(secret);
+                        Ok(BString::from(sealed))
+                    },
+                )?
+                .function(
+                    "decrypt",
+                    |_, (key, sealed, context): (Bytes, Bytes, Option<Bytes>)| {
+                        let cipher = cipher(&key.0)?;
+                        let wrong = || invalid("the key is wrong or the data was changed");
+                        let (start, secret) = sealed.0.split_at_checked(NONCE).ok_or_else(wrong)?;
+                        let secret = Bytes(secret.to_vec());
+                        cipher
+                            .decrypt(&nonce(start)?, payload(&secret, context.as_ref()))
+                            .map(BString::from)
+                            .map_err(|_| wrong())
+                    },
+                )?
+                .waitable("deriveKey", |_, (password, salt): (Bytes, Bytes)| {
+                    Ok(super::blocking(move || {
+                        let mut key = vec![0; KEY];
+                        Argon2::default()
+                            .hash_password_into(&password.0, &salt.0, &mut key)
+                            .map_err(invalid)?;
+                        Ok(BString::from(key))
+                    }))
+                })?
                 .finish())
         },
     )
+}
+
+fn cipher(key: &[u8]) -> Result<Aes256Gcm, Fault> {
+    Aes256Gcm::new_from_slice(key)
+        .map_err(|_| invalid(format!("the key must have {KEY} bytes, not {}", key.len())))
+}
+
+fn nonce(bytes: &[u8]) -> Result<Nonce<Aes256Gcm>, Fault> {
+    Nonce::<Aes256Gcm>::try_from(bytes).map_err(invalid)
+}
+
+fn payload<'a>(data: &'a Bytes, context: Option<&'a Bytes>) -> Payload<'a, 'a> {
+    Payload {
+        msg: &data.0,
+        aad: context.map_or(&[], |context| &context.0),
+    }
 }
 
 fn unknown(algorithm: &str) -> Fault {

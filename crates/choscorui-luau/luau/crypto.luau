@@ -20,4 +20,10 @@ crypto.randomBytes = native.randomBytes :: (count: number) -> string
 
 crypto.uuid = native.uuid :: () -> string
 
+crypto.encrypt = native.encrypt :: (key: Data, data: Data, context: Data?) -> string
+
+crypto.decrypt = native.decrypt :: (key: Data, sealed: Data, context: Data?) -> string
+
+crypto.deriveKey = native.deriveKey :: (password: Data, salt: Data) -> string
+
 return table.freeze(crypto)
