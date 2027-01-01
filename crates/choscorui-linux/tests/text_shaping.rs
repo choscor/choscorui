@@ -5,8 +5,9 @@ use choscorui_core::{
     TextLayoutCache, TextRun, TextShaper, TextStyle,
 };
 use choscorui_linux::{
-    LinuxTextShaper, available_font_families, render_offscreen, text_shaping_support,
+    LinuxTextShaper, add_font_file, available_font_families, render_offscreen, text_shaping_support,
 };
+use std::path::{Path, PathBuf};
 
 static SHAPER: LinuxTextShaper = LinuxTextShaper;
 
@@ -20,6 +21,54 @@ fn line_texts(layout: &TextLayout) -> Vec<&str> {
         .iter()
         .map(|line| &layout.text()[line.bytes.clone()])
         .collect()
+}
+
+fn renamed_font(source: &Path, from: &str, to: &str) -> PathBuf {
+    assert_eq!(from.len(), to.len());
+    let wide = |name: &str| -> Vec<u8> { name.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let mut bytes = std::fs::read(source).unwrap();
+    for (from, to) in [(from.into(), to.into()), (wide(from), wide(to))] {
+        let places: Vec<usize> = bytes
+            .windows(from.len())
+            .enumerate()
+            .filter(|(_, window)| *window == from)
+            .map(|(at, _)| at)
+            .collect();
+        for at in places {
+            bytes[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    let path = std::env::temp_dir().join(format!("choscorui-font-{}.ttf", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_font_file_gives_its_family_to_the_app() {
+    let installed = ["truetype/dejavu", "dejavu-sans-fonts", "TTF"]
+        .map(|folder| {
+            Path::new("/usr/share/fonts")
+                .join(folder)
+                .join("DejaVuSansMono.ttf")
+        })
+        .into_iter()
+        .find(|path| path.exists())
+        .expect("the DejaVu fonts");
+    let path = renamed_font(&installed, "DejaVu", "Choscr");
+    let style = TextStyle::new("Choscr Sans Mono", 20.0);
+    let width = |text| shape(text, &style, None).lines()[0].width;
+    assert!(
+        (width("iiii") - width("mmmm")).abs() > 1.0,
+        "a fallback font"
+    );
+    assert_eq!(add_font_file(&path), ["Choscr Sans Mono"]);
+    assert_eq!(add_font_file(&path), ["Choscr Sans Mono"]);
+    assert!(
+        (width("iiii") - width("mmmm")).abs() < 0.01,
+        "the added font"
+    );
+    assert!(add_font_file(Path::new("/nowhere.ttf")).is_empty());
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

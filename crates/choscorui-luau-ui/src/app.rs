@@ -513,10 +513,7 @@ impl LuauApp {
                 context.quit();
             }
         }
-        match context.take_error() {
-            Some(error) => Err(error.into()),
-            None => Ok(()),
-        }
+        context.finish().map_err(Into::into)
     }
 }
 

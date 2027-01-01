@@ -11,6 +11,7 @@ use std::rc::Rc;
 pub enum AppAction {
     Quit,
     RequestQuit,
+    Relaunch,
     Perform(MenuRole),
 }
 
@@ -72,6 +73,10 @@ impl AppActions {
 
     pub fn quit(&self) {
         self.queue.push(AppAction::Quit);
+    }
+
+    pub fn relaunch(&self) {
+        self.queue.push(AppAction::Relaunch);
     }
 
     pub fn request_quit(&self) {

@@ -80,6 +80,7 @@ pub struct BackendCapabilities {
     pub power: Support,
     pub authentication: Support,
     pub window_styles: Support,
+    pub font_files: Support,
 }
 
 impl BackendCapabilities {
@@ -114,6 +115,7 @@ impl BackendCapabilities {
             power: Support::Unsupported,
             authentication: Support::Unsupported,
             window_styles: Support::Unsupported,
+            font_files: Support::Unsupported,
         }
     }
 }

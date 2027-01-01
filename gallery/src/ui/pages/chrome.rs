@@ -129,12 +129,8 @@ impl View for FileDialogPage {
         let suggested = env.text("file-dialog.suggested", &[]);
         let dialog = Dynamic::new(move || {
             let (_, kind) = KINDS[kind.get()];
-            let request = FileDialogRequest {
-                kind,
-                title: None,
-                allowed_types: Vec::new(),
-                suggested_name: (kind == FileDialogKind::Save).then(|| suggested.clone()),
-            };
+            let mut request = FileDialogRequest::new(kind);
+            request.suggested_name = (kind == FileDialogKind::Save).then(|| suggested.clone());
             FileDialog::new(request, directory.clone(), outcome.binding())
                 .frame(Frame::size(560.0, 420.0))
                 .background(ColorRole::Card)

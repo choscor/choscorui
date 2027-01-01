@@ -1,6 +1,6 @@
 use choscorui_compose::view::{
-    Button, Cx, Env, Form, FormRow, MenuChoice, State, Text, VStack, View, ViewError, ViewExt,
-    ViewHost,
+    Button, Cx, Dynamic, Env, Form, FormRow, MenuChoice, State, Text, VStack, View, ViewError,
+    ViewExt, ViewHost,
 };
 use choscorui_compose::{Property, Runtime, t};
 use choscorui_controls::{EstimatedText, SheetSide, ShortcutModifiers, Toast, ToastPosition};
@@ -385,6 +385,57 @@ fn press_with(host: &mut ViewHost, key: Key, modifiers: ShortcutModifiers) -> bo
     let handled = host.key(KeyEvent::Down { key, repeat: false }, modifiers);
     host.layout();
     handled
+}
+
+struct Draft;
+
+impl View for Draft {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        let (open, unsaved, details) = (cx.state(true), cx.state(true), cx.state(false));
+        let guarded = cx.state(true);
+        VStack::new((
+            Text::new(move || if open.get() { "open" } else { "closed" }),
+            Button::new("unguard", move || guarded.set(false)),
+        ))
+        .sheet(open.binding(), SheetSide::Right, "Draft", move || {
+            VStack::new((
+                Button::new("save", move || unsaved.set(false)),
+                Button::new("more", move || details.set(true)),
+                Dynamic::new(move || {
+                    guarded
+                        .get()
+                        .then(|| Text::new("unsaved").prevents_dismissal(move || unsaved.get()))
+                }),
+            ))
+            .popover(details.binding(), || Text::new("details"))
+        })
+    }
+}
+
+#[test]
+fn a_sheet_with_unsaved_work_stays_open_until_it_is_saved() {
+    let mut host = host(Draft);
+    press(&mut host, Key::Escape);
+    assert!(shown(&mut host, "open"), "the sheet refuses to close");
+    activate(&mut host, "more");
+    assert!(shown(&mut host, "details"));
+    press(&mut host, Key::Escape);
+    assert!(
+        !shown(&mut host, "details"),
+        "the guard is only for the sheet"
+    );
+    assert!(shown(&mut host, "open"));
+    activate(&mut host, "save");
+    press(&mut host, Key::Escape);
+    assert!(shown(&mut host, "closed"));
+}
+
+#[test]
+fn a_guard_that_goes_away_lets_the_sheet_close() {
+    let mut host = host(Draft);
+    activate(&mut host, "unguard");
+    press(&mut host, Key::Escape);
+    assert!(shown(&mut host, "closed"));
 }
 
 const SHIFT: ShortcutModifiers = ShortcutModifiers {

@@ -9,8 +9,9 @@ use choscorui_controls::{
     TextLine, TextMarks, TextMeasure, TextOverflow, TextSelection, align_x, draw_text,
 };
 use choscorui_core::{
-    Color, ColorRole, DesignTokens, Dirty, EventReply, FontSlant, FontWeight, Measured, Rect,
-    SemanticNode, SemanticRole, SemanticState, Size, TextPreset, TextSize, Tracking, TypeSpec,
+    Color, ColorRole, DesignTokens, Dirty, EventReply, FontFamily, FontSlant, FontWeight, Measured,
+    Rect, SemanticNode, SemanticRole, SemanticState, Size, TextPreset, TextSize, Tracking,
+    TypeSpec,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -169,6 +170,7 @@ impl Text {
 struct TextData {
     content: String,
     preset: Option<TextPreset>,
+    family: Option<FontFamily>,
     weight: Option<FontWeight>,
     tracking: Option<Tracking>,
     foreground: Option<Fill>,
@@ -206,6 +208,9 @@ impl TextData {
             Some(preset) => tokens.preset(preset),
             None => tokens.text(TextSize::Sm, FontWeight::REGULAR),
         };
+        if let Some(family) = self.family {
+            spec = spec.with_family(family);
+        }
         if let Some(weight) = self.weight {
             spec = spec.with_weight(weight);
         }
@@ -447,6 +452,7 @@ impl View for Text {
         let data = Rc::new(RefCell::new(TextData {
             content: String::new(),
             preset: None,
+            family: None,
             weight: None,
             tracking: None,
             foreground: None,
@@ -505,6 +511,7 @@ impl View for Text {
         }
         cx.react(move |inner| {
             let preset = style.preset.as_ref().map(Live::get);
+            let family = style.family.as_ref().map(Live::get);
             let weight = style.weight.as_ref().map(Live::get);
             let tracking = style.tracking.as_ref().map(Live::get);
             let on = |live: &Option<Live<bool>>| live.as_ref().is_some_and(Live::get);
@@ -513,9 +520,11 @@ impl View for Text {
             let mut current = data.borrow_mut();
             let layout = current.italic != italic
                 || current.preset != preset
+                || current.family != family
                 || current.weight != weight
                 || current.tracking != tracking;
             current.preset = preset;
+            current.family = family;
             current.weight = weight;
             current.tracking = tracking;
             current.italic = italic;

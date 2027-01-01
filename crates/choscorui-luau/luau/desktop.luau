@@ -3,12 +3,16 @@ local native = ...
 export type OpenOptions = {
 	title: string?,
 	extensions: { string }?,
+	folder: string?,
+	confirm: string?,
 }
 
 export type SaveOptions = {
 	title: string?,
 	name: string?,
 	extensions: { string }?,
+	folder: string?,
+	confirm: string?,
 }
 
 export type Action = {
@@ -106,6 +110,7 @@ desktop.clipboardChanges = native.clipboardChanges :: () -> number
 
 desktop.about = native.about :: () -> About
 
+desktop.addFont = native.addFont :: (path: string) -> { string }
 desktop.trash = native.trash :: (path: string) -> ()
 
 desktop.addRecentFile = native.addRecentFile :: (path: string) -> ()
@@ -134,6 +139,7 @@ function desktop.keepAwake(reason: string, what: ("system" | "display")?): () ->
 end
 
 desktop.quit = native.quit :: () -> ()
+desktop.relaunch = native.relaunch :: () -> ()
 
 function desktop.chooseFile(options: OpenOptions?): string?
 	return nativeChoose("file", options)[1]

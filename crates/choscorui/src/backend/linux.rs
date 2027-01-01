@@ -96,6 +96,7 @@ pub(crate) fn capabilities() -> BackendCapabilities {
     capabilities.spelling = services.spelling;
     capabilities.printing = services.printing;
     capabilities.trash = services.trash;
+    capabilities.font_files = services.font_files;
     capabilities.recent_files = services.recent_files;
     capabilities.native_dialogs = Support::Supported;
     capabilities.alerts = Support::Supported;

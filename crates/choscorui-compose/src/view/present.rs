@@ -1,3 +1,4 @@
+use super::effects::Attach;
 use super::host::{Cx, Inner, ScopeId};
 use super::layout::{Alignment, HorizontalAlignment, VerticalAlignment, parent_tokens};
 use super::modifier::Styled;
@@ -484,6 +485,33 @@ pub(crate) fn present<V: View, C: View>(
     })
 }
 
+#[derive(Clone, Default)]
+struct Guards(Rc<Cell<usize>>);
+
+impl Guards {
+    fn hold(&self, held: &Cell<bool>, hold: bool) {
+        match (held.replace(hold), hold) {
+            (false, true) => self.0.set(self.0.get() + 1),
+            (true, false) => self.0.set(self.0.get() - 1),
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn guard(prevents: Live<bool>) -> Attach {
+    Box::new(move |cx, _| {
+        let Some(guards) = cx.env.value::<Guards>().cloned() else {
+            return;
+        };
+        let held = Rc::new(Cell::new(false));
+        let (last, released) = (held.clone(), guards.clone());
+        let scope = cx.scope;
+        cx.inner
+            .on_dispose(scope, Box::new(move |_| released.hold(&last, false)));
+        cx.react(move |_| guards.hold(&held, prevents.get()));
+    })
+}
+
 pub(crate) type Content = Rc<dyn Fn() -> AnyView>;
 
 fn clear(inner: &mut Inner, fragment: super::fragment::FragmentId) {
@@ -537,12 +565,15 @@ pub(crate) fn mount_presentation(
                     let returns = inner.tree.focus().filter(|_| presentation.modal);
                     let scope = inner.child_scope(owner);
                     let _owner = scope::enter(inner.owned(scope));
+                    let guards = Guards::default();
+                    let mut env = env.clone();
+                    env.set_value(guards.clone());
                     let mut layer_cx = Cx {
                         inner: &mut *inner,
                         parent: root,
                         fragment,
                         scope,
-                        env: env.clone(),
+                        env,
                     };
                     let (layer, panel, motion) = mount_layer(
                         &mut layer_cx,
@@ -551,7 +582,7 @@ pub(crate) fn mount_presentation(
                         content(),
                     );
                     let dismiss: super::host::Handler = Rc::new(move |message: &ControlMessage| {
-                        if *message == ControlMessage::Dismissed {
+                        if *message == ControlMessage::Dismissed && guards.0.get() == 0 {
                             presented.set(false);
                         }
                     });

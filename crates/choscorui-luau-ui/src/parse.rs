@@ -1,7 +1,7 @@
 use crate::problem::unknown;
 use choscorui::compose::view::{Alignment, HorizontalAlignment, VerticalAlignment};
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::{Axis, Color, FontWeight, Icon, Key, ShadowScale, TextPreset};
+use choscorui::core::{Axis, Color, FontFamily, FontWeight, Icon, Key, ShadowScale, TextPreset};
 use choscorui_luau::mlua::{Function, Table, Value};
 
 pub(crate) type Parsed<T> = Result<T, String>;
@@ -130,6 +130,15 @@ pub(crate) fn font(value: &Value) -> Parsed<TextPreset> {
             ("code", TextPreset::InlineCode),
         ],
     )
+}
+
+pub(crate) fn family(value: &Value) -> Parsed<FontFamily> {
+    Ok(match text(value)?.as_str() {
+        "" => return Err("the font family needs a name".into()),
+        "system" => FontFamily::SYSTEM_UI,
+        "mono" => FontFamily::SYSTEM_MONO,
+        name => FontFamily::named(name),
+    })
 }
 
 pub(crate) fn weight(value: &Value) -> Parsed<FontWeight> {

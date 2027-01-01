@@ -317,12 +317,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn save_dialog(dir: &Path, name: &str) -> Dialog {
-    let request = FileDialogRequest {
-        kind: FileDialogKind::Save,
-        title: None,
-        allowed_types: Vec::new(),
-        suggested_name: Some(name.to_owned()),
-    };
+    let request = FileDialogRequest::new(FileDialogKind::Save).suggested_name(name);
     let dialog = FileDialog::from_request(&request, dir, Localizer::builtin());
     Dialog::new(dialog, LayoutDirection::Ltr)
 }

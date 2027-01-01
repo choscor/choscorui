@@ -1,4 +1,6 @@
 use crate::{Color, ColorRole, FontSlant, FontWeight, Point, Shadow, TextStyle};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum RadiusScale {
@@ -204,9 +206,26 @@ impl Tracking {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FontFamily(pub &'static str);
 
+impl Default for FontFamily {
+    fn default() -> Self {
+        Self::SYSTEM_UI
+    }
+}
+
 impl FontFamily {
     pub const SYSTEM_UI: Self = Self("system-ui");
     pub const SYSTEM_MONO: Self = Self("ui-monospace");
+
+    pub fn named(name: &str) -> Self {
+        static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+        let mut names = NAMES.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(known) = names.get(name) {
+            return Self(known);
+        }
+        let name: &'static str = Box::leak(name.into());
+        names.insert(name);
+        Self(name)
+    }
 
     pub const fn name(self) -> &'static str {
         self.0
@@ -374,6 +393,11 @@ impl TypeSpec {
 
     pub fn with_weight(mut self, weight: FontWeight) -> Self {
         self.weight = weight;
+        self
+    }
+
+    pub fn with_family(mut self, family: FontFamily) -> Self {
+        self.family = family;
         self
     }
 

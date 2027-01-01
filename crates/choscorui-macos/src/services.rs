@@ -4,9 +4,10 @@ use crate::{
 };
 use choscorui_core::{
     AlertRequest, AppInfo, Attention, Awake, BackendCapabilities, ColorScheme, Condition,
-    DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, KeepAwake, MediaPlayer,
-    MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect, Screen,
-    Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance, SystemNotification,
+    DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, FontFamily, KeepAwake,
+    MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect,
+    Screen, Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance,
+    SystemNotification,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -96,6 +97,10 @@ impl ServiceBackend for NativeServices {
 
     fn trash(&self, path: &Path) -> Result<(), ServiceError> {
         crate::move_to_trash(path).map_err(desktop(Service::Trash))
+    }
+
+    fn add_font_file(&self, path: &Path) -> Result<Vec<FontFamily>, ServiceError> {
+        crate::add_font_file(path).map_err(desktop(Service::FontFiles))
     }
 
     fn share(&self, items: &[DragItem], from: Rect) -> Result<(), ServiceError> {
@@ -323,6 +328,12 @@ impl ServiceBackend for NativeServices {
         };
         if let Some(title) = &request.title {
             spec = spec.with_title(title.clone()).map_err(invalid)?;
+        }
+        if let Some(label) = &request.confirm {
+            spec = spec.with_prompt(label.clone()).map_err(invalid)?;
+        }
+        if let Some(folder) = &request.folder {
+            spec = spec.with_initial_directory(folder);
         }
         if let Some(name) = &request.suggested_name {
             spec = spec.with_suggested_name(name.clone()).map_err(invalid)?;

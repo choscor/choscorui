@@ -8,9 +8,9 @@ use choscorui_controls::{
     ShortcutModifiers, SidebarItem, TextItemDelegate, TextMeasure,
 };
 use choscorui_core::{
-    Catalog, DesignTokens, DisplayCommand, DisplayList, FontSlant, FontWeight, Icon, Key, KeyEvent,
-    Locale, Point, PointerButton, PointerEvent, Rect, SemanticAction, SemanticRole, Size,
-    StringListModel, TextRun, TextStyle, TypeSpec,
+    Catalog, DesignTokens, DisplayCommand, DisplayList, FontFamily, FontSlant, FontWeight, Icon,
+    Key, KeyEvent, Locale, Point, PointerButton, PointerEvent, Rect, SemanticAction, SemanticRole,
+    Size, StringListModel, TextRun, TextStyle, TypeSpec,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -382,6 +382,48 @@ impl View for NarrowFonts {
             }),
         ))
     }
+}
+
+struct Branded;
+
+impl View for Branded {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        let family = cx.state(FontFamily::named("Georgia"));
+        VStack::new((
+            Text::new("outer"),
+            choscorui_compose::view::Button::new("press", move || {
+                family.set(FontFamily::SYSTEM_MONO)
+            })
+            .font_family(FontFamily::named("Menlo")),
+            Text::new("inner").font_weight(FontWeight::BOLD),
+        ))
+        .font_family(family)
+    }
+}
+
+#[test]
+fn a_font_family_reaches_the_text_and_the_controls_inside_it() {
+    let mut host = host(Branded);
+    let families = |host: &mut ViewHost| -> Vec<(String, String)> {
+        host.paint()
+            .commands()
+            .iter()
+            .filter_map(|command| match command {
+                DisplayCommand::DrawText {
+                    text, font_family, ..
+                } => Some((text.clone(), font_family.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let drawn = |outer: &str| {
+        [("outer", outer), ("press", "Menlo"), ("inner", outer)]
+            .map(|(text, family)| (text.to_owned(), family.to_owned()))
+    };
+    assert_eq!(families(&mut host), drawn("Georgia"));
+    perform(&mut host, "press", SemanticAction::Activate, None);
+    host.layout();
+    assert_eq!(families(&mut host), drawn("ui-monospace"));
 }
 
 fn sample_lines(host: &mut ViewHost) -> Vec<(String, FontSlant)> {

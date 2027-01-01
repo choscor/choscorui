@@ -365,6 +365,7 @@ pub fn capabilities() -> choscorui_core::BackendCapabilities {
     capabilities.recent_files = Supported;
     capabilities.power = Supported;
     capabilities.authentication = Supported;
+    capabilities.font_files = Supported;
     capabilities.native_views = Supported;
     capabilities.media = Supported;
     capabilities.window_styles = Supported;

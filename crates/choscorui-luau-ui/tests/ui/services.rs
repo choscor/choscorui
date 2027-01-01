@@ -2,8 +2,8 @@ use crate::harness::{Folder, PRELUDE, Running, open_in};
 use choscorui::compose::view::Env;
 use choscorui::core::{
     AlertKind, AlertRequest, AppInfo, Awake, BackendCapabilities, DesktopEvent, DisplayCommand,
-    DragFormat, DragItem, KeepAwake, MediaPlayer, MediaSource, MediaStatus, NativeContent,
-    PowerState, PrintJob, Rect, ServiceBackend, ServiceError, Services, Support,
+    DragFormat, DragItem, FontFamily, KeepAwake, MediaPlayer, MediaSource, MediaStatus,
+    NativeContent, PowerState, PrintJob, Rect, ServiceBackend, ServiceError, Services, Support,
 };
 use choscorui_luau::Permissions;
 use std::cell::{Cell, RefCell};
@@ -71,6 +71,7 @@ impl ServiceBackend for Machine {
             &mut capabilities.printing,
             &mut capabilities.alerts,
             &mut capabilities.trash,
+            &mut capabilities.font_files,
             &mut capabilities.sharing,
             &mut capabilities.recent_files,
             &mut capabilities.power,
@@ -99,6 +100,11 @@ impl ServiceBackend for Machine {
 
     fn clipboard_changes(&self) -> Result<u64, ServiceError> {
         Ok(7)
+    }
+
+    fn add_font_file(&self, path: &Path) -> Result<Vec<FontFamily>, ServiceError> {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        Ok(vec![FontFamily::named(&name)])
     }
 
     fn trash(&self, path: &Path) -> Result<(), ServiceError> {
@@ -262,6 +268,46 @@ fn a_file_goes_to_the_trash_only_where_the_app_can_write() {
         Permissions::none().allow_read(&data.0),
     );
     assert_eq!(recent.said(), "1 0");
+}
+
+#[test]
+fn a_font_file_of_the_app_sets_the_text_of_a_view() {
+    let data = Folder::with(&[("Brand.ttf", "")]);
+    let path = data.0.join("Brand.ttf").canonicalize().expect("it exists");
+    let body = format!(
+        r#"
+local family = ui.state("system")
+return App(function()
+	return VStack({{
+		Button("add", function() family.value = desktop.addFont({path:?})[1] end),
+		Text("brand"):fontFamily(family),
+		Text("code"):fontFamily("mono"),
+	}})
+end)"#
+    );
+    let mut desk = desk(&body, Permissions::none().allow_read(&data.0));
+    desk.app.press("add");
+    let drawn: Vec<(String, String)> = desk
+        .app
+        .paint()
+        .into_iter()
+        .filter_map(|command| match command {
+            DisplayCommand::DrawText {
+                text, font_family, ..
+            } => Some((text, font_family)),
+            _ => None,
+        })
+        .collect();
+    let expected = [
+        ("add", "system-ui"),
+        ("brand", "Brand"),
+        ("code", "ui-monospace"),
+    ];
+    assert_eq!(
+        drawn,
+        expected.map(|(text, family)| (text.to_owned(), family.to_owned()))
+    );
+    desk.app.assert_clean();
 }
 
 #[test]

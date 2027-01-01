@@ -24,6 +24,11 @@ ffi_enum! {
         FcResultMatch = 0,
     }
 
+    pub(crate) enum FcSetName: u32 = "FcSetName" {
+        #[allow(non_upper_case_globals, reason = "the binding check needs the C name")]
+        FcSetApplication = 1,
+    }
+
     pub(crate) enum FcMatchKind: u32 = "FcMatchKind" {
         #[allow(non_upper_case_globals, reason = "the binding check needs the C name")]
         FcMatchPattern = 0,
@@ -89,6 +94,8 @@ libraries! {
                 value: *mut *mut FcCharSet,
             ) -> FcResult;
             fn FcCharSetHasChar(set: *const FcCharSet, character: u32) -> CInt;
+            fn FcConfigAppFontAddFile(config: *mut FcConfig, file: *const u8) -> CInt;
+            fn FcConfigGetFonts(config: *mut FcConfig, set: FcSetName) -> *mut FcFontSet;
             fn FcConfigSubstitute(config: *mut FcConfig, pattern: *mut FcPattern, kind: FcMatchKind) -> CInt;
             fn FcDefaultSubstitute(pattern: *mut FcPattern);
             fn FcFontMatch(config: *mut FcConfig, pattern: *mut FcPattern, result: *mut FcResult) -> *mut FcPattern;
@@ -232,17 +239,25 @@ struct FontSet {
 
 impl FontSet {
     fn patterns(&self) -> Vec<*mut FcPattern> {
-        if self.raw.is_null() {
-            return Vec::new();
-        }
-        // SAFETY: the set is live; the struct is read by value.
-        let set = unsafe { *self.raw };
-        if set.fonts.is_null() || set.nfont <= 0 {
-            return Vec::new();
-        }
-        // SAFETY: fontconfig stores `nfont` live patterns in `fonts`.
-        unsafe { std::slice::from_raw_parts(set.fonts, set.nfont as usize) }.to_vec()
+        // SAFETY: `self` owns the set, which is null or live.
+        unsafe { set_patterns(self.raw) }
     }
+}
+
+/// # Safety
+///
+/// `raw` is null or points to a live font set.
+unsafe fn set_patterns(raw: *const FcFontSet) -> Vec<*mut FcPattern> {
+    if raw.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: the set is live; the struct is read by value.
+    let set = unsafe { *raw };
+    if set.fonts.is_null() || set.nfont <= 0 {
+        return Vec::new();
+    }
+    // SAFETY: fontconfig stores `nfont` live patterns in `fonts`.
+    unsafe { std::slice::from_raw_parts(set.fonts, set.nfont as usize) }.to_vec()
 }
 
 impl Drop for FontSet {
@@ -452,6 +467,35 @@ impl Drop for ObjectSet {
             unsafe { (lib.FcObjectSetDestroy)(self.raw) };
         }
     }
+}
+
+fn file_families(lib: &Fontconfig, file: &str) -> Vec<String> {
+    // SAFETY: a null config is the current one, which owns the set.
+    let raw = unsafe { (lib.FcConfigGetFonts)(std::ptr::null_mut(), FcSetName::FcSetApplication) };
+    // SAFETY: the current config keeps its set of fonts alive.
+    let patterns = unsafe { set_patterns(raw) };
+    let mut names: Vec<String> = patterns
+        .into_iter()
+        .filter(|font| get_string(lib, *font, FC_FILE).as_deref() == Some(file))
+        .filter_map(|font| get_string(lib, font, FC_FAMILY))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+pub(crate) fn add_file(file: &str) -> Vec<String> {
+    let (Some(lib), Ok(path)) = (library(), CString::new(file)) else {
+        return Vec::new();
+    };
+    let known = file_families(lib, file);
+    if !known.is_empty() {
+        return known;
+    }
+    // SAFETY: a null config is the current one, and the path is
+    // NUL-terminated.
+    unsafe { (lib.FcConfigAppFontAddFile)(std::ptr::null_mut(), path.as_ptr().cast()) };
+    file_families(lib, file)
 }
 
 pub(crate) fn families() -> Vec<String> {

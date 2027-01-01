@@ -114,6 +114,7 @@ mod pasteboard;
 mod preferences;
 pub use preferences::{system_accessibility_preferences, system_prefers_dark};
 mod fonts;
+pub use fonts::add_font_file;
 mod shaping;
 mod surface;
 pub use dnd::SimulatedDragPhase;

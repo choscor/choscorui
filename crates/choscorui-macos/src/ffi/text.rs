@@ -1,5 +1,7 @@
 use super::appkit::NSFont;
 use super::cf::{CFArray, CFAttributedString, CFDictionary, CFString, CFType, CfRetained, cf_type};
+use super::class::Obj;
+use super::foundation::NsUrl;
 use super::geometry::{CGAffineTransform, NSPoint, NSRect, NSSize};
 use super::graphics::CGContext;
 use super::retained::Retained;
@@ -20,6 +22,7 @@ sdk_const! {
     pub(crate) FONT_TRAIT_ITALIC: u32 = 1 << 0, sdk = kCTFontTraitItalic;
     pub(crate) FONT_TRAIT_BOLD: u32 = 1 << 1, sdk = kCTFontTraitBold;
     pub(crate) FONT_TRAIT_COLOR_GLYPHS: u32 = 1 << 13, sdk = kCTFontTraitColorGlyphs;
+    FONT_SCOPE_PROCESS: u32 = 1, sdk = kCTFontManagerScopeProcess;
     FONT_ORIENTATION_DEFAULT: u32 = 0, sdk = kCTFontOrientationDefault;
     PARAGRAPH_BASE_WRITING_DIRECTION: u32 = 13,
         sdk = kCTParagraphStyleSpecifierBaseWritingDirection;
@@ -104,6 +107,15 @@ c_functions! {
         );
         pub(crate) safe fn CTFontManagerCopyAvailableFontFamilyNames()
         -> Option<CfRetained<CFArray<CFString>>>;
+        unsafe fn CTFontManagerCreateFontDescriptorsFromURL(
+            url: *const c_void,
+        ) -> Option<CfRetained<CFArray<CTFontDescriptor>>>;
+        unsafe fn CTFontManagerRegisterFontsForURL(
+            url: *const c_void,
+            scope: u32,
+            error: *mut c_void,
+        ) -> bool;
+        pub(crate) safe fn CTFontCopyFamilyName(font: &CTFont) -> Option<CfRetained<CFString>>;
         unsafe fn CTParagraphStyleCreate(
             settings: *const CTParagraphStyleSetting,
             count: usize,
@@ -144,6 +156,25 @@ c_functions! {
         unsafe fn CTRunGetStringIndices(run: &CTRun, range: CFRange, buffer: *mut isize);
         safe fn CTRunGetStatus(run: &CTRun) -> u32;
         safe fn CTRunGetAttributes(run: &CTRun) -> &CFDictionary;
+    }
+}
+
+pub(crate) fn font_file_descriptors(
+    file: &Obj<NsUrl>,
+) -> Option<CfRetained<CFArray<CTFontDescriptor>>> {
+    // SAFETY: NSURL is toll-free bridged to CFURL.
+    unsafe { CTFontManagerCreateFontDescriptorsFromURL(std::ptr::from_ref(file).cast()) }
+}
+
+pub(crate) fn register_font_file(file: &Obj<NsUrl>) -> bool {
+    // SAFETY: NSURL is toll-free bridged to CFURL, and a null error pointer
+    // asks for no error object.
+    unsafe {
+        CTFontManagerRegisterFontsForURL(
+            std::ptr::from_ref(file).cast(),
+            FONT_SCOPE_PROCESS,
+            std::ptr::null_mut(),
+        )
     }
 }
 

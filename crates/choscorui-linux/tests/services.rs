@@ -729,6 +729,7 @@ fn the_file_chooser_returns_the_chosen_paths() {
     assert_eq!(services.capabilities().native_dialogs, Support::Supported);
     let mut request = FileDialogRequest::new(FileDialogKind::OpenMany);
     request.allowed_types = vec!["txt".to_owned()];
+    request = request.folder("/srv").confirm("Import");
     assert_eq!(
         services.choose_files(&request).unwrap(),
         [PathBuf::from("/tmp/a b.txt"), PathBuf::from("/tmp/c.txt")]
@@ -738,6 +739,11 @@ fn the_file_chooser_returns_the_chosen_paths() {
         call.arg(2).get("multiple").and_then(Value::as_bool),
         Some(true)
     );
+    assert_eq!(
+        call.arg(2).get("accept_label").and_then(Value::as_str),
+        Some("Import")
+    );
+    assert!(call.arg(2).get("current_folder").is_some());
 }
 
 #[test]

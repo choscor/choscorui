@@ -1,8 +1,8 @@
 use crate::{
     AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, Color,
-    ColorScheme, Condition, DragFormat, DragItem, Image, ImageDecoder, KeepAwake, MediaPlayer,
-    MediaSource, MenuCommandId, MenuSpec, Point, PowerState, PrintJob, Rect, Screen, Support,
-    SystemNotification,
+    ColorScheme, Condition, DragFormat, DragItem, FontFamily, Image, ImageDecoder, KeepAwake,
+    MediaPlayer, MediaSource, MenuCommandId, MenuSpec, Point, PowerState, PrintJob, Rect, Screen,
+    Support, SystemNotification,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -28,6 +28,7 @@ pub enum Service {
     RecentFiles,
     Power,
     Authentication,
+    FontFiles,
 }
 
 impl Service {
@@ -49,6 +50,7 @@ impl Service {
             Self::RecentFiles => "the list of recent files",
             Self::Power => "power information",
             Self::Authentication => "authentication",
+            Self::FontFiles => "font files",
         }
     }
 
@@ -70,6 +72,7 @@ impl Service {
             Self::RecentFiles => capabilities.recent_files,
             Self::Power => capabilities.power,
             Self::Authentication => capabilities.authentication,
+            Self::FontFiles => capabilities.font_files,
         }
     }
 }
@@ -228,6 +231,8 @@ pub struct FileDialogRequest {
     pub title: Option<String>,
     pub allowed_types: Vec<String>,
     pub suggested_name: Option<String>,
+    pub folder: Option<PathBuf>,
+    pub confirm: Option<String>,
 }
 
 impl FileDialogRequest {
@@ -237,7 +242,21 @@ impl FileDialogRequest {
             title: None,
             allowed_types: Vec::new(),
             suggested_name: None,
+            folder: None,
+            confirm: None,
         }
+    }
+
+    #[must_use]
+    pub fn folder(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.folder = Some(folder.into());
+        self
+    }
+
+    #[must_use]
+    pub fn confirm(mut self, label: impl Into<String>) -> Self {
+        self.confirm = Some(label.into());
+        self
     }
 
     #[must_use]
@@ -449,6 +468,11 @@ pub trait ServiceBackend {
     fn authenticate(&self, reason: &str) -> Result<(), ServiceError> {
         let _ = reason;
         Err(ServiceError::Unsupported(Service::Authentication))
+    }
+
+    fn add_font_file(&self, path: &Path) -> Result<Vec<FontFamily>, ServiceError> {
+        let _ = path;
+        Err(ServiceError::Unsupported(Service::FontFiles))
     }
 
     fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
@@ -816,6 +840,16 @@ impl Services {
         backend.authenticate(reason)?;
         *self.authenticating.borrow_mut() = Some(Box::new(done));
         Ok(())
+    }
+
+    pub fn add_font_file(&self, path: impl AsRef<Path>) -> Result<Vec<FontFamily>, ServiceError> {
+        let families = self
+            .check(Service::FontFiles)?
+            .add_font_file(path.as_ref())?;
+        if families.is_empty() {
+            return Err(ServiceError::Failed(Service::FontFiles));
+        }
+        Ok(families)
     }
 
     pub fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {

@@ -26,7 +26,7 @@ use appearance::AppearanceWatch;
 use application::ApplicationService;
 use choscorui_core::{
     AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, ColorScheme,
-    Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, KeepAwake,
+    Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, FontFamily, KeepAwake,
     NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend, ServiceError,
     StatusItemSpec, Support, SystemNotification,
 };
@@ -450,6 +450,7 @@ impl ServiceBackend for NativeServices {
         }
         capabilities.power = Supported;
         capabilities.printing = crate::pdf_support();
+        capabilities.font_files = crate::text_shaping_support();
         capabilities.spelling = if crate::ffi::enchant::Enchant::available() {
             Supported
         } else {
@@ -538,6 +539,14 @@ impl ServiceBackend for NativeServices {
             return Err(ServiceError::Unsupported(Service::Trash));
         }
         trash::move_to_trash(&XdgDirs::from_env(), path)
+    }
+
+    fn add_font_file(&self, path: &Path) -> Result<Vec<FontFamily>, ServiceError> {
+        let families = crate::add_font_file(path);
+        Ok(families
+            .iter()
+            .map(|name| FontFamily::named(name))
+            .collect())
     }
 
     fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {

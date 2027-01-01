@@ -296,6 +296,7 @@ impl AppContext {
         for action in self.env.app().clone().take() {
             match action {
                 AppAction::Quit => self.quit(),
+                AppAction::Relaunch => self.relaunch(),
                 AppAction::RequestQuit => {
                     self.request_quit();
                 }

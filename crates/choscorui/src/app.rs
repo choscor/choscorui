@@ -324,10 +324,7 @@ impl App {
     pub fn run(self) -> Result<(), AppError> {
         let mut context = self.start()?;
         while context.pump() {}
-        match context.take_error() {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        context.finish()
     }
 }
 

@@ -13,6 +13,7 @@ use choscorui_luau::{Fault, Kind, Module, Runtime, TaskHandle};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -279,6 +280,14 @@ fn natives(runtime: &Runtime, desktop: &Rc<Desktop>) -> mlua::Result<Table> {
             },
         )?,
     )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "relaunch",
+        runtime.function("desktop.relaunch", move |_, ()| {
+            at.env()?.app().relaunch();
+            Ok(())
+        })?,
+    )?;
     system::natives(runtime, desktop, &table)?;
     Ok(table)
 }
@@ -294,9 +303,14 @@ fn request(kind: &str, options: Option<&Table>) -> Parsed<FileDialogRequest> {
     let Some(options) = options else {
         return Ok(request);
     };
-    parse::only(options, &["title", "name", "extensions"])?;
+    parse::only(
+        options,
+        &["title", "name", "extensions", "folder", "confirm"],
+    )?;
     request.title = field(options, "title", parse::text)?;
     request.suggested_name = field(options, "name", parse::text)?;
+    request.folder = field(options, "folder", parse::text)?.map(PathBuf::from);
+    request.confirm = field(options, "confirm", parse::text)?;
     request.allowed_types = field(options, "extensions", |value| {
         parse::list(value, |extension| {
             parse::text(extension).map(|text| text.trim_start_matches('.').to_owned())
