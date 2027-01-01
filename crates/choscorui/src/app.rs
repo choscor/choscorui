@@ -1,8 +1,11 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, Commands, ErrorHandler, Hook, Root};
+use crate::context::{AppContext, Commands, ErrorHandler, Hook, Hooks, Root};
+use crate::diagnostics::{Session, default_log};
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{CommandMenu, Env, IntoLive, Live, Storage, View, ViewError};
-use choscorui_core::{DesignTokens, Locale, MenuError, SettingsSchema, Support, WindowOptions};
+use choscorui_core::{
+    DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, WindowOptions,
+};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -83,6 +86,7 @@ pub struct App {
     id: Option<String>,
     settings_path: Option<PathBuf>,
     schema: SettingsSchema,
+    log: Option<Log>,
 }
 
 impl Default for App {
@@ -100,10 +104,11 @@ impl App {
             scenes: Vec::new(),
             commands: Vec::new(),
             on_tick: None,
-            on_error: Rc::new(|_, error| eprintln!("choscorui: {error}")),
+            on_error: Rc::new(|_, _| {}),
             id: None,
             settings_path: None,
             schema: SettingsSchema::new(1),
+            log: None,
         }
     }
 
@@ -170,6 +175,12 @@ impl App {
         self
     }
 
+    #[must_use]
+    pub fn log(mut self, log: Log) -> Self {
+        self.log = Some(log);
+        self
+    }
+
     pub fn start(self) -> Result<AppContext, AppError> {
         self.start_on(backend::window_support())
     }
@@ -178,6 +189,11 @@ impl App {
         if windows != Support::Supported {
             return Err(AppError::Unsupported);
         }
+        let log = self.log.unwrap_or_else(|| {
+            let path = self.id.as_deref().and_then(choscorui_core::user_log_path);
+            default_log(path.as_deref())
+        });
+        let session = Session::start(log.clone());
         let platform = Platform::new()?;
         let path = self.settings_path.or_else(|| {
             self.id
@@ -189,16 +205,20 @@ impl App {
             None => Storage::in_memory(self.schema),
         };
         let mut env = self.env;
+        env.set_log(log);
         env.set_services(platform.services());
         env.set_storage(storage.clone());
         let mut context = AppContext::new(
+            session,
             platform,
             self.runtime,
             env,
             storage,
             self.tokens,
-            self.on_tick,
-            self.on_error,
+            Hooks {
+                on_tick: self.on_tick,
+                on_error: self.on_error,
+            },
         );
         if !self.commands.is_empty() {
             context.commands = Some(Commands::new(&context, self.commands));
@@ -231,5 +251,50 @@ mod tests {
             })
             .start_on(BackendCapabilities::none("headless").multiple_windows);
         assert!(matches!(result, Err(AppError::Unsupported)));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_run_logs_its_windows_and_view_errors() {
+        use crate::prelude::ForEach;
+        use choscorui_core::{Log, LogBuffer, LogLevel, LogSink, LogValue, Support};
+
+        let buffer = LogBuffer::new(64);
+        let log = Log::new([(
+            LogLevel::Trace,
+            Box::new(buffer.clone()) as Box<dyn LogSink>,
+        )]);
+        let mut app = App::new()
+            .log(log)
+            .window(WindowOptions::new("Hello", 320.0, 200.0), || {
+                ForEach::new(|| vec![1, 1], |n| *n, |n| Text::new(n.to_string()))
+            })
+            .start_on(Support::Supported)
+            .unwrap();
+        let window = app.active().unwrap();
+        app.pump();
+        app.close(window);
+        drop(app);
+        let records = buffer.records();
+        let find = |message: &str| {
+            records
+                .iter()
+                .find(|record| record.message == message)
+                .unwrap_or_else(|| panic!("no record {message}"))
+        };
+        assert_eq!(records[0].message, "app started");
+        assert!(find("window opened").value("first_frame_ms").is_some());
+        assert!(find("frame drawn").value("layout_ms").is_some());
+        assert_eq!(
+            find("window closed").value("frames"),
+            Some(&LogValue::Integer(1))
+        );
+        let error = records
+            .iter()
+            .find(|record| record.target == "choscorui.view")
+            .unwrap();
+        assert_eq!(error.level, LogLevel::Error);
+        assert!(error.message.contains("duplicate key"));
+        assert_eq!(records.last().unwrap().message, "app stopped");
     }
 }
