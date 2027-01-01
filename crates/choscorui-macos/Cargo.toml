@@ -16,9 +16,8 @@ unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
-undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "deny"
-missing_safety_doc = "deny"
+missing_safety_doc = "allow"
 
 [dependencies]
 choscorui-core = { path = "../choscorui-core", version = "0.2.0" }

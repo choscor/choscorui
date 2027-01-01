@@ -51,7 +51,10 @@ pub use feedback::SystemFeedback;
 mod process;
 pub use ffi::alloc::{CountingAllocator, allocation_count};
 pub use process::{ProcessUsage, ProcessUsageError, process_usage};
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "all hand-written FFI of the crate is in this module"
+)]
 mod ffi;
 use ffi::Obj;
 use ffi::Pool;

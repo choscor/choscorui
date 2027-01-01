@@ -4,9 +4,6 @@
 
 The crate calls AppKit, Foundation, Core Foundation, Core Graphics, Core Text, ImageIO, and UserNotifications through hand-written FFI. Its public handles stay on the main thread.
 
-- [platform-macos.md](../../docs/platform-macos.md) describes the backend for application developers.
-- [ffi.md](../../docs/ffi.md) records each `unsafe` FFI use and its safety invariant.
-
 ## Accessibility bridge
 
 The bridge gives each semantic node a native `NSAccessibilityElement`. VoiceOver and other assistive technologies read these elements. The bridge has two parts:

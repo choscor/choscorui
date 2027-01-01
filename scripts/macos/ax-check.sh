@@ -55,7 +55,7 @@ if ! osascript -e 'tell application "System Events" to get windows of (first pro
     exit 2
 fi
 
-dump() { # binary page-id env... -> writes $work/tree.txt
+dump() {
     binary=$1
     page=$2
     shift 2
@@ -72,7 +72,7 @@ dump() { # binary page-id env... -> writes $work/tree.txt
     wait "$pid" 2>/dev/null || true
 }
 
-expect() { # description pattern (extended regex over role|description|title)
+expect() {
     if grep -Eq "$2" "$work/tree.txt"; then
         echo "ok   $1"
     else

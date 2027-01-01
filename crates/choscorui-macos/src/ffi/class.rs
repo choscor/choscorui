@@ -94,14 +94,12 @@ impl Sel {
 }
 
 macro_rules! objc_class {
-    ($(#[$meta:meta])* $name:ident $(= $runtime:literal)?) => {
-        $(#[$meta])*
+    ($name:ident $(= $runtime:literal)?) => {
         pub(crate) enum $name {}
         $crate::ffi::class::objc_class!(@receiver $name, $crate::ffi::class::objc_class!(@runtime $name $($runtime)?), None);
         impl $crate::ffi::class::IsA<$name> for $name {}
     };
-    ($(#[$meta:meta])* $name:ident $(= $runtime:literal)? $(in $implementation:literal)? : $superclass:ident $(: $ancestor:ident)*) => {
-        $(#[$meta])*
+    ($name:ident $(= $runtime:literal)? $(in $implementation:literal)? : $superclass:ident $(: $ancestor:ident)*) => {
         pub(crate) enum $name {}
         $crate::ffi::class::objc_class!(
             @receiver $name,
@@ -154,8 +152,7 @@ macro_rules! objc_class {
 pub(crate) use objc_class;
 
 macro_rules! objc_protocol {
-    ($(#[$meta:meta])* $name:ident $(= $runtime:literal)?) => {
-        $(#[$meta])*
+    ($name:ident $(= $runtime:literal)?) => {
         pub(crate) enum $name {}
         impl $crate::ffi::class::Receiver for $name {
             const NAME: &'static ::std::ffi::CStr =

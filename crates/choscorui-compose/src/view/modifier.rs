@@ -270,22 +270,18 @@ impl<V: View> Styled<V> {
 
 macro_rules! modifiers {
     ($(
-        $(#[$doc:meta])*
         fn $name:ident $(<$($generic:ident $(: $bound:path)?),*>)? ($($arg:ident : $ty:ty),*) => $build:expr;
     )*
     present {$(
-        $(#[$pdoc:meta])*
         fn $pname:ident $(<$($pgeneric:ident),*>)? ($($parg:ident : $pty:ty),*) => $presentation:expr;
     )*}) => {
         pub trait ViewExt: View + Sized {
             $(
-                $(#[$doc])*
                 fn $name $(<$($generic $(: $bound)?),*>)? (self, $($arg: $ty),*) -> Styled<Self> {
                     Styled::new(self).push($build)
                 }
             )*
             $(
-                $(#[$pdoc])*
                 fn $pname<C: View $($(, $pgeneric)*)?>(self, presented: Binding<bool>, $($parg: $pty,)* content: impl Fn() -> C + 'static) -> Styled<Self> {
                     present(Styled::new(self), presented, $presentation, content)
                 }
@@ -296,13 +292,11 @@ macro_rules! modifiers {
 
         impl<V: View> Styled<V> {
             $(
-                $(#[$doc])*
                 pub fn $name $(<$($generic $(: $bound)?),*>)? (self, $($arg: $ty),*) -> Self {
                     self.push($build)
                 }
             )*
             $(
-                $(#[$pdoc])*
                 pub fn $pname<C: View $($(, $pgeneric)*)?>(self, presented: Binding<bool>, $($parg: $pty,)* content: impl Fn() -> C + 'static) -> Self {
                     present(self, presented, $presentation, content)
                 }

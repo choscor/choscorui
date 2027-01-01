@@ -16,7 +16,7 @@ On Linux you need:
 
 - a Wayland compositor or an X11 server
 - Rust 1.88 or later: `rustup toolchain install 1.88`
-- the system libraries that [platform-linux.md](docs/platform-linux.md) lists. The backend loads them at run time, so a build needs no system library packages.
+- the system libraries that the [Linux backend](crates/choscorui-linux/README.md#system-libraries) lists. The backend loads them at run time, so a build needs no system library packages.
 
 There are no other dependencies.
 
@@ -29,14 +29,15 @@ The gallery shows each public control on its own page. It uses only the `choscor
 - Run `cargo run -p choscorui-gallery -- --list` to print each page id.
 - Run `CHOSCORUI_GALLERY_SETTINGS=/tmp/gallery.txt CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery` to run the scripted checks. The private settings file keeps your own settings.
 
-## Documentation
+## Source
 
-Start with the [documentation index](docs/README.md).
+- [`crates/choscorui`](crates/choscorui/src/lib.rs) is the facade. Its `prelude` module has the types that most applications use.
+- [`gallery/src/ui/pages`](gallery/src/ui/pages) has an example of each public control.
 
 ## Install, release, and security
 
 - Add ChoscorUI to an application with `cargo add choscorui`. Each release publishes the crates to crates.io.
-- [docs/releasing.md](docs/releasing.md) describes the release procedure. Each GitHub Release contains the release notes.
+- Each GitHub Release contains the release notes.
 - [SECURITY.md](SECURITY.md) describes how to report a vulnerability.
 - [CONTRIBUTING.md](CONTRIBUTING.md) describes the contribution policy and the checks. Report bugs and suggestions in issues.
 

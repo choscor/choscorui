@@ -541,12 +541,10 @@ args_tuple!(A0 0, A1 1, A2 2, A3 3, A4 4, A5 5, A6 6, A7 7, A8 8, A9 9);
 
 macro_rules! messages {
     ($(
-        $(#[$meta:meta])*
         $vis:vis $name:ident : $kind:ident $receiver:ty, $selector:literal,
         ($($arg:ty),* $(,)?) -> $ret:ty;
     )*) => {
         $(
-            $(#[$meta])*
             $vis const $name: $crate::ffi::msg::Msg<$receiver, ($($arg,)*), $ret> =
                 $crate::ffi::msg::Msg::$kind($selector);
         )*

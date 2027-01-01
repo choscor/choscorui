@@ -8,7 +8,7 @@ range=$to
 
 log=$(git log --reverse --format='%H%x1f%s%x1f%b%x1e' "$range")
 
-section() { # title pattern
+section() {
     lines=$(printf '%s' "$log" | awk -v RS='\036' -v FS='\037' -v pattern="$2" '
         { sub(/^\n/, "") }
         $2 ~ pattern {

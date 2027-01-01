@@ -201,11 +201,9 @@ pub(crate) use c_functions;
 
 macro_rules! sdk_const {
     ($(
-        $(#[doc = $doc:literal])*
         $vis:vis $name:ident : $ty:ty = $value:expr, sdk = $($sdk:ident)|+;
     )*) => {
         $(
-            $(#[doc = $doc])*
             $vis const $name: $ty = $value;
         )*
 

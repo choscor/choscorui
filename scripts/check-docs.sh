@@ -203,12 +203,10 @@ FNR == 1 { load_anchors(FILENAME); fence = ""; comment = 0; verbatim = 0; unit =
     marker = fence_marker(raw)
     if (marker != "") { flush(); fence = marker; next }
 
-    if (!generated) {
-        if (raw ~ /(^|[^A-Za-z0-9_])Q[t]([^A-Za-z0-9_]|$)/) report(FNR, "banned term: other toolkit name")
-        if (tolower(raw) ~ /phas[e] [0-9]/) report(FNR, "banned term: phase number")
-        if (tolower(raw) ~ /roadma[p]/) report(FNR, "banned term: plan document")
-        if (raw ~ /^[ \t]*[-*] \[[ xX]\]([ \t]|$)/) report(FNR, "banned checkbox list item")
-    }
+    if (raw ~ /(^|[^A-Za-z0-9_])Q[t]([^A-Za-z0-9_]|$)/) report(FNR, "banned term: other toolkit name")
+    if (tolower(raw) ~ /phas[e] [0-9]/) report(FNR, "banned term: phase number")
+    if (tolower(raw) ~ /roadma[p]/) report(FNR, "banned term: plan document")
+    if (raw ~ /^[ \t]*[-*] \[[ xX]\]([ \t]|$)/) report(FNR, "banned checkbox list item")
 
     check_links(raw, FNR)
     if (match(raw, /^[ \t]*\[[^]^][^]]*\]:[ \t]*[^ \t]+/)) {
@@ -260,7 +258,6 @@ while IFS= read -r file; do
         printf '%s\n' "$dir" >>"$paths"
     done
     case $file in
-        docs/specs/*) ;;
         *.md) docs="$docs$file
 " ;;
     esac
@@ -273,16 +270,15 @@ status=0
 while IFS= read -r file; do
     [ -n "$file" ] || continue
     case $file in
-        CLAUDE.md | .claude/*) ste=0 generated=0 ;;
-        api-docs/*) ste=0 generated=1 ;;
-        *) ste=1 generated=0 ;;
+        CLAUDE.md | .claude/*) ste=0 ;;
+        *) ste=1 ;;
     esac
-    awk -v ste="$ste" -v generated="$generated" -v paths="$paths" "$program" "$file" || status=1
+    awk -v ste="$ste" -v paths="$paths" "$program" "$file" || status=1
 done <<LIST
 $(printf '%s' "$docs" | sort -u)
 LIST
 
-if brands=$(git grep -il -e 'shadc[n]' -e 'veg[a]' -- ':!docs/specs'); then
+if brands=$(git grep -il -e 'shadc[n]' -e 'veg[a]'); then
     printf '%s\n' "$brands" | while IFS= read -r file; do
         printf '%s: banned term: reference design system name\n' "$file"
     done

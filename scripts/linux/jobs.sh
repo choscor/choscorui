@@ -7,6 +7,7 @@ session=scripts/linux/headless-session.sh
 
 check() {
     scripts/check-docs.sh
+    cargo run -p choscorui-tidy --locked
     cargo fmt --all --check
     cargo clippy --workspace "${exclude[@]}" --all-targets --locked -- -D warnings
     cargo +1.88 check --workspace "${exclude[@]}" --all-targets --locked

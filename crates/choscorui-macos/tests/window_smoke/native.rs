@@ -17,7 +17,10 @@ pub(crate) struct NativeRange {
     pub(crate) length: usize,
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "the test declares the runtime functions that it calls"
+)]
 #[link(name = "objc")]
 unsafe extern "C" {
     fn objc_getClass(name: *const c_char) -> Id;
@@ -25,7 +28,10 @@ unsafe extern "C" {
     fn objc_msgSend();
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "the scroll test creates a Core Graphics event with deltas that the NSEvent factories cannot make"
+)]
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventCreateScrollWheelEvent2(
@@ -38,18 +44,24 @@ unsafe extern "C" {
     ) -> Id;
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "the scroll test releases the event that it creates"
+)]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(object: Id);
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "the test looks up AppKit classes in the runtime"
+)]
 pub(crate) fn class(name: &CStr) -> Id {
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "the test registers the selectors that it sends")]
 fn selector(name: &CStr) -> Sel {
     unsafe { sel_registerName(name.as_ptr()) }
 }
@@ -61,7 +73,7 @@ pub(crate) trait Args {
 macro_rules! args {
     ($($arg:ident $index:tt),*) => {
         impl<$($arg),*> Args for ($($arg,)*) {
-            #[allow(unsafe_code)]
+            #[allow(unsafe_code, reason = "the test sends messages through objc_msgSend, cast to the argument types of each message")]
             fn send<R>(self, receiver: Id, selector: Sel) -> R {
                 let send: extern "C" fn(Id, Sel $(, $arg)*) -> R =
                     unsafe { std::mem::transmute(objc_msgSend as *const ()) };
@@ -91,7 +103,7 @@ pub(crate) fn ns_string(text: &str) -> Id {
     )
 }
 
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "the test reads the UTF-8 buffer of an NSString")]
 pub(crate) fn rust_string(string: Id) -> String {
     let utf8: *const c_char = send(string, c"UTF8String", ());
     assert!(!utf8.is_null());
@@ -115,7 +127,10 @@ pub(crate) fn accessibility_child(index: usize) -> Id {
     send(children, c"objectAtIndex:", (index,))
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "the test creates and releases a Core Graphics event"
+)]
 pub(crate) fn scroll_event(units: u32, y: i32) -> Id {
     let cg = unsafe { CGEventCreateScrollWheelEvent2(std::ptr::null_mut(), units, 1, y, 0, 0) };
     assert!(!cg.is_null());

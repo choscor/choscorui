@@ -7,8 +7,7 @@ use std::ptr::NonNull;
 pub(crate) trait CfType {}
 
 macro_rules! cf_type {
-    ($($(#[$meta:meta])* $name:ident $(: $parent:ident)?),* $(,)?) => {$(
-        $(#[$meta])*
+    ($($name:ident $(: $parent:ident)?),* $(,)?) => {$(
         #[repr(C)]
         pub(crate) struct $name {
             _opaque: [u8; 0],
