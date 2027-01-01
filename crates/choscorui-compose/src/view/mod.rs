@@ -25,6 +25,7 @@ mod file_dialog;
 mod find;
 pub use find::{FindBar, TextFind};
 mod focus;
+mod focused_value;
 mod form;
 mod fragment;
 mod gesture;
@@ -97,6 +98,7 @@ pub use dynamic::{Branch, Dynamic, ForEach};
 pub use env::{Announcer, Corner, Elevation, Env, Fill, Metric, TextEnv};
 pub use field::{Field, FieldContent, FieldGroup, FieldSeparator, FieldSet, FieldTitle};
 pub use focus::FocusFrame;
+pub use focused_value::{FocusContent, FocusedValue};
 pub use form::{Form, FormRow};
 pub use host::{Cx, ViewError, ViewHost};
 pub use layout::{

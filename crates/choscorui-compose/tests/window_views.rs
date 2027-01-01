@@ -1,7 +1,8 @@
-use choscorui_compose::Runtime;
 use choscorui_compose::view::{
-    Button, Env, HStack, Text, VStack, View, ViewHost, WindowAction, WindowActions, WindowBar,
+    Branch, Button, Env, FocusedValue, HStack, Menubar, Text, VStack, View, ViewExt, ViewHost,
+    WindowAction, WindowActions, WindowBar,
 };
+use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
     BaseColor, ColorScheme, DesignTokens, Point, PointerButton, PointerDetails, PointerEvent, Size,
@@ -109,6 +110,80 @@ fn the_window_bar_leaves_room_for_the_window_buttons() {
     host.flush();
     host.layout();
     assert!((left(&mut host, "Title") - 12.0).abs() < 0.5);
+}
+
+fn tracked(runtime: &Runtime) -> (WindowActions, Property<WindowState>) {
+    let state = runtime.property(WindowState {
+        focused: true,
+        ..WindowState::default()
+    });
+    let live = state.clone();
+    let window = WindowActions::tracking(WindowStyle::default(), move || live.get());
+    (window, state)
+}
+
+fn focus(host: &mut ViewHost, name: &str) {
+    let node = host.find(name).unwrap();
+    host.focus(Some(node));
+    host.flush();
+}
+
+#[test]
+fn the_innermost_focused_view_of_the_active_window_gives_the_value() {
+    let runtime = Runtime::new();
+    let document = FocusedValue::<String>::new(&runtime);
+    let show = runtime.property(true);
+    let editor = |name: &'static str| Button::new(name, || {});
+    let build = |window: &WindowActions, title: &'static str, show: Property<bool>| {
+        let extra = document.clone();
+        let notes = VStack::new((
+            editor("Body").focused_value(&document, format!("{title} body")),
+            editor("Footer"),
+            Branch::new(
+                move || show.get(),
+                move |shown| {
+                    let value = "extra".to_owned();
+                    shown.then(|| Button::new("Extra", || {}).focused_value(&extra, value))
+                },
+            ),
+        ));
+        let view = VStack::new((
+            notes.focused_value(&document, format!("{title} notes")),
+            editor("Aside"),
+            Menubar::new("Menus", |_: &Env| Vec::new()),
+        ))
+        .window_value(&document, title.to_owned());
+        host(window, runtime.clone(), view)
+    };
+    let (first, first_state) = tracked(&runtime);
+    let (second, second_state) = tracked(&runtime);
+    second_state.update(|state| state.focused = false);
+    let mut one = build(&first, "one", show.clone());
+    let mut two = build(&second, "two", show.clone());
+    let value = || document.get_untracked().unwrap_or_default();
+    assert_eq!(value(), "one");
+    for (name, expected) in [
+        ("Body", "one body"),
+        ("Menus", "one body"),
+        ("Footer", "one notes"),
+        ("Extra", "extra"),
+        ("Aside", "one"),
+        ("Extra", "extra"),
+    ] {
+        focus(&mut one, name);
+        assert_eq!(value(), expected, "{name}");
+    }
+    show.set(false);
+    one.flush();
+    assert_eq!(value(), "one", "a removed view takes its value with it");
+
+    second_state.update(|state| state.focused = true);
+    two.flush();
+    first_state.update(|state| state.focused = false);
+    one.flush();
+    assert_eq!(value(), "two");
+    drop((one, two));
+    second_state.update(|state| state.focused = false);
 }
 
 #[test]

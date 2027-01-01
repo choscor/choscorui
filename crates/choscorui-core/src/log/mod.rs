@@ -1,17 +1,24 @@
+mod crash;
 mod file;
 mod record;
 
+pub use crash::CrashReport;
 pub use file::{LogFile, LogFileOptions, user_log_path};
 pub use record::{LogLevel, LogRecord, LogValue};
 
 use std::cell::Cell;
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub trait LogSink: Send + Sync {
     fn write(&self, run: &str, record: &LogRecord);
+
+    fn path(&self) -> Option<&Path> {
+        None
+    }
 }
 
 struct Sinks {
@@ -80,6 +87,14 @@ impl Log {
 
     pub fn run(&self) -> &str {
         &self.0.run
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.0.entries.iter().find_map(|(_, sink)| sink.path())
+    }
+
+    pub fn last_crash(&self, is_running: impl FnOnce(u32) -> bool) -> Option<CrashReport> {
+        crash::find(self.path()?, self.run(), is_running)
     }
 
     pub fn enabled(&self, level: LogLevel) -> bool {

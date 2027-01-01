@@ -11,6 +11,9 @@ fn main() {
     if let Some(runs) = std::env::var_os(RUNS) {
         return smoke::run_again(runs.as_ref());
     }
+    if let Some(log) = std::env::var_os(CRASH) {
+        smoke::abort(log.as_ref());
+    }
     let settings = std::env::temp_dir().join(format!(
         "choscorui-app-smoke-{}/settings.txt",
         std::process::id()
@@ -25,12 +28,16 @@ fn main() {
     smoke::restore(&settings);
     smoke::recovery_and_services(&settings);
     smoke::relaunch(settings.parent().unwrap());
+    smoke::crash(settings.parent().unwrap());
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
     println!("app smoke: ok");
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const RUNS: &str = "CHOSCORUI_SMOKE_RUNS";
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const CRASH: &str = "CHOSCORUI_SMOKE_CRASH";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "app_smoke/windows.rs"]
@@ -43,7 +50,8 @@ mod smoke {
     #[cfg(target_os = "macos")]
     use choscorui::core::Service;
     use choscorui::core::{
-        LogBuffer, LogSink, LogValue, Point, Rect, SemanticAction, Size, WindowGeometry,
+        LogBuffer, LogFile, LogFileOptions, LogSink, LogValue, Point, Rect, SemanticAction, Size,
+        WindowGeometry,
     };
     use choscorui::platform::NativeAccess;
     use choscorui::prelude::*;
@@ -447,6 +455,45 @@ mod smoke {
         assert_eq!(all.len(), 2, "{all:?}");
         assert_ne!(all[0], all[1], "another process");
         assert!(all.iter().all(|run| run.ends_with(" --kept")), "{all:?}");
+    }
+
+    fn logged(path: &Path) -> AppContext {
+        let file = LogFile::open(path, LogFileOptions::default()).unwrap();
+        App::new()
+            .log(Log::new([(
+                LogLevel::Info,
+                Box::new(file) as Box<dyn LogSink>,
+            )]))
+            .window(WindowOptions::new("Log", 200.0, 100.0), || Text::new("a"))
+            .start()
+            .expect("the app must start")
+    }
+
+    pub fn abort(path: &Path) -> ! {
+        let mut running = logged(path);
+        running.pump();
+        std::process::abort();
+    }
+
+    pub fn crash(folder: &Path) {
+        let path = folder.join("crash.log");
+        assert_eq!(logged(&path).last_crash(), None);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(super::CRASH, &path)
+            .status()
+            .unwrap();
+        assert!(!status.success());
+        let running = logged(&path);
+        let crash = running.last_crash().expect("the last run crashed");
+        assert_eq!(crash.panic, None);
+        assert!(crash.records[0].contains("app started"), "{crash:?}");
+        let usage = running
+            .services()
+            .app_usage()
+            .expect("the system measures it");
+        assert!(usage.memory > 1 << 20 && !usage.cpu.is_zero(), "{usage:?}");
+        drop(running);
+        assert_eq!(logged(&path).last_crash(), None, "it is reported once");
     }
 
     pub fn restore(settings: &Path) {

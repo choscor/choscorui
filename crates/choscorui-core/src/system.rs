@@ -1,9 +1,18 @@
+use std::time::Duration;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PowerState {
     pub on_battery: bool,
     pub charge: Option<f64>,
     pub charging: bool,
     pub low_power: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AppUsage {
+    pub cpu: Duration,
+    pub memory: u64,
+    pub peak_memory: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

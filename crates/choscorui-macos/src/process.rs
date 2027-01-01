@@ -1,4 +1,6 @@
-use crate::ffi::process::{RUSAGE_SELF, Rusage, RusageInfoV2, Timeval, getrusage, process_rusage};
+use crate::ffi::process::{
+    RUSAGE_SELF, Rusage, RusageInfoV2, Timeval, getpid, getrusage, process_rusage,
+};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -34,13 +36,18 @@ fn duration(time: Timeval) -> Duration {
     Duration::from_secs(seconds) + Duration::from_micros(micros)
 }
 
+pub(crate) fn is_running(process: u32) -> bool {
+    i32::try_from(process)
+        .is_ok_and(|process| process_rusage(process, &mut RusageInfoV2::default()))
+}
+
 pub fn process_usage() -> Result<ProcessUsage, ProcessUsageError> {
     let mut usage = Rusage::default();
     if getrusage(RUSAGE_SELF, &mut usage) != 0 {
         return Err(ProcessUsageError::ResourceUsage);
     }
     let mut info = RusageInfoV2::default();
-    if !process_rusage(&mut info) {
+    if !process_rusage(getpid(), &mut info) {
         return Err(ProcessUsageError::ProcessInfo);
     }
     Ok(ProcessUsage {

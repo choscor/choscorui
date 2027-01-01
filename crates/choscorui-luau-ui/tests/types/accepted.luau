@@ -57,6 +57,8 @@ local file: string? = desktop.chooseFile({ title = "Open", extensions = { "md" }
 local id: string = desktop.notify({ title = "Done", actions = { { id = "show", title = "Show" } } })
 desktop.copy(file or desktop.paste() or id)
 desktop.setBadge()
+local crash = desktop.lastCrash()
+print(crash and crash.message, desktop.usage())
 local _closing = ui.App({
 	title = "Editor",
 	onClose = function()
@@ -76,6 +78,7 @@ local function Canvas(): ui.View
 	local names = ui.state({ "a", "b" })
 	local chosen: ui.State<string?> = ui.state(nil :: string?)
 	local place = ui.state(0)
+	local aimed = ui.focusedValue() :: ui.State<string?>
 	return ui.ScrollView({
 		position = place,
 		fade = 24,
@@ -109,6 +112,9 @@ local function Canvas(): ui.View
 		ui.List(names, function(name)
 			return ui.Text(name):italic():underline(over):fontFamily("mono"):preventsDismissal(over)
 		end, { selected = chosen, reorder = true, onDelete = print }),
+		ui.Button("Aim", print):focusedValue(aimed, "button"):windowValue(aimed, function()
+			return aimed.value or "window"
+		end),
 		ui.Button("Full", function()
 			ui.window.setFullScreen(not ui.window.state().fullScreen)
 			ui.window.restyle({ level = "floating" })

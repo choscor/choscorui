@@ -1,7 +1,8 @@
+use crate::parse::Parsed;
 use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
 use crate::watch::Themes;
-use choscorui::compose::view::WindowActions;
+use choscorui::compose::view::{FocusedValue, WindowActions};
 use choscorui::{Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
@@ -57,6 +58,7 @@ pub(crate) enum Leaving {
 enum Source {
     Version(Property<u64>),
     Derived(Property<Value>),
+    Focused(FocusedValue<Value>),
 }
 
 struct Signal {
@@ -71,6 +73,7 @@ impl Drop for Signal {
         let id = match &self.source {
             Source::Version(property) => property.identity(),
             Source::Derived(property) => property.identity(),
+            Source::Focused(value) => value.identity(),
         };
         self.dead.borrow_mut().push(id);
     }
@@ -283,6 +286,7 @@ impl Script {
                 match &signal.borrow::<Signal>()?.source {
                     Source::Version(property) => property.with(|_| ()),
                     Source::Derived(property) => property.with(|_| ()),
+                    Source::Focused(value) => drop(value.get()),
                 }
                 Ok(script.phase() == Some(Phase::Build))
             })?,
@@ -292,7 +296,7 @@ impl Script {
             lua.create_function(|_, signal: AnyUserData| {
                 let property = match &signal.borrow::<Signal>()?.source {
                     Source::Version(property) => property.clone(),
-                    Source::Derived(_) => return Ok(()),
+                    Source::Derived(_) | Source::Focused(_) => return Ok(()),
                 };
                 property.update(|version| *version += 1);
                 Ok(())
@@ -308,11 +312,20 @@ impl Script {
             "derive",
             lua.create_function(move |_, compute: Function| Ok(script.derive(compute)))?,
         )?;
+        let script = self.clone();
+        table.raw_set(
+            "focus",
+            lua.create_function(move |_, ()| {
+                let value = FocusedValue::new(&script.reactive);
+                Ok(script.signal(Source::Focused(value)))
+            })?,
+        )?;
         table.raw_set(
             "derived",
             lua.create_function(|_, signal: AnyUserData| {
                 Ok(match &signal.borrow::<Signal>()?.source {
                     Source::Derived(property) => property.get_untracked(),
+                    Source::Focused(value) => value.get_untracked().unwrap_or(Value::Nil),
                     Source::Version(_) => Value::Nil,
                 })
             })?,
@@ -361,6 +374,21 @@ impl Script {
             })?,
         )?;
         Ok(table)
+    }
+}
+
+pub(crate) fn focused_value(value: &Value) -> Parsed<FocusedValue<Value>> {
+    let signal = match value {
+        Value::Table(table) if is_ref(table) => table.raw_get::<Option<AnyUserData>>("__signal"),
+        _ => Ok(None),
+    };
+    let signal = signal.ok().flatten();
+    let source = signal
+        .as_ref()
+        .and_then(|signal| signal.borrow::<Signal>().ok());
+    match source.as_deref().map(|signal| &signal.source) {
+        Some(Source::Focused(value)) => Ok(value.clone()),
+        _ => Err("expected a value from ui.focusedValue()".to_owned()),
     }
 }
 

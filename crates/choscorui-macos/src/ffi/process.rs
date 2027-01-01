@@ -38,14 +38,14 @@ sdk_const! {
 c_functions! {
     functions {
         pub(crate) safe fn getrusage(who: c_int, usage: &mut Rusage) -> c_int;
-        safe fn getpid() -> c_int;
+        pub(crate) safe fn getpid() -> c_int;
         unsafe fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: &mut RusageInfoV2) -> c_int;
     }
 }
 
-pub(crate) fn process_rusage(info: &mut RusageInfoV2) -> bool {
+pub(crate) fn process_rusage(process: c_int, info: &mut RusageInfoV2) -> bool {
     // SAFETY: The `RUSAGE_INFO_V2` flavor writes one `rusage_info_v2`, and
     // `info` is one of the same layout, which the SDK header check checks.
-    let status = unsafe { proc_pid_rusage(getpid(), RUSAGE_INFO_V2, info) };
+    let status = unsafe { proc_pid_rusage(process, RUSAGE_INFO_V2, info) };
     status == 0
 }
