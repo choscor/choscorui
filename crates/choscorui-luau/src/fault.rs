@@ -70,6 +70,13 @@ impl Fault {
         Self::new(Kind::Cancelled, "the task was cancelled")
     }
 
+    pub(crate) fn within(self, name: &str) -> Self {
+        if self.kind == Kind::Cancelled {
+            return self;
+        }
+        Self::new(self.kind, format!("{name}: {}", self.message))
+    }
+
     pub(crate) fn of(error: &Error) -> Self {
         match error {
             Error::CallbackError { cause, .. } => Self::of(cause),

@@ -1,10 +1,10 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Faults, Kind};
+use crate::libraries;
 use crate::mailbox::{Completion, Mailbox, Wake};
 use crate::modules::{Module, Modules, load_file};
 use crate::scheduler::{Scheduler, Task};
 use crate::watchdog::Watchdog;
-use crate::{errors, task};
 use mlua::luau::InterruptHandle;
 use mlua::{
     Error, FromLuaMulti, Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Value,
@@ -14,6 +14,7 @@ use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 const TASK_LIMIT: Duration = Duration::from_secs(5);
@@ -52,7 +53,7 @@ impl From<Error> for RuntimeError {
 
 pub(crate) struct Inner {
     pub(crate) scheduler: Scheduler,
-    pub(crate) mailbox: std::sync::Arc<Mailbox>,
+    pub(crate) mailbox: Arc<Mailbox>,
     pub(crate) modules: Vec<Module>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
     pub(crate) run: Function,
@@ -134,7 +135,7 @@ impl Runtime {
     pub fn builder() -> RuntimeBuilder {
         RuntimeBuilder {
             app_root: None,
-            modules: vec![errors::module(), task::module()],
+            modules: libraries::all(),
             task_limit: TASK_LIMIT,
             wake: Box::new(|| {}),
             on_error: Box::new(|failure| eprintln!("{failure}\n{}", failure.traceback)),
@@ -190,7 +191,7 @@ impl Runtime {
 
     pub fn function<A, R>(
         &self,
-        name: &'static str,
+        name: impl Into<String>,
         call: impl Fn(&Lua, A) -> Result<R, Fault> + 'static,
     ) -> mlua::Result<Function>
     where
@@ -198,8 +199,11 @@ impl Runtime {
         R: IntoLuaMulti,
     {
         let faults = self.faults();
+        let name = name.into();
         let native = self.lua().create_function(move |lua, args: MultiValue| {
-            let called = arguments(lua, name, args).and_then(|args| call(lua, args));
+            let called = arguments(lua, args)
+                .and_then(|args| call(lua, args))
+                .map_err(|fault| fault.within(&name));
             match called {
                 Ok(values) => tagged(Value::Boolean(true), values.into_lua_multi(lua)?),
                 Err(fault) => tagged(
@@ -213,7 +217,7 @@ impl Runtime {
 
     pub fn waitable<A, F, T>(
         &self,
-        name: &'static str,
+        name: impl Into<String>,
         begin: impl Fn(&Lua, A) -> Result<F, Fault> + 'static,
     ) -> mlua::Result<Function>
     where
@@ -222,18 +226,20 @@ impl Runtime {
         T: IntoLuaMulti + Send + 'static,
     {
         let runtime = self.downgrade();
-        self.waiting_function(name, move |lua, args: A| {
+        let name: Arc<str> = name.into().into();
+        self.waiting_function(name.to_string(), move |lua, args: A| {
             let inner = runtime.upgrade().ok_or_else(Fault::cancelled)?;
             let wait = inner.begin_wait(lua.current_thread())?;
             let work = begin(lua, args).inspect_err(|_| inner.forget_wait(wait))?;
-            let mailbox = inner.mailbox.clone();
+            let (mailbox, name) = (inner.mailbox.clone(), name.clone());
             let background = inner.background.as_ref().ok_or_else(Fault::cancelled)?;
             let started = background.spawn(async move {
                 let result = work.await;
                 mailbox.post(Completion {
                     wait,
                     deliver: Box::new(move |lua| {
-                        result?
+                        result
+                            .map_err(|fault| fault.within(&name))?
                             .into_lua_multi(lua)
                             .map_err(|error| Fault::of(&error))
                     }),
@@ -246,12 +252,14 @@ impl Runtime {
 
     pub(crate) fn waiting_function<A: FromLuaMulti>(
         &self,
-        name: &'static str,
+        name: String,
         begin: impl Fn(&Lua, A) -> Result<Option<Result<MultiValue, Value>>, Fault> + 'static,
     ) -> mlua::Result<Function> {
         let faults = self.faults();
         let native = self.lua().create_function(move |lua, args: MultiValue| {
-            let begun = arguments(lua, name, args).and_then(|args| begin(lua, args));
+            let begun = arguments(lua, args)
+                .and_then(|args| begin(lua, args))
+                .map_err(|fault| fault.within(&name));
             match begun {
                 Ok(None) => Ok(MultiValue::new()),
                 Ok(Some(Ok(values))) => tagged(Value::Boolean(true), values),
@@ -276,13 +284,9 @@ impl Runtime {
     }
 }
 
-fn arguments<A: FromLuaMulti>(lua: &Lua, name: &str, args: MultiValue) -> Result<A, Fault> {
-    A::from_lua_multi(args, lua).map_err(|error| {
-        Fault::new(
-            Kind::Invalid,
-            format!("{name}: {}", Fault::of(&error).message),
-        )
-    })
+fn arguments<A: FromLuaMulti>(lua: &Lua, args: MultiValue) -> Result<A, Fault> {
+    A::from_lua_multi(args, lua)
+        .map_err(|error| Fault::new(Kind::Invalid, Fault::of(&error).message))
 }
 
 fn tagged(ok: Value, mut values: MultiValue) -> mlua::Result<MultiValue> {
@@ -371,7 +375,7 @@ impl RuntimeBuilder {
         let watchdog = Watchdog::start(interrupt, self.task_limit).map_err(RuntimeError::Thread)?;
         let inner = Rc::new(Inner {
             scheduler: Scheduler::default(),
-            mailbox: std::sync::Arc::new(Mailbox::new(self.wake)),
+            mailbox: Arc::new(Mailbox::new(self.wake)),
             modules: self.modules,
             on_error: self.on_error,
             run,

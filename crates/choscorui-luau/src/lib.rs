@@ -1,13 +1,12 @@
 #![forbid(unsafe_code)]
 
-mod errors;
 mod failure;
 mod fault;
+mod libraries;
 mod mailbox;
 mod modules;
 mod runtime;
 mod scheduler;
-mod task;
 mod watchdog;
 
 pub use failure::Failure;

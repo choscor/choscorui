@@ -28,8 +28,15 @@ An app loads a library with `require("@choscorui/<name>")`.
 
 | Name | Purpose |
 |---|---|
+| [`crypto`](luau/crypto.luau) | Hashes, message authentication, random bytes, and UUIDs |
+| [`datetime`](luau/datetime.luau) | Dates and times in time zones, with calendar arithmetic |
+| [`encoding`](luau/encoding.luau) | Base64, hexadecimal, and percent encoding |
 | [`errors`](luau/errors.luau) | Make and examine errors that have a `kind` and a `message` |
+| [`json`](luau/json.luau) | Read and write JSON |
+| [`path`](luau/path.luau) | Join, clean, and divide file paths |
+| [`regex`](luau/regex.luau) | Regular expressions that always finish in linear time |
 | [`task`](luau/task.luau) | Start, await, cancel, and combine tasks, and wait for a time |
+| [`url`](luau/url.luau) | Parse, join, and build URLs |
 
 ## Behavior
 
