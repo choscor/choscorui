@@ -531,6 +531,7 @@ dependencies = [
  "choscorui-linux",
  "choscorui-macos",
  "choscorui-render",
+ "choscorui-windows",
 ]
 
 [[package]]

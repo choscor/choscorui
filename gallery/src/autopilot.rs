@@ -26,7 +26,7 @@ fn settle(cx: &mut AppContext) {
     while Instant::now() < deadline && cx.pump() {}
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod native {
     use choscorui::platform::NativeAccess;
     use choscorui::{AppContext, WindowId};
@@ -56,7 +56,7 @@ mod native {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod native {
     use choscorui::{AppContext, WindowId};
     use std::time::Instant;
@@ -774,7 +774,10 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
     };
     check(
         "desktop capabilities are reported and the status item toggles",
-        matches!(capabilities.backend, "macos" | "wayland" | "x11") && status,
+        matches!(
+            capabilities.backend,
+            "macos" | "wayland" | "x11" | "windows"
+        ) && status,
     );
 
     println!(

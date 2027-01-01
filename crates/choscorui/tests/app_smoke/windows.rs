@@ -59,14 +59,14 @@ fn a_view_controls_its_window_and_sees_the_result(settings: &Path) {
         state(app, page).content == Size::new(500.0, 400.0)
     });
     assert_eq!(seen.borrow().last(), app.state(page).as_ref());
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         window.resize(Size::new(900.0, 900.0));
         until(&mut app, "the maximum limits the size", |app| {
             state(app, page).content == Size::new(600.0, 500.0)
         });
         let steps: &[bool] = match capabilities().backend {
-            "wayland" => &[true, false],
+            "wayland" | "windows" => &[true, false],
             _ => &[],
         };
         for &full_screen in steps {

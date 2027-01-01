@@ -8,16 +8,17 @@ pub(crate) use data::Contents;
 pub(crate) use window::WaylandWindow;
 
 use super::keyboard::{Keyboard, RepeatInfo};
-use super::pointer::{self, ClickCounter, PinchScale};
-use super::types::{Error, Modifiers, WindowEvent};
+use super::pointer;
+use super::types::Error;
 use crate::ffi::libc::{self, Ready, Watch};
 use crate::ffi::wayland::sys::Interface;
 use crate::ffi::wayland::{self as wl, Arg, Connection, Event, ObjectId, Proxy};
 use crate::gles;
-use crate::touch::TouchPointer;
 use crate::{InputEvent, LinuxInput, WaylandConnection, WaylandGlobal};
+use choscorui_core::TouchPointer;
 use choscorui_core::{
-    CursorShape, GestureEvent, Point, PointerDetails, PointerEvent, Rect, Screen, Size, WheelUnit,
+    ClickCounter, CursorShape, GestureEvent, Modifiers, PinchScale, Point, PointerDetails,
+    PointerEvent, Rect, Screen, Size, WheelUnit, WindowEvent,
 };
 use shm::Buffers;
 use std::cell::{Cell, RefCell};

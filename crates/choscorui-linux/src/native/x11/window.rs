@@ -19,10 +19,10 @@ use crate::ffi::x11::{
 };
 use crate::gles::{self, GlesError, GlesWindow};
 use crate::native::paint::{self, Pixels};
-use crate::native::types::{Error, Painter, ResizeEdge, WindowEvent};
+use crate::native::types::{Error, Painter, ResizeEdge};
 use crate::native::window::{Surface, WindowShared};
 use crate::{PresentFrames, X11Window};
-use choscorui_core::{CursorShape, Point, Rect, Size, WindowGeometry};
+use choscorui_core::{CursorShape, Point, Rect, Size, WindowEvent, WindowGeometry};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
@@ -179,7 +179,7 @@ impl X11Surface {
         );
         let (width, height) = pixel_size(shared.size.get(), scale);
         let size = Size::new(f64::from(width), f64::from(height));
-        let origin = protocol::place_popup(anchor, size, &client.monitor_pixels());
+        let origin = choscorui_core::place_popup_window(anchor, size, &client.monitor_pixels());
         let surface = Self::build(client, shared, true)?;
         let id = surface.id;
         connection.configure_window(
@@ -385,11 +385,11 @@ impl X11Surface {
         if self.shared.closed.get() {
             return;
         }
-        let device = match self.shared.paint.borrow().painter {
+        let device = match self.shared.painter.get() {
             Painter::Gles => client.gles(),
             Painter::Cairo => None,
         };
-        if device.is_none() && self.shared.paint.borrow().painter == Painter::Gles {
+        if device.is_none() && self.shared.painter.get() == Painter::Gles {
             self.use_cairo();
         }
         {
@@ -410,7 +410,7 @@ impl X11Surface {
 
     fn use_cairo(&self) {
         self.gles.borrow_mut().take();
-        self.shared.paint.borrow_mut().painter = Painter::Cairo;
+        self.shared.painter.set(Painter::Cairo);
         self.shared.invalidate();
     }
 
@@ -449,7 +449,7 @@ impl X11Surface {
             }
         }
         self.shared.visible.set(true);
-        self.shared.painted(start);
+        self.shared.paint.borrow_mut().painted(start);
     }
 
     fn paint_cairo(&self, client: &Client, region: Rect) {
@@ -516,7 +516,7 @@ impl X11Surface {
         drop(guard);
         self.request_frame(client);
         self.shared.visible.set(true);
-        self.shared.painted(start);
+        self.shared.paint.borrow_mut().painted(start);
     }
 
     fn request_frame(&self, client: &Client) {

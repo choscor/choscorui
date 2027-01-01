@@ -1,7 +1,9 @@
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn main() {
     let gate = if cfg!(target_os = "macos") {
         "CHOSCORUI_RUN_MACOS_SMOKE"
+    } else if cfg!(windows) {
+        "CHOSCORUI_RUN_WINDOWS_SMOKE"
     } else {
         "CHOSCORUI_RUN_LINUX_SMOKE"
     };
@@ -33,17 +35,17 @@ fn main() {
     println!("app smoke: ok");
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 const RUNS: &str = "CHOSCORUI_SMOKE_RUNS";
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 const CRASH: &str = "CHOSCORUI_SMOKE_CRASH";
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "app_smoke/windows.rs"]
 mod windows;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod smoke {
     use choscorui::compose::view::StorageError;
     use choscorui::core::MenuShortcutModifiers;
@@ -141,7 +143,7 @@ mod smoke {
         let model = running.menu_bar().expect("the command menu installs");
         assert_eq!(model.menus()[0].title, "Smoke");
         let item = model.find("Count 0").expect("the live label shows");
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let window = running.windows()[0];
             let host = running.host(window).unwrap();
@@ -255,7 +257,7 @@ mod smoke {
                 .menu_bar()
                 .is_some_and(|menu| menu.menus().len() == 3)
         );
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let window = running.windows()[0];
             let bar = running.host(window).unwrap().find("Menu bar");
@@ -525,5 +527,5 @@ mod smoke {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn main() {}

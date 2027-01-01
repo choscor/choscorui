@@ -1,7 +1,7 @@
 use crate::ffi::fontconfig::{self, FontMatch, FontQuery, Hinting};
 use crate::ffi::freetype::FtFace;
 use crate::ffi::harfbuzz::HbFont;
-use choscorui_core::{FontSlant, TextStyle};
+use choscorui_core::{FontSlant, LineMetrics, TextStyle};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
@@ -128,9 +128,7 @@ pub(crate) fn face_source(name: &str) -> Option<FaceSource> {
 
 pub(crate) struct SizedFont {
     pub(crate) hb: HbFont,
-    pub(crate) ascent: f64,
-    pub(crate) descent: f64,
-    pub(crate) leading: f64,
+    pub(crate) metrics: LineMetrics,
 }
 
 pub(crate) struct Face {
@@ -153,9 +151,11 @@ impl Face {
         let (ascent, descent, leading) = hb.extents().unwrap_or((size * 0.8, size * 0.2, 0.0));
         let font = Rc::new(SizedFont {
             hb,
-            ascent,
-            descent,
-            leading: leading.max(0.0),
+            metrics: LineMetrics {
+                ascent,
+                descent,
+                leading: leading.max(0.0),
+            },
         });
         sizes.insert(size.to_bits(), Rc::clone(&font));
         Some(font)

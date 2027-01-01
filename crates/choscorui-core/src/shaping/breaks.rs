@@ -1,4 +1,4 @@
-pub(crate) fn is_space(grapheme: &str) -> bool {
+pub(super) fn is_space(grapheme: &str) -> bool {
     !grapheme.is_empty() && grapheme.chars().all(char::is_whitespace)
 }
 
@@ -29,7 +29,7 @@ fn opportunity(before: &str, after: &str) -> bool {
     ideographic(last) || ideographic(first)
 }
 
-pub(crate) fn line_ends(graphemes: &[&str], advances: &[f64], width: f64) -> Vec<usize> {
+pub(super) fn line_ends(graphemes: &[&str], advances: &[f64], width: f64) -> Vec<usize> {
     let count = graphemes.len();
     let mut ends = Vec::new();
     let mut start = 0;
@@ -72,7 +72,7 @@ mod tests {
     use super::*;
 
     fn split(text: &str) -> Vec<&str> {
-        let bounds = choscorui_core::grapheme_boundaries(text);
+        let bounds = crate::grapheme_boundaries(text);
         bounds
             .windows(2)
             .map(|pair| &text[pair[0]..pair[1]])

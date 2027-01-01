@@ -1,11 +1,12 @@
 use super::super::transfer::{self, Payload};
-use super::super::types::{Error, WindowEvent};
+use super::super::types::Error;
 use super::super::window::WindowShared;
 use super::{Client, Role, WaylandWindow};
 use crate::ffi::libc::{self, Watch};
 use crate::ffi::wayland::{Arg, Event, ObjectId, Proxy};
 use choscorui_core::{
-    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Image, Point, negotiate_drag,
+    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Image, Point, WindowEvent,
+    negotiate_drag,
 };
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};

@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod parity;
 
@@ -14,10 +14,14 @@ fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
         .unwrap()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
+    #[cfg(target_os = "linux")]
+    use choscorui_linux::render_offscreen;
+    #[cfg(windows)]
+    use choscorui_windows::render_offscreen;
     let size = choscorui_core::Size::new(f64::from(width) / scale, f64::from(height) / scale);
-    let image = choscorui_linux::render_offscreen(list, size, scale).unwrap();
+    let image = render_offscreen(list, size, scale).unwrap();
     assert_eq!((image.width(), image.height()), (width, height));
     image
 }

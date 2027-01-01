@@ -1,8 +1,7 @@
 use super::Client;
 use crate::InputEvent;
 use crate::ffi::x11::{Bytes, XCB_INPUT_TOUCH_BEGIN, XCB_INPUT_TOUCH_UPDATE};
-use crate::native::pointer;
-use crate::native::types::WindowEvent;
+use choscorui_core::WindowEvent;
 use std::time::Instant;
 
 impl Client {
@@ -40,7 +39,12 @@ impl Client {
             let modifiers = seat.keyboard.modifiers();
             let events: Vec<_> = changes
                 .into_iter()
-                .map(|event| (event, pointer::touch_details(&mut seat.clicks, now, event)))
+                .map(|event| {
+                    (
+                        event,
+                        choscorui_core::touch_details(&mut seat.clicks, now, event),
+                    )
+                })
                 .collect();
             (modifiers, events)
         };

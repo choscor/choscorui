@@ -1,4 +1,3 @@
-use crate::ffi::libc::{EventFd, TimerFd};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -15,9 +14,9 @@ struct PostState {
     panics: usize,
 }
 
-pub(crate) struct PostInner {
+struct PostInner {
     state: Mutex<PostState>,
-    wake: EventFd,
+    wake: Box<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Clone)]
@@ -48,7 +47,7 @@ impl Poster {
         }
         state.tasks.push_back(Box::new(task));
         drop(state);
-        let _ = self.inner.wake.signal();
+        (self.inner.wake)();
         Ok(())
     }
 
@@ -58,7 +57,7 @@ impl Poster {
             return Err(PostError::Stopped);
         }
         drop(state);
-        let _ = self.inner.wake.signal();
+        (self.inner.wake)();
         Ok(())
     }
 
@@ -69,18 +68,18 @@ impl Poster {
         }
         state.stop = true;
         drop(state);
-        let _ = self.inner.wake.signal();
+        (self.inner.wake)();
         Ok(())
     }
 }
 
-pub(crate) struct Posted {
+pub struct TaskQueue {
     inner: Arc<PostInner>,
 }
 
-impl Posted {
-    pub(crate) fn new() -> std::io::Result<Self> {
-        Ok(Self {
+impl TaskQueue {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
             inner: Arc::new(PostInner {
                 state: Mutex::new(PostState {
                     tasks: VecDeque::new(),
@@ -88,23 +87,18 @@ impl Posted {
                     stop: false,
                     panics: 0,
                 }),
-                wake: EventFd::new()?,
+                wake: Box::new(wake),
             }),
-        })
+        }
     }
 
-    pub(crate) fn poster(&self) -> Poster {
+    pub fn poster(&self) -> Poster {
         Poster {
             inner: Arc::clone(&self.inner),
         }
     }
 
-    pub(crate) fn wake(&self) -> &EventFd {
-        &self.inner.wake
-    }
-
-    pub(crate) fn run(&self) -> bool {
-        self.inner.wake.clear();
+    pub fn run(&self) -> bool {
         let mut ran = false;
         loop {
             let task = match self.inner.state.lock() {
@@ -123,26 +117,26 @@ impl Posted {
         }
     }
 
-    pub(crate) fn take_stop(&self) -> bool {
+    pub fn take_stop(&self) -> bool {
         self.inner
             .state
             .lock()
             .is_ok_and(|mut state| std::mem::replace(&mut state.stop, false))
     }
 
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         if let Ok(mut state) = self.inner.state.lock() {
             state.stop = true;
         }
-        let _ = self.inner.wake.signal();
+        (self.inner.wake)();
     }
 
-    pub(crate) fn panics(&self) -> usize {
+    pub fn panics(&self) -> usize {
         self.inner.state.lock().map_or(0, |state| state.panics)
     }
 }
 
-impl Drop for Posted {
+impl Drop for TaskQueue {
     fn drop(&mut self) {
         if let Ok(mut state) = self.inner.state.lock() {
             state.open = false;
@@ -156,7 +150,7 @@ enum TimerAction {
     Repeat(Box<dyn FnMut()>),
 }
 
-pub(crate) struct TimerInner {
+struct TimerInner {
     deadline: Cell<Instant>,
     interval: Option<Duration>,
     action: RefCell<Option<TimerAction>>,
@@ -190,30 +184,18 @@ impl Drop for Timer {
     }
 }
 
-pub(crate) struct Timers {
+#[derive(Default)]
+pub struct Timers {
     timers: RefCell<Vec<Weak<TimerInner>>>,
-    fd: TimerFd,
     panics: Cell<usize>,
 }
 
 impl Timers {
-    pub(crate) fn new() -> std::io::Result<Self> {
-        Ok(Self {
-            timers: RefCell::new(Vec::new()),
-            fd: TimerFd::new()?,
-            panics: Cell::new(0),
-        })
-    }
-
-    pub(crate) fn fd(&self) -> &TimerFd {
-        &self.fd
-    }
-
-    pub(crate) fn once(&self, delay: Duration, action: impl FnOnce() + 'static) -> Timer {
+    pub fn once(&self, delay: Duration, action: impl FnOnce() + 'static) -> Timer {
         self.add(delay, None, TimerAction::Once(Box::new(action)))
     }
 
-    pub(crate) fn repeating(&self, interval: Duration, action: impl FnMut() + 'static) -> Timer {
+    pub fn repeating(&self, interval: Duration, action: impl FnMut() + 'static) -> Timer {
         self.add(
             interval,
             Some(interval),
@@ -231,12 +213,10 @@ impl Timers {
         let mut timers = self.timers.borrow_mut();
         timers.retain(|timer| timer.upgrade().is_some_and(|timer| timer.active.get()));
         timers.push(Rc::downgrade(&inner));
-        drop(timers);
-        self.arm();
         Timer { inner }
     }
 
-    pub(crate) fn next_deadline(&self) -> Option<Instant> {
+    pub fn next_deadline(&self) -> Option<Instant> {
         self.timers
             .borrow()
             .iter()
@@ -246,15 +226,7 @@ impl Timers {
             .min()
     }
 
-    pub(crate) fn arm(&self) {
-        let delay = self
-            .next_deadline()
-            .map(|deadline| deadline.saturating_duration_since(Instant::now()));
-        let _ = self.fd.arm(delay);
-    }
-
-    pub(crate) fn run_due(&self) -> bool {
-        self.fd.clear();
+    pub fn run_due(&self) -> bool {
         let now = Instant::now();
         let due: Vec<Rc<TimerInner>> = self
             .timers
@@ -266,7 +238,6 @@ impl Timers {
         for timer in &due {
             self.fire(timer, now);
         }
-        self.arm();
         !due.is_empty()
     }
 
@@ -300,11 +271,11 @@ impl Timers {
         }
     }
 
-    pub(crate) fn panics(&self) -> usize {
+    pub fn panics(&self) -> usize {
         self.panics.get()
     }
 
-    pub(crate) fn cancel_all(&self) {
+    pub fn cancel_all(&self) {
         for timer in self.timers.borrow_mut().drain(..) {
             if let Some(timer) = timer.upgrade() {
                 timer.cancel();

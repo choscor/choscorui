@@ -6,17 +6,31 @@ pub use macos::platform;
 pub(crate) use macos::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
 #[cfg(target_os = "linux")]
+use choscorui_linux as system;
+#[cfg(windows)]
+use choscorui_windows as system;
+#[cfg(any(target_os = "linux", windows))]
+mod desktop;
+
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::platform;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::platform;
+#[cfg(windows)]
+pub(crate) use windows::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod none;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub use none::platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) use none::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
 #[derive(Clone, Debug, Default)]

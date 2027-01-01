@@ -1,9 +1,7 @@
 use super::{Client, Role, Seat, WaylandWindow};
 use crate::InputEvent;
 use crate::ffi::wayland::{Arg, Event, Proxy};
-use crate::native::pointer;
-use crate::native::types::WindowEvent;
-use choscorui_core::{Point, PointerEvent};
+use choscorui_core::{Point, PointerEvent, WindowEvent};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
@@ -97,7 +95,7 @@ impl Client {
             let Some(event) = change(&mut seat) else {
                 return;
             };
-            let details = pointer::touch_details(&mut seat.clicks, Instant::now(), event);
+            let details = choscorui_core::touch_details(&mut seat.clicks, Instant::now(), event);
             let focus = if seat.touch.is_down() {
                 seat.touch_focus.clone()
             } else {

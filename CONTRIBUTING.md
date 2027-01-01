@@ -25,9 +25,9 @@ Install these tools:
 - the Xcode Command Line Tools: `xcode-select --install`. `cargo test` uses their `xcrun clang++` to compile the SDK header check of `choscorui-macos`.
 - Rust stable with `rustfmt` and `clippy`
 - Rust 1.88 for the minimum version check: `rustup toolchain install 1.88`
-- the Windows and Linux targets for the portable app check: `rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu`
+- the targets for the checks of the other platforms: `rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu x86_64-unknown-freebsd`
 
-Run the fast checks. These commands leave out the Windows and Linux backend crates. The [Linux checks](#linux-checks) cover the Linux backend:
+Run the fast checks. These commands leave out the Windows and Linux backend crates. The [Linux checks](#linux-checks) and the [Windows checks](#windows-checks) cover them:
 
 ```sh
 scripts/check-docs.sh
@@ -36,13 +36,14 @@ cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
 cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
-cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
+cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-freebsd
+cargo check -p choscorui-windows -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
 cargo check -p choscorui-linux --all-targets --locked --target x86_64-unknown-linux-gnu
 cargo publish --workspace --dry-run --locked
 ```
 
-The `--target` commands check that the facade and the gallery build on a target without a backend. They only compile, so they need no other SDK. The dry run checks that the published crates package and build from their own files.
+The `--target` commands check the Linux code, the Windows code, and a target without a backend. They only compile, so they need no other SDK. The dry run checks that the published crates package and build from their own files.
 
 For backend or UI changes, also run the native checks from the CI `macos` job.
 
@@ -108,6 +109,17 @@ On a Linux machine, run [scripts/linux/jobs.sh](scripts/linux/jobs.sh) `check` a
 
 The native checks also need `sway`, `xvfb`, `dbus`, `at-spi2-core`, and Mesa. A missing package makes the binding check fail with the package name.
 
+### Windows checks
+
+For changes to `choscorui-windows`, to the facade, or to the controls, also run the CI `windows` job. On a Windows machine, run these commands in Git Bash from the repository root.
+
+> **Caution:** The native checks open windows and use the focus. Do not use the keyboard or the mouse while they run.
+
+1. Run the fast checks: `scripts/windows/jobs.sh check`.
+2. Run the native checks: `scripts/windows/jobs.sh native`.
+
+The binding check compiles C++ code against the Windows headers, so it needs MinGW-w64 `g++` on the path. To use a compiler that is not on the path, set `CHOSCORUI_WINDOWS_CXX`.
+
 ### Formal verification
 
 For changes to `choscorui-core`, `choscorui-compose`, the Metal code of `choscorui-macos`, or `verification/`, also run the formal checks:
@@ -160,12 +172,13 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 
 | Job | Pull request | `main` and release |
 | --- | --- | --- |
-| `lint`: documents, format, lints for both Mac architectures, minimum Rust version, portable builds, packages | yes | yes |
+| `lint`: documents, format, lints for both Mac architectures, minimum Rust version, build without a backend, packages | yes | yes |
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `linux-check`: lint, minimum Rust version, and tests on Linux, with the binding check | yes, on x86_64 | yes, on x86_64 and aarch64 |
 | `linux-native`: smoke tests, gallery autopilot, and budgets on Wayland and X11 | no | yes, on x86_64 and aarch64 |
 | `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
-| `luau`: lints, tests, and types of the Luau crates, on Linux and Windows | yes | yes |
+| `luau`: lints, tests, and types of the Luau crates, on Linux and Windows. The Windows part also opens the Luau apps. | yes | yes |
+| `windows`: lint, tests with the binding check, smoke tests, gallery autopilot | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with the tests of all crates |
 | `macos` on Intel | no | yes |
 
@@ -281,7 +294,9 @@ The `choscorui` facade forbids `unsafe`. Hand-written `unsafe` FFI goes in the p
 
 In `choscorui-macos`, `unsafe` code is only in `src/ffi/`. The crate root denies `unsafe_code`, and the one `#[allow(unsafe_code)]` is on `mod ffi`. The `[lints]` table in its `Cargo.toml` also denies undocumented `unsafe` blocks and blocks with more than one `unsafe` operation.
 
-The native smoke tests are the exception: the public API has no seam to read AppKit state. Each `unsafe` item in a smoke test allows `unsafe_code` by itself, with its reason.
+The same rules apply to `src/ffi/` in `choscorui-windows`.
+
+The macOS smoke tests are the exception: the public API has no seam to read AppKit state. Each `unsafe` item in a smoke test allows `unsafe_code` by itself, with its reason.
 
 Do not make a test weaker to hide a race. Required tests run one time. If you must remove a check for a short time, write the exact reason and the tracking issue.
 
@@ -302,11 +317,11 @@ Use these rules:
 
 ## Scope of desktop evidence
 
-The unit tests and the smoke and autopilot runs check behavior on real AppKit windows, and on headless sway and Xvfb. They do not verify these items:
+The unit tests and the smoke and autopilot runs check behavior on real AppKit and Win32 windows, and on headless sway and Xvfb. They do not verify these items:
 
-- text input with real input methods (IBus, Fcitx, and the macOS input methods)
+- text input with real input methods (IBus, Fcitx, and the input methods of macOS and Windows)
 - VoiceOver and Orca
-- real GPU drivers on Linux
+- real GPU drivers on Linux and Windows
 - GNOME (mutter) and KDE (KWin) behavior, including client-side decorations under mutter
 - HiDPI and fractional scaling on real monitors
 - a notarized installation on a clean machine

@@ -6,8 +6,6 @@ mod frame;
 #[cfg(target_os = "linux")]
 mod imaging;
 mod input;
-#[cfg(any(target_os = "linux", test))]
-mod touch;
 mod wayland;
 mod x11;
 #[cfg(any(target_os = "linux", test))]

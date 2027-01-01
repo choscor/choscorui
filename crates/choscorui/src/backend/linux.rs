@@ -1,80 +1,35 @@
-mod chrome;
-mod context_menu;
+mod file_dialog;
+mod title_bar;
 
-use super::Delivery;
-use crate::{AppContext, AppError, Waker, WindowId};
+use super::desktop::menus::Menus;
+use super::desktop::{Accessibility, Accessible, AddAccessible, modal};
+pub(crate) use super::desktop::{NativeMenu, NativeWindow};
+use crate::{AppError, Waker};
 use choscorui_compose::Runtime;
-use choscorui_compose::view::{AnyView, DragRequest, Env, Live, ViewHost};
-use choscorui_controls::{EstimatedText, ShapedText, ShortcutModifiers, TextMeasure};
+use choscorui_compose::view::{AnyView, Env, Live, ViewHost};
+use choscorui_controls::{EstimatedText, ShapedText, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
-    DesignTokens, DisplayList, DragFormat, DragItem, DragOperation, DragOperations, Feedback,
-    MenuBarModel, MenuCommandId, MenuError, MenuRole, NativeFrame, Point, PointerEvent,
-    SemanticChange, SemanticEntry, Service, ServiceError, Services, Size, Support, WindowCommand,
-    WindowGeometry, WindowOptions, WindowState,
+    AlertResponse, AlertSpec, AnnouncementPriority, BackendCapabilities, DesignTokens, DragFormat,
+    DragItem, Feedback, MenuBarModel, MenuError, MenuRole, SemanticEntry, Service, ServiceError,
+    Services, Support, WindowOptions,
 };
 use choscorui_linux::atspi::{AccessibleWindow, Bridge};
 use choscorui_linux::dbus::Connection;
 use choscorui_linux::services::{DesktopClipboard, NativeServices, ServiceOptions};
-use choscorui_linux::{
-    Application, ContextMenu, Error, ImeEvent, LinuxTextShaper, MainMenu, Modifiers,
-    SystemClipboard, TextInputState, Window, WindowEvent,
-};
-use chrome::{Chrome, Menus};
+use choscorui_linux::{Application, Error, LinuxTextShaper, SystemClipboard};
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::Duration;
-
-mod modal;
-mod standard;
+use title_bar::DrawnTitleBar;
 
 static SHAPER: LinuxTextShaper = LinuxTextShaper;
 
 pub mod platform {
-    pub use super::NativeAccess;
-    pub use super::modal::{DrawnDialogs, ModalDriver, ModalTurn};
+    pub use crate::backend::desktop::NativeAccess;
+    pub use crate::backend::desktop::modal::{DrawnDialogs, ModalDriver, ModalTurn};
     pub use choscorui_core::{AlertButton, AlertResponse, AlertSpec, AlertStyle, DialogError};
     pub use choscorui_linux::*;
-}
-
-pub trait NativeAccess {
-    fn native_application(&self) -> &Application;
-    fn native_window(&mut self, id: WindowId) -> Option<&mut Window>;
-    fn native_menu(&self) -> Option<&MainMenu>;
-    fn show_context_menu(
-        &mut self,
-        id: WindowId,
-        menu: &ContextMenu,
-        at: Point,
-    ) -> Option<MenuCommandId>;
-}
-
-impl NativeAccess for AppContext {
-    fn native_application(&self) -> &Application {
-        &self.platform.application
-    }
-
-    fn native_window(&mut self, id: WindowId) -> Option<&mut Window> {
-        self.windows
-            .iter_mut()
-            .find(|entry| entry.id == id)
-            .map(|entry| &mut entry.native.window)
-    }
-
-    fn native_menu(&self) -> Option<&MainMenu> {
-        let commands = self.commands.as_ref()?;
-        commands.native.as_ref().map(|native| &native.menu)
-    }
-
-    fn show_context_menu(
-        &mut self,
-        id: WindowId,
-        menu: &ContextMenu,
-        at: Point,
-    ) -> Option<MenuCommandId> {
-        context_menu::show(self, id, menu, at)
-    }
 }
 
 pub(crate) fn capabilities() -> BackendCapabilities {
@@ -120,10 +75,10 @@ fn app_error(error: Error) -> AppError {
 }
 
 pub(crate) struct Platform {
-    application: Rc<Application>,
+    pub(super) application: Rc<Application>,
     services: Rc<NativeServices>,
-    modal: Rc<modal::Modal>,
-    accessibility: Option<Rc<Bridge>>,
+    pub(super) modal: Rc<modal::Modal>,
+    accessibility: Accessibility,
     menus: Menus,
     lost: Cell<bool>,
 }
@@ -183,14 +138,18 @@ impl Platform {
         if let Ok(system_bus) = Connection::system() {
             let _ = services.watch_sleep(&system_bus);
         }
+        let accessibility: Accessibility = accessibility.map(|bridge| {
+            let add: Rc<AddAccessible> = Rc::new(move |window| Box::new(bridge.add_window(window)));
+            add
+        });
         let modal = Rc::new(modal::Modal::new(
             application.clone(),
             accessibility.clone(),
             Self::text_measure(),
         ));
-        services.set_file_dialog_fallback(Some(modal::file_dialog_fallback(&modal)));
-        services.set_alert_presenter(Some(modal::alert_presenter(&modal)));
-        services.set_portal_session(Some(modal::portal_session(&application)));
+        services.set_file_dialog_fallback(Some(file_dialog::fallback(&modal)));
+        services.set_alert_presenter(Some(alert_presenter(&modal)));
+        services.set_portal_session(Some(portal_session(&application)));
         Ok(Self {
             application,
             services: Rc::new(services),
@@ -231,17 +190,7 @@ impl Platform {
             .application
             .create_window(options.clone())
             .map_err(app_error)?;
-        let accessible = self
-            .accessibility
-            .as_ref()
-            .map(|bridge| bridge.add_window(&window));
-        Ok(NativeWindow {
-            window,
-            accessible,
-            chrome: None,
-            waiting: Vec::new(),
-            drop_formats: Vec::new(),
-        })
+        Ok(NativeWindow::new(window, &self.accessibility))
     }
 
     pub(crate) fn frame(
@@ -250,9 +199,7 @@ impl Platform {
         content: AnyView,
         runtime: &Runtime,
     ) -> AnyView {
-        let (chrome, view) = Chrome::compose(&native.window, &self.menus, runtime, content);
-        native.chrome = Some(chrome);
-        view
+        native.compose(&self.menus, runtime, DrawnTitleBar::for_window, content)
     }
 
     pub(crate) fn install_menu(&self, model: MenuBarModel) -> Result<NativeMenu, MenuError> {
@@ -296,288 +243,55 @@ impl Platform {
     }
 }
 
-fn shortcut_modifiers(modifiers: Modifiers) -> ShortcutModifiers {
-    ShortcutModifiers {
-        shift: modifiers.shift,
-        control: modifiers.control,
-        option: modifiers.option,
-        command: modifiers.command,
-    }
-}
-
-fn is_press(event: &WindowEvent) -> bool {
-    matches!(
-        event,
-        WindowEvent::CloseRequested
-            | WindowEvent::Pointer {
-                event: PointerEvent::Down { .. },
-                ..
-            }
-    )
-}
-
-fn waits_for_modal(event: &WindowEvent) -> bool {
-    matches!(
-        event,
-        WindowEvent::CloseRequested
-            | WindowEvent::Pointer { .. }
-            | WindowEvent::Key { .. }
-            | WindowEvent::Gesture { .. }
-            | WindowEvent::Text { .. }
-            | WindowEvent::Ime(_)
-            | WindowEvent::Drag(_)
-    )
-}
-
-fn composition(event: ImeEvent) -> CompositionEvent {
-    match event {
-        ImeEvent::SetMarkedText {
-            text,
-            selected_utf16,
-            replacement_utf16,
-        } => CompositionEvent::Mark {
-            text,
-            selected_utf16,
-            replacement_utf16,
-        },
-        ImeEvent::CommitText {
-            text,
-            replacement_utf16,
-        } => CompositionEvent::Commit {
-            text,
-            replacement_utf16,
-        },
-        ImeEvent::Unmark => CompositionEvent::Unmark,
-    }
-}
-
-pub(crate) struct NativeWindow {
-    window: Window,
-    accessible: Option<AccessibleWindow>,
-    chrome: Option<Chrome>,
-    waiting: Vec<WindowEvent>,
-    drop_formats: Vec<DragFormat>,
-}
-
-impl NativeWindow {
-    pub(crate) fn content_size(&self) -> Size {
-        self.window.content_size()
+impl Accessible for AccessibleWindow {
+    fn set_active(&self, active: bool) {
+        self.set_active(active);
     }
 
-    pub(crate) fn show(&mut self) {
-        self.window.show();
-    }
-
-    pub(crate) fn deliver(&mut self, host: &mut ViewHost, blocked: bool) -> Delivery {
-        let mut delivery = Delivery::default();
-        let mut events = std::mem::take(&mut self.waiting);
-        events.extend(self.window.take_events());
-        for event in events {
-            if blocked && waits_for_modal(&event) {
-                delivery.blocked |= is_press(&event);
-                continue;
-            }
-            match event {
-                WindowEvent::CloseRequested => delivery.close_requested = true,
-                WindowEvent::Closing => delivery.closed = true,
-                WindowEvent::Focused(focused) => {
-                    if !focused {
-                        host.cancel_interaction();
-                    }
-                    if let Some(accessible) = &self.accessible {
-                        accessible.set_active(focused);
-                    }
-                    if let Some(chrome) = &mut self.chrome {
-                        chrome.set_active(focused);
-                    }
-                    delivery.focused = focused;
-                }
-                WindowEvent::Resized { size, .. } => host.resize(size),
-                WindowEvent::Pointer {
-                    event,
-                    modifiers,
-                    details,
-                } => {
-                    let framed = (self.chrome.as_mut())
-                        .is_some_and(|chrome| chrome.pointer(&self.window, host, event));
-                    if !framed {
-                        host.pointer_with(event, shortcut_modifiers(modifiers), details);
-                    }
-                }
-                WindowEvent::Key { event, modifiers } => {
-                    let modifiers = shortcut_modifiers(modifiers);
-                    let used = (self.chrome.as_ref())
-                        .is_some_and(|chrome| chrome.key(host, event, modifiers));
-                    if !used {
-                        host.key(event, modifiers);
-                    }
-                }
-                WindowEvent::Gesture { event, modifiers } => {
-                    host.gesture(event, shortcut_modifiers(modifiers));
-                }
-                WindowEvent::Text { text } => {
-                    host.text(&text);
-                }
-                WindowEvent::Ime(event) => {
-                    host.composition(composition(event));
-                }
-                WindowEvent::Occluded(occluded) => host.set_window_visible(!occluded),
-                WindowEvent::Drag(event) => {
-                    host.drag(event);
-                }
-                WindowEvent::DragEnded(operation) => host.drag_ended(operation),
-                WindowEvent::ScaleChanged { .. } => {}
-            }
-        }
-        self.sync_drops(host);
-        delivery.drag_failed = self.start_drag(host);
-        let requests = self
-            .accessible
-            .as_ref()
-            .map(AccessibleWindow::take_actions)
-            .unwrap_or_default();
-        for request in requests {
+    fn perform_actions(&self, host: &mut ViewHost) {
+        for request in self.take_actions() {
             match request.part {
                 Some(part) => host.perform_part(request.node, part, request.action),
                 None => host.perform(request.node, request.action, request.value.as_deref()),
             };
         }
-        if let Some(chrome) = &self.chrome {
-            delivery.close_requested |= chrome.sync(&self.window, host);
-        }
-        let input = host.text_input();
-        let active = input.is_some();
-        let input = input.unwrap_or_default();
-        self.window.set_text_input_state(TextInputState {
-            active,
-            text: input.text,
-            selected_utf16: input.selected_utf16,
-            marked_utf16: input.marked_utf16,
-            caret: input.caret,
-            secure: input.secure,
-            captures_keys: host.captures_keys(),
-        });
-        delivery
     }
 
-    fn sync_drops(&mut self, host: &ViewHost) {
-        let formats = host.drop_formats();
-        if formats != self.drop_formats {
-            let operations = if formats.is_empty() {
-                DragOperations::NONE
-            } else {
-                DragOperations::ALL
-            };
-            let _ = self.window.accept_drops(&formats, operations);
-            self.drop_formats = formats;
-        }
-        if !self.drop_formats.is_empty() {
-            self.window.set_drop_regions(host.drop_regions());
-        }
+    fn announce(&self, text: &str, priority: AnnouncementPriority) {
+        self.announce(text, priority);
     }
 
-    fn start_drag(&self, host: &mut ViewHost) -> Option<String> {
-        let DragRequest { items, frame, .. } = host.take_drag_request()?;
-        let preview = self.window.capture_region(frame).ok();
-        let started = self
-            .window
-            .begin_drag(&items, DragOperations::ALL, preview.as_ref());
-        let error = started.err()?;
-        host.drag_ended(DragOperation::None);
-        Some(error.to_string())
-    }
-
-    pub(crate) fn title(&self) -> String {
-        self.window.title()
-    }
-
-    pub(crate) fn set_title(&self, title: &str) {
-        let _ = self.window.set_title(title);
-    }
-
-    pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
-
-    pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
-        let mut list = DisplayList::new();
-        if let Some(chrome) = &self.chrome {
-            chrome.paint_frame(&self.window, host, &mut list);
-        }
-        host.paint_into(&mut list);
-        list
-    }
-
-    pub(crate) fn present(&self, list: DisplayList) {
-        self.window.set_display_list(list);
-    }
-
-    pub(crate) fn set_native_views(&self, _frames: &[NativeFrame]) {}
-
-    pub(crate) fn set_cursor(&self, shape: CursorShape) {
-        let shape = match &self.chrome {
-            Some(chrome) => chrome.cursor(shape),
-            None => shape,
-        };
-        let _ = self.window.set_cursor(shape);
-    }
-
-    pub(crate) fn announce(
-        &self,
-        text: &str,
-        priority: AnnouncementPriority,
-    ) -> Result<(), String> {
-        if let Some(accessible) = &self.accessible {
-            accessible.announce(text, priority);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn publish(
-        &self,
-        snapshot: &[SemanticEntry],
-        _changes: &[SemanticChange],
-    ) -> Result<(), String> {
-        if let Some(accessible) = &self.accessible {
-            accessible.publish(snapshot);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn geometry(&self) -> WindowGeometry {
-        self.window.geometry()
-    }
-
-    pub(crate) fn set_geometry(&mut self, geometry: &WindowGeometry) {
-        let _ = self.window.set_geometry(geometry);
-    }
-
-    pub(crate) fn state(&self) -> WindowState {
-        self.window.state()
-    }
-
-    pub(crate) fn attach(&self, child: &Self) {
-        self.window.attach(&child.window);
-    }
-
-    pub(crate) fn run(&mut self, command: &WindowCommand) -> Result<(), String> {
-        self.window.run(command).map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn close(&mut self) {
-        self.accessible = None;
-        self.window.close();
+    fn publish(&self, snapshot: &[SemanticEntry]) {
+        self.publish(snapshot);
     }
 }
 
-pub(crate) struct NativeMenu {
-    menu: MainMenu,
+fn alert_presenter(modal: &Rc<modal::Modal>) -> choscorui_linux::services::AlertPresenter {
+    let modal = Rc::downgrade(modal);
+    Box::new(move |request| {
+        let failed = ServiceError::Failed(choscorui_core::Service::Alerts);
+        let modal = modal.upgrade().ok_or(failed.clone())?;
+        let spec = AlertSpec::try_from(request).map_err(|_| ServiceError::InvalidText)?;
+        match modal.alert(&spec, None) {
+            Ok(AlertResponse::Button(index)) => Ok(index),
+            _ => Err(failed),
+        }
+    })
 }
 
-impl NativeMenu {
-    pub(crate) fn take_activations(&self) -> Vec<MenuCommandId> {
-        self.menu.take_activations()
-    }
-
-    pub(crate) fn perform(&self, command: MenuCommandId) -> bool {
-        self.menu.perform_action(command).unwrap_or(false)
-    }
+fn portal_session(
+    application: &Rc<Application>,
+) -> choscorui_linux::services::PortalSessionFactory {
+    let application = Rc::clone(application);
+    Box::new(move || {
+        let application = Rc::clone(&application);
+        let blocked = application.block_windows();
+        Box::new(move || {
+            let _ = &blocked;
+            application
+                .dispatch_next_event(modal::IDLE_WAIT)
+                .map(drop)
+                .map_err(|error| choscorui_linux::dbus::Error::Io(error.to_string()))
+        })
+    })
 }

@@ -3,10 +3,11 @@ use crate::ffi::x11::{
     Bytes, XCB_ATOM_ATOM, XCB_EVENT_MASK_BUTTON_RELEASE, XCB_EVENT_MASK_POINTER_MOTION,
 };
 use crate::native::transfer::{self, Payload};
-use crate::native::types::{Error, WindowEvent};
+use crate::native::types::Error;
 use crate::native::window::WindowShared;
 use choscorui_core::{
-    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Point, negotiate_drag,
+    DragEvent, DragFormat, DragItem, DragOperation, DragOperations, Point, WindowEvent,
+    negotiate_drag,
 };
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};

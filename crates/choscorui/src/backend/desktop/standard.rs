@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(find("Q"), Some(MenuRole::Quit));
         assert_eq!(find("w"), Some(MenuRole::CloseWindow));
         assert_eq!(find("c"), None, "the focused control copies");
-        assert_eq!(find("h"), None, "Linux does not hide apps");
+        assert_eq!(find("h"), None, "only macOS hides apps");
         assert_eq!(find("m"), None);
         assert!(!has_own_items(&model));
     }

@@ -1,6 +1,6 @@
-use super::super::types::{ImeEvent, TextInputState, WindowEvent};
 use super::{Client, Role, WaylandWindow};
 use crate::ffi::wayland::{Arg, Event, ObjectId, Proxy};
+use choscorui_core::{ImeEvent, TextInputState, WindowEvent};
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 

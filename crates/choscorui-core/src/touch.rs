@@ -1,12 +1,12 @@
-use choscorui_core::{Point, PointerButton, PointerEvent};
+use crate::{Point, PointerButton, PointerEvent};
 
 #[derive(Debug, Default)]
-pub(crate) struct TouchPointer {
+pub struct TouchPointer {
     primary: Option<(u32, Point)>,
 }
 
 impl TouchPointer {
-    pub(crate) fn down(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
+    pub fn down(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
         if self.primary.is_some() {
             return None;
         }
@@ -17,7 +17,7 @@ impl TouchPointer {
         })
     }
 
-    pub(crate) fn motion(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
+    pub fn motion(&mut self, id: u32, position: Point) -> Option<PointerEvent> {
         let (primary, latest) = self.primary.as_mut()?;
         if *primary != id || *latest == position {
             return None;
@@ -26,7 +26,7 @@ impl TouchPointer {
         Some(PointerEvent::Move { position })
     }
 
-    pub(crate) fn up(&mut self, id: u32) -> Option<PointerEvent> {
+    pub fn up(&mut self, id: u32) -> Option<PointerEvent> {
         match self.primary {
             Some((primary, position)) if primary == id => {
                 self.primary = None;
@@ -39,7 +39,7 @@ impl TouchPointer {
         }
     }
 
-    pub(crate) fn cancel(&mut self) -> Option<PointerEvent> {
+    pub fn cancel(&mut self) -> Option<PointerEvent> {
         self.primary.take()?;
         Some(PointerEvent::Up {
             position: cancelled_position(),
@@ -47,7 +47,7 @@ impl TouchPointer {
         })
     }
 
-    pub(crate) fn is_down(&self) -> bool {
+    pub fn is_down(&self) -> bool {
         self.primary.is_some()
     }
 }
