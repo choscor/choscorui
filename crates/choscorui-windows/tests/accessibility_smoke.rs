@@ -159,6 +159,9 @@ impl App {
 
     fn perform(&mut self, request: AccessibleRequest) {
         let name = self.nodes[&request.node].name.clone();
+        if request.action == SemanticAction::Focus {
+            return self.focus(&name);
+        }
         let value = request.value.unwrap_or_default();
         self.done
             .push(format!("{:?} {name} {value}", request.action));
@@ -181,7 +184,6 @@ impl App {
                 node.text = text(&value, 0..0);
                 node.value = Some(value);
             }),
-            ("Notes", SemanticAction::Focus) => self.focus("Notes"),
             ("Save", SemanticAction::Activate) => {
                 let picture = self.ids["Picture"];
                 self.semantics.remove(picture);
@@ -250,7 +252,6 @@ fn a_client_reads_controls_and_follows_a_window() {
             "ShowMenu Fonts ",
             "Activate Bold ",
             "SetValue Notes bye",
-            "Focus Notes ",
             "Activate Save ",
         ]
     );
