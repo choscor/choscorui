@@ -42,16 +42,47 @@ fn stops(stops: &[GradientStop]) -> Vec<D2D1_GRADIENT_STOP> {
         .collect()
 }
 
-fn draw(path: &Path, sink: &GeometrySink) {
+const LONGEST_CHORD_ERROR: f64 = 0.1;
+
+fn split(curve: [Point; 4], scale: f64) -> impl Iterator<Item = [Point; 3]> {
+    let bend =
+        |a: Point, b: Point, c: Point| (a.x - 2.0 * b.x + c.x).hypot(a.y - 2.0 * b.y + c.y) * scale;
+    let [start, first, second, end] = curve;
+    let bend = bend(start, first, second).max(bend(first, second, end));
+    let parts = (0.75 * bend / LONGEST_CHORD_ERROR).sqrt().ceil();
+    let parts = if parts.is_finite() {
+        parts.clamp(1.0, 256.0)
+    } else {
+        1.0
+    };
+    let mix = |a: Point, b: Point, t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    let mut rest = curve;
+    (0..parts as u32).map(move |part| {
+        let t = 1.0 / (parts - f64::from(part));
+        let [a, b, c, d] = rest;
+        let (ab, bc, cd) = (mix(a, b, t), mix(b, c, t), mix(c, d, t));
+        let (abc, bcd) = (mix(ab, bc, t), mix(bc, cd, t));
+        let middle = mix(abc, bcd, t);
+        rest = [middle, bcd, cd, d];
+        [ab, abc, middle]
+    })
+}
+
+fn draw(path: &Path, scale: f64, sink: &GeometrySink) {
+    let curve = |curve: [Point; 4]| {
+        for [first, second, to] in split(curve, scale) {
+            sink.cubic(point(first), point(second), point(to));
+        }
+    };
     let mut open = false;
-    let (mut start, mut current) = (D2D_POINT_2F::default(), D2D_POINT_2F::default());
+    let (mut start, mut current) = (Point::default(), Point::default());
     for element in path.elements() {
         if let PathElement::MoveTo(to) = element {
             if open {
                 sink.end(false);
             }
             open = false;
-            start = point(*to);
+            start = *to;
             current = start;
             continue;
         }
@@ -64,22 +95,26 @@ fn draw(path: &Path, sink: &GeometrySink) {
             continue;
         }
         if !open {
-            sink.begin(current);
+            sink.begin(point(current));
             start = current;
             open = true;
         }
         match element {
             PathElement::LineTo(to) => {
-                current = point(*to);
-                sink.line(current);
+                current = *to;
+                sink.line(point(current));
             }
             PathElement::QuadTo(control, to) => {
-                current = point(*to);
-                sink.quadratic(point(*control), current);
+                let toward = |from: Point| {
+                    let third = |from: f64, to: f64| from + (to - from) * 2.0 / 3.0;
+                    Point::new(third(from.x, control.x), third(from.y, control.y))
+                };
+                curve([current, toward(current), toward(*to), *to]);
+                current = *to;
             }
             PathElement::CubicTo(first, second, to) => {
-                current = point(*to);
-                sink.cubic(point(*first), point(*second), current);
+                curve([current, *first, *second, *to]);
+                current = *to;
             }
             PathElement::MoveTo(_) | PathElement::Close => {}
         }
@@ -90,16 +125,21 @@ fn draw(path: &Path, sink: &GeometrySink) {
 }
 
 impl Shapes<'_> {
-    pub(super) fn geometry(&self, path: &Path, rule: FillRule) -> Result<Geometry, HResult> {
+    pub(super) fn geometry(
+        &self,
+        path: &Path,
+        rule: FillRule,
+        scale: f64,
+    ) -> Result<Geometry, HResult> {
         let mode = match rule {
             FillRule::NonZero => D2D1_FILL_MODE_WINDING,
             FillRule::EvenOdd => D2D1_FILL_MODE_ALTERNATE,
         };
-        self.canvas.geometry(mode, |sink| draw(path, sink))
+        self.canvas.geometry(mode, |sink| draw(path, scale, sink))
     }
 
-    pub(super) fn outline(&self, path: &Path) -> Result<Geometry, HResult> {
-        self.geometry(path, FillRule::NonZero)
+    pub(super) fn outline(&self, path: &Path, scale: f64) -> Result<Geometry, HResult> {
+        self.geometry(path, FillRule::NonZero, scale)
     }
 
     pub(super) fn stroke(&self, style: &StrokeStyle) -> Result<Stroke, HResult> {
@@ -158,5 +198,28 @@ impl Shapes<'_> {
                 &stops(list),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_parts_of_a_curve_stay_on_it_and_end_with_it() {
+        let kappa = 0.552_284_75;
+        let corner = [
+            Point::new(0.0, 8.0),
+            Point::new(8.0 * kappa, 8.0),
+            Point::new(8.0, 8.0 * kappa),
+            Point::new(8.0, 0.0),
+        ];
+        let parts: Vec<_> = split(corner, 1.0).collect();
+        assert!(parts.len() > 2);
+        for [_, _, end] in &parts {
+            assert!((end.x.hypot(end.y) - 8.0).abs() < 0.01, "{end:?}");
+        }
+        assert_eq!(parts.last().map(|part| part[2]), Some(corner[3]));
+        assert!(split(corner, 4.0).count() > parts.len());
     }
 }

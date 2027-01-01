@@ -79,10 +79,6 @@ structs! {
         point2: D2D_POINT_2F,
         point3: D2D_POINT_2F,
     }
-    struct D2D1_QUADRATIC_BEZIER_SEGMENT {
-        point1: D2D_POINT_2F,
-        point2: D2D_POINT_2F,
-    }
     struct D2D1_STROKE_STYLE_PROPERTIES {
         startCap: u32,
         endCap: u32,
@@ -297,7 +293,6 @@ interfaces! {
         9 => fn Close() -> HResult;
         10 => fn AddLine(point: D2D_POINT_2F);
         11 => fn AddBezier(bezier: *const D2D1_BEZIER_SEGMENT);
-        12 => fn AddQuadraticBezier(bezier: *const D2D1_QUADRATIC_BEZIER_SEGMENT);
     }
 }
 
@@ -819,15 +814,6 @@ impl GeometrySink {
     pub(crate) fn line(&self, point: D2D_POINT_2F) {
         // SAFETY: as above.
         unsafe { self.0.AddLine(point) };
-    }
-
-    pub(crate) fn quadratic(&self, control: D2D_POINT_2F, point: D2D_POINT_2F) {
-        let segment = D2D1_QUADRATIC_BEZIER_SEGMENT {
-            point1: control,
-            point2: point,
-        };
-        // SAFETY: as above, and the segment is valid for the call.
-        unsafe { self.0.AddQuadraticBezier(&raw const segment) };
     }
 
     pub(crate) fn cubic(&self, first: D2D_POINT_2F, second: D2D_POINT_2F, point: D2D_POINT_2F) {

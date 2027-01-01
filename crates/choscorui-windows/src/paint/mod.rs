@@ -214,14 +214,14 @@ impl Painter<'_> {
     }
 
     fn fill_path(&mut self, path: &Path, paint: &Paint, rule: FillRule) {
-        let geometry = self.shapes.geometry(path, rule);
+        let geometry = self.shapes.geometry(path, rule, self.scale());
         if let (Some(geometry), Some(brush)) = (self.check(geometry), self.brush(paint)) {
             self.canvas().fill(&geometry, &brush);
         }
     }
 
     fn stroke_path(&mut self, path: &Path, paint: &Paint, style: &StrokeStyle) {
-        let geometry = self.shapes.outline(path);
+        let geometry = self.shapes.outline(path, self.scale());
         let stroke = self.shapes.stroke(style);
         if let (Some(geometry), Some(stroke), Some(brush)) =
             (self.check(geometry), self.check(stroke), self.brush(paint))
@@ -357,7 +357,7 @@ impl Painter<'_> {
     }
 
     fn push_mask(&mut self, path: &Path) {
-        let geometry = self.shapes.geometry(path, FillRule::NonZero);
+        let geometry = self.shapes.geometry(path, FillRule::NonZero, self.scale());
         let geometry = self.check(geometry);
         self.push(State::Layer(geometry, 1.0, self.transform));
     }
