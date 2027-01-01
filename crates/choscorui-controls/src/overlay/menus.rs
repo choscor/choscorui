@@ -8,7 +8,7 @@ use crate::{CommandId, CommandState, Shortcut};
 use choscorui_core::{
     EventPhase, EventReply, Key, KeyEvent, Localizer, Measured, Path, Point, PointerButton,
     PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size,
-    StrokeStyle,
+    StrokeStyle, menu_mnemonic,
 };
 
 pub struct ContextMenu {
@@ -105,8 +105,7 @@ impl CustomControl for ContextMenu {
                 if self.popup.pointer(*position, false).is_some() {
                     return EventReply::Stop;
                 }
-                let secondary = *button == PointerButton::Secondary
-                    || *button == PointerButton::Primary && cx.modifiers().control;
+                let secondary = cx.opens_context_menu(*button);
                 if secondary && bounds.contains(*position) {
                     cx.request_focus();
                     self.open(cx, *position, false);
@@ -385,6 +384,20 @@ impl Menubar {
                 Key::Enter | Key::Space | Key::ArrowDown => {
                     self.open_at(cx, self.current, true);
                     EventReply::Stop
+                }
+                Key::Character(character) => {
+                    let wanted = character.to_lowercase().next();
+                    match self
+                        .menus
+                        .iter()
+                        .position(|menu| menu_mnemonic(&menu.title) == wanted)
+                    {
+                        Some(index) => {
+                            self.open_at(cx, index, true);
+                            EventReply::Stop
+                        }
+                        None => EventReply::Continue,
+                    }
                 }
                 _ => EventReply::Continue,
             };

@@ -1,15 +1,25 @@
-use choscorui_macos::{ProcessUsage, process_usage};
+use crate::platform;
 use std::process::Command;
+use std::time::Duration;
 
-pub fn usage() -> ProcessUsage {
-    process_usage().unwrap_or_default()
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Usage {
+    pub cpu: Duration,
+    pub peak_rss: u64,
+    pub resident: u64,
+    pub footprint: u64,
+    pub wakeups: u64,
+}
+
+pub fn usage() -> Usage {
+    platform::usage()
 }
 
 pub fn mib(bytes: u64) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
-fn command(program: &str, args: &[&str]) -> String {
+pub fn command(program: &str, args: &[&str]) -> String {
     Command::new(program)
         .args(args)
         .output()
@@ -20,35 +30,10 @@ fn command(program: &str, args: &[&str]) -> String {
 }
 
 pub fn manifest() -> Vec<(String, String)> {
-    let memory = command("sysctl", &["-n", "hw.memsize"])
-        .parse::<u64>()
-        .map(|bytes| format!("{} GiB", bytes / (1 << 30)))
-        .unwrap_or_else(|_| "unknown".into());
-    let power = command("pmset", &["-g", "batt"])
-        .lines()
-        .next()
-        .and_then(|line| line.split('\'').nth(1))
-        .unwrap_or("unknown")
-        .to_owned();
     let dirty = !command("git", &["status", "--porcelain", "--untracked-files=no"]).is_empty();
     let revision = command("git", &["rev-parse", "--short", "HEAD"]);
-    vec![
-        (
-            "machine.model".into(),
-            command("sysctl", &["-n", "hw.model"]),
-        ),
-        (
-            "machine.cpu".into(),
-            command("sysctl", &["-n", "machdep.cpu.brand_string"]),
-        ),
-        ("machine.memory".into(), memory),
-        ("machine.arch".into(), std::env::consts::ARCH.into()),
-        ("machine.power".into(), power),
-        (
-            "os.version".into(),
-            command("sw_vers", &["-productVersion"]),
-        ),
-        ("os.build".into(), command("sw_vers", &["-buildVersion"])),
+    let mut lines = platform::machine();
+    lines.extend([
         ("rust.version".into(), command("rustc", &["-V"])),
         (
             "git.revision".into(),
@@ -66,5 +51,6 @@ pub fn manifest() -> Vec<(String, String)> {
                 "release".into()
             },
         ),
-    ]
+    ]);
+    lines
 }

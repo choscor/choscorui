@@ -1,6 +1,7 @@
 use super::Delivery;
 use crate::{AppContext, AppError, Waker, WindowId};
-use choscorui_compose::view::{DragRequest, ViewHost};
+use choscorui_compose::Runtime;
+use choscorui_compose::view::{AnyView, DragRequest, ViewHost};
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
@@ -67,10 +68,18 @@ pub(crate) struct Platform {
 }
 
 impl Platform {
-    pub(crate) fn new() -> Result<Self, AppError> {
+    pub(crate) fn new(_id: Option<&str>) -> Result<Self, AppError> {
         Ok(Self {
             application: Application::new().map_err(app_error)?,
         })
+    }
+
+    pub(crate) fn attach(
+        &self,
+        _runtime: &choscorui_compose::Runtime,
+        _env: &choscorui_compose::view::Env,
+        _tokens: &choscorui_compose::view::Live<choscorui_core::DesignTokens>,
+    ) {
     }
 
     pub(crate) fn text(&self) -> Rc<dyn TextMeasure> {
@@ -96,14 +105,24 @@ impl Platform {
         })
     }
 
+    pub(crate) fn frame(
+        &self,
+        _native: &mut NativeWindow,
+        content: AnyView,
+        _runtime: &Runtime,
+    ) -> AnyView {
+        content
+    }
+
     pub(crate) fn install_menu(&self, model: MenuBarModel) -> Result<NativeMenu, MenuError> {
         Ok(NativeMenu {
             menu: self.application.install_main_menu(model)?,
         })
     }
 
-    pub(crate) fn wait(&self, timeout: Duration) {
+    pub(crate) fn wait(&self, timeout: Duration) -> Result<(), AppError> {
         self.application.dispatch_next_event(timeout);
+        Ok(())
     }
 
     pub(crate) fn waker(&self) -> Waker {
@@ -297,6 +316,10 @@ impl NativeWindow {
 
     pub(crate) fn set_title(&self, title: &str) {
         let _ = self.window.set_title(title);
+    }
+
+    pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
+        host.paint()
     }
 
     pub(crate) fn set_color_scheme(&self, scheme: ColorScheme) {

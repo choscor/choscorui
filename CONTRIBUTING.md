@@ -27,7 +27,7 @@ Install these tools:
 - Rust 1.88 for the minimum version check: `rustup toolchain install 1.88`
 - the Windows and Linux targets for the portable app check: `rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu`
 
-Run the fast checks. CI leaves out the Windows and Linux backend crates, so these commands leave them out too:
+Run the fast checks. These commands leave out the Windows and Linux backend crates. The [Linux checks](#linux-checks) cover the Linux backend:
 
 ```sh
 scripts/check-docs.sh
@@ -38,10 +38,11 @@ cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-li
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
+cargo check -p choscorui-linux --all-targets --locked --target x86_64-unknown-linux-gnu
 cargo publish --workspace --dry-run --locked
 ```
 
-The two `--target` commands check that the facade and the gallery build on a target without a backend. They only compile, so they need no other SDK. The dry run checks that the published crates package and build from their own files.
+The `--target` commands check that the facade and the gallery build on a target without a backend. They only compile, so they need no other SDK. The dry run checks that the published crates package and build from their own files.
 
 For backend or UI changes, also run the native checks from the CI `macos` job.
 
@@ -70,6 +71,42 @@ target/release/choscorui-bench --check bench/budgets.txt
 ```
 
 Raise a budget only for a stated reason that the user can see.
+
+### Linux checks
+
+For changes to `choscorui-linux`, to the facade, or to the controls, also run the `linux-check` and `linux-native` jobs of CI. A pull request runs only `linux-check`. To run both on a branch, start the CI workflow by hand. The jobs run in the image of [scripts/linux/Dockerfile](scripts/linux/Dockerfile), which is Ubuntu 22.04 with the Rust toolchains and the system packages.
+
+On a Mac, use Docker Desktop. On Apple silicon, the container is aarch64 Linux.
+
+1. Start Docker Desktop.
+2. Run the fast checks: `scripts/linux/run-in-container.sh check`.
+3. Run the native checks: `scripts/linux/run-in-container.sh native`.
+
+The fast checks leave out the Luau crates, because the CI `luau` job tests them on Linux. The native checks open the Luau example in a window.
+
+The native checks run each test alone in [scripts/linux/headless-session.sh](scripts/linux/headless-session.sh). That script starts a D-Bus session bus, the AT-SPI registry, a headless sway compositor, and Xvfb. It also builds and starts a virtual keyboard and pointer for sway, from [scripts/linux/virtual-input](scripts/linux/virtual-input/virtual-input.c). A test writes commands to the FIFO in `CHOSCORUI_VIRTUAL_INPUT` to press keys and buttons. The checks run on Wayland and on X11, with the GLES painter and with the Cairo painter. In [gallery_atspi_smoke.rs](crates/choscorui-linux/tests/gallery_atspi_smoke.rs), an AT-SPI client walks the window of the gallery binary. Build the gallery before you run it.
+
+The native job also builds the release gallery and `choscorui-bench`. It runs the bench on Wayland and on X11 with `--check bench/budgets-linux.txt`. That file holds only the budgets that do not depend on the machine, such as leaked windows, missed frames, idle work, and binary sizes.
+
+To run one command in a headless session, use `scripts/linux/run-in-container.sh -- COMMAND`. For example:
+
+```sh
+scripts/linux/run-in-container.sh -- env CHOSCORUI_RUN_LINUX_SMOKE=1 CHOSCORUI_BACKEND=x11 cargo test -p choscorui-linux --test window_smoke
+```
+
+On a Linux machine, run [scripts/linux/jobs.sh](scripts/linux/jobs.sh) `check` and `native` from the repository root. The binding check compiles C code against the system headers, so it needs these Debian or Ubuntu packages:
+
+- `build-essential` and `pkg-config`
+- `libwayland-dev`, `libxkbcommon-dev`, and `libxkbcommon-x11-dev`
+- `libxcb1-dev`, `libxcb-xkb-dev`, `libxcb-xinput-dev`, `libxcb-shm0-dev`, `libxcb-present-dev`, `libxcb-randr0-dev`, `libxcb-render0-dev`, `libxcb-cursor-dev`, and `libxcb-xtest0-dev`
+- `libx11-dev` and `libx11-xcb-dev`
+- `libegl-dev` and `libgles-dev`
+- `libcairo2-dev`, `libfreetype-dev`, `libharfbuzz-dev`, and `libfontconfig-dev`
+- `libdbus-1-dev`
+- `libpng-dev`, `libturbojpeg0-dev`, `libgif-dev`, `libtiff-dev`, `libwebp-dev`, `libheif-dev`, and `libcanberra-dev`
+- `wayland-protocols` 1.38 or later, and the `wayland.xml` of Wayland 1.23 or later
+
+The native checks also need `sway`, `xvfb`, `dbus`, `at-spi2-core`, and Mesa. A missing package makes the binding check fail with the package name.
 
 ### Formal verification
 
@@ -125,10 +162,11 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | --- | --- | --- |
 | `lint`: documents, format, lints for both Mac architectures, minimum Rust version, portable builds, packages | yes | yes |
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
-| `headless`: tests that need no window system, on Linux | yes | yes |
+| `linux-check`: lint, minimum Rust version, and tests on Linux, with the binding check | yes, on x86_64 | yes, on x86_64 and aarch64 |
+| `linux-native`: smoke tests, gallery autopilot, and budgets on Wayland and X11 | no | yes, on x86_64 and aarch64 |
 | `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
 | `luau`: lints, tests, and types of the Luau crates, on Linux and Windows | yes | yes |
-| `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
+| `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with the tests of all crates |
 | `macos` on Intel | no | yes |
 
 A pull request that changes only Markdown files runs only the `lint` job. The `passed` job fails when a job that must run does not pass. Merge only when `ci passed` is green.
@@ -175,7 +213,7 @@ The tool also reports each document that is not in this list:
 - the Markdown files in `.claude/skills/`
 - the pull request template
 
-Golden files and `bench/budgets.txt` are test data, not documents. To permit a different file, change `tools/tidy/src/docs.rs`.
+Golden files, the budget files in `bench/`, and the files that the file dialog tests list are test data, not documents. To permit a different file, change `tools/tidy/src/docs.rs`.
 
 Make the code clear with names, types, and tests. Put the reason for a change in the commit message.
 
@@ -264,10 +302,13 @@ Use these rules:
 
 ## Scope of desktop evidence
 
-The unit tests and the smoke and autopilot runs check behavior on real AppKit windows. They do not verify these items:
+The unit tests and the smoke and autopilot runs check behavior on real AppKit windows, and on headless sway and Xvfb. They do not verify these items:
 
-- text input with real input methods
-- VoiceOver
+- text input with real input methods (IBus, Fcitx, and the macOS input methods)
+- VoiceOver and Orca
+- real GPU drivers on Linux
+- GNOME (mutter) and KDE (KWin) behavior, including client-side decorations under mutter
+- HiDPI and fractional scaling on real monitors
 - a notarized installation on a clean machine
 - Intel hardware
 - budgets on hardware other than the reference machine

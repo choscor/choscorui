@@ -1343,8 +1343,8 @@ impl CustomControl for ItemView {
         if !fits || indices.iter().any(|index| *index >= self.order.len()) {
             return false;
         }
-        let keys: std::collections::BTreeSet<ItemKey> =
-            indices.iter().map(|index| self.order[*index]).collect();
+        let mut keys = std::collections::BTreeSet::new();
+        keys.extend(indices.iter().map(|index| self.order[*index]));
         if keys.len() == self.selection.len()
             && keys.iter().all(|key| self.selection.is_selected(*key))
         {

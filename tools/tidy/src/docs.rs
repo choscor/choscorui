@@ -9,6 +9,7 @@ const ALLOWED_FILES: &[&str] = &[
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
+    "bench/budgets-linux.txt",
     "bench/budgets.txt",
 ];
 
@@ -27,6 +28,9 @@ pub fn is_allowed(path: &str) -> bool {
     }
     if path.starts_with("crates/choscorui/tests/golden/") {
         return path.ends_with(".txt");
+    }
+    if path.starts_with("crates/choscorui-controls/tests/catalog/files/") {
+        return true;
     }
     path.strip_prefix("crates/")
         .and_then(|rest| rest.split_once('/'))

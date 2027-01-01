@@ -25,6 +25,7 @@ pub enum AppError {
     InvalidWindowOptions,
     Unavailable,
     Menu(MenuError),
+    Disconnected,
 }
 
 impl std::fmt::Display for AppError {
@@ -37,6 +38,7 @@ impl std::fmt::Display for AppError {
             }
             Self::Unavailable => f.write_str("the native platform is unavailable"),
             Self::Menu(error) => write!(f, "menu error: {error}"),
+            Self::Disconnected => f.write_str("the connection to the display server is lost"),
         }
     }
 }
@@ -231,7 +233,7 @@ impl App {
             default_log(path.as_deref())
         });
         let session = Session::start(log.clone());
-        let platform = Platform::new()?;
+        let platform = Platform::new(self.id.as_deref())?;
         let path = self.settings_path.or_else(|| {
             self.id
                 .as_deref()
@@ -290,7 +292,10 @@ impl App {
     pub fn run(self) -> Result<(), AppError> {
         let mut context = self.start()?;
         while context.pump() {}
-        Ok(())
+        match context.take_error() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 }
 
@@ -315,140 +320,5 @@ mod tests {
             })
             .start_on(BackendCapabilities::none("headless").multiple_windows);
         assert!(matches!(result, Err(AppError::Unsupported)));
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_run_logs_its_windows_and_view_errors() {
-        use crate::prelude::ForEach;
-        use choscorui_core::{Log, LogBuffer, LogLevel, LogSink, LogValue, Support};
-
-        let buffer = LogBuffer::new(64);
-        let log = Log::new([(
-            LogLevel::Trace,
-            Box::new(buffer.clone()) as Box<dyn LogSink>,
-        )]);
-        let mut app = App::new()
-            .log(log)
-            .window(WindowOptions::new("Hello", 320.0, 200.0), || {
-                ForEach::new(|| vec![1, 1], |n| *n, |n| Text::new(n.to_string()))
-            })
-            .start_on(Support::Supported)
-            .unwrap();
-        let window = app.active().unwrap();
-        app.pump();
-        app.close(window);
-        drop(app);
-        let records = buffer.records();
-        let find = |message: &str| {
-            records
-                .iter()
-                .find(|record| record.message == message)
-                .unwrap_or_else(|| panic!("no record {message}"))
-        };
-        assert_eq!(records[0].message, "app started");
-        assert!(find("window opened").value("first_frame_ms").is_some());
-        assert!(find("frame drawn").value("layout_ms").is_some());
-        assert_eq!(
-            find("window closed").value("frames"),
-            Some(&LogValue::Integer(1))
-        );
-        let error = records
-            .iter()
-            .find(|record| record.target == "choscorui.view")
-            .unwrap();
-        assert_eq!(error.level, LogLevel::Error);
-        assert!(error.message.contains("duplicate key"));
-        assert_eq!(records.last().unwrap().message, "app stopped");
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn the_default_theme_follows_the_system() {
-        use choscorui_core::{ColorScheme, Support, SystemAppearance};
-
-        let app = App::new().window(WindowOptions::new("Hello", 320.0, 200.0), || {
-            Text::new("Hello")
-        });
-        let system = app.system_appearance();
-        let mut app = app.start_on(Support::Supported).unwrap();
-        assert_eq!(app.tokens().scheme, ColorScheme::Light);
-        system.set(SystemAppearance {
-            scheme: ColorScheme::Dark,
-            ..SystemAppearance::default()
-        });
-        assert!(app.pump());
-        assert_eq!(app.tokens().scheme, ColorScheme::Dark);
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_window_and_the_app_ask_before_they_close() {
-        use crate::CloseReply;
-        use choscorui_compose::view::{Cx, Empty, View, WindowActions};
-        use choscorui_core::Support;
-        use std::cell::{Cell, RefCell};
-        use std::rc::Rc;
-
-        struct Draft(Rc<RefCell<Option<WindowActions>>>);
-
-        impl View for Draft {
-            fn body(&self, cx: &mut Cx) -> impl View {
-                *self.0.borrow_mut() = Some(cx.env().window().clone());
-                Empty
-            }
-        }
-
-        let reply = Rc::new(Cell::new(CloseReply::Keep));
-        let asked = Rc::new(Cell::new(0));
-        let actions: Rc<RefCell<Option<WindowActions>>> = Rc::default();
-        let (answer, count, slot) = (reply.clone(), asked.clone(), actions.clone());
-        let options = WindowOptions::new("Draft", 320.0, 200.0);
-        let app = App::new().scene(
-            crate::Scene::new(options.clone(), move || Draft(slot.clone())).on_close_request(
-                move || {
-                    count.set(count.get() + 1);
-                    answer.get()
-                },
-            ),
-        );
-        let quit = app.actions();
-        let mut app = app
-            .window(options, || Text::new("Other"))
-            .start_on(Support::Supported)
-            .unwrap();
-        let [draft, other] = app.windows()[..] else {
-            panic!("two windows")
-        };
-        let window = actions.borrow().clone().unwrap();
-
-        window.request_close();
-        quit.request_quit();
-        assert!(app.pump());
-        assert_eq!((app.windows().len(), asked.get()), (2, 2));
-        quit.perform(crate::MenuRole::CloseWindow);
-        assert!(app.pump());
-        assert_eq!(app.windows(), [draft], "{other:?} has no question to ask");
-
-        reply.set(CloseReply::Close);
-        window.request_close();
-        window.request_close();
-        assert!(!app.pump());
-        assert_eq!(asked.get(), 3);
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_quit_without_questions_stops_the_app() {
-        use choscorui_core::Support;
-
-        let app = App::new().window(WindowOptions::new("Hello", 320.0, 200.0), || {
-            Text::new("Hello")
-        });
-        let actions = app.actions();
-        let mut app = app.start_on(Support::Supported).unwrap();
-        assert!(app.menu_bar().is_some_and(|menu| menu.menus().len() == 3));
-        actions.request_quit();
-        assert!(!app.pump());
     }
 }

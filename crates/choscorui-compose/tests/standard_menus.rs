@@ -5,8 +5,8 @@ use choscorui_compose::view::{
 use choscorui_compose::{LoweredMenus, Runtime};
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
-    BaseColor, Catalog, ColorScheme, DesignTokens, Locale, MenuEntry, MenuRole, SemanticAction,
-    Size,
+    BaseColor, Catalog, ColorScheme, DesignTokens, KeyConvention, Locale, MenuEntry, MenuRole,
+    SemanticAction, Size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -51,6 +51,12 @@ fn standard_menus_name_the_app_and_follow_the_language() {
 
 #[test]
 fn an_edit_item_serves_the_focused_field_before_the_app_shortcut() {
+    for convention in [KeyConvention::Mac, KeyConvention::Pc] {
+        edit_items_serve_the_focused_field(convention);
+    }
+}
+
+fn edit_items_serve_the_focused_field(convention: KeyConvention) {
     let runtime = Runtime::new();
     let text = runtime.property("note".to_owned());
     let undone = Rc::new(Cell::new(0));
@@ -72,6 +78,7 @@ fn an_edit_item_serves_the_focused_field_before_the_app_shortcut() {
         move || count.set(count.get() + 1),
     );
     let mut host = host(&runtime, Env::default(), view);
+    host.set_key_convention(convention);
 
     assert!(host.choose_role(MenuRole::Undo));
     assert_eq!(undone.get(), 1, "no field has focus");

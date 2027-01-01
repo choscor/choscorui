@@ -230,7 +230,7 @@ impl TextSelection {
         let reply = match event {
             ControlEvent::Pointer(event) => self.pointer(cx, *event),
             ControlEvent::Key(KeyEvent::Down { key, .. }) if cx.is_focused() => {
-                match editing_key(*key, cx.modifiers()) {
+                match editing_key(*key, cx.modifiers(), cx.key_convention()) {
                     Some(EditingKey::Move {
                         motion,
                         extend: true,

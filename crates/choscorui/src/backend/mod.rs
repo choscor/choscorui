@@ -5,11 +5,18 @@ pub use macos::platform;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::platform;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod none;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub use none::platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) use none::{NativeMenu, NativeWindow, Platform, capabilities, window_support};
 
 #[derive(Clone, Debug, Default)]

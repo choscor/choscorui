@@ -17,7 +17,7 @@ pub enum Syntax {
 impl Syntax {
     pub fn of(path: &str) -> Option<Self> {
         let name = path.rsplit('/').next().unwrap_or(path);
-        if path == "bench/budgets.txt" {
+        if name == "Dockerfile" || matches!(path, "bench/budgets.txt" | "bench/budgets-linux.txt") {
             return Some(Self::Hash);
         }
         match name.rsplit_once('.')?.1 {

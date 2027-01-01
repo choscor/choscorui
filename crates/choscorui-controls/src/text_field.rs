@@ -3,7 +3,7 @@ use crate::style::{ControlKind, PaintContext, Slot, StyleQuery, VisualState};
 use crate::{Accepted, InputFilter, InputText, ShortcutModifiers, ValidationError};
 use choscorui_core::Localizer;
 use choscorui_core::{
-    CompositionEvent, Dirty, KeyEvent, NodeId, PointerButton, PointerEvent, Rect,
+    CompositionEvent, Dirty, KeyConvention, KeyEvent, NodeId, PointerButton, PointerEvent, Rect,
     SemanticAction as CoreSemanticAction, SemanticNode, SemanticRole, SemanticState, SemanticText,
     Size, TextBuffer, TextInputInfo, TextMotion, Tree, TreeError,
 };
@@ -151,6 +151,7 @@ pub struct TextField {
     filter: InputFilter,
     pointer: HostedPointer,
     quiet: bool,
+    key_convention: KeyConvention,
 }
 
 impl TextField {
@@ -171,7 +172,12 @@ impl TextField {
             filter: InputFilter::new(),
             pointer: HostedPointer::default(),
             quiet: false,
+            key_convention: KeyConvention::Mac,
         }
+    }
+
+    pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
+        self.key_convention = key_convention;
     }
 
     #[must_use]
@@ -458,36 +464,38 @@ impl TextField {
             TextFieldInput::Key {
                 event: KeyEvent::Down { key, repeat },
                 modifiers,
-            } if self.composition.is_none() => match editing_key(key, modifiers) {
-                Some(EditingKey::Move { motion, extend }) => {
-                    self.buffer.move_caret(line_motion(motion), extend);
-                }
-                Some(EditingKey::Delete(motion)) if self.filter.mask().is_some() => {
-                    let selection = self.buffer.selection();
-                    let range = if selection.is_empty() {
-                        let caret = self.buffer.caret();
+            } if self.composition.is_none() => {
+                match editing_key(key, modifiers, self.key_convention) {
+                    Some(EditingKey::Move { motion, extend }) => {
+                        self.buffer.move_caret(line_motion(motion), extend);
+                    }
+                    Some(EditingKey::Delete(motion)) if self.filter.mask().is_some() => {
+                        let selection = self.buffer.selection();
+                        let range = if selection.is_empty() {
+                            let caret = self.buffer.caret();
+                            let target = self.buffer.motion_target(line_motion(motion));
+                            caret.min(target)..caret.max(target)
+                        } else {
+                            selection
+                        };
+                        if !range.is_empty() {
+                            self.edit(range, "");
+                        }
+                    }
+                    Some(EditingKey::Delete(motion)) => {
                         let target = self.buffer.motion_target(line_motion(motion));
-                        caret.min(target)..caret.max(target)
-                    } else {
-                        selection
-                    };
-                    if !range.is_empty() {
-                        self.edit(range, "");
+                        let _ = self.buffer.delete_to(target);
                     }
-                }
-                Some(EditingKey::Delete(motion)) => {
-                    let target = self.buffer.motion_target(line_motion(motion));
-                    let _ = self.buffer.delete_to(target);
-                }
-                Some(EditingKey::Enter) if !repeat => {
-                    if self.validation == ValidationState::Valid {
-                        committed = true;
-                    } else {
-                        commit_rejected = true;
+                    Some(EditingKey::Enter) if !repeat => {
+                        if self.validation == ValidationState::Valid {
+                            committed = true;
+                        } else {
+                            commit_rejected = true;
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             TextFieldInput::Key { .. } => {}
         }
         let edited = self.buffer.as_str() != before_value;
@@ -816,6 +824,7 @@ impl TextField {
         use crate::ControlEvent;
         use choscorui_core::EventReply;
         let modifiers = cx.modifiers();
+        self.key_convention = cx.key_convention();
         match event {
             ControlEvent::Pointer(PointerEvent::Down {
                 position,
@@ -835,7 +844,7 @@ impl TextField {
                 EventReply::Stop
             }
             ControlEvent::Key(KeyEvent::Down { key, repeat }) if cx.is_focused() => {
-                let editing = editing_key(*key, modifiers);
+                let editing = editing_key(*key, modifiers, self.key_convention);
                 if !matches!(editing, None | Some(EditingKey::Tab)) {
                     let event = KeyEvent::Down {
                         key: *key,
@@ -952,11 +961,17 @@ impl TextField {
             return None;
         }
         Some(TextInputInfo {
+            text: if self.secure {
+                String::new()
+            } else {
+                self.value().to_owned()
+            },
             selected_utf16: self
                 .semantics_for(false, Localizer::builtin())
                 .selection_utf16,
             marked_utf16: self.marked_range_utf16(),
             caret: (self.pointer.stops.borrow()).caret_rect(self.shown_caret()),
+            secure: self.secure,
         })
     }
 }

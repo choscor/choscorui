@@ -523,28 +523,30 @@ dependencies = [
 
 [[package]]
 name = "choscorui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-compose",
  "choscorui-controls",
  "choscorui-core",
+ "choscorui-linux",
  "choscorui-macos",
  "choscorui-render",
 ]
 
 [[package]]
 name = "choscorui-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-compose",
  "choscorui-controls",
  "choscorui-core",
+ "choscorui-linux",
  "choscorui-macos",
 ]
 
 [[package]]
 name = "choscorui-compose"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-controls",
  "choscorui-core",
@@ -552,32 +554,35 @@ dependencies = [
 
 [[package]]
 name = "choscorui-controls"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-core",
 ]
 
 [[package]]
 name = "choscorui-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "choscorui-gallery"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui",
 ]
 
 [[package]]
 name = "choscorui-linux"
-version = "0.1.0"
+version = "0.2.0"
+dependencies = [
+ "choscorui-core",
+]
 
 [[package]]
 name = "choscorui-luau"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -627,14 +632,14 @@ dependencies = [
 
 [[package]]
 name = "choscorui-macos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-core",
 ]
 
 [[package]]
 name = "choscorui-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-core",
 ]
@@ -645,7 +650,7 @@ version = "0.1.0"
 
 [[package]]
 name = "choscorui-windows"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "choscorui-core",
 ]

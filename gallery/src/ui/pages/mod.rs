@@ -1,6 +1,7 @@
 use crate::ui::page::Build;
 
 pub mod chat;
+pub mod chrome;
 pub mod containers;
 pub mod data;
 pub mod datetime;
@@ -32,8 +33,9 @@ mod variants;
 pub mod window;
 
 pub fn find(id: &str) -> Option<Build> {
-    let groups: [fn(&str) -> Option<Build>; 24] = [
+    let groups: [fn(&str) -> Option<Build>; 25] = [
         chat::page,
+        chrome::page,
         containers::page,
         data::page,
         datetime::page,

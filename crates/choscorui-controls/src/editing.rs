@@ -1,6 +1,6 @@
 use crate::ShortcutModifiers;
 use crate::custom::ControlContext;
-use choscorui_core::{Key, MenuRole};
+use choscorui_core::{Key, KeyConvention, MenuRole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditCommand {
@@ -25,7 +25,11 @@ impl EditCommand {
         })
     }
 
-    pub fn from_shortcut(key: Key, modifiers: ShortcutModifiers) -> Option<Self> {
+    pub fn from_shortcut(
+        key: Key,
+        modifiers: ShortcutModifiers,
+        convention: KeyConvention,
+    ) -> Option<Self> {
         if !modifiers.command || modifiers.control || modifiers.option {
             return None;
         }
@@ -36,6 +40,7 @@ impl EditCommand {
             (Key::Character('a'), false) => Self::SelectAll,
             (Key::Character('z'), false) => Self::Undo,
             (Key::Character('z'), true) => Self::Redo,
+            (Key::Character('y'), false) if convention == KeyConvention::Pc => Self::Redo,
             _ => return None,
         })
     }
@@ -65,10 +70,21 @@ pub(crate) enum EditingKey {
     Tab,
 }
 
-pub(crate) fn editing_key(key: Key, modifiers: ShortcutModifiers) -> Option<EditingKey> {
+pub(crate) fn editing_key(
+    key: Key,
+    modifiers: ShortcutModifiers,
+    convention: KeyConvention,
+) -> Option<EditingKey> {
     if modifiers.control {
         return None;
     }
+    match convention {
+        KeyConvention::Mac => mac_editing_key(key, modifiers),
+        KeyConvention::Pc => pc_editing_key(key, modifiers),
+    }
+}
+
+fn mac_editing_key(key: Key, modifiers: ShortcutModifiers) -> Option<EditingKey> {
     let (command, option) = (modifiers.command, modifiers.option);
     let horizontal = |plain, word, line| match (command, option) {
         (true, _) => line,
@@ -112,6 +128,43 @@ pub(crate) fn editing_key(key: Key, modifiers: ShortcutModifiers) -> Option<Edit
         }
         Key::Enter if !command => return Some(EditingKey::Enter),
         Key::Tab if !command && !option => return Some(EditingKey::Tab),
+        _ => return None,
+    };
+    Some(EditingKey::Move {
+        motion,
+        extend: modifiers.shift,
+    })
+}
+
+fn pc_editing_key(key: Key, modifiers: ShortcutModifiers) -> Option<EditingKey> {
+    if modifiers.option {
+        return None;
+    }
+    let ctrl = modifiers.command;
+    let by_word = |plain, word| if ctrl { word } else { plain };
+    let motion = match key {
+        Key::ArrowLeft => by_word(CaretMotion::Left, CaretMotion::WordLeft),
+        Key::ArrowRight => by_word(CaretMotion::Right, CaretMotion::WordRight),
+        Key::ArrowUp if !ctrl => CaretMotion::Up,
+        Key::ArrowDown if !ctrl => CaretMotion::Down,
+        Key::Home => by_word(CaretMotion::LineStart, CaretMotion::DocumentStart),
+        Key::End => by_word(CaretMotion::LineEnd, CaretMotion::DocumentEnd),
+        Key::PageUp if !ctrl => CaretMotion::PageUp,
+        Key::PageDown if !ctrl => CaretMotion::PageDown,
+        Key::Backspace => {
+            return Some(EditingKey::Delete(by_word(
+                CaretMotion::Left,
+                CaretMotion::WordLeft,
+            )));
+        }
+        Key::Delete => {
+            return Some(EditingKey::Delete(by_word(
+                CaretMotion::Right,
+                CaretMotion::WordRight,
+            )));
+        }
+        Key::Enter if !ctrl => return Some(EditingKey::Enter),
+        Key::Tab if !ctrl => return Some(EditingKey::Tab),
         _ => return None,
     };
     Some(EditingKey::Move {

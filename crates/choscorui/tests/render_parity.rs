@@ -1,23 +1,35 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod parity;
 
-use choscorui_core::{Color, Rect};
-use choscorui_macos::MacBitmap;
+use choscorui_core::{Color, DisplayList, Image, Rect};
 use choscorui_render::{Raster, compare};
 use parity::{HEIGHT, WIDTH, background, fixtures};
 
+#[cfg(target_os = "macos")]
+fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
+    choscorui_macos::MacBitmap::render(list, width, height, scale)
+        .unwrap()
+        .to_image()
+        .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
+    let size = choscorui_core::Size::new(f64::from(width) / scale, f64::from(height) / scale);
+    let image = choscorui_linux::render_offscreen(list, size, scale).unwrap();
+    assert_eq!((image.width(), image.height()), (width, height));
+    image
+}
+
 #[test]
-fn software_and_core_graphics_agree_at_one_and_two_times_scale() {
+fn software_and_native_painters_agree_at_one_and_two_times_scale() {
     for (name, list) in fixtures() {
         for scale in [1.0, 2.0] {
             let width = (WIDTH * scale) as u32;
             let height = (HEIGHT * scale) as u32;
             let software = Raster::render(&list, width, height, scale).unwrap();
-            let native = MacBitmap::render(&list, width, height, scale)
-                .unwrap()
-                .to_image()
-                .unwrap();
+            let native = native(&list, width, height, scale);
             let (worst, share) = compare(software.pixels(), native.pixels(), 24).unwrap();
             println!("{name} @{scale}x: worst {worst}, share {share:.4}");
             assert!(
@@ -35,10 +47,7 @@ fn backdrop_blur_softens_what_is_beneath() {
     list.fill_rect(Rect::from_xywh(0.0, 0.0, 32.0, HEIGHT), Color::BLACK);
     list.backdrop_blur(Rect::from_xywh(16.0, 8.0, 32.0, 32.0), 0.0, 4.0)
         .unwrap();
-    let native = MacBitmap::render(&list, WIDTH as u32, HEIGHT as u32, 1.0)
-        .unwrap()
-        .to_image()
-        .unwrap();
+    let native = native(&list, WIDTH as u32, HEIGHT as u32, 1.0);
     let software = Raster::render(&list, WIDTH as u32, HEIGHT as u32, 1.0).unwrap();
     for pixels in [native.pixels(), software.pixels()] {
         let at = (24 * WIDTH as usize + 32) * 4;

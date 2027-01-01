@@ -111,7 +111,7 @@ pub use widgets_hosted::{
     AlertDialog, AvatarGroup, CommandLink, DropdownMenu, FontChooser, ScrollBar, Toaster, ToolBox,
     ToolButton,
 };
-pub use widgets_shell::{Dock, SizeGrip, StatusBar, Toolbar};
+pub use widgets_shell::{Dock, FileDialog, SizeGrip, StatusBar, TitleBar, Toolbar};
 mod window_bar;
 pub use window_bar::WindowBar;
 

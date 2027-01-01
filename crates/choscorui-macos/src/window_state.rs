@@ -234,7 +234,19 @@ impl Window {
 
     pub fn attach(&self, child: &Self) {
         let _pool = Pool::new();
-        ADD_CHILD_WINDOW.send(self.ns_window(), (child.ns_window(), ORDER_ABOVE));
+        child.leave_parent();
+        *child.parent.borrow_mut() = Some(self.window.clone());
+        if child.is_visible() {
+            child.join_parent();
+        }
+    }
+
+    pub(crate) fn join_parent(&self) {
+        if let Some(parent) = &*self.parent.borrow()
+            && PARENT_WINDOW.send(self.ns_window(), ()).is_none()
+        {
+            ADD_CHILD_WINDOW.send(parent, (self.ns_window(), ORDER_ABOVE));
+        }
     }
 
     pub fn is_attached(&self) -> bool {
@@ -243,6 +255,7 @@ impl Window {
     }
 
     pub(crate) fn leave_parent(&self) {
+        self.parent.borrow_mut().take();
         if let Some(parent) = PARENT_WINDOW.send(self.ns_window(), ()) {
             REMOVE_CHILD_WINDOW.send(parent, (self.ns_window(),));
         }

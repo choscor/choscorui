@@ -2,7 +2,7 @@ use crate::backend::{NativeWindow, Platform};
 use crate::diagnostics::{SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds};
 use crate::menus::Commands;
 use crate::scene::{Openings, Parent};
-use crate::{CloseReply, Scene, WindowId};
+use crate::{AppError, CloseReply, Scene, WindowId};
 use choscorui_compose::view::{AnyView, Env, Live, Storage, ViewError, ViewHost, WindowActions};
 use choscorui_compose::{Property, Runtime, Subscription};
 use choscorui_controls::{ControlKind, Recipe, TextMeasure};
@@ -118,6 +118,7 @@ pub struct AppContext {
     pub(crate) commands: Option<Commands>,
     pub(crate) hooks: Hooks,
     pub(crate) quit: bool,
+    failure: Option<AppError>,
     pub(crate) recipes: Recipes,
     slow: SlowWork,
     events: Rc<RefCell<Vec<DesktopEvent>>>,
@@ -135,6 +136,7 @@ impl AppContext {
         Look { appearance, tokens }: Look,
         hooks: Hooks,
     ) -> Self {
+        platform.attach(&runtime, &env, &tokens);
         let retheme = Rc::new(Cell::new(false));
         let watched = tokens.clone();
         let flag = retheme.clone();
@@ -176,6 +178,7 @@ impl AppContext {
             hooks,
             recipes: Recipes::new(),
             quit: false,
+            failure: None,
             slow: SlowWork::new("slow update", SLOW_UPDATE),
             events,
             _desktop: desktop,
@@ -272,13 +275,16 @@ impl AppContext {
 
     pub fn pump(&mut self) -> bool {
         let wait = self.wait();
-        self.platform.wait(wait);
+        if let Err(error) = self.platform.wait(wait) {
+            self.failure = Some(error);
+        }
         let mut watch = Stopwatch::start(self.services().dialog_time());
         self.run_commands();
         watch.lap_without("commands", self.services().dialog_time());
         for id in self.windows() {
             self.deliver(id);
         }
+        self.run_commands();
         watch.lap_without("input", self.services().dialog_time());
         self.env.services().poll();
         self.answer_desktop();
@@ -309,13 +315,18 @@ impl AppContext {
         for id in self.windows() {
             self.draw(id);
         }
-        let running = !self.quit && (self.stay_open || !self.windows.is_empty());
+        let running =
+            !self.quit && (self.stay_open || !self.windows.is_empty()) && self.failure.is_none();
         if running {
             self.write_settings();
         } else {
             self.save();
         }
         running
+    }
+
+    pub fn take_error(&mut self) -> Option<AppError> {
+        self.failure.take()
     }
 
     fn answer_desktop(&mut self) {
@@ -389,7 +400,7 @@ impl AppContext {
         if entry.host.needs_frame() {
             entry.host.layout();
             watch.lap("layout");
-            let list = entry.host.paint();
+            let list = entry.native.paint(&mut entry.host);
             watch.lap("paint");
             entry.native.present(list);
             entry.native.set_cursor(entry.host.cursor());

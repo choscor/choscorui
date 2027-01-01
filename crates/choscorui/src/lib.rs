@@ -24,7 +24,7 @@ pub use backend::platform;
 pub use context::{AppContext, Waker};
 pub use scene::{CloseReply, Scene, WindowEnv, WindowId};
 
-pub use choscorui_core::{BackendCapabilities, Condition, Support};
+pub use choscorui_core::{BackendCapabilities, Condition, KeyConvention, Support};
 
 pub fn capabilities() -> BackendCapabilities {
     backend::capabilities()

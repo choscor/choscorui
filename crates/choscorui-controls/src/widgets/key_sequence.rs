@@ -5,9 +5,9 @@ use crate::form::input::default_width;
 use crate::style::{Content, ControlKind, PaintContext, Slot, StyleQuery, TextAlign, VisualState};
 use crate::{Shortcut, ShortcutModifiers};
 use choscorui_core::{
-    Catalog, EventPhase, EventReply, Icon, Key, KeyEvent, Locale, Localizer, Measured,
-    PointerButton, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticRole, SemanticState,
-    Size,
+    Catalog, EventPhase, EventReply, Icon, Key, KeyConvention, KeyEvent, Locale, Localizer,
+    Measured, PointerButton, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticRole,
+    SemanticState, Size,
 };
 
 const PAUSE: f64 = 1.0;
@@ -22,6 +22,7 @@ pub struct KeySequenceEdit {
     deadline: Option<f64>,
     clear_button: bool,
     rtl: bool,
+    key_convention: KeyConvention,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +46,7 @@ impl KeySequenceEdit {
             deadline: None,
             clear_button: false,
             rtl: false,
+            key_convention: KeyConvention::Mac,
         }
     }
 
@@ -135,7 +137,7 @@ impl KeySequenceEdit {
     fn localized_text(&self, strings: &Localizer) -> String {
         self.committed
             .iter()
-            .map(|shortcut| compose_text(*shortcut, Some(strings)))
+            .map(|shortcut| compose_label(*shortcut, self.key_convention, Some(strings)))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -185,7 +187,7 @@ impl KeySequenceEdit {
             let height = cap.min_height.min(inner.size.height);
             let y = inner.origin.y + (inner.size.height - height) / 2.0;
             for chord in chords {
-                let text = compose_text(*chord, Some(cx.strings));
+                let text = compose_label(*chord, cx.key_convention, Some(cx.strings));
                 let width = Content::label(&text).size(&cap, cx.text).width;
                 let left = if cx.rtl { x - width } else { x };
                 let rect = Rect::from_xywh(left, y, width, height);
@@ -252,6 +254,7 @@ impl CustomControl for KeySequenceEdit {
 
     fn arrange(&mut self, cx: &MeasureContext<'_>, _bounds: Rect) {
         self.rtl = cx.rtl();
+        self.key_convention = cx.key_convention;
     }
 
     fn event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
@@ -372,6 +375,24 @@ impl CustomControl for KeySequenceEdit {
     }
 }
 
+const PC_KEY_NAMES: [(Key, &str); 15] = [
+    (Key::Enter, "Enter"),
+    (Key::Tab, "Tab"),
+    (Key::Space, "Space"),
+    (Key::Escape, "Esc"),
+    (Key::Backspace, "Backspace"),
+    (Key::Delete, "Delete"),
+    (Key::ArrowUp, "Up"),
+    (Key::ArrowDown, "Down"),
+    (Key::ArrowLeft, "Left"),
+    (Key::ArrowRight, "Right"),
+    (Key::Home, "Home"),
+    (Key::End, "End"),
+    (Key::PageUp, "Page Up"),
+    (Key::PageDown, "Page Down"),
+    (Key::ContextMenu, "Menu"),
+];
+
 const MODIFIER_GLYPHS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 
 const KEY_NAMES: [(Key, &str); 15] = [
@@ -399,6 +420,57 @@ const KEY_MESSAGES: [(Key, &str); 2] = [
 
 pub fn shortcut_text(shortcut: Shortcut) -> String {
     compose_text(shortcut, None)
+}
+
+pub fn shortcut_label(shortcut: Shortcut, convention: KeyConvention) -> String {
+    compose_label(shortcut, convention, None)
+}
+
+pub(crate) fn display_shortcut(text: &str, convention: KeyConvention) -> std::borrow::Cow<'_, str> {
+    match parse_sequence(text) {
+        Some(chords) if convention == KeyConvention::Pc && !chords.is_empty() => chords
+            .iter()
+            .map(|chord| shortcut_label(*chord, convention))
+            .collect::<Vec<_>>()
+            .join(", ")
+            .into(),
+        _ => text.into(),
+    }
+}
+
+fn compose_label(
+    shortcut: Shortcut,
+    convention: KeyConvention,
+    strings: Option<&Localizer>,
+) -> String {
+    match convention {
+        KeyConvention::Mac => compose_text(shortcut, strings),
+        KeyConvention::Pc => pc_label(shortcut, strings),
+    }
+}
+
+fn pc_label(shortcut: Shortcut, strings: Option<&Localizer>) -> String {
+    let modifiers = shortcut.modifiers;
+    let mut words: Vec<String> = [
+        (modifiers.command, "Ctrl"),
+        (modifiers.control, "Super"),
+        (modifiers.option, "Alt"),
+        (modifiers.shift, "Shift"),
+    ]
+    .into_iter()
+    .filter(|(held, _)| *held)
+    .map(|(_, word)| word.to_owned())
+    .collect();
+    let named = PC_KEY_NAMES.iter().find(|(key, _)| *key == shortcut.key);
+    let message = KEY_MESSAGES.iter().find(|(key, _)| *key == shortcut.key);
+    words.push(match (shortcut.key, named, message.zip(strings)) {
+        (Key::Character(character), _, _) => character.to_uppercase().collect(),
+        (Key::F(number), _, _) => format!("F{number}"),
+        (_, _, Some(((_, id), strings))) => strings.message(id, &[]),
+        (_, Some((_, name)), None) => (*name).to_owned(),
+        (other, None, None) => format!("{other:?}"),
+    });
+    words.join("+")
 }
 
 fn compose_text(shortcut: Shortcut, strings: Option<&Localizer>) -> String {

@@ -4,8 +4,8 @@ use super::{
 };
 use choscorui_core::grapheme_boundaries;
 use choscorui_core::{
-    Color, DesignTokens, DisplayList, FillRule, Icon, Localizer, Paint, Path, Point, Rect, Shadow,
-    Size, StrokeStyle, TextRun, TextShaper, TextStyle, TypeSpec,
+    Color, DesignTokens, DisplayList, FillRule, Icon, KeyConvention, Localizer, Paint, Path, Point,
+    Rect, Shadow, Size, StrokeStyle, TextRun, TextShaper, TextStyle, TypeSpec,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -498,6 +498,7 @@ pub struct PaintContext<'a> {
     pub state: VisualState,
     pub time: f64,
     pub strings: &'a Localizer,
+    pub key_convention: KeyConvention,
     key: u64,
     transitions: Option<&'a Transitions>,
     pointer: Option<(Point, &'a Cell<Cursor>)>,
@@ -523,6 +524,7 @@ impl<'a> PaintContext<'a> {
             state: VisualState::NONE,
             time: 0.0,
             strings: Localizer::builtin(),
+            key_convention: KeyConvention::Mac,
             key: tokens.fingerprint(),
             transitions: None,
             pointer: None,
@@ -556,6 +558,12 @@ impl<'a> PaintContext<'a> {
     }
 
     #[must_use]
+    pub fn key_convention(mut self, key_convention: KeyConvention) -> Self {
+        self.key_convention = key_convention;
+        self
+    }
+
+    #[must_use]
     pub(crate) fn transitions(mut self, transitions: &'a Transitions) -> Self {
         self.transitions = Some(transitions);
         self
@@ -572,6 +580,7 @@ impl<'a> PaintContext<'a> {
             state: self.state,
             time: self.time,
             strings: self.strings,
+            key_convention: self.key_convention,
             key: self.key,
             transitions: self.transitions,
             pointer: self.pointer,

@@ -18,6 +18,10 @@ use std::path::PathBuf;
 
 #[path = "../../choscorui-controls/tests/catalog/mod.rs"]
 mod catalog;
+#[path = "compatibility/decorations.rs"]
+mod decorations;
+#[path = "compatibility/key_conventions.rs"]
+mod key_conventions;
 #[path = "compatibility/painted_slots.rs"]
 mod painted_slots;
 #[path = "compatibility/painted_text.rs"]
@@ -46,11 +50,11 @@ fn golden(name: &str, actual: &str) {
             path.display()
         )
     });
-    if expected != actual {
+    if !same_record(&expected, actual) {
         let line = expected
             .lines()
             .zip(actual.lines())
-            .position(|(a, b)| a != b)
+            .position(|(a, b)| !same_record(a, b))
             .unwrap_or_else(|| expected.lines().count().min(actual.lines().count()));
         panic!(
             "{name} changed at line {}:\n  golden: {:?}\n  actual: {:?}\nIf intended, re-record with CHOSCORUI_BLESS=1 and note it in the release notes.",
@@ -59,6 +63,73 @@ fn golden(name: &str, actual: &str) {
             actual.lines().nth(line),
         );
     }
+}
+
+fn same_record(expected: &str, actual: &str) -> bool {
+    if expected == actual {
+        return true;
+    }
+    let (expected, actual) = (tokens(expected), tokens(actual));
+    expected.len() == actual.len()
+        && expected.iter().zip(&actual).all(|(a, b)| match (a, b) {
+            (Token::Number(a), Token::Number(b)) => {
+                (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
+            }
+            _ => a == b,
+        })
+}
+
+#[derive(Debug, PartialEq)]
+enum Token<'a> {
+    Number(f64),
+    Text(&'a str),
+}
+
+fn tokens(record: &str) -> Vec<Token<'_>> {
+    let mut tokens = Vec::new();
+    let mut rest = record;
+    while !rest.is_empty() {
+        let starts_number = |text: &str| {
+            let mut chars = text.chars();
+            match chars.next() {
+                Some('-') => chars.next().is_some_and(|c| c.is_ascii_digit()),
+                Some(c) => c.is_ascii_digit(),
+                None => false,
+            }
+        };
+        let split = rest
+            .char_indices()
+            .find(|(index, _)| starts_number(&rest[*index..]))
+            .map_or(rest.len(), |(index, _)| index);
+        if split > 0 {
+            tokens.push(Token::Text(&rest[..split]));
+            rest = &rest[split..];
+            continue;
+        }
+        let end = rest
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '-' | '+')))
+            .map_or(rest.len(), |(index, _)| index);
+        match rest[..end].parse::<f64>() {
+            Ok(number) => tokens.push(Token::Number(number)),
+            Err(_) => tokens.push(Token::Text(&rest[..end])),
+        }
+        rest = &rest[end..];
+    }
+    tokens
+}
+
+#[test]
+fn records_compare_numbers_to_rounding() {
+    assert!(same_record(
+        "x: 30.320704016675414 }",
+        "x: 30.32070401667541 }"
+    ));
+    assert!(!same_record("x: 30.3207 }", "x: 30.3208 }"));
+    assert!(!same_record("x: 1, y: 2", "x: 1, z: 2"));
+    assert!(!same_record("[1, 2]", "[1, 2, 3]"));
+    assert!(!same_record("id 7", "id 8"));
 }
 
 fn names(nodes: &[(NodeId, &str)], id: Option<NodeId>) -> String {
@@ -302,6 +373,13 @@ fn write_parts(out: &mut String, parts: &SemanticParts) {
         )
         .unwrap();
     }
+}
+
+#[test]
+fn key_conventions() {
+    let mut out = String::new();
+    key_conventions::record(&mut out);
+    golden("key_conventions", &out);
 }
 
 #[test]
@@ -574,15 +652,16 @@ fn hosted_controls() {
     for (name, control) in hosted_variants() {
         controls.push((name, control, &[LayoutDirection::Ltr]));
     }
+    let both: &[LayoutDirection] = &[LayoutDirection::Ltr, LayoutDirection::Rtl];
+    controls.push(("file-dialog".to_owned(), builtin("file-dialog"), both));
     for (name, control, directions) in controls {
         let mut control = Some(control);
         for direction in directions {
             let control = control.take().unwrap_or_else(|| {
-                let (_, factory) = catalog::catalog()
+                catalog::catalog()
                     .into_iter()
                     .find(|(id, _)| *id == name)
-                    .unwrap();
-                factory()
+                    .map_or_else(|| builtin(&name), |(_, factory)| factory())
             });
             let (tree, host, node) = mount_hosted(|_| control, &themes, &styles, *direction);
             writeln!(out, "# {name} {direction:?}").unwrap();
@@ -599,6 +678,14 @@ fn hosted_controls() {
         }
     }
     golden("hosted_controls", &out);
+}
+
+fn builtin(name: &str) -> Box<dyn CustomControl> {
+    let (_, factory) = catalog::builtins()
+        .into_iter()
+        .find(|(id, _)| *id == name)
+        .unwrap();
+    factory(&mut Tree::new(rect(0.0, 0.0, 800.0, 600.0)))
 }
 
 #[test]

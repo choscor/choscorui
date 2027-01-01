@@ -108,9 +108,15 @@ fn check_child(app: &Application, window: &Window) {
     let mut child = app
         .create_window(WindowOptions::new("child", 200.0, 100.0))
         .unwrap();
-    child.show();
     window.attach(&child);
-    assert!(child.is_attached());
+    assert!(!child.is_visible());
+    for _ in 0..2 {
+        child.show();
+        assert!(child.is_visible() && child.is_attached());
+        child.run(&WindowCommand::Hide).unwrap();
+        assert!(!child.is_visible());
+    }
+    child.show();
     child.close();
     assert!(!child.is_attached());
 }

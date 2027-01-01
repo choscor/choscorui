@@ -99,12 +99,62 @@ fn capabilities_describe_the_running_backend() {
             capabilities.notifications,
             choscorui::Support::Conditional(_) | choscorui::Support::Supported
         ));
+    } else if cfg!(target_os = "linux") && std::env::var_os("CHOSCORUI_RUN_LINUX_SMOKE").is_some() {
+        linux_session(&capabilities);
     } else {
         assert_eq!(
             capabilities,
             choscorui::BackendCapabilities::none("headless")
         );
     }
+}
+
+fn linux_session(capabilities: &choscorui::BackendCapabilities) {
+    use choscorui::{Condition, KeyConvention, Support};
+    let wayland = std::env::var("CHOSCORUI_BACKEND").as_deref() != Ok("x11");
+    assert_eq!(
+        capabilities.backend,
+        if wayland { "wayland" } else { "x11" }
+    );
+    assert_eq!(capabilities.keyboard, KeyConvention::Pc);
+    for (name, support) in [
+        ("multiple_windows", capabilities.multiple_windows),
+        ("native_menus", capabilities.native_menus),
+        ("native_dialogs", capabilities.native_dialogs),
+        ("clipboard", capabilities.clipboard),
+        ("drag_and_drop", capabilities.drag_and_drop),
+        ("accessibility", capabilities.accessibility),
+        ("open_urls", capabilities.open_urls),
+        ("text_shaping", capabilities.text_shaping),
+        ("image_codecs", capabilities.image_codecs),
+    ] {
+        assert_eq!(support, Support::Supported, "{name}");
+    }
+    assert_eq!(capabilities.context_menus, Support::Supported);
+    if wayland {
+        assert_eq!(capabilities.input_methods, Support::Supported);
+    } else if std::env::var_os("XMODIFIERS").is_none() {
+        assert_eq!(capabilities.input_methods, Support::Unsupported);
+    }
+    let cairo = std::env::var("CHOSCORUI_PAINTER").is_ok_and(|painter| painter == "cairo");
+    let gpu = if !cairo {
+        Support::Supported
+    } else {
+        Support::Unsupported
+    };
+    assert_eq!(capabilities.gpu_painting, gpu);
+    assert!(matches!(
+        capabilities.notifications,
+        Support::Supported | Support::Unsupported
+    ));
+    assert!(matches!(
+        capabilities.status_items,
+        Support::Supported | Support::Conditional(Condition::StatusNotifierHost)
+    ));
+    assert!(matches!(
+        capabilities.system_appearance,
+        Support::Supported | Support::Unsupported
+    ));
 }
 
 #[test]

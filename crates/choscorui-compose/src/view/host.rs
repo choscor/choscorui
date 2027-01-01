@@ -17,11 +17,12 @@ use choscorui_controls::{
 };
 use choscorui_core::{
     AnnouncementPriority, Axis, CompositionEvent, Constraints, DesignTokens, Dirty, DisplayList,
-    EngineError, Feedback, GestureEvent, GridPlacement, InputModality, ItemAlign, Key, KeyEvent,
-    LayoutDirection, LayoutEngine, LayoutKind, LayoutStyle, Length, Measured, NodeId, Point,
-    PointerButton, PointerDetails, PointerEvent, RecipeSet, Rect, SemanticAction, SemanticChange,
-    SemanticEntry, SemanticError, SemanticNode, SemanticRole, SemanticTree, Size, TextInputInfo,
-    ThemeError, ThemeOverride, ThemeResolver, Track, Tree, TreeError,
+    EngineError, Feedback, GestureEvent, GridPlacement, InputModality, ItemAlign, Key,
+    KeyConvention, KeyEvent, LayoutDirection, LayoutEngine, LayoutKind, LayoutStyle, Length,
+    Measured, NodeId, Point, PointerButton, PointerDetails, PointerEvent, RecipeSet, Rect,
+    SemanticAction, SemanticChange, SemanticEntry, SemanticError, SemanticNode, SemanticRole,
+    SemanticTree, Size, TextInputInfo, ThemeError, ThemeOverride, ThemeResolver, Track, Tree,
+    TreeError,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -953,6 +954,19 @@ impl ViewHost {
         self.inner.waker = Some(Rc::new(waker));
     }
 
+    pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
+        self.inner
+            .controls
+            .set_key_convention(&mut self.inner.tree, key_convention);
+        self.inner.needs_layout = true;
+        self.inner.needs_paint = true;
+        self.inner.semantic_all = true;
+    }
+
+    pub fn key_convention(&self) -> KeyConvention {
+        self.inner.controls.key_convention()
+    }
+
     pub fn set_feedback(&mut self, feedback: Rc<dyn Feedback>) {
         self.inner.controls.set_feedback(feedback);
     }
@@ -1026,7 +1040,7 @@ impl ViewHost {
             if due.is_empty() {
                 break;
             }
-            due.sort();
+            due.sort_unstable();
             due.dedup();
             for id in due {
                 self.inner.transaction = self.inner.transactions.take(id);
@@ -1109,6 +1123,10 @@ impl ViewHost {
             }
             Err(error) => self.inner.report(ViewError::Theme(error)),
         }
+    }
+
+    pub fn styles(&self) -> &Styles {
+        &self.inner.styles
     }
 
     pub fn styles_mut(&mut self) -> &mut Styles {
@@ -1199,11 +1217,15 @@ impl ViewHost {
     }
 
     pub fn paint(&mut self) -> DisplayList {
+        let mut list = DisplayList::new();
+        self.paint_into(&mut list);
+        list
+    }
+
+    pub fn paint_into(&mut self, list: &mut DisplayList) {
         self.layout();
         self.inner.needs_paint = false;
-        let mut list = DisplayList::new();
-        super::paint::paint(&self.inner, &mut list);
-        list
+        super::paint::paint(&self.inner, list);
     }
 
     pub fn cursor(&self) -> choscorui_core::CursorShape {
@@ -1299,8 +1321,8 @@ impl ViewHost {
         modifiers: ShortcutModifiers,
         details: PointerDetails,
     ) {
-        self.modifiers = modifiers;
         self.inner.controls.set_modifiers(modifiers);
+        self.modifiers = self.inner.controls.modifiers();
         if let PointerEvent::Down {
             position,
             button: PointerButton::Primary,
@@ -1308,12 +1330,12 @@ impl ViewHost {
         {
             self.observe_press(position);
         }
-        let used = self.wheel_gesture(event, modifiers)
+        let used = self.wheel_gesture(event, self.modifiers)
             || self
                 .inner
                 .controls
                 .dispatch_pointer_with(&mut self.inner.tree, event, details);
-        self.pointer_gestures(event, modifiers, details.click_count, used);
+        self.pointer_gestures(event, self.modifiers, details.click_count, used);
         self.inner.needs_paint = true;
         self.after_input();
     }
@@ -1340,8 +1362,8 @@ impl ViewHost {
     }
 
     pub fn gesture(&mut self, event: GestureEvent, modifiers: ShortcutModifiers) -> bool {
-        self.modifiers = modifiers;
         self.inner.controls.set_modifiers(modifiers);
+        self.modifiers = self.inner.controls.modifiers();
         let used = self
             .inner
             .controls
@@ -1353,8 +1375,9 @@ impl ViewHost {
     }
 
     pub fn key(&mut self, event: KeyEvent, modifiers: ShortcutModifiers) -> bool {
-        self.modifiers = modifiers;
         self.inner.controls.set_modifiers(modifiers);
+        let modifiers = self.inner.controls.modifiers();
+        self.modifiers = modifiers;
         if let KeyEvent::Down { key, .. } = event
             && modifiers == ShortcutModifiers::default()
             && !self.inner.controls.captures_keys(&self.inner.tree)
@@ -1547,7 +1570,7 @@ impl ViewHost {
         let all = std::mem::take(&mut self.inner.semantic_all);
         let mut candidates: Vec<NodeId> = if all {
             let mut nodes: Vec<NodeId> = self.inner.nodes.keys().copied().collect();
-            nodes.sort();
+            nodes.sort_unstable();
             nodes
         } else {
             std::mem::take(&mut self.inner.semantic_dirty)

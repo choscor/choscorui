@@ -1,4 +1,4 @@
-use choscorui_core::{Key, NodeId, TreeError};
+use choscorui_core::{Key, KeyConvention, NodeId, TreeError};
 use std::collections::HashMap;
 
 mod checkbox;
@@ -86,7 +86,7 @@ pub use widgets::{
     ButtonGroup, ButtonGroupMember, CommandLink, DecimalSpinBox, Dial, FocusFrame,
     KeySequenceChange, KeySequenceEdit, NumberBase, NumericDisplay, OverlayScrollBar,
     OverlayScrollReply, ScrollBar, ScrollBarInput, ScrollOrientation, SizeGrip, ToolBox,
-    ToolButton, ToolButtonAction, ToolButtonMenu, shortcut_text,
+    ToolButton, ToolButtonAction, ToolButtonMenu, shortcut_label, shortcut_text,
 };
 pub use widgets::{
     HostedButtonGroup, HostedCommandLink, HostedDial, HostedNumericDisplay, HostedToolButton,
@@ -118,6 +118,11 @@ pub use menu::HostedDropdownMenu;
 pub use model_widgets::HostedColumnBrowser;
 pub use shell::HostedToolbar;
 mod calendar_caption;
+mod chrome;
+pub use chrome::{
+    ResizeEdge, TitleBar, TitleBarButton, TitleBarHandle, TitleBarRequest, WindowFrame,
+    WindowRegion,
+};
 mod custom;
 mod data;
 mod editing;
@@ -130,12 +135,15 @@ mod text_marks;
 mod text_menu;
 pub use text_marks::TextMarks;
 pub(crate) mod feedback;
+mod file_dialog;
+pub use file_dialog::{FileDialog, FileDialogOutcome, FileDialogResult};
 mod form;
 mod hosted;
 pub use hosted::Reveal;
 mod layout;
 mod listbox;
 mod nav;
+mod order;
 mod overlay;
 pub use chat::{
     Attachment, AttachmentMedia, Bubble, Conversation, Marker, Message, MessageScroller,
@@ -247,6 +255,18 @@ pub struct ShortcutModifiers {
 }
 
 impl ShortcutModifiers {
+    #[must_use]
+    pub fn logical(self, convention: KeyConvention) -> Self {
+        match convention {
+            KeyConvention::Mac => self,
+            KeyConvention::Pc => Self {
+                control: self.command,
+                command: self.control,
+                ..self
+            },
+        }
+    }
+
     pub fn is_chord(self) -> bool {
         self.command || self.control
     }

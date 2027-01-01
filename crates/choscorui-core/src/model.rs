@@ -680,7 +680,8 @@ impl Selection {
     }
 
     fn replace(&mut self, keys: impl Iterator<Item = ItemKey>) -> bool {
-        let next: BTreeSet<ItemKey> = keys.collect();
+        let mut next = BTreeSet::new();
+        next.extend(keys);
         let changed = next != self.selected;
         self.selected = next;
         changed

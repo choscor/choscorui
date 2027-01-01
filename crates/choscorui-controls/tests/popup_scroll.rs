@@ -1,7 +1,8 @@
 mod hosted;
 
 use choscorui_controls::{
-    CalendarMode, CommandId, ContextMenu, DatePicker, MenuItem, NavigationLink, NavigationMenu,
+    CalendarMode, CommandId, ContextMenu, ControlMessage, DatePicker, DropdownMenu, MenuItem,
+    Menubar, NavigationLink, NavigationMenu,
 };
 use choscorui_core::{
     CivilDate, DisplayCommand, DisplayList, Key, Locale, Point, PointerButton, PointerEvent, Rect,
@@ -104,6 +105,42 @@ fn a_long_context_menu_fits_the_window_and_its_rows_scroll() {
 }
 
 #[test]
+fn a_long_menu_of_the_menu_bar_fits_the_window_and_its_rows_scroll() {
+    let mut h = Harness::new(Menubar::new(
+        "Menu bar",
+        vec![("File".to_owned(), long_menu())],
+    ));
+    short_window(&mut h, 300.0, rect(0.0, 0.0, 800.0, 32.0));
+    let title = Point::new(20.0, 16.0);
+    for event in [
+        PointerEvent::Down {
+            position: title,
+            button: PointerButton::Primary,
+        },
+        PointerEvent::Up {
+            position: title,
+            button: PointerButton::Primary,
+        },
+    ] {
+        h.host.dispatch_pointer(&mut h.tree, event);
+    }
+    let frame = overlay(&h);
+    assert!(frame.origin.y >= 8.0 && frame.max_y() <= 292.0, "{frame:?}");
+    assert!(shows(&mut h, "Item 0", frame));
+    assert!(!shows(&mut h, "Item 29", frame));
+
+    h.key(Key::End);
+    assert!(shows(&mut h, "More", frame));
+    assert!(!shows(&mut h, "Item 0", frame));
+    h.key(Key::Home);
+    assert!(shows(&mut h, "Item 0", frame));
+
+    wheel(&mut h, frame.center(), 10_000.0);
+    assert!(shows(&mut h, "More", frame));
+    assert!(!shows(&mut h, "Item 0", frame));
+}
+
+#[test]
 fn a_long_submenu_fits_the_window_and_keeps_its_highlight_in_view() {
     let mut h = Harness::new(ContextMenu::new("Actions", "Right click here", long_menu()));
     short_window(&mut h, 300.0, rect(0.0, 0.0, 800.0, 300.0));
@@ -116,6 +153,41 @@ fn a_long_submenu_fits_the_window_and_keeps_its_highlight_in_view() {
     h.key(Key::End);
     assert!(shows(&mut h, "Sub 29", frame));
     assert!(!shows(&mut h, "Sub 0", frame));
+}
+
+#[test]
+fn a_menu_in_place_with_less_height_than_its_rows_scrolls() {
+    let mut h = Harness::new(DropdownMenu::new(long_menu()).hosted("Actions"));
+    let natural = h.measure();
+    let bounds = rect(0.0, 0.0, natural.width, 200.0);
+    short_window(&mut h, 200.0, bounds);
+    assert_eq!(h.measure(), natural);
+    assert!(shows(&mut h, "Item 0", bounds));
+    assert!(!shows(&mut h, "Item 29", bounds));
+
+    h.focus();
+    h.key(Key::End);
+    assert!(shows(&mut h, "More", bounds));
+    assert!(!shows(&mut h, "Item 0", bounds));
+    h.key(Key::Home);
+    assert!(shows(&mut h, "Item 0", bounds));
+    for _ in 0..12 {
+        h.key(Key::ArrowDown);
+    }
+    assert!(shows(&mut h, "Item 12", bounds));
+    assert!(!shows(&mut h, "Item 0", bounds));
+
+    wheel(&mut h, bounds.center(), 10_000.0);
+    assert!(shows(&mut h, "Item 29", bounds));
+    let list = h.paint();
+    let y = baseline(&list, "Item 29").expect("the row shows");
+    h.messages();
+    h.click(Point::new(bounds.center().x, y - 4.0));
+    assert!(
+        h.messages()
+            .contains(&ControlMessage::Command(CommandId(30))),
+        "the click chooses the scrolled row"
+    );
 }
 
 fn date(day: u8) -> CivilDate {

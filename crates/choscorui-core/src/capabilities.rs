@@ -12,12 +12,14 @@ pub enum Support {
 #[non_exhaustive]
 pub enum Condition {
     AppBundle,
+    StatusNotifierHost,
 }
 
 impl Condition {
     pub fn message_id(self) -> &'static str {
         match self {
             Self::AppBundle => "choscorui.condition.app_bundle",
+            Self::StatusNotifierHost => "choscorui.condition.status_notifier_host",
         }
     }
 
@@ -36,6 +38,12 @@ impl Support {
     pub fn is_supported(self) -> bool {
         self == Self::Supported
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum KeyConvention {
+    Mac,
+    Pc,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,6 +65,7 @@ pub struct BackendCapabilities {
     pub text_shaping: Support,
     pub image_codecs: Support,
     pub gpu_painting: Support,
+    pub keyboard: KeyConvention,
     pub app_icon: Support,
     pub spelling: Support,
     pub window_styles: Support,
@@ -81,6 +90,7 @@ impl BackendCapabilities {
             text_shaping: Support::Unsupported,
             image_codecs: Support::Unsupported,
             gpu_painting: Support::Unsupported,
+            keyboard: KeyConvention::Pc,
             app_icon: Support::Unsupported,
             spelling: Support::Unsupported,
             window_styles: Support::Unsupported,

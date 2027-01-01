@@ -5,7 +5,7 @@ use crate::popup::{Placement, place_popup};
 use crate::style::{ControlKind, PaintContext, Slot, StyleQuery, VisualState};
 use crate::{CommandError, CommandId, CommandRegistry, CommandState};
 use choscorui_core::{
-    Key, LayoutDirection, Point, PointerEvent, Rect, SemanticParts, SemanticRole, WheelUnit,
+    Key, LayoutDirection, Point, PointerEvent, Rect, SemanticParts, SemanticRole, Size, WheelUnit,
 };
 
 pub(crate) struct MenuPopup {
@@ -72,6 +72,7 @@ impl MenuPopup {
         self.width = (rows + root.padding.horizontal()).max(min_width);
         self.direction = cx.direction;
         self.menu.set_direction(cx.direction);
+        self.menu.set_key_convention(cx.key_convention);
         self.bounds = cx.popup_bounds();
         self.motion_ms = root.motion_ms;
     }
@@ -95,6 +96,10 @@ impl MenuPopup {
         self.reveal.set(false, time);
     }
 
+    pub fn root_size(&self) -> Size {
+        self.menu.level_size(0, self.width)
+    }
+
     pub fn panels(&self) -> Vec<Rect> {
         self.levels().into_iter().map(|level| level.panel).collect()
     }
@@ -112,7 +117,12 @@ impl MenuPopup {
                 } else {
                     anchor.origin.x
                 };
-                Rect::from_xywh(x, anchor.origin.y, size.width, size.height)
+                let height = if anchor.size.height > 0.0 {
+                    size.height.min(anchor.size.height)
+                } else {
+                    size.height
+                };
+                Rect::from_xywh(x, anchor.origin.y, size.width, height)
             } else {
                 place_popup(anchor, size, self.bounds, preferred, self.direction).rect
             };
@@ -321,6 +331,18 @@ impl MenuPopup {
         }
     }
 
+    pub fn paint_level(&self, cx: &mut PaintContext<'_>, level: usize) {
+        let Some(LevelPanel { panel, rows }) = self.levels().get(level).copied() else {
+            return;
+        };
+        let mut panel_cx = cx.at(panel);
+        if level > 0 {
+            panel_cx.state = VisualState::OPEN;
+        }
+        self.menu
+            .paint_scrolled(&mut panel_cx, level, &self.commands, rows);
+    }
+
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         let progress = self.reveal.progress(cx.tokens, self.motion_ms, cx.time);
         if progress <= 0.0 {
@@ -418,7 +440,8 @@ fn widest(items: &[MenuItem], cx: &MeasureContext<'_>) -> f64 {
             let end = match entry {
                 MenuItem::Action { shortcut, icon, .. } => {
                     let keys = shortcut.as_ref().map_or(0.0, |text| {
-                        item.gap + cx.text.width(text, &shortcut_style.text)
+                        let text = crate::widgets::display_shortcut(text, cx.key_convention);
+                        item.gap + cx.text.width(&text, &shortcut_style.text)
                     });
                     keys + icon.map_or(0.0, |_| item.icon_size + item.gap)
                 }

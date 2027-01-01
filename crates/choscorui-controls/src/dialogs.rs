@@ -12,10 +12,10 @@ use crate::{
     ValidationState,
 };
 use choscorui_core::{
-    Color, ColorRole, DesignTokens, EventPhase, EventReply, FontSlant, FontWeight, Icon, Key,
-    KeyEvent, Locale, Localizer, Measured, NodeId, Path, Point, PointerButton, PointerEvent, Rect,
-    SemanticAction, SemanticNode, SemanticParts, SemanticRange, SemanticRole, SemanticState, Size,
-    TextStyle, Tree, TreeError,
+    Color, ColorRole, DesignTokens, EventPhase, EventReply, FontSlant, FontWeight, Icon,
+    InputModality, Key, KeyEvent, Locale, Localizer, Measured, NodeId, Path, Point, PointerButton,
+    PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRange, SemanticRole,
+    SemanticState, Size, TextStyle, Tree, TreeError,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,8 +51,11 @@ pub fn order_dialog_buttons(buttons: &[DialogButton], rtl: bool) -> (Vec<usize>,
         DialogButtonRole::Reject => 3,
         DialogButtonRole::Destructive | DialogButtonRole::Accept => 4,
     };
-    let mut order: Vec<usize> = (0..buttons.len()).collect();
-    order.sort_by_key(|index| rank(buttons[*index].role));
+    let mut order: Vec<usize> = (0..=4)
+        .flat_map(|level| {
+            (0..buttons.len()).filter(move |index| rank(buttons[*index].role) == level)
+        })
+        .collect();
     let gap = order
         .iter()
         .position(|index| rank(buttons[*index].role) >= 2)
@@ -1198,7 +1201,23 @@ impl AlertDialog {
             focus: 0,
             parts: Parts::default(),
             motion_ms: 0,
+            window: false,
         }
+    }
+
+    pub fn window(self) -> HostedAlertDialog {
+        let (order, _) = order_dialog_buttons(&self.buttons, false);
+        let focus = self
+            .buttons
+            .iter()
+            .position(|button| button.role == DialogButtonRole::Accept)
+            .or_else(|| order.first().copied())
+            .unwrap_or(0);
+        let mut alert = self.hosted();
+        alert.window = true;
+        alert.focus = focus;
+        alert.reveal.set(true, f64::NEG_INFINITY);
+        alert
     }
 
     pub fn semantics(&self) -> SemanticNode {
@@ -1227,6 +1246,7 @@ pub struct HostedAlertDialog {
     focus: usize,
     parts: Parts,
     motion_ms: u32,
+    window: bool,
 }
 
 impl HostedAlertDialog {
@@ -1293,7 +1313,7 @@ impl HostedAlertDialog {
             .map(|(index, _)| *index)
     }
 
-    fn key(&mut self, cx: &mut ControlContext<'_>, key: Key) {
+    fn key(&mut self, cx: &mut ControlContext<'_>, key: Key) -> bool {
         let command = cx.modifiers().command;
         match key {
             Key::Tab if !self.buttons.is_empty() => {
@@ -1303,10 +1323,16 @@ impl HostedAlertDialog {
                     .iter()
                     .position(|index| *index == self.focus)
                     .unwrap_or(0);
-                let next = if cx.modifiers().shift {
-                    (current + count - 1) % count
+                let back = cx.modifiers().shift;
+                let next = if self.window {
+                    crate::hosted::tab_stop(current, count, back)
+                } else if back {
+                    Some((current + count - 1) % count)
                 } else {
-                    (current + 1) % count
+                    Some((current + 1) % count)
+                };
+                let Some(next) = next else {
+                    return false;
                 };
                 self.focus = order[next];
                 cx.request_paint();
@@ -1331,6 +1357,7 @@ impl HostedAlertDialog {
             }
             _ => {}
         }
+        true
     }
 
     fn pointer(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) {
@@ -1377,13 +1404,25 @@ impl HostedAlertDialog {
 
 impl CustomControl for HostedAlertDialog {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
-        Measured::new(cx.constraints.constrain(Size::new(0.0, 0.0)))
+        if !self.window {
+            return Measured::new(cx.constraints.constrain(Size::new(0.0, 0.0)));
+        }
+        let available = cx.constraints.max;
+        let size = self.alert.measure(available, cx.styles, cx.tokens, cx.text);
+        Measured::new(cx.constraints.constrain(size))
     }
 
-    fn arrange(&mut self, cx: &MeasureContext<'_>, _bounds: Rect) {
+    fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         self.viewport = cx.viewport;
         let root = cx.style(self.alert.query(Slot::Root));
         self.motion_ms = root.motion_ms;
+        if self.window {
+            self.panel = bounds;
+            self.buttons = self
+                .alert
+                .button_rects(bounds, cx.styles, cx.tokens, cx.text, cx.rtl());
+            return;
+        }
         let margin = cx.tokens.spacing * 4.0;
         let available = Size::new(
             (self.viewport.size.width - 2.0 * margin).max(0.0),
@@ -1412,22 +1451,48 @@ impl CustomControl for HostedAlertDialog {
                 self.pointer(cx, event);
                 return EventReply::Continue;
             }
-            ControlEvent::Key(KeyEvent::Down { key, repeat: false }) => self.key(cx, *key),
+            ControlEvent::Key(KeyEvent::Down { key, repeat: false }) => {
+                if !self.key(cx, *key) {
+                    return EventReply::Continue;
+                }
+            }
             ControlEvent::Key(_) => {}
+            ControlEvent::FocusChanged(true)
+                if self.window && cx.input_modality() == InputModality::Keyboard =>
+            {
+                let (order, _) = order_dialog_buttons(&self.alert.buttons, false);
+                let edge = if cx.modifiers().shift {
+                    order.last()
+                } else {
+                    order.first()
+                };
+                if let Some(index) = edge {
+                    self.focus = *index;
+                }
+                cx.request_paint();
+                return EventReply::Continue;
+            }
+            ControlEvent::Dismiss if self.window => self.pointer(cx, event),
             ControlEvent::Dismiss => self.dismiss(cx),
             _ => return EventReply::Continue,
         }
         EventReply::Stop
     }
 
-    fn paint(&self, _cx: &mut PaintContext<'_>) {}
+    fn paint(&self, cx: &mut PaintContext<'_>) {
+        if self.window {
+            let host = cx.state;
+            self.alert.paint(&mut cx.at(self.panel));
+            self.paint_buttons(cx, host);
+        }
+    }
 
     fn overlay(&self) -> Option<Rect> {
-        self.reveal.open.then_some(self.viewport)
+        (self.reveal.open && !self.window).then_some(self.viewport)
     }
 
     fn modal(&self) -> bool {
-        self.reveal.open
+        self.reveal.open && !self.window
     }
 
     fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
@@ -1489,12 +1554,14 @@ impl CustomControl for HostedAlertDialog {
     }
 
     fn focusable(&self) -> bool {
-        false
+        self.window && self.reveal.open
     }
 
     fn set_enabled(&mut self, enabled: bool) {
         if !enabled {
-            self.reveal = Reveal::default();
+            if !self.window {
+                self.reveal = Reveal::default();
+            }
             self.parts.clear();
         }
     }

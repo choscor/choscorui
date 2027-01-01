@@ -489,7 +489,10 @@ impl LuauApp {
                 context.quit();
             }
         }
-        Ok(())
+        match context.take_error() {
+            Some(error) => Err(error.into()),
+            None => Ok(()),
+        }
     }
 }
 

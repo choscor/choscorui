@@ -17,7 +17,6 @@ pub enum Category {
 }
 
 impl Category {
-    #[cfg(test)]
     pub const ALL: [Category; 14] = [
         Self::Static,
         Self::Inputs,

@@ -5,12 +5,16 @@
 - Rust change: run the fast checks from
   [CONTRIBUTING.md](CONTRIBUTING.md#before-submitting-a-maintainer-change).
   Backend or UI change: also run the native checks from the same section.
+- Linux backend, facade, or controls change: also run
+  `scripts/linux/run-in-container.sh check|native`,
+  see [CONTRIBUTING.md](CONTRIBUTING.md#linux-checks).
 - Before a commit or a pull request: use the
   [verify](.claude/skills/verify/SKILL.md) skill. It selects the checks.
 - Undo, reactive, frame pacing, ordering, date, or geometry change: run
   `scripts/verify.sh`. Never weaken a model, a limit, or a proof to pass.
 - Merge only when `ci passed` is green. After the merge, watch the full run on
-  `main`, which adds Intel, and fix a failure before other work.
+  `main`, which adds Intel and the native Linux checks, and fix a failure
+  before other work.
 - New CI job: follow [the rules](CONTRIBUTING.md#checks-in-ci).
 - Markdown change: run `scripts/check-docs.sh`.
 - New or renamed file, or any comment question: run
@@ -18,8 +22,9 @@
 - Fix findings; do not add suppressions. An unavoidable `#[allow]`/`#[expect]`
   names one lint at the narrowest scope, with its `reason = "..."`.
 - Report exact commands and outcomes, and name relevant checks not run and why.
-- Automation never verifies real input methods, VoiceOver, a notarized clean
-  install, Intel hardware, or budgets off the reference machine. Do not claim it.
+- Automation never verifies real input methods, VoiceOver, Orca, a notarized
+  clean install, Intel hardware, real Linux GPU drivers, GNOME or KDE,
+  HiDPI monitors, or budgets off the reference machine. Do not claim it.
 
 ## Architecture
 

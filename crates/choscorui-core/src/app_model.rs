@@ -166,6 +166,19 @@ impl MenuBarModel {
         }
     }
 
+    pub fn command_for_shortcut(&self, shortcut: &MenuShortcut) -> Option<MenuCommandId> {
+        self.menus
+            .iter()
+            .find_map(|menu| shortcut_in(&menu.entries, shortcut))
+    }
+
+    pub fn menu_for_mnemonic(&self, key: char) -> Option<usize> {
+        let key = key.to_lowercase().next()?;
+        self.menus
+            .iter()
+            .position(|menu| menu_mnemonic(&menu.title) == Some(key))
+    }
+
     pub fn find(&self, title: &str) -> Option<MenuCommandId> {
         let mut found = None;
         for menu in &self.menus {
@@ -228,6 +241,28 @@ fn find_in(entries: &[MenuEntry], title: &str) -> Option<MenuCommandId> {
         MenuEntry::Command { command, state } if state.title == title => Some(*command),
         MenuEntry::Submenu { entries, .. } => find_in(entries, title),
         _ => None,
+    })
+}
+
+pub fn menu_mnemonic(title: &str) -> Option<char> {
+    title
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .and_then(|c| c.to_lowercase().next())
+}
+
+fn shortcut_in(entries: &[MenuEntry], wanted: &MenuShortcut) -> Option<MenuCommandId> {
+    entries.iter().find_map(|entry| match entry {
+        MenuEntry::Command { command, state } => state
+            .shortcut
+            .as_ref()
+            .filter(|shortcut| {
+                shortcut.modifiers == wanted.modifiers
+                    && shortcut.key.to_lowercase() == wanted.key.to_lowercase()
+            })
+            .map(|_| *command),
+        MenuEntry::Submenu { entries, .. } => shortcut_in(entries, wanted),
+        MenuEntry::Role { .. } | MenuEntry::Separator => None,
     })
 }
 

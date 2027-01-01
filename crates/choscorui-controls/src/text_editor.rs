@@ -18,10 +18,10 @@ use crate::style::{
 use crate::text_menu::TextMenu;
 use crate::{OverlayScrollBar, ScrollOrientation};
 use choscorui_core::{
-    CompositionEvent, DesignTokens, Dirty, EventPhase, EventReply, KeyEvent, Localizer, Measured,
-    NodeId, Point, PointerButton, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts,
-    SemanticRole, SemanticState, SemanticText, Size, TextBuffer, TextInputInfo, TextLayout,
-    TextMotion, Tree, TreeError, TypeSpec,
+    CompositionEvent, DesignTokens, Dirty, EventPhase, EventReply, KeyConvention, KeyEvent,
+    Localizer, Measured, NodeId, Point, PointerButton, PointerEvent, Rect, SemanticAction,
+    SemanticNode, SemanticParts, SemanticRole, SemanticState, SemanticText, Size, TextBuffer,
+    TextInputInfo, TextLayout, TextMotion, Tree, TreeError, TypeSpec,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -86,6 +86,7 @@ pub struct TextEditor {
     tab_inserts: bool,
     pressed: bool,
     host: HostedText,
+    key_convention: KeyConvention,
     menu: TextMenu,
     spelling: SpellCheck,
 }
@@ -168,9 +169,14 @@ impl TextEditor {
             tab_inserts: false,
             pressed: false,
             host: HostedText::default(),
+            key_convention: KeyConvention::Mac,
             menu: TextMenu::default(),
             spelling: SpellCheck::default(),
         }
+    }
+
+    pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
+        self.key_convention = key_convention;
     }
 
     pub fn value(&self) -> &str {
@@ -600,7 +606,7 @@ impl TextEditor {
                 event: KeyEvent::Down { key, .. },
                 modifiers,
             } if self.composition.is_none() => {
-                if let Some(key) = editing_key(key, modifiers) {
+                if let Some(key) = editing_key(key, modifiers, self.key_convention) {
                     keep_preferred_x = self.editing(layout, key, editable);
                 }
             }
@@ -769,6 +775,7 @@ impl TextEditor {
         to_layout: impl Fn(Point) -> Point,
     ) -> EventReply {
         let modifiers = cx.modifiers();
+        self.key_convention = cx.key_convention();
         let input = match event {
             ControlEvent::Pointer(PointerEvent::Down {
                 position,
@@ -796,7 +803,7 @@ impl TextEditor {
                 TextEditorInput::PointerUp
             }
             ControlEvent::Key(event @ KeyEvent::Down { key, .. }) if cx.is_focused() => {
-                match editing_key(*key, modifiers) {
+                match editing_key(*key, modifiers, self.key_convention) {
                     Some(EditingKey::Tab) if !self.tab_inserts => return EventReply::Continue,
                     Some(_) => TextEditorInput::Key {
                         event: *event,
@@ -845,9 +852,11 @@ impl TextEditor {
             return None;
         }
         Some(TextInputInfo {
+            text: self.value().to_owned(),
             selected_utf16: self.selection_utf16(),
             marked_utf16: self.marked_range_utf16(),
             caret: to_window(self.caret_rect(layout)?),
+            secure: false,
         })
     }
 }

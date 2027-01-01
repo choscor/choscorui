@@ -179,6 +179,18 @@ impl Configured<controls::HostedAlertDialog> {
         .open(presented)
     }
 
+    pub fn window<M, N>(
+        title: impl IntoLive<TextContent, M>,
+        message: impl IntoLive<TextContent, N>,
+        buttons: impl Items<DialogButton>,
+    ) -> Self {
+        let (title, message) = (label(title), label(message));
+        Configured::custom(ControlKind::AlertDialog, move |env| {
+            controls::AlertDialog::new(text(&title, env), text(&message, env), buttons.items(env))
+                .window()
+        })
+    }
+
     #[must_use]
     pub fn detail<M>(self, detail: impl IntoLive<TextContent, M>) -> Self {
         let detail = label(detail);

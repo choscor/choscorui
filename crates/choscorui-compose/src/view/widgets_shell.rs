@@ -6,9 +6,11 @@ use super::text::TextContent;
 use super::widgets::{Items, label, text};
 use choscorui_controls as controls;
 use choscorui_controls::{
-    ControlKind, ControlMessage, ControlValue, DockLayout, StatusSection, ToolbarArea, ToolbarItem,
+    ControlKind, ControlMessage, ControlValue, DockLayout, FileDialogOutcome, StatusSection,
+    TitleBarHandle, ToolbarArea, ToolbarItem,
 };
-use choscorui_core::Size;
+use choscorui_core::{FileDialogRequest, Size};
+use std::path::PathBuf;
 
 pub type Toolbar = Configured<controls::HostedToolbar>;
 
@@ -77,6 +79,44 @@ impl Configured<controls::SizeGrip> {
         .on_message(move |message| {
             if let ControlMessage::Changed(ControlValue::Range(width, height)) = message {
                 on_resize(Size::new(*width, *height));
+            }
+        })
+    }
+}
+
+pub type TitleBar = Configured<controls::TitleBar>;
+
+impl Configured<controls::TitleBar> {
+    pub fn new<M>(title: impl IntoLive<TextContent, M>, handle: TitleBarHandle) -> Self {
+        let title = label(title);
+        Configured::custom(ControlKind::TitleBar, move |env| {
+            controls::TitleBar::new(text(&title, env), handle.clone())
+        })
+    }
+}
+
+pub type FileDialog = Configured<controls::FileDialog>;
+
+impl Configured<controls::FileDialog> {
+    pub fn new(
+        request: FileDialogRequest,
+        directory: impl Into<PathBuf>,
+        outcome: Binding<Option<FileDialogOutcome>>,
+    ) -> Self {
+        let directory = directory.into();
+        let dialog = ControlRef::new();
+        let read = dialog.clone();
+        Configured::custom(ControlKind::Dialog, move |env| {
+            controls::FileDialog::from_request(&request, directory.clone(), &env.localizer())
+        })
+        .control_ref(&dialog)
+        .on_message(move |message| {
+            if matches!(
+                message,
+                ControlMessage::Activated | ControlMessage::Dismissed
+            ) && let Some(result) = read.with(|dialog| dialog.result().take()).flatten()
+            {
+                outcome.set(Some(result));
             }
         })
     }

@@ -49,12 +49,14 @@ pub use semantics::{
     SemanticError, SemanticNode, SemanticRange, SemanticRelation, SemanticRole, SemanticState,
     SemanticText, SemanticTree,
 };
+mod alert;
+pub use alert::{AlertButton, AlertResponse, AlertSpec, AlertStyle, DialogError};
 mod capabilities;
-pub use capabilities::{BackendCapabilities, Condition, Support};
+pub use capabilities::{BackendCapabilities, Condition, KeyConvention, Support};
 mod app_model;
 pub use app_model::{
     MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
-    MenuShortcutModifiers, MenuSpec,
+    MenuShortcutModifiers, MenuSpec, menu_mnemonic,
 };
 mod window;
 pub use window::{
@@ -109,6 +111,7 @@ pub use model::{
     Value, visible_keys,
 };
 mod fs_model;
+mod order;
 pub use fs_model::{
     DirectoryState, FS_COLUMN_KIND, FS_COLUMN_MODIFIED, FS_COLUMN_NAME, FS_COLUMN_SIZE, FileEntry,
     FileSystemModel, format_size,

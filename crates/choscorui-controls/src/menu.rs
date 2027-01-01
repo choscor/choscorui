@@ -7,9 +7,9 @@ use crate::style::{
 };
 use crate::{CommandId, CommandRegistry, CommandState};
 use choscorui_core::{
-    DesignTokens, EventPhase, EventReply, Icon, Key, KeyEvent, LayoutDirection, Localizer,
-    Measured, Point, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole,
-    SemanticState, Size,
+    DesignTokens, EventPhase, EventReply, Icon, Key, KeyConvention, KeyEvent, LayoutDirection,
+    Localizer, Measured, Point, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts,
+    SemanticRole, SemanticState, Size,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -143,6 +143,7 @@ pub struct DropdownMenu {
     path: Vec<Option<usize>>,
     metrics: MenuMetrics,
     rtl: bool,
+    key_convention: KeyConvention,
     typed: TypeAhead,
 }
 
@@ -156,12 +157,17 @@ impl DropdownMenu {
             path: vec![None],
             metrics: MenuMetrics::resolve(&Styles::new(), &DesignTokens::light()),
             rtl: false,
+            key_convention: KeyConvention::Mac,
             typed: TypeAhead::default(),
         }
     }
 
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
+    }
+
+    pub fn set_key_convention(&mut self, key_convention: KeyConvention) {
+        self.key_convention = key_convention;
     }
 
     pub fn set_metrics(&mut self, styles: &Styles, tokens: &DesignTokens) {
@@ -448,7 +454,8 @@ impl DropdownMenu {
                 ..
             } = item
             {
-                part.node.description.clone_from(shortcut);
+                part.node.description =
+                    crate::widgets::display_shortcut(shortcut, self.key_convention).into_owned();
             }
             part.node.state = SemanticState {
                 disabled: !enabled,
@@ -571,7 +578,8 @@ impl DropdownMenu {
                             text = trim_start(rest, style.gap, cx.rtl);
                         }
                         let keys = shortcut.as_deref().unwrap_or_default();
-                        cx.label_and_trailing(text, label, &style, keys, &shortcut_style);
+                        let keys = crate::widgets::display_shortcut(keys, cx.key_convention);
+                        cx.label_and_trailing(text, label, &style, &keys, &shortcut_style);
                     });
                 }
                 MenuItem::Submenu { label, .. } => {
@@ -699,12 +707,7 @@ impl CustomControl for HostedDropdownMenu {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let content = cx.style(StyleQuery::new(ControlKind::Menu, Slot::Content));
         self.popup.arrange(cx, content.min_width);
-        let size = self
-            .popup
-            .panels()
-            .first()
-            .map_or(Size::new(0.0, 0.0), |panel| panel.size);
-        Measured::new(cx.constraints.constrain(size))
+        Measured::new(cx.constraints.constrain(self.popup.root_size()))
     }
 
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
@@ -780,11 +783,7 @@ impl CustomControl for HostedDropdownMenu {
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
-        if let Some(panel) = self.popup.panels().first() {
-            self.popup
-                .menu
-                .paint(&mut cx.at(*panel), 0, &self.popup.commands);
-        }
+        self.popup.paint_level(cx, 0);
     }
 
     fn overlay(&self) -> Option<Rect> {
@@ -796,12 +795,8 @@ impl CustomControl for HostedDropdownMenu {
     }
 
     fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
-        for (level, panel) in self.popup.panels().into_iter().enumerate().skip(1) {
-            let mut panel_cx = cx.at(panel);
-            panel_cx.state = VisualState::OPEN;
-            self.popup
-                .menu
-                .paint(&mut panel_cx, level, &self.popup.commands);
+        for level in 1..self.popup.menu.depth() {
+            self.popup.paint_level(cx, level);
         }
     }
 

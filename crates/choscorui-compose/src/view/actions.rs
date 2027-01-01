@@ -220,7 +220,8 @@ impl ViewHost {
             control: modifiers.control,
             option: modifiers.option,
             command: modifiers.command,
-        };
+        }
+        .logical(self.key_convention());
         let pressed = self.key(KeyEvent::Down { key, repeat: false }, modifiers);
         self.key(KeyEvent::Up { key }, modifiers);
         pressed

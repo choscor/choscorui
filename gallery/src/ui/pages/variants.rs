@@ -269,6 +269,14 @@ fn expectations() -> Vec<Expect> {
             sizes: &[ControlSize::Default, ControlSize::Lg],
             ..expect("command", K::Command)
         },
+        Expect {
+            states: &[S::CHECKED, S::FOCUSED],
+            ..expect("title-bar", K::TitleBar)
+        },
+        Expect {
+            slot: Some(Slot::Title),
+            ..expect("file-dialog", K::Dialog)
+        },
     ]
 }
 

@@ -14,7 +14,7 @@ use choscorui::core::{
     BaseColor, Key, KeyEvent, Locale, Localizer, NodeId, Point, PointerButton, PointerEvent,
     SemanticAction, SemanticNode, StatusItemSpec, Support, WheelUnit, WindowGeometry,
 };
-use choscorui::{AppContext, WindowId};
+use choscorui::{AppContext, KeyConvention, WindowId};
 use std::time::{Duration, Instant};
 
 const REALIZED_ROW_LIMIT: usize = 200;
@@ -26,7 +26,7 @@ fn settle(cx: &mut AppContext) {
     while Instant::now() < deadline && cx.pump() {}
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod native {
     use choscorui::platform::NativeAccess;
     use choscorui::{AppContext, WindowId};
@@ -49,13 +49,14 @@ mod native {
 
     pub fn release(cx: &AppContext, deadline: Instant) {
         while window_count(cx) > 0 && Instant::now() < deadline {
-            cx.native_application()
+            let _ = cx
+                .native_application()
                 .dispatch_next_event(Duration::from_millis(20));
         }
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod native {
     use choscorui::{AppContext, WindowId};
     use std::time::Instant;
@@ -315,9 +316,15 @@ fn search_records(host: &mut ViewHost) -> Option<(usize, usize, usize, usize)> {
 fn exercise_canvas(host: &mut ViewHost) -> Option<(Option<String>, bool, usize, usize)> {
     let canvas = canvas_node(host)?;
     let bounds = host.tree().bounds(canvas)?;
-    let command = ShortcutModifiers {
-        command: true,
-        ..ShortcutModifiers::default()
+    let command = match host.key_convention() {
+        KeyConvention::Mac => ShortcutModifiers {
+            command: true,
+            ..ShortcutModifiers::default()
+        },
+        _ => ShortcutModifiers {
+            control: true,
+            ..ShortcutModifiers::default()
+        },
     };
     let doubling = Point::new(0.0, -100.0 * std::f64::consts::LN_2);
     wheel(host, bounds.origin, doubling, command);
@@ -380,6 +387,69 @@ fn restores(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext, saved: &Saved) 
         gallery.close(cx, id);
     }
     canvas_ok && dock_ok
+}
+
+#[cfg(target_os = "linux")]
+fn drawn_file_dialog(cx: &mut AppContext) -> Option<bool> {
+    use choscorui::controls::EditCommand;
+    use choscorui::core::{FileDialogKind, FileDialogRequest, SemanticRole};
+    use choscorui::platform::{DrawnDialogs, ModalTurn};
+    std::env::var_os("CHOSCORUI_VIRTUAL_INPUT")?;
+    let directory =
+        std::env::temp_dir().join(format!("choscorui-gallery-dialog-{}", std::process::id()));
+    let made = std::fs::create_dir_all(&directory).is_ok()
+        && ["chosen.txt", "other.txt"]
+            .iter()
+            .all(|name| std::fs::write(directory.join(name), name).is_ok());
+    if !made {
+        return Some(false);
+    }
+    let typed = directory.display().to_string();
+    let mut step = 0;
+    cx.set_modal_driver(Some(Box::new(move |turn: ModalTurn<'_>| {
+        let host = turn.host;
+        let entries = host.semantics().0;
+        match step {
+            0 => {
+                let dialog = entries.iter().find(|entry| {
+                    entry.part.is_none() && host.control_kind(entry.id) == Some(ControlKind::Dialog)
+                });
+                if let Some(dialog) = dialog {
+                    host.focus(Some(dialog.id));
+                    host.edit(EditCommand::SelectAll);
+                    host.text(&typed);
+                    press(host, Key::Enter, ShortcutModifiers::default());
+                    step = 1;
+                }
+            }
+            1 if entries.iter().any(|entry| {
+                entry.part.is_some()
+                    && entry.node.role == SemanticRole::ListItem
+                    && entry.node.name == "chosen.txt"
+            }) =>
+            {
+                press(host, Key::Tab, ShortcutModifiers::default());
+                host.text("chosen");
+                press(host, Key::Enter, ShortcutModifiers::default());
+                step = 2;
+            }
+            _ => {}
+        }
+    })));
+    let chosen = cx
+        .services()
+        .choose_files(&FileDialogRequest::new(FileDialogKind::Open));
+    cx.set_modal_driver(None);
+    let _ = std::fs::remove_dir_all(&directory);
+    if let Err(error) = &chosen {
+        println!("     file dialog failed: {error}");
+    }
+    Some(chosen == Ok(vec![directory.join("chosen.txt")]))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn drawn_file_dialog(_: &mut AppContext) -> Option<bool> {
+    None
 }
 
 pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
@@ -663,6 +733,13 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
         rebuilt.is_some_and(|ok| ok),
     );
     check("a version 1 settings file migrates", migrates());
+    match drawn_file_dialog(cx) {
+        Some(ok) => check(
+            "without a portal, the drawn file dialog opens and returns the chosen file",
+            ok,
+        ),
+        None => println!("     the drawn file dialog step runs in the Linux headless session"),
+    }
     let errors = gallery.errors.borrow().clone();
     for error in &errors {
         println!("     view error: {error}");
@@ -697,7 +774,7 @@ pub fn run(gallery: &std::rc::Rc<Gallery>, cx: &mut AppContext) -> usize {
     };
     check(
         "desktop capabilities are reported and the status item toggles",
-        capabilities.backend == "macos" && status,
+        matches!(capabilities.backend, "macos" | "wayland" | "x11") && status,
     );
 
     println!(

@@ -1,6 +1,11 @@
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() {
-    if std::env::var_os("CHOSCORUI_RUN_MACOS_SMOKE").is_none() {
+    let gate = if cfg!(target_os = "macos") {
+        "CHOSCORUI_RUN_MACOS_SMOKE"
+    } else {
+        "CHOSCORUI_RUN_LINUX_SMOKE"
+    };
+    if std::env::var_os(gate).is_none() {
         return;
     }
     let settings = std::env::temp_dir().join(format!(
@@ -10,21 +15,32 @@ fn main() {
     let _ = std::fs::remove_file(&settings);
     smoke::counter(&settings);
     smoke::commands(&settings);
+    smoke::close_questions(&settings);
+    #[cfg(target_os = "linux")]
+    smoke::system_theme(&settings);
+    windows::run(&settings);
     smoke::restore(&settings);
     smoke::recovery_and_services(&settings);
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
     println!("app smoke: ok");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "app_smoke/windows.rs"]
+mod windows;
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod smoke {
     use choscorui::compose::view::StorageError;
+    use choscorui::core::MenuShortcutModifiers;
+    #[cfg(target_os = "macos")]
+    use choscorui::core::Service;
     use choscorui::core::{
-        LogBuffer, LogSink, Point, Rect, SemanticAction, Service, Size, WindowGeometry,
+        LogBuffer, LogSink, LogValue, Point, Rect, SemanticAction, Size, WindowGeometry,
     };
-    use choscorui::platform::{MenuShortcutModifiers, NativeAccess};
+    use choscorui::platform::NativeAccess;
     use choscorui::prelude::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::path::Path;
     use std::rc::Rc;
 
@@ -109,6 +125,13 @@ mod smoke {
         let model = running.menu_bar().expect("the command menu installs");
         assert_eq!(model.menus()[0].title, "Smoke");
         let item = model.find("Count 0").expect("the live label shows");
+        #[cfg(target_os = "linux")]
+        {
+            let window = running.windows()[0];
+            let host = running.host(window).unwrap();
+            assert!(host.find("Menu bar").is_some(), "the window draws the bar");
+            assert!(host.find("Smoke").is_some(), "the bar shows the menu");
+        }
 
         assert!(running.choose(item), "the item is enabled");
         assert_eq!(count.get(), 1, "choosing the item runs its closure");
@@ -159,6 +182,94 @@ mod smoke {
         assert!(!running.pump());
     }
 
+    struct Draft(Rc<RefCell<Option<WindowActions>>>);
+
+    impl View for Draft {
+        fn body(&self, cx: &mut Cx) -> impl View {
+            *self.0.borrow_mut() = Some(cx.env().window().clone());
+            Text::new("draft")
+        }
+    }
+
+    pub fn close_questions(settings: &Path) {
+        let reply = Rc::new(Cell::new(CloseReply::Keep));
+        let asked = Rc::new(Cell::new(0));
+        let actions: Rc<RefCell<Option<WindowActions>>> = Rc::default();
+        let (answer, count, slot) = (reply.clone(), asked.clone(), actions.clone());
+        let options = WindowOptions::new("draft", 320.0, 240.0);
+        let app = App::new().settings_path(settings).scene(
+            Scene::new(options.clone(), move || Draft(slot.clone())).on_close_request(move || {
+                count.set(count.get() + 1);
+                answer.get()
+            }),
+        );
+        let quit = app.actions();
+        let mut running = app
+            .window(options, || Text::new("other"))
+            .start()
+            .expect("the app must start on the main thread");
+        let [draft, other] = running.windows()[..] else {
+            panic!("two windows")
+        };
+        let window = actions.borrow().clone().unwrap();
+
+        window.request_close();
+        quit.request_quit();
+        assert!(running.pump());
+        assert_eq!((running.windows().len(), asked.get()), (2, 2));
+        running.request_close(other);
+        assert_eq!(running.windows(), [draft], "no handler keeps the window");
+
+        reply.set(CloseReply::Close);
+        window.request_close();
+        window.request_close();
+        assert!(!running.pump());
+        assert_eq!(asked.get(), 3);
+
+        let app = App::new().settings_path(settings);
+        let actions = app.actions();
+        let mut running = app
+            .window(WindowOptions::new("quit", 320.0, 240.0), || {
+                Text::new("quit")
+            })
+            .start()
+            .unwrap();
+        assert!(
+            running
+                .menu_bar()
+                .is_some_and(|menu| menu.menus().len() == 3)
+        );
+        #[cfg(target_os = "linux")]
+        {
+            let window = running.windows()[0];
+            let bar = running.host(window).unwrap().find("Menu bar");
+            assert!(bar.is_none(), "standard items alone draw no bar");
+        }
+        actions.request_quit();
+        assert!(!running.pump());
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn system_theme(settings: &Path) {
+        let app = App::new()
+            .settings_path(settings)
+            .window(WindowOptions::new("theme", 320.0, 240.0), || {
+                Text::new("theme")
+            });
+        let system = app.system_appearance();
+        let mut running = app.start().unwrap();
+        if running.services().system_appearance().is_ok() {
+            return;
+        }
+        assert_eq!(running.tokens().scheme, ColorScheme::Light);
+        system.set(SystemAppearance {
+            scheme: ColorScheme::Dark,
+            ..SystemAppearance::default()
+        });
+        assert!(running.pump());
+        assert_eq!(running.tokens().scheme, ColorScheme::Dark);
+    }
+
     fn restored_frame(settings: &Path, saved: Option<Rect>) -> (Rect, Rect) {
         let mut running = App::new()
             .settings_path(settings)
@@ -194,8 +305,9 @@ mod smoke {
     }
 
     fn near(a: Rect, b: Rect) -> bool {
-        (a.origin.x - b.origin.x).abs() < 1.0
-            && (a.origin.y - b.origin.y).abs() < 1.0
+        let positioned = choscorui::capabilities().backend != "wayland";
+        (!positioned
+            || ((a.origin.x - b.origin.x).abs() < 1.0 && (a.origin.y - b.origin.y).abs() < 1.0))
             && (a.size.width - b.size.width).abs() < 1.0
             && (a.size.height - b.size.height).abs() < 1.0
     }
@@ -206,10 +318,10 @@ mod smoke {
         std::fs::write(settings, "not a settings file\n").unwrap();
         let errors: Rc<RefCell<Vec<Reported>>> = Rc::default();
         let seen = errors.clone();
-        let logged = LogBuffer::new(256);
+        let logged = LogBuffer::new(4096);
         let mut running = App::new()
             .log(Log::new([(
-                LogLevel::Info,
+                LogLevel::Trace,
                 Box::new(logged.clone()) as Box<dyn LogSink>,
             )]))
             .settings_path(settings)
@@ -229,22 +341,25 @@ mod smoke {
             errors.borrow()
         );
         let services = running.services().clone();
-        let posted = services.post_notification(&SystemNotification::new(
-            "com.choscor.smoke",
-            "Smoke",
-            "app smoke",
-        ));
-        if !choscorui::capabilities().notifications.is_supported() {
-            assert!(
-                matches!(
-                    posted,
-                    Err(ServiceError::Unavailable {
-                        service: Service::Notifications,
-                        ..
-                    })
-                ),
-                "{posted:?}"
-            );
+        #[cfg(target_os = "macos")]
+        {
+            let posted = services.post_notification(&SystemNotification::new(
+                "com.choscor.smoke",
+                "Smoke",
+                "app smoke",
+            ));
+            if !choscorui::capabilities().notifications.is_supported() {
+                assert!(
+                    matches!(
+                        posted,
+                        Err(ServiceError::Unavailable {
+                            service: Service::Notifications,
+                            ..
+                        })
+                    ),
+                    "{posted:?}"
+                );
+            }
         }
         if std::env::var_os("CHOSCORUI_RUN_MACOS_CLIPBOARD").is_some() {
             services.set_clipboard_text("choscorui app smoke").unwrap();
@@ -254,11 +369,14 @@ mod smoke {
             );
         }
         assert!(services.url_handler("not a url").is_err());
-        let system = services.system_appearance().unwrap();
-        assert_eq!(running.tokens().scheme, system.scheme);
-        let window = running.windows()[0];
-        let shown = running.native_window(window).unwrap().color_scheme();
-        assert_eq!(shown, system.scheme);
+        #[cfg(target_os = "macos")]
+        {
+            let system = services.system_appearance().unwrap();
+            assert_eq!(running.tokens().scheme, system.scheme);
+            let window = running.windows()[0];
+            let shown = running.native_window(window).unwrap().color_scheme();
+            assert_eq!(shown, system.scheme);
+        }
         for id in running.windows() {
             running.close(id);
         }
@@ -268,13 +386,21 @@ mod smoke {
         let messages: Vec<_> = records.iter().map(|r| r.message.as_str()).collect();
         assert_eq!(messages.first(), Some(&"app started"));
         assert_eq!(messages.last(), Some(&"app stopped"));
-        assert!(messages.contains(&"window opened"), "{messages:?}");
-        assert!(messages.contains(&"window closed"), "{messages:?}");
+        let find = |message: &str| {
+            let found = records.iter().find(|record| record.message == message);
+            found.unwrap_or_else(|| panic!("no record {message}: {messages:?}"))
+        };
+        assert!(find("window opened").value("first_frame_ms").is_some());
+        assert!(find("frame drawn").value("layout_ms").is_some());
+        assert!(matches!(
+            find("window closed").value("frames"),
+            Some(LogValue::Integer(1..))
+        ));
         assert!(records.iter().any(|r| r.target == "choscorui.view"));
     }
 
     pub fn restore(settings: &Path) {
-        let screens = choscorui::platform::screen_visible_frames().unwrap();
+        let screens = screens();
         let main = screens[0];
         let placed = Rect::new(
             Point::new(main.origin.x + 40.0, main.origin.y + 60.0),
@@ -294,7 +420,13 @@ mod smoke {
             "{fitted:?} is on no screen of {screens:?}"
         );
     }
+
+    fn screens() -> Vec<Rect> {
+        let running = App::new().start().expect("the app must start");
+        let screens = running.services().screens();
+        screens.into_iter().map(|screen| screen.usable).collect()
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn main() {}

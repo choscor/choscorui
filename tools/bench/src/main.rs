@@ -1,21 +1,23 @@
 mod stats;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod platform;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod scenarios;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod semantics;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod sys;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod views;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod workspace;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[global_allocator]
-static ALLOCATOR: choscorui_macos::CountingAllocator = choscorui_macos::CountingAllocator;
+static ALLOCATOR: platform::CountingAllocator = platform::CountingAllocator;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const SCENARIOS: [&str; 10] = [
     "startup",
     "idle",
@@ -29,10 +31,9 @@ const SCENARIOS: [&str; 10] = [
     "size",
 ];
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() {
-    use choscorui_core::Size;
-    use choscorui_macos::{Application, WindowOptions};
+    use choscorui_core::{Size, WindowOptions};
     use stats::{BudgetOutcome, Results};
     use std::time::Instant;
     use workspace::Workspace;
@@ -100,7 +101,7 @@ fn main() {
         }
     }
 
-    let app = Application::new().expect("AppKit must initialize on the main thread");
+    let app = platform::application();
     let size = Size::new(1200.0, 800.0);
     let mut window = app
         .create_window(WindowOptions::new(
@@ -112,7 +113,7 @@ fn main() {
     let mut workspace = Workspace::new(size);
     window.set_display_list(workspace.paint());
     if let Some(screen) = screen {
-        let frames = choscorui_macos::screen_visible_frames().expect("screen frames");
+        let frames = platform::screens(&app);
         let Some(visible) = frames.get(screen) else {
             eprintln!("no screen {screen}; {} screens are connected", frames.len());
             std::process::exit(2);
@@ -123,8 +124,8 @@ fn main() {
             .set_geometry(&geometry)
             .expect("the window must move to the screen");
     }
-    window.show();
-    app.activate();
+    platform::show(&mut window);
+    platform::activate(&app);
     scenarios::present(&app, &window, 0);
     results.metric("display.scale", window.backing_scale_factor());
 
@@ -157,13 +158,18 @@ fn main() {
     step("semantics", &mut |r| {
         semantics::semantics(window.content_size(), r)
     });
-    window.close();
+    platform::close(&mut window);
     drop(window);
     step("windows", &mut |r| scenarios::windows(&app, &config, r));
 
     let mut report = String::from("# choscorui benchmark results\n");
     for (key, value) in sys::manifest() {
         report.push_str(&format!("{key}={value}\n"));
+    }
+    if !platform::DISPLAY_TIMING {
+        results
+            .notes
+            .push("display_ms: the windows do not report the display time".into());
     }
     report.push_str(&format!(
         "run.mode={}\n",
@@ -229,7 +235,7 @@ fn main() {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn startup(
     bin_dir: &std::path::Path,
     executable: &std::path::Path,
@@ -300,7 +306,7 @@ fn startup(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn main() {
-    eprintln!("choscorui-bench currently supports macOS only");
+    eprintln!("choscorui-bench supports macOS and Linux only");
 }

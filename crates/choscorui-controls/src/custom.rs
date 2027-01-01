@@ -6,10 +6,10 @@ use crate::{DialogId, DialogStack, EditCommand, Modality, Shortcut, ShortcutModi
 use choscorui_core::{
     AnnouncementPriority, CivilDate, CompositionEvent, Constraints, DesignTokens, Dirty,
     DisplayList, EngineError, EventPhase, EventReply, Feedback, GestureEvent, InputModality, Key,
-    KeyEvent, LayoutDirection, LayoutEngine, LeafMeasure, Localizer, Measured, NoFeedback, NodeId,
-    Point, PointerButton, PointerDetails, PointerEvent, Rect, SemanticAction, SemanticChange,
-    SemanticError, SemanticNode, SemanticParts, SemanticTree, Services, TextInputInfo,
-    ThemeResolver, Tree, TreeError,
+    KeyConvention, KeyEvent, LayoutDirection, LayoutEngine, LeafMeasure, Localizer, Measured,
+    NoFeedback, NodeId, Point, PointerButton, PointerDetails, PointerEvent, Rect, SemanticAction,
+    SemanticChange, SemanticError, SemanticNode, SemanticParts, SemanticTree, Services,
+    TextInputInfo, ThemeResolver, Tree, TreeError,
 };
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -111,6 +111,7 @@ pub struct MeasureContext<'a> {
     pub tokens: &'a DesignTokens,
     pub styles: &'a Styles,
     pub text: &'a dyn TextMeasure,
+    pub key_convention: KeyConvention,
 }
 
 impl MeasureContext<'_> {
@@ -133,6 +134,7 @@ pub struct ControlContext<'a> {
     phase: EventPhase,
     time: f64,
     modifiers: ShortcutModifiers,
+    key_convention: KeyConvention,
     pointer: PointerDetails,
     services: &'a Services,
     messages: &'a mut Vec<(NodeId, ControlMessage)>,
@@ -163,6 +165,15 @@ impl ControlContext<'_> {
     }
     pub fn modifiers(&self) -> ShortcutModifiers {
         self.modifiers
+    }
+    pub fn key_convention(&self) -> KeyConvention {
+        self.key_convention
+    }
+    pub fn opens_context_menu(&self, button: PointerButton) -> bool {
+        button == PointerButton::Secondary
+            || button == PointerButton::Primary
+                && self.key_convention == KeyConvention::Mac
+                && self.modifiers.control
     }
     pub fn input_modality(&self) -> InputModality {
         self.tree.input_modality()
@@ -324,6 +335,7 @@ pub struct ControlHost {
     announcements: Vec<(String, AnnouncementPriority)>,
     time: f64,
     modifiers: ShortcutModifiers,
+    keys: HostKeys,
     pointer: PointerDetails,
     services: Services,
     viewport: Option<Rect>,
@@ -347,6 +359,14 @@ impl Default for HostStrings {
             choscorui_core::Locale::root(),
             choscorui_core::Catalog::new(),
         )))
+    }
+}
+
+struct HostKeys(KeyConvention);
+
+impl Default for HostKeys {
+    fn default() -> Self {
+        Self(KeyConvention::Mac)
     }
 }
 
@@ -453,7 +473,25 @@ impl ControlHost {
     }
 
     pub fn set_modifiers(&mut self, modifiers: ShortcutModifiers) {
-        self.modifiers = modifiers;
+        self.modifiers = modifiers.logical(self.keys.0);
+    }
+
+    pub fn modifiers(&self) -> ShortcutModifiers {
+        self.modifiers
+    }
+
+    pub fn set_key_convention(&mut self, tree: &mut Tree, key_convention: KeyConvention) {
+        self.keys = HostKeys(key_convention);
+        for node in self.controls.keys() {
+            let _ = tree.invalidate(*node, Dirty::LAYOUT);
+            let _ = tree.invalidate(*node, Dirty::PAINT);
+            let _ = tree.invalidate(*node, Dirty::SEMANTICS);
+        }
+        self.unarranged.extend(self.controls.keys().copied());
+    }
+
+    pub fn key_convention(&self) -> KeyConvention {
+        self.keys.0
     }
 
     pub fn set_enabled(
@@ -543,6 +581,7 @@ impl ControlHost {
             tokens,
             styles: env.styles,
             text: env.text,
+            key_convention: self.keys.0,
         };
         let measured = control.measure(&cx);
         Some(Measured {
@@ -617,6 +656,7 @@ impl ControlHost {
             tokens: &tokens,
             styles: env.styles,
             text: env.text,
+            key_convention: self.keys.0,
         };
         control.arrange(&cx, bounds);
     }
@@ -647,6 +687,7 @@ impl ControlHost {
                     phase,
                     time: self.time,
                     modifiers: self.modifiers,
+                    key_convention: self.keys.0,
                     pointer: self.pointer,
                     services: &self.services,
                     messages: &mut self.messages,
@@ -883,7 +924,7 @@ impl ControlHost {
         if let KeyEvent::Down { key, repeat } = event
             && !stopped
         {
-            stopped = EditCommand::from_shortcut(key, self.modifiers)
+            stopped = EditCommand::from_shortcut(key, self.modifiers, self.keys.0)
                 .is_some_and(|command| self.dispatch_edit(tree, command))
                 || (!repeat && self.dispatch_shortcut(tree, key))
                 || (key == Key::Escape && self.dismiss_overlays(tree, None).0);
@@ -1007,7 +1048,7 @@ impl ControlHost {
             .filter(|node| modal.is_none_or(|modal| tree.is_within(*node, modal)))
             .filter_map(|node| Some((tree_path(tree, node)?, node)))
             .collect();
-        owners.sort();
+        crate::order::sort_by(&mut owners, Ord::cmp);
         owners.into_iter().any(|(_, node)| {
             self.deliver(
                 tree,
@@ -1085,7 +1126,7 @@ impl ControlHost {
             .filter(|(_, control)| is_active(control.as_ref(), time))
             .filter_map(|(node, _)| Some((tree_path(tree, *node)?, *node)))
             .collect();
-        layered.sort();
+        crate::order::sort_by(&mut layered, Ord::cmp);
         layered.into_iter().map(|(_, node)| node).collect()
     }
 
@@ -1144,7 +1185,8 @@ impl ControlHost {
             .rtl(env.direction == LayoutDirection::Rtl)
             .state(state)
             .time(env.time)
-            .strings(&self.strings.0);
+            .strings(&self.strings.0)
+            .key_convention(self.keys.0);
         if let Some(point) = pointer {
             cx = cx.pointer(point, &self.cursor);
         } else {
@@ -1213,7 +1255,8 @@ impl ControlHost {
                 .rtl(rtl)
                 .state(self.visual_state(tree, node))
                 .time(env.time)
-                .strings(&self.strings.0);
+                .strings(&self.strings.0)
+                .key_convention(self.keys.0);
             let over = self
                 .hover_pointer(tree, node)
                 .filter(|point| control.overlay().is_some_and(|rect| rect.contains(*point)));
@@ -1402,6 +1445,7 @@ impl ControlHost {
             phase: EventPhase::Target,
             time: self.time,
             modifiers: self.modifiers,
+            key_convention: self.keys.0,
             pointer: self.pointer,
             services: &self.services,
             messages: &mut self.messages,

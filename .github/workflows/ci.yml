@@ -123,21 +123,6 @@ jobs:
             --disable-collector duplicates \
             --disable-collector complexity
 
-  headless:
-    name: headless tests
-    needs: scope
-    if: needs.scope.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Toolchain
-        run: rustup toolchain install stable --profile minimal
-      - name: Tests
-        run: cargo test -p choscorui-core -p choscorui-controls -p choscorui-compose -p choscorui-render -p choscorui-gallery -p choscorui-tidy --locked
-
   luau:
     name: Luau (${{ matrix.os }})
     needs: scope
@@ -264,9 +249,43 @@ jobs:
           CARGO_PROFILE_DEV_OPT_LEVEL: "1"
         run: cargo test -p choscorui --test metal_parity_smoke --locked
 
+  linux-check:
+    name: Linux check (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-22.04"]' || '["ubuntu-22.04", "ubuntu-24.04-arm"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint, minimum supported Rust version, and tests
+        run: scripts/linux/run-in-container.sh check
+
+  linux-native:
+    name: native Linux app (${{ matrix.os }})
+    needs: [scope, linux-check]
+    if: needs.scope.outputs.code == 'true' && github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Smoke tests, gallery, autopilot, and performance budgets on Wayland and X11
+        run: scripts/linux/run-in-container.sh native
+
   passed:
     name: ci passed
-    needs: [scope, lint, analysis, headless, luau, formal, macos]
+    needs: [scope, lint, analysis, luau, formal, macos, linux-check, linux-native]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

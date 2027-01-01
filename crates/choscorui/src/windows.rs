@@ -48,13 +48,14 @@ impl AppContext {
             self.text.clone(),
         );
         host.set_feedback(self.platform.feedback());
+        host.set_key_convention(crate::capabilities().keyboard);
         for (kind, recipe) in &self.recipes {
             host.styles_mut()
                 .set_recipe(RecipeSet::DEFAULT, *kind, recipe.clone());
         }
         host.set_accessibility(self.appearance.get_untracked().accessibility);
         native.set_color_scheme(self.current.scheme);
-        host.mount(root());
+        host.mount(self.platform.frame(&mut native, root(), &self.runtime));
         if !hidden {
             native.show();
         }
@@ -325,134 +326,5 @@ impl AppContext {
         } else if delivery.close_requested {
             self.request_close(id);
         }
-    }
-}
-
-#[cfg(all(test, not(target_os = "macos")))]
-mod tests {
-    use crate::prelude::*;
-    use choscorui_core::{Support, WindowCommand};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    fn options(title: &str) -> WindowOptions {
-        WindowOptions::new(title, 320.0, 200.0)
-    }
-
-    fn start(app: App) -> AppContext {
-        app.start_on(Support::Supported).unwrap()
-    }
-
-    #[test]
-    fn a_view_controls_its_window_and_sees_the_result() {
-        struct Page(Rc<RefCell<Vec<WindowState>>>);
-
-        impl View for Page {
-            fn body(&self, cx: &mut Cx) -> impl View {
-                let (window, seen) = (cx.env().window().clone(), self.0.clone());
-                cx.effect(move || seen.borrow_mut().push(window.state()));
-                Text::new("Page")
-            }
-        }
-
-        let seen: Rc<RefCell<Vec<WindowState>>> = Rc::default();
-        let states = seen.clone();
-        let mut app = start(App::new().window(options("Page"), move || Page(states.clone())));
-        let window = app.actions(app.active().unwrap()).unwrap();
-        window.set_full_screen(true);
-        window.minimize();
-        window.resize(Size::new(500.0, 400.0));
-        assert!(app.pump());
-        let states = seen.borrow();
-        let last = states.last().unwrap();
-        assert!(!states[0].full_screen);
-        assert!(last.full_screen && last.minimized);
-        assert_eq!(last.content, Size::new(500.0, 400.0));
-        assert_eq!(app.state(app.active().unwrap()).as_ref(), Some(last));
-    }
-
-    #[test]
-    fn a_view_opens_one_settings_window() {
-        struct Opener;
-
-        impl View for Opener {
-            fn body(&self, cx: &mut Cx) -> impl View {
-                let env = cx.env().clone();
-                Button::new("Settings", move || {
-                    let scene = Scene::new(options("Settings"), || Text::new("Settings"));
-                    assert!(env.open_window(scene.id("settings")));
-                })
-            }
-        }
-
-        let mut app = start(App::new().window(options("Main"), || Opener));
-        let main = app.active().unwrap();
-        for _ in 0..2 {
-            let host = app.host(main).unwrap();
-            let button = host.find("Settings").unwrap();
-            assert!(host.perform(button, choscorui_core::SemanticAction::Activate, None));
-            app.pump();
-        }
-        let [_, settings] = app.windows()[..] else {
-            panic!("one settings window")
-        };
-        assert_eq!(app.active(), Some(settings));
-        assert_eq!(app.title(settings).as_deref(), Some("Settings"));
-    }
-
-    #[test]
-    fn a_child_window_closes_with_its_parent() {
-        let mut app = start(App::new().window(options("Main"), || Text::new("Main")));
-        let main = app.active().unwrap();
-        let child = |title: &str| Scene::new(options(title), || Text::new("Child"));
-        let palette = app.open(child("Palette").child_of(main)).unwrap();
-        assert_eq!(app.modal_over(main), None);
-        let modal = app.open(child("Modal").modal_to(main)).unwrap();
-        assert_eq!(app.modal_over(main), Some(modal));
-        app.open(child("Nested").child_of(palette)).unwrap();
-        app.close(modal);
-        assert_eq!(app.modal_over(main), None);
-        app.close(main);
-        assert_eq!(app.windows(), []);
-    }
-
-    #[test]
-    fn a_tray_app_stays_open_without_windows() {
-        let mut app = start(
-            App::new()
-                .stay_open()
-                .window(options("Main"), || Text::new("Main")),
-        );
-        app.close(app.active().unwrap());
-        assert!(app.pump());
-        app.reopen();
-        assert!(app.pump());
-        assert_eq!(app.windows().len(), 1);
-        app.quit();
-        assert!(!app.pump());
-    }
-
-    #[test]
-    fn a_hidden_window_waits_until_it_shows() {
-        let mut app = start(App::new());
-        let scene = Scene::new(options("Panel"), || Text::new("Panel"));
-        let panel = app.open(scene.start_hidden()).unwrap();
-        assert!(!app.state(panel).unwrap().visible);
-        app.actions(panel).unwrap().run(WindowCommand::Show);
-        app.pump();
-        assert!(app.state(panel).unwrap().visible);
-    }
-
-    #[test]
-    fn a_window_with_limits_that_contradict_does_not_open() {
-        let mut app = start(App::new());
-        let bad = options("Bad")
-            .minimum_size(Size::new(300.0, 300.0))
-            .maximum_size(Size::new(100.0, 100.0));
-        let scene = Scene::new(bad, || Text::new("Bad"));
-        assert!(matches!(
-            app.open(scene),
-            Err(AppError::InvalidWindowOptions)
-        ));
     }
 }
