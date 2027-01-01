@@ -10,15 +10,6 @@ check() {
 }
 
 native() {
-    local debugger="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
-    ls "$debugger" || true
-    local binary
-    binary=$(cargo test -p choscorui --lib --locked --no-run --message-format=json 2>/dev/null |
-        grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 | sed 's/\\\\/\\/g')
-    echo "debug $binary"
-    MSYS_NO_PATHCONV=1 timeout 400 "$debugger" -g -G \
-        -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' \
-        -c 'kp 70; ~*k 30; q' "$binary" </dev/null || true
     export CHOSCORUI_RUN_WINDOWS_SMOKE=1
     cargo test -p choscorui-windows --lib --locked -- --test-threads=1
     cargo test -p choscorui-windows --test window_smoke --test clipboard_smoke --test services_smoke \

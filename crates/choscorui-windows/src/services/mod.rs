@@ -41,7 +41,6 @@ pub struct ServiceOptions {
 }
 
 pub struct NativeServices {
-    options: ServiceOptions,
     events: Events,
     active: Cell<bool>,
     speller: OnceCell<Option<Speller>>,
@@ -50,6 +49,7 @@ pub struct NativeServices {
     status_items: OnceCell<Option<StatusItems>>,
     clipboard: SystemClipboard,
     _sleep: Option<SleepWatch>,
+    options: ServiceOptions,
 }
 
 pub fn capabilities(mut base: BackendCapabilities) -> BackendCapabilities {

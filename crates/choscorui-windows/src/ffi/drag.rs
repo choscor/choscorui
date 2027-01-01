@@ -1,5 +1,5 @@
 use super::clipboard::{Global, global_bytes};
-use super::com::{E_FAIL, Guid, HResult, Interface, S_OK, Unknown, borrowed, created, enter};
+use super::com::{E_FAIL, Guid, HResult, Interface, S_OK, Unknown, borrowed, created};
 use super::imaging::create_instance;
 use super::input::drag_bitmap;
 use super::macros::{constants, functions, interfaces, structs};
@@ -118,7 +118,6 @@ pub(crate) struct DragData(IDataObject);
 
 impl DragData {
     pub(crate) fn new(payload: &[(u32, Vec<u8>)]) -> Result<Self, HResult> {
-        enter();
         let create = |result| {
             // SAFETY: an object without a folder and items is permitted.
             unsafe {
@@ -263,7 +262,6 @@ struct Target {
 }
 
 pub(crate) fn accept_drops(window: Hwnd, handler: Rc<dyn DropHandler>) -> Result<(), HResult> {
-    enter();
     // SAFETY: the helper of the shell runs in this process.
     let helper = unsafe { create_instance(&HELPER) }.ok();
     let target = Target {

@@ -1,4 +1,4 @@
-use super::com::{Guid, HResult, Interface, S_OK, Unknown, borrowed, created, enter};
+use super::com::{Guid, HResult, Interface, S_OK, Unknown, borrowed, created};
 use super::macros::{functions, interface_types};
 use super::object::{Base, Face, Table, object, value};
 use super::report_callback_panic;
@@ -119,7 +119,6 @@ impl Drop for Text {
 }
 
 fn factory<T: Interface>(class: &str) -> Result<T, HResult> {
-    enter();
     let class = Text::new(class)?;
     let call = |factory: *mut *mut c_void| {
         // SAFETY: the class is live, and the result is storage.

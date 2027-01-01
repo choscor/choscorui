@@ -214,7 +214,8 @@ fn a_client_reads_controls_and_follows_a_window() {
         "$ErrorActionPreference = 'Stop'; \
          Add-Type -Path '{CLIENT}' -ReferencedAssemblies \
          UIAutomationClient, UIAutomationTypes, WindowsBase, System.Core; \
-         [AccessibilityClient]::Run({}, '{TITLE}')",
+         try {{ [AccessibilityClient]::Run({}, '{TITLE}') }} \
+         catch {{ Write-Host $_.Exception; exit 1 }}",
         std::process::id()
     );
     let mut client = Command::new("powershell.exe")

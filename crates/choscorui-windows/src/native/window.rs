@@ -40,7 +40,6 @@ const STAY: u32 = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 pub(crate) struct WindowShared {
     pub(crate) accessible: RefCell<Option<Rc<Model>>>,
     pub(crate) hwnd: Cell<Hwnd>,
-    pub(super) pump: Rc<Pump>,
     title: RefCell<String>,
     size: Cell<Size>,
     style: RefCell<WindowStyle>,
@@ -69,6 +68,7 @@ pub(crate) struct WindowShared {
     before_full_screen: RefCell<Option<WINDOWPLACEMENT>>,
     popup: RefCell<Weak<WindowShared>>,
     is_popup: bool,
+    pub(super) pump: Rc<Pump>,
 }
 
 fn styles(style: &WindowStyle) -> u32 {
