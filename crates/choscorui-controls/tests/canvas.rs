@@ -17,7 +17,6 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 
 fn paint(view: &CanvasView, scene: &mut Scene, list: &mut DisplayList) -> usize {
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
-    // The canvas has focus, so the focused item shows its outline.
     let mut cx = PaintContext::new(list, view.viewport(), &tokens, &styles, &EstimatedText)
         .state(VisualState::FOCUSED);
     view.paint(&mut cx, scene).unwrap()
@@ -69,7 +68,6 @@ fn selection_and_dragging_work_in_zoomed_coordinates() {
     let (mut scene, ids) = scene();
     let mut view = CanvasView::new("Diagram", rect(0.0, 0.0, 400.0, 300.0));
     view.zoom_at(Point::new(0.0, 0.0), 2.0);
-    // Box 1 spans scene x 100..150 → view x 200..300.
     let r = view.handle(
         &mut scene,
         CanvasInput::Press {
@@ -104,7 +102,6 @@ fn selection_and_dragging_work_in_zoomed_coordinates() {
         Some(rect(110.0, 5.0, 50.0, 50.0))
     );
 
-    // ⌘-click adds; clicking empty space clears.
     view.handle(
         &mut scene,
         CanvasInput::Press {
@@ -127,7 +124,6 @@ fn selection_and_dragging_work_in_zoomed_coordinates() {
         },
     );
     assert!(view.selection().is_empty());
-    // Rubber band (in view space) over boxes 0 and 1.
     let r = view.handle(
         &mut scene,
         CanvasInput::Drag {
@@ -273,7 +269,6 @@ fn two_views_share_a_scene_with_independent_state() {
             at: Point::new(140.0, 100.0),
         },
     );
-    // The overview sees the moved geometry on its next paint.
     let mut list = DisplayList::new();
     assert_eq!(paint(&overview, &mut scene, &mut list), 3);
     assert_eq!(scene.world_bounds(ids[0]).unwrap().origin.x, 10.0);
@@ -398,7 +393,6 @@ fn a_nudge_keeps_the_item_in_view_and_outlines_stay_in_view() {
         "{bounds:?}"
     );
 
-    // Many selected items out of view paint no outline.
     let mut scene = Scene::new();
     for i in 0..2000 {
         let shape = ItemShape::Rect(rect(f64::from(i) * 60.0, 0.0, 50.0, 50.0));
@@ -458,7 +452,6 @@ fn a_hosted_canvas_zooms_with_a_pinch_cycles_with_option_and_selects_all() {
 
 #[test]
 fn an_intersect_band_selects_the_items_it_touches() {
-    // The band covers box 0 and the start of box 1.
     let band = |view: &mut CanvasView, scene: &mut Scene| {
         view.handle(
             scene,
@@ -508,13 +501,11 @@ fn tab_in_a_large_scene_steps_through_the_selectable_index() {
     assert_eq!(view.focus(), Some(ids[0]));
     view.handle(&mut scene, key(Key::Tab));
     assert_eq!(view.focus(), Some(ids[25_000]), "Tab skips the other items");
-    // The focused item stops being selectable: Tab goes on from its place.
     scene
         .update(ids[25_000], |item| item.selectable = false)
         .unwrap();
     view.handle(&mut scene, key(Key::Tab));
     assert_eq!(view.focus(), Some(ids[50_000]));
-    // A hidden item has no bounds, so it takes no focus.
     scene
         .update(ids[75_000], |item| item.visible = false)
         .unwrap();

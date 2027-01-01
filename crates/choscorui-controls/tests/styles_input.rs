@@ -1,6 +1,3 @@
-//! Reference tables of the text inputs, selects, the date picker, and the
-//! field parts, as `docs/controls.md` pins them.
-
 use choscorui_controls::{
     AddonAlign, ControlKind, ControlSize, Corners, Cursor, Edges, FieldOrientation, ResolvedStyle,
     Ring, Sides, Slot, StyleQuery, Styles, Variant, VisualState,
@@ -10,7 +7,6 @@ use choscorui_core::{
     ShadowScale, TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -23,7 +19,6 @@ fn schemes() -> [DesignTokens; 2] {
     [DesignTokens::light(), DesignTokens::dark()]
 }
 
-/// The light-scheme or the dark-scheme value.
 fn pick<T>(tokens: &DesignTokens, light: T, dark: T) -> T {
     if tokens.scheme == ColorScheme::Dark {
         dark
@@ -52,7 +47,6 @@ fn invalid_ring(tokens: &DesignTokens) -> Option<Ring> {
     })
 }
 
-/// Small muted text, as placeholders and captions use.
 fn assert_muted(tokens: &DesignTokens, style: &ResolvedStyle, size: TextSize) {
     assert_eq!(
         (style.foreground, style.text),
@@ -63,10 +57,6 @@ fn assert_muted(tokens: &DesignTokens, style: &ResolvedStyle, size: TextSize) {
     );
 }
 
-/// The input box: an `input` edge, a 30% `input` fill in dark, radius md,
-/// and the extra-small shadow. The focus, invalid, and disabled looks
-/// follow the reference states. An invalid field has a full destructive
-/// edge in both schemes, and it keeps the focus ring while focus shows.
 fn assert_input_box(tokens: &DesignTokens, query: StyleQuery) {
     let c = |role| tokens.color(role);
     let rest = get(tokens, query);
@@ -95,7 +85,6 @@ fn assert_input_box(tokens: &DesignTokens, query: StyleQuery) {
         (focused.border, focused.ring),
         (c(ColorRole::Ring), focus_ring(tokens))
     );
-    // Pointer focus shows no ring.
     let pointer = get(tokens, query.state(VisualState::FOCUSED));
     assert_eq!(pointer.ring, None);
     let invalid = get(tokens, query.state(VisualState::INVALID));
@@ -166,7 +155,6 @@ fn input_group_matches_its_reference_table() {
             (Edges::axes(10.0, 4.0), Cursor::Text)
         );
 
-        // (align, inline start, inline end, block start, block end)
         for (align, start, end, top, bottom) in [
             (AddonAlign::InlineStart, 8.0, 0.0, 6.0, 6.0),
             (AddonAlign::InlineEnd, 0.0, 8.0, 6.0, 6.0),
@@ -201,8 +189,6 @@ fn input_group_matches_its_reference_table() {
         assert_muted(&tokens, &text, TextSize::Sm);
         assert_eq!(text.gap, 8.0);
 
-        // Button addons are ghost buttons: (size, height, width, radius,
-        // inline padding, gap, icon).
         let md = tokens.radius(RadiusScale::Md);
         let small = tokens.radius - 5.0;
         for (size, height, width, corner, inline, gap, icon) in [
@@ -251,7 +237,6 @@ fn input_otp_matches_its_reference_table() {
             (slot.border, slot.border_width, slot.shadow),
             (c(ColorRole::Input), 1.0, tokens.shadow(ShadowScale::Xs))
         );
-        // Neighbors share one edge: each slot draws all but its start side.
         assert_eq!(
             slot.border_sides,
             Sides {
@@ -273,7 +258,6 @@ fn input_otp_matches_its_reference_table() {
             &tokens,
             query(Slot::Item, VisualState::INVALID.with(VisualState::SELECTED)),
         );
-        // The active slot keeps the focus ring while invalid.
         assert_eq!(
             (invalid_active.border, invalid_active.ring),
             (c(ColorRole::Destructive), focus_ring(&tokens))
@@ -304,7 +288,6 @@ fn input_otp_matches_its_reference_table() {
     }
 }
 
-/// The popup list of a select or a combobox, and its rows.
 fn assert_list(tokens: &DesignTokens, kind: ControlKind) {
     let c = |role| tokens.color(role);
     let query = |slot, state| StyleQuery::new(kind, slot).state(state);
@@ -557,7 +540,6 @@ fn field_matches_its_reference_table() {
     for tokens in schemes() {
         let c = |role| tokens.color(role);
         let query = |slot| StyleQuery::new(ControlKind::Field, slot);
-        // (slot, gap): the set, the group, the field, and its content.
         for (slot, gap) in [
             (Slot::Root, 24.0),
             (Slot::Group, 28.0),
@@ -605,7 +587,6 @@ fn field_matches_its_reference_table() {
             );
             assert_eq!(style.text.line_height, medium.size * 1.375);
         }
-        // A label that wraps a whole field is a selectable card.
         let card = |state| get(&tokens, query(Slot::Label).variant(Variant(1)).state(state));
         let rest = card(VisualState::NONE);
         assert_eq!(

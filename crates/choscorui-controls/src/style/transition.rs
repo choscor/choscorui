@@ -1,12 +1,3 @@
-//! State transitions: when the visual state of a node changes, the colors,
-//! ring, shadows, opacity, and vertical offset of each slot ease from the
-//! old resolved style to the new one over the slot's `motion_ms`. Recipes stay pure; this module
-//! blends two resolved styles.
-//!
-//! The store keeps a record only for a node that the pointer or focus is
-//! on, or that runs a transition, so its size does not grow with the
-//! model.
-
 use super::{ControlKind, ResolvedStyle, Ring, Slot, StyleQuery, VisualState};
 use choscorui_core::{
     Color, CubicBezier, DesignTokens, NodeId, Paint, Point, Shadow, ShadowLayers,
@@ -14,16 +5,12 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// Counters of the transition store, for the performance tests.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TransitionStats {
-    /// Nodes with a record: hot nodes and nodes that run a transition.
     pub nodes: usize,
-    /// Slots that run a transition now.
     pub running: usize,
 }
 
-/// One running blend of a slot.
 #[derive(Clone, Debug)]
 struct Run {
     from: ResolvedStyle,
@@ -37,21 +24,17 @@ impl Run {
         self.start + self.seconds
     }
 
-    /// The eased progress at `time`, from 0 to 1.
     fn progress(&self, time: f64) -> f64 {
         let linear = ((time - self.start) / self.seconds).clamp(0.0, 1.0);
         self.easing.solve(linear)
     }
 }
 
-/// The last painted style of one slot call of a node, and its blend.
 #[derive(Clone, Debug)]
 struct SlotTrack {
     kind: ControlKind,
     slot: Slot,
-    /// Which call of this kind and slot in the node's paint.
     ordinal: u16,
-    /// The target style of the last paint.
     last: ResolvedStyle,
     run: Option<Run>,
     seen: bool,
@@ -60,8 +43,6 @@ struct SlotTrack {
 #[derive(Debug, Default)]
 struct Track {
     slots: Vec<SlotTrack>,
-    /// The host state before a hover or focus change that the node did
-    /// not paint yet.
     pending: Option<VisualState>,
 }
 
@@ -71,12 +52,10 @@ impl Track {
     }
 }
 
-/// The node that paints now.
 #[derive(Debug)]
 struct Painting {
     node: NodeId,
     track: Track,
-    /// The host state of the node in this paint.
     host: VisualState,
     time: f64,
     counts: Vec<(ControlKind, Slot, u16)>,
@@ -88,16 +67,12 @@ struct State {
     painting: Option<Painting>,
 }
 
-/// The per-node transition store of a control host. Paint reads it through
-/// [`super::PaintContext`]; the host records hover and focus changes.
 #[derive(Debug, Default)]
 pub(crate) struct Transitions {
     state: RefCell<State>,
 }
 
 impl Transitions {
-    /// Starts the paint of `node`, when it is hot or has a record.
-    /// Returns true when the paint uses the store.
     pub fn begin(&self, node: NodeId, hot: bool, host: VisualState, time: f64) -> bool {
         let mut state = self.state.borrow_mut();
         let track = match state.tracks.remove(&node) {
@@ -115,9 +90,6 @@ impl Transitions {
         true
     }
 
-    /// Ends the paint that [`Transitions::begin`] started. It drops the
-    /// slots that the paint did not use, the finished blends, and the
-    /// whole record of a node that is not hot and runs nothing.
     pub fn end(&self, hot: bool) {
         let mut state = self.state.borrow_mut();
         let Some(Painting {
@@ -142,8 +114,6 @@ impl Transitions {
         }
     }
 
-    /// Records that the host state of `node` was `before` until now, so
-    /// its next paint can ease from that state.
     pub fn note(&self, node: NodeId, before: VisualState) {
         let mut state = self.state.borrow_mut();
         let track = state.tracks.entry(node).or_default();
@@ -152,9 +122,6 @@ impl Transitions {
         }
     }
 
-    /// The style to paint for `query`, whose target style is `target`.
-    /// `resolve` gives the style of another query, for the state before a
-    /// pending host change.
     pub fn apply(
         &self,
         query: &StyleQuery,
@@ -171,7 +138,6 @@ impl Transitions {
         let index = painting.track.slots.iter().position(|slot| {
             slot.kind == query.kind && slot.slot == query.slot && slot.ordinal == ordinal
         });
-        // The style before the change, if the slot changed.
         let from = match index.map(|index| &painting.track.slots[index]) {
             Some(slot) if blended_eq(&slot.last, &target) => None,
             Some(slot) => Some(match &slot.run {
@@ -225,8 +191,6 @@ impl Transitions {
         painted
     }
 
-    /// True while a node for which `visible` holds runs a blend that is
-    /// not finished at `time`.
     pub fn running(&self, time: f64, visible: impl Fn(NodeId) -> bool) -> bool {
         let state = self.state.borrow();
         state.tracks.iter().any(|(node, track)| {
@@ -238,9 +202,6 @@ impl Transitions {
         })
     }
 
-    /// Drops the blends that end at or before `time`, and the records that
-    /// `keep` does not keep and that run nothing. Returns the nodes whose
-    /// blend ended, which need a last paint at the target style.
     pub fn finish(&self, time: f64, keep: impl Fn(NodeId) -> bool) -> Vec<NodeId> {
         let mut state = self.state.borrow_mut();
         let mut ended = Vec::new();
@@ -262,8 +223,6 @@ impl Transitions {
         ended
     }
 
-    /// Drops the records that `keep` does not keep and that run nothing
-    /// and wait for no paint.
     pub fn retain(&self, keep: impl Fn(NodeId) -> bool) {
         self.state
             .borrow_mut()
@@ -271,7 +230,6 @@ impl Transitions {
             .retain(|node, track| keep(*node) || track.running() || track.pending.is_some());
     }
 
-    /// Drops the record of `node`.
     pub fn remove(&self, node: NodeId) {
         self.state.borrow_mut().tracks.remove(&node);
     }
@@ -291,7 +249,6 @@ impl Transitions {
 }
 
 impl Painting {
-    /// The number of earlier calls for `kind` and `slot` in this paint.
     fn ordinal(&mut self, kind: ControlKind, slot: Slot) -> u16 {
         match self
             .counts
@@ -310,7 +267,6 @@ impl Painting {
     }
 }
 
-/// True when the values that transitions blend are equal.
 fn blended_eq(a: &ResolvedStyle, b: &ResolvedStyle) -> bool {
     a.background == b.background
         && a.foreground == b.foreground
@@ -321,8 +277,6 @@ fn blended_eq(a: &ResolvedStyle, b: &ResolvedStyle) -> bool {
         && a.offset_y == b.offset_y
 }
 
-/// `to` with its colors, ring, shadows, opacity, and vertical offset `t`
-/// of the way from `from`.
 fn blend(from: &ResolvedStyle, to: &ResolvedStyle, t: f64) -> ResolvedStyle {
     ResolvedStyle {
         background: blend_paint(&from.background, &to.background, t),
@@ -336,8 +290,6 @@ fn blend(from: &ResolvedStyle, to: &ResolvedStyle, t: f64) -> ResolvedStyle {
     }
 }
 
-/// Mixes two solid paints. A change from or to a gradient has no blend:
-/// it shows the target paint at once.
 fn blend_paint(from: &Paint, to: &Paint, t: f64) -> Paint {
     match (from.solid_color(), to.solid_color()) {
         (Some(a), Some(b)) => Paint::Solid(mix(a, b, t)),
@@ -345,8 +297,6 @@ fn blend_paint(from: &Paint, to: &Paint, t: f64) -> Paint {
     }
 }
 
-/// Mixes two straight-alpha colors with premultiplied alpha, as CSS
-/// transitions do, so a fade from transparent does not darken.
 fn mix(a: Color, b: Color, t: f64) -> Color {
     if a == b {
         return b;
@@ -369,7 +319,6 @@ fn mix(a: Color, b: Color, t: f64) -> Color {
     )
 }
 
-/// A missing ring grows from zero width in the other ring's color.
 fn blend_ring(from: Option<Ring>, to: Option<Ring>, t: f64) -> Option<Ring> {
     let hidden = |ring: Ring| Ring {
         width: 0.0,
@@ -390,8 +339,6 @@ fn blend_ring(from: Option<Ring>, to: Option<Ring>, t: f64) -> Option<Ring> {
     })
 }
 
-/// Pairs the layers by index; a missing layer is the other layer with no
-/// alpha.
 fn blend_shadows(from: &ShadowLayers, to: &ShadowLayers, t: f64) -> ShadowLayers {
     let from: Vec<Shadow> = from.iter().copied().collect();
     let to: Vec<Shadow> = to.iter().copied().collect();

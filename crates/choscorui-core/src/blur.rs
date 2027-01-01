@@ -1,11 +1,3 @@
-//! The backdrop blur that every painter applies, so that the software
-//! renderer and the platform painters produce the same pixels.
-
-/// Blurs premultiplied four-channel 8-bit pixels in place. `pixels` holds
-/// `height` rows of `width` pixels, `stride` bytes apart. The blur
-/// approximates a Gaussian of standard deviation `sigma` pixels with
-/// three box blurs in each direction; edges repeat the nearest pixel.
-/// The channel order does not matter.
 pub fn blur_pixels(pixels: &mut [u8], width: usize, height: usize, stride: usize, sigma: f64) {
     if width == 0
         || height == 0
@@ -46,12 +38,7 @@ pub fn blur_pixels(pixels: &mut [u8], width: usize, height: usize, stride: usize
     }
 }
 
-/// The radii of the three box blurs that [`blur_pixels`] applies in each
-/// direction. Their sum approximates a Gaussian of
-/// standard deviation `sigma`.
 pub fn blur_box_radii(sigma: f64) -> [usize; 3] {
-    // The ideal box width for three passes, split into two odd widths so
-    // that the variance matches.
     let ideal = (12.0 * sigma * sigma / 3.0 + 1.0).sqrt();
     let mut lower = ideal.floor() as usize;
     if lower.is_multiple_of(2) {
@@ -66,7 +53,6 @@ pub fn blur_box_radii(sigma: f64) -> [usize; 3] {
     std::array::from_fn(|pass| if pass < wide { lower / 2 } else { upper / 2 })
 }
 
-/// One box blur of `radius` along a line of pixels.
 fn box_pass(line: &[u8], out: &mut Vec<u8>, radius: usize) {
     let count = line.len() / 4;
     out.clear();

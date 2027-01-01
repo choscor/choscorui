@@ -1,6 +1,3 @@
-//! File attachments with media, a name, a detail line, and a progress
-//! state.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::feedback::loading::paint_loader;
 use crate::hosted;
@@ -15,20 +12,12 @@ use choscorui_core::{
     PointerEvent, Rect, SemanticAction, SemanticNode, SemanticRole, Size,
 };
 
-/// What an attachment shows in its media box.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AttachmentMedia {
     Icon(Icon),
-    /// An image that covers the media box.
     Image(Image),
 }
 
-/// A file attachment. The media box, the name, and the detail line sit
-/// in a row, or in a column for `vertical()`. An uploading attachment
-/// shows a progress line; a processing one spins a loader in its media
-/// box; an attachment with an error shows the destructive border.
-/// `with_remove(label)` adds a remove button, which is the only tab
-/// stop. Enter, Space, a click, or `Dismiss` emits `Dismissed`.
 pub struct Attachment {
     name: String,
     detail: String,
@@ -38,7 +27,6 @@ pub struct Attachment {
     progress: f64,
     size: ControlSize,
     remove: Option<String>,
-    /// The hover and press of the remove button.
     button: hosted::Parts<()>,
     parts: Parts,
     turn_ms: u32,
@@ -55,7 +43,6 @@ struct Parts {
 }
 
 impl Attachment {
-    /// An idle attachment named `name`, with a file icon.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -73,7 +60,6 @@ impl Attachment {
         }
     }
 
-    /// The line under the name, such as the file size or an error.
     #[must_use]
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = detail.into();
@@ -86,7 +72,6 @@ impl Attachment {
         self
     }
 
-    /// Stacks the media box over the text.
     #[must_use]
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
@@ -99,22 +84,18 @@ impl Attachment {
         self
     }
 
-    /// The uploaded fraction, from 0 to 1, that an uploading attachment
-    /// shows.
     #[must_use]
     pub fn with_progress(mut self, progress: f64) -> Self {
         self.progress = progress.clamp(0.0, 1.0);
         self
     }
 
-    /// Sets the size: `Default`, `Sm`, or `Xs`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
 
-    /// Adds a remove button that `label` names.
     #[must_use]
     pub fn with_remove(mut self, label: impl Into<String>) -> Self {
         self.remove = Some(label.into());
@@ -128,8 +109,6 @@ impl Attachment {
             .state(state.set(VisualState::OPEN, self.vertical))
     }
 
-    /// The remove button: ghost in a row, and outline over the media
-    /// box of a vertical attachment, so it shows on any image.
     fn remove_query(&self, state: VisualState) -> StyleQuery {
         let variant = if self.vertical {
             ButtonVariant::Outline
@@ -142,7 +121,6 @@ impl Attachment {
             .state(state)
     }
 
-    /// The media edge, the remove button edge, and the text heights.
     fn metrics(&self, cx: &MeasureContext<'_>) -> (f64, f64, f64, f64) {
         let media = cx.style(self.query(Slot::Media, VisualState::NONE));
         let title = cx.style(self.query(Slot::Title, VisualState::NONE));
@@ -306,7 +284,6 @@ impl CustomControl for Attachment {
         let bar = cx.style(self.query(Slot::Progress, VisualState::NONE));
         let (edge, remove, title_height, detail_height) = self.metrics(cx);
         let max = cx.constraints.max.width;
-        // Only an uploading attachment keeps room for its progress line.
         let bar = if self.state == AttachmentState::Uploading {
             bar.min_height * 2.0
         } else {
@@ -327,7 +304,6 @@ impl CustomControl for Attachment {
                 .max(cx.text.width(&self.detail, &detail.text));
             let end = if remove > 0.0 { remove + root.gap } else { 0.0 };
             let natural = root.padding.horizontal() + edge + root.gap + text.ceil() + end;
-            // A wide name grows the row up to 1.6 times its least width.
             let width = natural.clamp(root.min_width, root.min_width * 1.6).min(max);
             let content = edge.max(text_height).max(remove);
             Size::new(width, content + root.padding.vertical())

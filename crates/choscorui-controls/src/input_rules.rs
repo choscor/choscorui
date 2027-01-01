@@ -1,10 +1,3 @@
-//! Input masks and locale-aware numeric and date input contracts. Each
-//! validator maps raw text to a [`ValidationState`]: `Intermediate` while
-//! the user may still be typing toward a valid value, `Invalid` with a
-//! typed error once no continuation can be valid, and `Valid` with a
-//! parsed value. Each rule also gives the [`InputFilter`] that rejects
-//! impossible text at once, and a `commit` check for Return and blur.
-
 use super::ValidationState;
 use crate::InputFilter;
 use crate::validation::{DateError, NumberError, ValidationError};
@@ -18,7 +11,6 @@ enum SlotKind {
     Any,
 }
 
-/// The case that a mask gives the letters of a slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Case {
     Keep,
@@ -53,34 +45,16 @@ impl std::fmt::Display for MaskError {
 
 impl std::error::Error for MaskError {}
 
-/// A fixed-format mask such as `(000) 000-0000` or `AA-9999`.
-///
-/// | Symbol | Accepts | Required |
-/// | --- | --- | --- |
-/// | `0` / `9` | digit | yes / no |
-/// | `A` / `a` | letter | yes / no |
-/// | `N` / `n` | letter or digit | yes / no |
-/// | `X` / `x` | any character | yes / no |
-/// | `>` | uppercases the letters of the slots after it | — |
-/// | `<` | lowercases the letters of the slots after it | — |
-/// | `\c` | the literal `c` | — |
-///
-/// Any other character is a literal that is inserted automatically.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InputMask {
     slots: Vec<Slot>,
 }
 
-/// Outcome of applying a mask to typed or pasted text.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MaskedText {
-    /// Text to show, with literals inserted.
     pub display: String,
-    /// Characters the user supplied, without literals.
     pub value: String,
-    /// Every required slot is filled.
     pub complete: bool,
-    /// Input characters that fit no slot and were dropped.
     pub rejected: usize,
 }
 
@@ -123,9 +97,6 @@ impl InputMask {
         Ok(Self { slots })
     }
 
-    /// Fits `raw` into the mask. Literals typed by the user are accepted
-    /// where the mask expects them; optional slots are skipped when the
-    /// next character only fits a later slot.
     pub fn apply(&self, raw: &str) -> MaskedText {
         let mut display = String::new();
         let mut value = String::new();
@@ -133,7 +104,6 @@ impl InputMask {
         let mut slot = 0;
         let mut pending_literals = String::new();
         for ch in raw.chars() {
-            // A typed literal matching the next literal slot is consumed.
             if let Some(Slot::Literal(literal)) = self.slots.get(slot)
                 && *literal == ch
             {
@@ -181,8 +151,6 @@ impl InputMask {
                 None => rejected += 1,
             }
         }
-        // Show literals that directly follow the last input (for example
-        // the ") " after an area code) so the caret lands after them.
         while let Some(Slot::Literal(literal)) = self.slots.get(slot) {
             if value.is_empty() {
                 break;
@@ -201,7 +169,6 @@ impl InputMask {
         }
     }
 
-    /// Placeholder such as `(___) ___-____`.
     pub fn placeholder(&self, fill: char) -> String {
         self.slots
             .iter()
@@ -212,9 +179,6 @@ impl InputMask {
             .collect()
     }
 
-    /// Valid when the text fills every required slot, Intermediate while
-    /// it does not, and Invalid with [`ValidationError::Format`] when it
-    /// has characters that fit no slot.
     pub fn validate(&self, raw: &str) -> ValidationState {
         let masked = self.apply(raw);
         if masked.rejected > 0 {
@@ -227,7 +191,6 @@ impl InputMask {
     }
 }
 
-/// `ch` in the case of its slot.
 fn cased(ch: char, case: Case) -> Vec<char> {
     match case {
         Case::Keep => vec![ch],
@@ -245,11 +208,6 @@ fn accepts(kind: SlotKind, ch: char) -> bool {
     }
 }
 
-/// Locale-aware decimal input with optional bounds and precision.
-///
-/// The text has digits, the locale's group separator in the whole part,
-/// at most one decimal sign when fractions are allowed, and one leading
-/// minus when the minimum is negative or absent.
 #[derive(Clone, Debug)]
 pub struct NumberInput {
     locale: Locale,
@@ -273,18 +231,11 @@ impl NumberInput {
         self
     }
 
-    /// True when `text` can still become a valid number of this input, so
-    /// the field lets the user type it. It rejects `1-2`, `1.2.3`, `--`,
-    /// letters, a minus when the minimum is not negative, and more
-    /// fraction digits than the input allows.
     pub fn accepts(&self, text: &str) -> bool {
         let negative = self.min.is_none_or(|min| min < 0.0);
         self.shape(text, self.fraction_digits, negative)
     }
 
-    /// True when `text` has the shape of a number with at most
-    /// `fraction_digits` fraction digits, and a leading minus only when
-    /// `negative` is true.
     fn shape(&self, text: &str, fraction_digits: usize, negative: bool) -> bool {
         let data = self.locale.data();
         let mut decimal = false;
@@ -308,25 +259,16 @@ impl NumberInput {
         true
     }
 
-    /// The filter that lets the user type only what [`accepts`] allows.
-    ///
-    /// [`accepts`]: Self::accepts
     pub fn filter(&self) -> InputFilter {
         let input = self.clone();
         InputFilter::new().rule(move |text| input.accepts(text))
     }
 
-    /// Validation state while the user types and, when valid, the parsed
-    /// value. A value below the minimum is Intermediate, because more
-    /// digits can still reach it. [`commit`](Self::commit) makes it
-    /// Invalid.
     pub fn validate(&self, text: &str) -> (ValidationState, Option<f64>) {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             return (ValidationState::Intermediate, None);
         }
-        // A negative number below a minimum that is not negative is
-        // below the minimum, not malformed.
         if !self.shape(trimmed, self.fraction_digits, true) {
             let error = if !self.shape(trimmed, 15, true) {
                 NumberError::NotANumber
@@ -352,9 +294,6 @@ impl NumberInput {
         (ValidationState::Valid, Some(value))
     }
 
-    /// Validation state when the user commits the text with Return or
-    /// blur: as [`validate`](Self::validate), but a value below the
-    /// minimum is Invalid.
     pub fn commit(&self, text: &str) -> (ValidationState, Option<f64>) {
         let (state, value) = self.validate(text);
         if state == ValidationState::Intermediate
@@ -367,7 +306,6 @@ impl NumberInput {
         (state, value)
     }
 
-    /// Locale formatting used when committing a value back to the field.
     pub fn format(&self, value: f64) -> String {
         self.locale
             .format_decimal(value, self.fraction_digits)
@@ -375,8 +313,6 @@ impl NumberInput {
     }
 }
 
-/// Locale-aware short-date input (for example `31/12/2026` in Vietnamese,
-/// `12/31/2026` in US English).
 #[derive(Clone, Debug)]
 pub struct DateInput {
     locale: Locale,
@@ -398,7 +334,6 @@ impl DateInput {
         self
     }
 
-    /// The fields of the short format, in the locale's order.
     fn fields(&self) -> [DateField; 3] {
         match self.locale.data().date_order {
             DateOrder::DayMonthYear => [DateField::Day, DateField::Month, DateField::Year],
@@ -407,11 +342,6 @@ impl DateInput {
         }
     }
 
-    /// True when `text` can still become a date of the locale's short
-    /// format, so the field lets the user type it. It allows digits and
-    /// the locale's date separator, at most the length of each field, and
-    /// rejects a field that no date has, such as month `13` or the year
-    /// `1234/` where the day comes first.
     pub fn accepts(&self, text: &str) -> bool {
         let separator = self.locale.data().date_separator;
         if !text
@@ -432,16 +362,11 @@ impl DateInput {
             .all(|(index, (part, field))| field.allows(part, index < last))
     }
 
-    /// The filter that lets the user type only what [`accepts`] allows.
-    ///
-    /// [`accepts`]: Self::accepts
     pub fn filter(&self) -> InputFilter {
         let input = self.clone();
         InputFilter::new().rule(move |text| input.accepts(text))
     }
 
-    /// Validation state and, when valid, the date. Text that can still
-    /// become a date is Intermediate.
     pub fn validate(&self, text: &str) -> (ValidationState, Option<CivilDate>) {
         let trimmed = text.trim();
         let possible = self.accepts(trimmed);
@@ -466,8 +391,6 @@ impl DateInput {
         }
     }
 
-    /// The date and its text in the locale's short format, when the user
-    /// commits `text` with Return or blur and it is a valid date.
     pub fn commit(&self, text: &str) -> (ValidationState, Option<(CivilDate, String)>) {
         let (state, date) = self.validate(text);
         (state, date.map(|date| (date, self.format(date))))
@@ -477,7 +400,6 @@ impl DateInput {
         date.format_short(&self.locale)
     }
 
-    /// Placeholder such as `dd/mm/yyyy` in the locale's field order.
     pub fn placeholder(&self) -> String {
         let data = self.locale.data();
         let s = data.date_separator;
@@ -489,7 +411,6 @@ impl DateInput {
     }
 }
 
-/// A field of a short date.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DateField {
     Day,
@@ -498,7 +419,6 @@ enum DateField {
 }
 
 impl DateField {
-    /// The number of digits of the field.
     fn length(self) -> usize {
         match self {
             Self::Day | Self::Month => 2,
@@ -506,8 +426,6 @@ impl DateField {
         }
     }
 
-    /// True when `part` can be this field. A field that a separator ends
-    /// is `done`: it needs a value that a date has.
     fn allows(self, part: &str, done: bool) -> bool {
         if part.len() > self.length() || (done && part.is_empty()) {
             return false;
@@ -518,8 +436,6 @@ impl DateField {
             Self::Month => 1..=12,
             Self::Year => return !done || part.len() == 4,
         };
-        // A full or ended field must be in range. A started one must be
-        // able to reach the range with one more digit.
         if done || part.len() == self.length() {
             range.contains(&value)
         } else {

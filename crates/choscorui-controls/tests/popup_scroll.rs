@@ -1,7 +1,3 @@
-//! Menus, the date picker calendar, and navigation panels in a window
-//! that is too short for them: the window limits the popup, its content
-//! scrolls, and the highlighted or focused row stays in view.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -13,7 +9,6 @@ use choscorui_core::{
 };
 use hosted::{Harness, rect};
 
-/// Makes the window `height` tall, and places the control at `bounds`.
 fn short_window(h: &mut Harness, height: f64, bounds: Rect) {
     let root = h.tree.root();
     h.tree
@@ -30,7 +25,6 @@ fn overlay(h: &Harness) -> Rect {
         .expect("the popup is open")
 }
 
-/// The baseline y of the first text run that reads `text`.
 fn baseline(list: &DisplayList, text: &str) -> Option<f64> {
     list.commands().iter().find_map(|command| match command {
         DisplayCommand::DrawText {
@@ -42,7 +36,6 @@ fn baseline(list: &DisplayList, text: &str) -> Option<f64> {
     })
 }
 
-/// Whether `text` paints inside `frame`, once the open motion is done.
 fn shows(h: &mut Harness, text: &str, frame: Rect) -> bool {
     h.set_time(h.time + 1.0);
     baseline(&h.paint(), text).is_some_and(|y| y > frame.origin.y && y < frame.max_y())
@@ -97,15 +90,12 @@ fn a_long_context_menu_fits_the_window_and_its_rows_scroll() {
     assert!(shows(&mut h, "Item 0", frame));
     assert!(!shows(&mut h, "Item 29", frame));
 
-    // End highlights the last row, and the rows scroll to show it.
     h.key(Key::End);
     assert!(shows(&mut h, "More", frame));
     assert!(!shows(&mut h, "Item 0", frame));
-    // Home scrolls back.
     h.key(Key::Home);
     assert!(shows(&mut h, "Item 0", frame));
 
-    // The wheel scrolls the rows, and stops at the end.
     wheel(&mut h, frame.center(), 10_000.0);
     assert!(shows(&mut h, "More", frame));
     assert!(!shows(&mut h, "Item 0", frame));
@@ -142,21 +132,17 @@ fn a_calendar_in_a_short_window_scrolls_to_the_cursor_day() {
     short_window(&mut h, 220.0, rect(10.0, 10.0, size.width, size.height));
     h.focus();
     h.key(Key::Enter);
-    // The picker asks for a layout to scroll; the window lays it out
-    // again after each change.
     let bounds = h.bounds();
     h.place(bounds);
     let frame = overlay(&h);
     assert!(frame.max_y() <= 212.0, "limited to the window: {frame:?}");
     assert!(shows(&mut h, "12", frame), "the cursor day shows");
 
-    // Arrow keys move the cursor down, and the grid scrolls to it.
     h.key(Key::ArrowDown);
     h.key(Key::ArrowDown);
     h.place(bounds);
     assert!(shows(&mut h, "26", frame));
 
-    // The wheel scrolls back to the caption.
     wheel(&mut h, frame.center(), -10_000.0);
     h.place(bounds);
     assert!(shows(&mut h, "October 2026", frame));

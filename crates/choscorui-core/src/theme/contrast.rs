@@ -1,15 +1,9 @@
-//! High-contrast palette adjustment: the dim roles move away from their
-//! paired surface until they reach the WCAG minimum ratios.
-
 use super::{ColorRole, Palette};
 use crate::Color;
 
-/// Text roles need 4.5:1 against every paired surface.
 pub const TEXT_RATIO: f64 = 4.5;
-/// Borders, inputs, and rings need 3:1.
 pub const NON_TEXT_RATIO: f64 = 3.0;
 
-/// A role, the surfaces it must stand out from, and the minimum ratio.
 pub const PAIRS: [(ColorRole, &[ColorRole], f64); 6] = [
     (
         ColorRole::MutedForeground,
@@ -31,8 +25,6 @@ pub const PAIRS: [(ColorRole, &[ColorRole], f64); 6] = [
     ),
 ];
 
-/// Raises each paired role until it meets its ratio against every surface.
-/// Raised colors become opaque.
 pub fn raise(mut palette: Palette) -> Palette {
     for (role, surfaces, ratio) in PAIRS {
         let surface = palette.get(surfaces[0]);
@@ -60,7 +52,6 @@ pub fn raise(mut palette: Palette) -> Palette {
     palette
 }
 
-/// `color` drawn over the opaque `surface`.
 fn composite(color: Color, surface: Color) -> Color {
     let alpha = f64::from(color.alpha) / 255.0;
     let mix = |top: u8, bottom: u8| {

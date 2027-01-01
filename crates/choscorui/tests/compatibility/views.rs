@@ -1,8 +1,3 @@
-//! Views through the compose `ViewHost`, mounted without a window and
-//! measured with `EstimatedText`: the order of layout and paint
-//! modifiers, a stack and a form in both directions, the semantics of a
-//! group box and its members, and the semantics of a tooltip on a button.
-
 use choscorui::compose::Runtime;
 use choscorui::compose::view::{
     Button, Env, Form, FormRow, GroupBox, HStack, Text, View, ViewExt, ViewHost,
@@ -15,8 +10,6 @@ use choscorui::core::{
 use std::fmt::Write;
 use std::rc::Rc;
 
-/// A host of `view` in a 400 × 300 window whose locale has the language
-/// `tag`.
 fn mount(view: impl View, tag: &str) -> ViewHost {
     let locale = Locale::parse(tag).unwrap();
     let mut host = ViewHost::new(
@@ -32,7 +25,6 @@ fn mount(view: impl View, tag: &str) -> ViewHost {
     host
 }
 
-/// The semantic role and name of `node`, or `-` when it publishes none.
 fn label(entries: &[SemanticEntry], node: NodeId) -> String {
     entries.iter().find(|entry| entry.id == node).map_or_else(
         || "-".to_owned(),
@@ -40,8 +32,6 @@ fn label(entries: &[SemanticEntry], node: NodeId) -> String {
     )
 }
 
-/// Every node of the tree, depth first and indented by depth, with its
-/// bounds and its semantic role and name.
 fn layout(out: &mut String, host: &mut ViewHost) {
     let (entries, _) = host.semantics();
     let tree = host.tree();
@@ -61,7 +51,6 @@ fn layout(out: &mut String, host: &mut ViewHost) {
     }
 }
 
-/// The display list of `host`, one command per line.
 fn paint(out: &mut String, host: &mut ViewHost) {
     for command in host.paint().commands() {
         writeln!(out, "{command:?}").unwrap();
@@ -79,8 +68,6 @@ fn form() -> impl View {
     ))
 }
 
-/// Layout and paint of `padding` then `background` and the reverse, and
-/// the layout of a stack and a form in both directions.
 pub fn record() -> String {
     let mut out = String::new();
     let padded = Text::new("Text")
@@ -107,8 +94,6 @@ pub fn record() -> String {
     out
 }
 
-/// The semantics of a group box: the `Group` node with its title, and
-/// each member as a child of it.
 pub fn group_box_semantics(out: &mut String) {
     let members = (
         Button::new("Standard", || {}),
@@ -136,8 +121,6 @@ pub fn group_box_semantics(out: &mut String) {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// The semantics of a button with a tooltip: the button's description,
-/// and the `Tooltip` node while the tooltip shows.
 pub fn tooltip_semantics(out: &mut String) {
     for tag in ["en", "ar"] {
         let mut host = mount(Button::new("Lưu", || {}).tooltip("Lưu tệp"), tag);

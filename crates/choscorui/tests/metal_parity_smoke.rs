@@ -1,23 +1,3 @@
-//! The Metal painter draws every parity fixture in a real window like the
-//! software renderer, and text like the Core Graphics painter. It runs
-//! only with `CHOSCORUI_RUN_MACOS_SMOKE=1`, because it opens windows.
-//!
-//! Each fixture draws through an explicit target at 1x and at 2x, so a
-//! Mac with displays of one scale checks both scales. The window also
-//! paints each fixture at the backing scale of its display. The text
-//! captures of Core Graphics come from a child process with
-//! `CHOSCORUI_PAINTER=core-graphics`, which also checks the fallback
-//! painter.
-//!
-//! Two fixtures draw at a scale that makes the window wider than a
-//! coverage atlas: a path clip of that width, and more path fills than
-//! the atlases that a frame keeps.
-//!
-//! A Mac without a usable Metal device, such as some virtual machines,
-//! reports `gpu_painting` as unsupported. There the test checks that each
-//! window paints with Core Graphics and draws, because no Metal frame
-//! exists to compare.
-
 #[cfg(target_os = "macos")]
 mod parity;
 
@@ -41,7 +21,6 @@ fn main() {
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
-/// The argument that runs the Core Graphics child.
 #[cfg(target_os = "macos")]
 const CHILD_FLAG: &str = "--core-graphics-captures";
 
@@ -58,24 +37,16 @@ mod smoke {
     use choscorui_render::{Raster, compare};
     use std::time::{Duration, Instant};
 
-    /// The share of pixels that may differ by more than the tolerance.
     const SHARE: f64 = 0.005;
     const TOLERANCE: u8 = 24;
-    /// The scales of the explicit targets.
     const SCALES: [f64; 2] = [1.0, 2.0];
-    /// A scale that makes the fixture window 2,560 pixels wide, wider
-    /// than the 2,048 samples of a coverage atlas.
     const LARGE_SCALE: f64 = 40.0;
 
-    /// A polygon through `points`, in points.
     fn polygon(points: &[(f64, f64)]) -> Path {
         let points: Vec<Point> = points.iter().map(|&(x, y)| Point::new(x, y)).collect();
         Path::polygon(&points)
     }
 
-    /// Fixtures whose coverage needs more than one atlas at
-    /// [`LARGE_SCALE`]. Their paths have few edges, so the software
-    /// renderer draws them fast at that scale.
     fn large_fixtures() -> Vec<(&'static str, DisplayList)> {
         let mut out = Vec::new();
 
@@ -170,16 +141,12 @@ mod smoke {
         out
     }
 
-    /// A window of the fixture size on the screen at `index`, shown in
-    /// front, because an occluded window draws no frames.
     fn window(app: &Application, index: usize) -> Window {
         let mut window = app
             .create_window(WindowOptions::new("metal parity", WIDTH, HEIGHT))
             .expect("window creation must succeed");
         app.activate();
         window.show();
-        // Other applications may cover parts of the screen, so try the
-        // corners of the display until one shows the window.
         let screen = choscorui::platform::screen_visible_frames().unwrap()[index];
         let size = window.geometry().frame.size;
         let (left, top) = (screen.min_x() + 8.0, screen.min_y() + 8.0);
@@ -200,7 +167,6 @@ mod smoke {
         panic!("other windows cover every corner of the screen");
     }
 
-    /// Sets `list` and waits until the window paints it.
     fn present(app: &Application, window: &Window, list: DisplayList) {
         let before = window.paint_count();
         window.set_display_list(list);
@@ -208,8 +174,6 @@ mod smoke {
         while window.paint_count() == before && Instant::now() < deadline {
             app.dispatch_next_event(Duration::from_millis(5));
         }
-        // A paint ends when the GPU finishes the frame, so it does not wait
-        // for the window server. An occluded window draws no frames.
         assert!(
             window.paint_count() > before,
             "the window never painted (occluded: {})",
@@ -222,8 +186,6 @@ mod smoke {
         window.capture().expect("capture")
     }
 
-    /// Paints `list` in the window, then draws it through a target at
-    /// `scale`.
     fn capture_at(app: &Application, window: &Window, list: &DisplayList, scale: f64) -> Image {
         present(app, window, list.clone());
         window.capture_at_scale(scale).expect("capture")
@@ -240,8 +202,6 @@ mod smoke {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Checks the fixtures in a window on the screen at `index`, and adds
-    /// a line to `failures` for each fixture that differs too much.
     fn check_screen(app: &Application, index: usize, failures: &mut Vec<String>) {
         let window = window(app, index);
         match choscorui::capabilities().gpu_painting {
@@ -317,7 +277,6 @@ mod smoke {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    /// Checks that a window without Metal still shows its display list.
     fn fallback_draws(app: &Application, window: &Window, scale: f64) {
         let mut list = background();
         list.fill_rect(Rect::from_xywh(0.0, 0.0, 32.0, HEIGHT), Color::BLACK);
@@ -343,18 +302,14 @@ mod smoke {
         let width = metal.width() as usize;
         let at = |x: f64, y: f64| ((y * scale) as usize * width + (x * scale) as usize) * 4;
         let pixels = metal.pixels();
-        // At the black and white edge, the blur leaves a middle gray.
         assert!(
             (64..192).contains(&pixels[at(32.0, 24.0)]),
             "{}",
             pixels[at(32.0, 24.0)]
         );
-        // Outside the blurred rectangle, the edge stays sharp.
         assert_eq!(pixels[at(32.0, 4.0)], 255);
     }
 
-    /// Captures the text fixtures with Core Graphics into `directory`, in a
-    /// window on the screen at `screen`.
     pub(super) fn core_graphics_child(directory: &std::path::Path, screen: usize) {
         let app = Application::new().expect("AppKit must initialize on the main thread");
         let window = window(&app, screen);

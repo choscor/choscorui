@@ -1,6 +1,3 @@
-//! A chart of app data: area, bar, line, pie, radar, and radial charts,
-//! with a tooltip and a legend.
-
 mod plot;
 
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
@@ -12,25 +9,17 @@ use choscorui_core::{
 };
 use plot::Plot;
 
-/// The shape of a chart.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ChartKind {
-    /// Filled areas under lines, one per series.
     Area,
-    /// Grouped bars, one per series in each category.
     #[default]
     Bar,
-    /// Lines, one per series.
     Line,
-    /// Slices of the first series, one per category.
     Pie,
-    /// A polygon per series over one axis per category.
     Radar,
-    /// Concentric arcs of the first series, one per category.
     Radial,
 }
 
-/// One series of values, one value per category.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartSeries {
     pub label: String,
@@ -46,8 +35,6 @@ impl ChartSeries {
     }
 }
 
-/// The chart color for the series or the slice at `index`: `chart-1`
-/// through `chart-5`, then again from `chart-1`.
 pub(crate) fn chart_color(tokens: &DesignTokens, index: usize) -> choscorui_core::Color {
     const ROLES: [ColorRole; 5] = [
         ColorRole::Chart1,
@@ -59,24 +46,16 @@ pub(crate) fn chart_color(tokens: &DesignTokens, index: usize) -> choscorui_core
     tokens.color(ROLES[index % ROLES.len()])
 }
 
-/// A chart. The app gives the categories and the series. The pointer or
-/// the arrow keys pick a category, and the tooltip shows its values. An
-/// optional legend names the series, or the categories for pie and
-/// radial charts.
 pub struct Chart {
     name: String,
     kind: ChartKind,
     categories: Vec<String>,
     series: Vec<ChartSeries>,
     legend: bool,
-    /// Whether a cartesian chart labels its grid lines with values.
     value_axis: bool,
     donut: bool,
-    /// The app's value format, or `None` for the number format of
-    /// `locale`.
     format: Option<Box<dyn Fn(f64) -> String>>,
     locale: Locale,
-    /// The picked category, and whether its tooltip shows.
     active: Option<usize>,
     tooltip: bool,
     plot: Plot,
@@ -84,8 +63,6 @@ pub struct Chart {
 }
 
 impl Chart {
-    /// A chart of `kind`. A radar needs three categories, so a radar with
-    /// fewer shows as a bar chart.
     pub fn new(
         name: impl Into<String>,
         kind: ChartKind,
@@ -114,45 +91,36 @@ impl Chart {
         }
     }
 
-    /// Shows the legend under the chart.
     #[must_use]
     pub fn with_legend(mut self) -> Self {
         self.legend = true;
         self
     }
 
-    /// Labels the grid lines of an area, bar, or line chart with their
-    /// values, on the start side of the marks. Other kinds ignore it.
     #[must_use]
     pub fn with_value_axis(mut self) -> Self {
         self.value_axis = true;
         self
     }
 
-    /// Cuts a hole in a pie chart.
     #[must_use]
     pub fn donut(mut self) -> Self {
         self.donut = true;
         self
     }
 
-    /// Formats values in the tooltip and in semantics.
     #[must_use]
     pub fn with_format(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
         self.format = Some(Box::new(format));
         self
     }
 
-    /// The locale whose number format shows the values when the app
-    /// gives no format: whole numbers with digit groups, and others with
-    /// two decimals.
     #[must_use]
     pub fn with_locale(mut self, locale: Locale) -> Self {
         self.locale = locale;
         self
     }
 
-    /// `value` as the tooltip and the semantics show it.
     fn formatted(&self, value: f64) -> String {
         if let Some(format) = &self.format {
             return format(value);
@@ -167,13 +135,10 @@ impl Chart {
         StyleQuery::new(ControlKind::Chart, slot)
     }
 
-    /// Whether the chart shows one value per category, from the first
-    /// series, with a color per category.
     fn per_category(&self) -> bool {
         matches!(self.kind, ChartKind::Pie | ChartKind::Radial)
     }
 
-    /// The value of `series` at `category`, zero when it is missing.
     fn value(&self, series: usize, category: usize) -> f64 {
         self.series
             .get(series)
@@ -183,7 +148,6 @@ impl Chart {
             .unwrap_or(0.0)
     }
 
-    /// The tooltip rows of `category`: color index, label, and value.
     fn rows(&self, category: usize) -> Vec<(usize, String, String)> {
         if self.per_category() {
             let label = self.categories.get(category).cloned().unwrap_or_default();
@@ -203,7 +167,6 @@ impl Chart {
         }
     }
 
-    /// The legend entries: color index and label.
     fn legend_entries(&self) -> Vec<(usize, &str)> {
         if self.per_category() {
             self.categories
@@ -220,8 +183,6 @@ impl Chart {
         }
     }
 
-    /// The pointer left the marks: the tooltip hides, and an unfocused
-    /// chart drops its highlight.
     fn leave(&mut self, cx: &mut ControlContext<'_>) {
         let active = self.active.filter(|_| cx.is_focused());
         self.pick(cx, active, false);
@@ -242,15 +203,12 @@ impl Chart {
             return EventReply::Continue;
         }
         let current = self.active.unwrap_or(0);
-        // Cartesian categories follow the reading order; polar ones go
-        // clockwise, and the arrow keys step through them in order.
         let mirrored = self.rtl
             && !matches!(
                 self.kind,
                 ChartKind::Pie | ChartKind::Radar | ChartKind::Radial
             );
         let target = match key.in_reading_order(mirrored) {
-            // Escape clears the highlight and the tooltip.
             Key::Escape if self.active.is_some() => {
                 self.pick(cx, None, false);
                 return EventReply::Stop;
@@ -271,8 +229,6 @@ impl Chart {
         EventReply::Stop
     }
 
-    /// The semantic value of `category`: its values, after the series
-    /// names when the chart has series.
     fn summary(&self, category: usize) -> String {
         if self.per_category() {
             return self.formatted(self.value(0, category));
@@ -304,8 +260,6 @@ impl CustomControl for Chart {
             return EventReply::Continue;
         }
         match event {
-            // Off the marks, or out of the chart, the tooltip hides. A
-            // focused chart keeps its highlight for the keys.
             ControlEvent::Pointer(PointerEvent::Move { position }) => {
                 match self.category_at(*position) {
                     Some(hit) => self.pick(cx, Some(hit), true),
@@ -354,8 +308,6 @@ impl CustomControl for Chart {
         node
     }
 
-    /// A data point part for each category, named by the category with
-    /// its values as the value. The picked category is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         for (category, label) in self.categories.iter().enumerate() {
             let rect = self.point_rect(category);
@@ -384,7 +336,6 @@ impl CustomControl for Chart {
     }
 }
 
-/// The size a chart needs when no width is given.
 fn natural_width(cx: &MeasureContext<'_>) -> f64 {
     cx.tokens.spacing * 120.0
 }

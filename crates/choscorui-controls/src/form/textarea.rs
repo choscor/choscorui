@@ -1,5 +1,3 @@
-//! A multiline text input that grows with its content.
-
 use super::input::default_width;
 use super::measured::measured_layout;
 use crate::custom::{
@@ -20,21 +18,14 @@ use choscorui_core::{
 };
 use std::cell::{Cell, RefCell};
 
-/// A textarea: the `Textarea` recipe box around multiline editable text.
-/// It grows with its lines, from a 64 pt minimum, up to an optional
-/// maximum height. Then the text scrolls.
 pub struct Textarea {
     editor: TextEditor,
     placeholder: String,
     invalid: bool,
     max_height: Option<f64>,
-    /// The overlay scroll bar, which keeps the scroll offset.
     bar: OverlayScrollBar,
-    /// The text width and type from the last measure or arrange.
     width: f64,
     spec: Option<TypeSpec>,
-    /// The layout and text rectangle of the last paint, for pointer hits
-    /// and line motion.
     layout: RefCell<Option<TextLayout>>,
     inner: Cell<Rect>,
     rtl: bool,
@@ -62,8 +53,6 @@ impl Textarea {
         self
     }
 
-    /// Stops the growth at `height` points. Taller text scrolls with the
-    /// wheel and the scroll bar, and the caret stays in view.
     #[must_use]
     pub fn with_max_height(mut self, height: f64) -> Self {
         self.max_height = Some(height).filter(|height| height.is_finite());
@@ -100,11 +89,7 @@ impl Textarea {
         )
     }
 
-    /// Replaces the value without a `Changed` message, also while
-    /// disabled.
     fn replace(&mut self, text: &str) {
-        // The editor takes a value from outside through any live node and
-        // any layout; these exist only for the call.
         let mut scratch = Tree::new(Rect::default());
         let node = scratch.root();
         let spec = self
@@ -119,15 +104,11 @@ impl Textarea {
         *self.layout.borrow_mut() = None;
     }
 
-    /// The layout of the last paint, or an estimate before the first
-    /// paint.
     fn current_layout(&self) -> Option<TextLayout> {
         let cached = self.layout.borrow().clone();
         cached.or_else(|| self.spec.map(|spec| self.layout_for(&spec, &EstimatedText)))
     }
 
-    /// Scrolls the caret into view, with the painted layout while it has
-    /// the current text, otherwise with an estimate.
     fn reveal(&mut self, cx: &mut ControlContext<'_>) {
         let Some(spec) = self.spec else {
             return;
@@ -155,7 +136,6 @@ impl Textarea {
             cx.emit(ControlMessage::Changed(ControlValue::Text(
                 self.editor.value().to_string(),
             )));
-            // The textarea grows or shrinks with its lines.
             cx.request_layout();
         }
         if change != TextEditorChange::None {
@@ -207,7 +187,6 @@ impl CustomControl for Textarea {
             layout_point(inner, rtl, Point::new(point.x, point.y + scroll))
         });
         if reply == EventReply::Stop {
-            // The textarea grows or shrinks with its lines.
             cx.request_layout();
             self.reveal(cx);
         }
@@ -223,7 +202,6 @@ impl CustomControl for Textarea {
         cx.slot(bounds, &root, |cx, mut inner| {
             self.inner.set(inner);
             cx.list.push_clip(inner);
-            // The text moves up by the scroll offset, inside the clip.
             inner.origin.y -= self.bar.offset();
             if self.editor.value().is_empty() {
                 let placeholder = cx.style(Self::query(Slot::Placeholder, state));
@@ -248,7 +226,6 @@ impl CustomControl for Textarea {
                     rect
                 }
             };
-            // Without focus, the selection stays in the inactive color.
             let selection = cx.style(Self::query(Slot::Range, state)).background;
             for rect in self.editor.selection_rects(&layout) {
                 let rect = mirror(rect.translate(inner.origin.x, inner.origin.y));
@@ -320,7 +297,6 @@ impl CustomControl for Textarea {
         self.editor.set_enabled_state(enabled);
     }
 
-    /// Takes `Text`.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Text(text) = value else {
             return false;

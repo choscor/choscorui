@@ -1,5 +1,3 @@
-//! A virtualized scroll area of chat messages that sticks to the bottom.
-
 use super::message::{Message, MessageLayout};
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted;
@@ -11,18 +9,10 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The height that a message has before it is measured.
 const ESTIMATE: f64 = 64.0;
 
-/// How far an arrow key scrolls, in points.
 const LINE: f64 = 40.0;
 
-/// The handle that the app adds messages through. Clones share one
-/// conversation: the queue, the shown messages, and the scroll position.
-/// A [`MessageScroller`] made with the handle shows queued messages at
-/// the next [`ControlHost::advance`](crate::ControlHost::advance). A new
-/// scroller with the same handle, such as after a view builds again,
-/// keeps the messages, the offset, and whether it sticks to the bottom.
 #[derive(Clone, Debug, Default)]
 pub struct Conversation(Rc<RefCell<Thread>>);
 
@@ -31,18 +21,15 @@ impl Conversation {
         Self::default()
     }
 
-    /// Queues `message` at the end of the conversation.
     pub fn push(&self, message: Message) {
         self.0.borrow_mut().pending.push(message);
     }
 
-    /// The count of messages, shown and queued.
     pub fn len(&self) -> usize {
         let thread = self.0.borrow();
         thread.messages.len() + thread.pending.len()
     }
 
-    /// True when the conversation has no messages.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -52,7 +39,6 @@ impl Conversation {
     }
 }
 
-/// The messages of a conversation and where its scrollers show them.
 #[derive(Debug)]
 struct Thread {
     pending: Vec<Message>,
@@ -60,8 +46,6 @@ struct Thread {
     heights: Heights,
     generation: u64,
     width: f64,
-    /// The space between messages. Half of it is above the first message
-    /// and below the last one.
     gap: f64,
     offset: f64,
     stuck: bool,
@@ -87,7 +71,6 @@ impl Thread {
         (self.heights.total() - view).max(0.0)
     }
 
-    /// The messages in a view `view` tall, as a range of indices.
     fn visible(&self, view: f64) -> std::ops::Range<usize> {
         if self.messages.is_empty() {
             return 0..0;
@@ -97,16 +80,10 @@ impl Thread {
         first..last + 1
     }
 
-    /// The top of message `index` in content coordinates.
     fn top(&self, index: usize) -> f64 {
         self.heights.before(index) + self.gap / 2.0
     }
 
-    /// Measures the messages in view and keeps the offset in range. Each
-    /// pass measures only messages in view, so it does not scale with
-    /// the conversation. A view that does not stick to the bottom keeps
-    /// its first measured message in place while the messages that come
-    /// into view above it get their heights.
     fn settle(&mut self, cx: &MeasureContext<'_>, view: f64) {
         let anchor = (!self.stuck).then(|| {
             let visible = self.visible(view);
@@ -147,7 +124,6 @@ impl Thread {
         place(self);
     }
 
-    /// Moves to `offset`, clamped. Returns false when the offset stays.
     fn scroll_to(&mut self, offset: f64, view: f64) -> bool {
         let bottom = self.bottom(view);
         let offset = offset.clamp(0.0, bottom);
@@ -165,13 +141,10 @@ impl Thread {
     }
 }
 
-/// Message heights in a Fenwick tree, so that finding a message by its
-/// offset and changing one height take logarithmic time.
 #[derive(Debug, Default)]
 struct Heights {
     tree: Vec<f64>,
     values: Vec<f64>,
-    /// The width generation that each height was measured for.
     measured: Vec<u64>,
 }
 
@@ -185,8 +158,6 @@ impl Heights {
         self.values.push(0.0);
         self.measured.push(0);
         self.tree.push(0.0);
-        // The new node covers the range that ends at it; gather the
-        // nodes inside that range.
         let one = index + 1;
         let low = one & one.wrapping_neg();
         let mut sum = 0.0;
@@ -209,7 +180,6 @@ impl Heights {
         }
     }
 
-    /// The total height of the messages before `index`.
     fn before(&self, index: usize) -> f64 {
         let mut one = index;
         let mut sum = 0.0;
@@ -224,7 +194,6 @@ impl Heights {
         self.before(self.len())
     }
 
-    /// The message at `offset` from the top, or the last one.
     fn at(&self, offset: f64) -> usize {
         let mut index = 0;
         let mut left = offset;
@@ -241,21 +210,13 @@ impl Heights {
     }
 }
 
-/// A scroll area of messages. Only the messages in view are measured
-/// and painted. It sticks to the bottom: while it shows the last message,
-/// new messages and size changes keep the last message in view. The
-/// wheel and the arrow, Page Up, Page Down, Home, and End keys scroll it.
-/// Command+ArrowUp and Command+ArrowDown go to the top and the bottom.
 pub struct MessageScroller {
     name: String,
     conversation: Conversation,
     viewport: Rect,
     enabled: bool,
-    /// The messages in view and where they are, from the last arrange.
     shown: Vec<(usize, MessageLayout)>,
-    /// The message and the bubble under the pointer.
     hovered: Option<(usize, usize)>,
-    /// The overlay scroll bar at the trailing edge.
     bar: crate::OverlayScrollBar,
 }
 
@@ -272,7 +233,6 @@ impl MessageScroller {
         }
     }
 
-    /// Moves to `offset`, clamped. Returns false when the offset stays.
     fn scroll_to(&mut self, cx: &mut ControlContext<'_>, offset: f64) -> bool {
         let view = self.viewport.size.height;
         let moved = self.conversation.0.borrow_mut().scroll_to(offset, view);
@@ -284,7 +244,6 @@ impl MessageScroller {
         moved
     }
 
-    /// The content height and the offset, for the scroll bar.
     fn scroll(&self) -> (f64, f64) {
         let thread = self.conversation.0.borrow();
         (thread.heights.total(), thread.offset)
@@ -294,8 +253,6 @@ impl MessageScroller {
 impl CustomControl for MessageScroller {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let max = cx.constraints.max;
-        // An unbounded scroller is a medium container wide and as tall
-        // as a small one.
         let width = if max.width.is_finite() {
             max.width
         } else {
@@ -320,8 +277,6 @@ impl CustomControl for MessageScroller {
         self.viewport = bounds;
         let mut thread = self.conversation.0.borrow_mut();
         if bounds.size.width != thread.width || viewport.gap != thread.gap {
-            // Every height is now stale; messages are measured again when
-            // they come into view.
             thread.generation += 1;
             thread.width = bounds.size.width;
             thread.gap = viewport.gap;
@@ -351,7 +306,6 @@ impl CustomControl for MessageScroller {
         if cx.phase() != EventPhase::Target {
             return EventReply::Continue;
         }
-        // The scroll bar takes the pointer before the messages under it.
         if let ControlEvent::Pointer(pointer) = event {
             let (total, offset) = self.scroll();
             self.bar.set_scroll(total, offset);
@@ -385,7 +339,6 @@ impl CustomControl for MessageScroller {
                     WheelUnit::Points => 1.0,
                     WheelUnit::Lines => LINE,
                 };
-                // At a limit the wheel goes on to an outer scroll view.
                 if delta.y != 0.0 && self.scroll_to(cx, offset + delta.y * scale) {
                     EventReply::Stop
                 } else {
@@ -461,9 +414,6 @@ impl CustomControl for MessageScroller {
         node
     }
 
-    /// A Group part for each message in view, with its index among all
-    /// messages, and its bubbles under it. The collection counts every
-    /// message.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let thread = self.conversation.0.borrow();
         parts.set_collection(SemanticCollection {

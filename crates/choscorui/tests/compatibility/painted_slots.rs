@@ -1,17 +1,3 @@
-//! Paints every slot of every `ControlKind` with the general slot painter,
-//! for each variant, size, and key state, and pins the display lists in
-//! one golden file per recipe group (`painted_<group>.txt`).
-//!
-//! The record of a kind starts with its sizes and slot groups:
-//! - A size shows only when it resolves differently from `default` for
-//!   some slot, variant, or state.
-//! - Slots that resolve the same in every variant, size, and state share
-//!   one group, named after its first slot.
-//!
-//! Each section paints one slot group of one variant and size. The `rest`
-//! paint comes first, then each state that paints differently. The
-//! `= rest` line names the states that paint the same as `rest`.
-
 use super::{golden, rect};
 use choscorui::controls::{
     AddonAlign, AlertVariant, AttachmentState, BadgeVariant, BubbleVariant, ButtonVariant,
@@ -26,7 +12,6 @@ use choscorui::core::{
 };
 use std::fmt::Write;
 
-/// The recipe groups of the default recipe set, one golden file each.
 const GROUPS: &[(&str, &[ControlKind])] = {
     use ControlKind::*;
     &[
@@ -132,7 +117,6 @@ const GROUPS: &[(&str, &[ControlKind])] = {
     ]
 };
 
-/// The key states. Focus-visible keeps focus, as a host sets both.
 const STATES: [(&str, VisualState); 12] = [
     ("rest", VisualState::NONE),
     ("hovered", VisualState::HOVERED),
@@ -160,7 +144,6 @@ fn named<T: Copy + Into<Variant>>(
         .collect()
 }
 
-/// The variant enum that the default recipe reads for `kind`.
 fn variants(kind: ControlKind) -> Vec<(String, Variant)> {
     use ControlKind::*;
     match kind {
@@ -182,7 +165,6 @@ fn variants(kind: ControlKind) -> Vec<(String, Variant)> {
         Bubble => named(BubbleVariant::ALL, BubbleVariant::name),
         Marker => named(MarkerVariant::ALL, MarkerVariant::name),
         Attachment => named(AttachmentState::ALL, AttachmentState::name),
-        // Typography takes the index of its text preset.
         Typography => TextPreset::ALL
             .iter()
             .enumerate()
@@ -195,8 +177,6 @@ fn variants(kind: ControlKind) -> Vec<(String, Variant)> {
     }
 }
 
-/// The variant enum of `slot`, when it differs from the enum of its kind:
-/// the sidebar rows take the item variant.
 fn slot_variants(kind: ControlKind, slot: Slot) -> Option<Vec<(String, Variant)>> {
     match (kind, slot) {
         (ControlKind::Sidebar, Slot::Item | Slot::Link) => {
@@ -206,7 +186,6 @@ fn slot_variants(kind: ControlKind, slot: Slot) -> Option<Vec<(String, Variant)>
     }
 }
 
-/// The resolved styles of `slot` over every variant, size, and state.
 fn fingerprint(
     styles: &Styles,
     tokens: &DesignTokens,
@@ -270,7 +249,6 @@ fn path(elements: &[PathElement]) -> String {
     parts.join(" ")
 }
 
-/// One display command as a short line.
 fn command(command: &DisplayCommand) -> String {
     match command {
         DisplayCommand::FillRect { rect, color } => {
@@ -368,8 +346,6 @@ fn command(command: &DisplayCommand) -> String {
     }
 }
 
-/// Paints one slot with the general slot painter: the box, then an icon
-/// when the slot has an icon size, then a label.
 fn paint_one(style: &ResolvedStyle) -> String {
     let width = if style.min_width > 0.0 {
         style.min_width
@@ -416,12 +392,10 @@ fn paint_one(style: &ResolvedStyle) -> String {
     out
 }
 
-/// The record of one kind.
 fn record_kind(out: &mut String, styles: &Styles, tokens: &DesignTokens, kind: ControlKind) {
     let variants = variants(kind);
     let keys: Vec<Variant> = variants.iter().map(|(_, v)| *v).collect();
     if keys.len() == 1 {
-        // A kind without a variant table must not read the variant.
         for slot in Slot::ALL {
             let base = fingerprint(styles, tokens, kind, *slot, &keys, &[ControlSize::Default]);
             let other = fingerprint(
@@ -453,7 +427,6 @@ fn record_kind(out: &mut String, styles: &Styles, tokens: &DesignTokens, kind: C
             sizes.push(size);
         }
     }
-    // Slot groups: slots with the same styles everywhere paint the same.
     let mut groups: Vec<(Vec<ResolvedStyle>, Vec<Slot>)> = Vec::new();
     for slot in Slot::ALL {
         let print = fingerprint(styles, tokens, kind, *slot, &keys, &sizes);
@@ -472,7 +445,6 @@ fn record_kind(out: &mut String, styles: &Styles, tokens: &DesignTokens, kind: C
     for (variant_name, variant) in &variants {
         for size in &sizes {
             for (_, slots) in &groups {
-                // A slot with its own enum shows each of its variants once.
                 let variant_name = match slot_variants(kind, slots[0]) {
                     Some(own) => match own.into_iter().find(|(_, v)| v == variant) {
                         Some((name, _)) => name,

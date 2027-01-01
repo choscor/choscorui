@@ -37,7 +37,6 @@ fn notifications_deliver_fifo_with_cascades_and_skip_removed_sources() {
             |app, queue, note| {
                 app.log.push(note.kind.to_owned());
                 if note.kind == "a-changed" {
-                    // A handler removes b, then reports a follow-up on a.
                     app.tree.detach(b).unwrap();
                     queue.push(a, "a-follow-up");
                 }
@@ -95,7 +94,6 @@ fn canceled_timer_never_runs_and_repeating_timer_skips_missed_ticks() {
     let mut count = 0;
     queue.run_ready(ms(10), &mut count);
     assert_eq!(count, 1);
-    // Thirty-five milliseconds late: one tick runs, the next is at 50.
     queue.run_ready(ms(45), &mut count);
     assert_eq!(count, 2);
     assert_eq!(queue.next_deadline(), Some(ms(50)));

@@ -1,6 +1,3 @@
-//! Data display controls that mount through the control host: cards,
-//! badges, avatars, carousels, data tables, and charts.
-
 mod avatar;
 mod badge;
 mod card;

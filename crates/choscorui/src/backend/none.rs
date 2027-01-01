@@ -1,8 +1,3 @@
-//! The target has no backend. The headless platform has no windows on
-//! screen and no event loop. Its capabilities say so, thus `App::start`
-//! returns `AppError::Unsupported`. Its windows and menus keep their
-//! state in memory and show nothing.
-
 use crate::AppError;
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{EstimatedText, TextMeasure};
@@ -14,26 +9,19 @@ use choscorui_core::{
 use std::rc::Rc;
 use std::time::Duration;
 
-/// The backend for the current operating system. This target has no
-/// backend, so the module is empty.
 pub mod platform {}
 
-/// Without a backend, every capability is unsupported.
 pub(crate) fn capabilities() -> BackendCapabilities {
     BackendCapabilities::none("headless")
 }
 
-/// The `multiple_windows` capability of [`capabilities`].
 pub(crate) fn window_support() -> Support {
     capabilities().multiple_windows
 }
 
-/// The headless platform.
 pub(crate) struct Platform;
 
 impl Platform {
-    /// The headless platform. `App::start` does not get here, because
-    /// the capabilities show that the platform cannot show windows.
     pub(crate) fn new() -> Result<Self, AppError> {
         Ok(Self)
     }
@@ -42,7 +30,6 @@ impl Platform {
         Rc::new(EstimatedText)
     }
 
-    /// No alert sound.
     pub(crate) fn feedback(&self) -> Rc<dyn Feedback> {
         Rc::new(NoFeedback)
     }
@@ -77,7 +64,6 @@ impl Platform {
     }
 }
 
-/// A window that keeps its title, frame, and cursor in memory.
 pub(crate) struct NativeWindow {
     title: String,
     frame: Rect,
@@ -109,7 +95,6 @@ impl NativeWindow {
         self.cursor = shape;
     }
 
-    /// Without a backend, nothing speaks.
     pub(crate) fn announce(&self, _text: &str, _priority: AnnouncementPriority) {}
 
     pub(crate) fn publish(
@@ -135,7 +120,6 @@ impl NativeWindow {
     pub(crate) fn close(&mut self) {}
 }
 
-/// A menu bar that keeps its model and takes no input.
 pub(crate) struct NativeMenu {
     model: MenuBarModel,
 }

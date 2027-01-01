@@ -1,6 +1,3 @@
-//! Headless tests of the window cursor: the host shows the cursor of the
-//! slot under the pointer, and keeps it during a drag.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     Badge, Binding, Env, Frame, HeaderView, InputGroup, Resizable, SizeGrip, SpinBox, Text, View,
@@ -15,7 +12,6 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// A host 400 × 100 pt wide in the language `tag` that mounts `view`.
 fn host(tag: &str, view: impl View + 'static) -> ViewHost {
     let mut host = ViewHost::new(
         Size::new(400.0, 100.0),
@@ -30,8 +26,6 @@ fn host(tag: &str, view: impl View + 'static) -> ViewHost {
     host
 }
 
-/// Sends `event` and paints, as a window frame does, and returns the
-/// cursor that the window then shows.
 fn cursor_after(host: &mut ViewHost, event: PointerEvent) -> CursorShape {
     host.pointer(event, ShortcutModifiers::default());
     host.paint();
@@ -131,8 +125,6 @@ fn a_plain_badge_in_the_link_look_keeps_the_arrow() {
     );
 }
 
-/// The cursor over the point at `fraction` of the bounds of the node
-/// `label`, from the top start corner.
 fn cursor_over(host: &mut ViewHost, label: &str, fraction: (f64, f64)) -> CursorShape {
     let node = host.find(label).expect("the node");
     let bounds: Rect = host.tree().bounds(node).unwrap();
@@ -148,7 +140,6 @@ fn a_size_grip_shows_the_diagonal_of_its_corner() {
         ("en", CursorShape::ResizeNorthWestSouthEast),
         ("he", CursorShape::ResizeNorthEastSouthWest),
     ] {
-        // The 16 pt grip sits at the center of the frame.
         let mut host = host(tag, grip().frame(Frame::size(400.0, 100.0)));
         assert_eq!(cursor_after(&mut host, moved(200.0, 50.0)), shape, "{tag}");
         assert_eq!(

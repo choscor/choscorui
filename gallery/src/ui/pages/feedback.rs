@@ -1,6 +1,3 @@
-//! Feedback components: alerts, spinners, skeletons, empty states, and
-//! toasts.
-
 use crate::ui::page::{Build, PageCx, column, person, row, section, stateful, status_line};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -12,7 +9,6 @@ use choscorui::controls::{
 };
 use choscorui::core::{Icon, Space};
 
-/// `views` top to bottom, aligned at the leading edge.
 fn stack(views: impl View) -> impl View {
     VStack::new(views)
         .alignment(HorizontalAlignment::Leading)
@@ -63,8 +59,6 @@ pub fn alert(_: &PageCx) -> AnyView {
     })
 }
 
-/// A spinner with its name shown after it. Assistive technology reads
-/// the name from the spinner only.
 fn labeled_spinner(key: &'static str) -> impl View {
     row((
         Spinner::new(t!(key)),
@@ -116,7 +110,6 @@ pub fn skeleton(_: &PageCx) -> AnyView {
             )),
         ),
     ))
-    // The page is a loading region: its skeletons are hidden.
     .accessibility_busy(true)
     .into_any()
 }
@@ -167,7 +160,6 @@ pub fn empty(_: &PageCx) -> AnyView {
     })
 }
 
-/// The toast positions with the catalog keys of their names.
 const POSITIONS: [(ToastPosition, &str); 6] = [
     (ToastPosition::TopStart, "toast.top_start"),
     (ToastPosition::TopCenter, "toast.top_center"),
@@ -257,7 +249,6 @@ pub fn toast(_: &PageCx) -> AnyView {
     })
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "alert" => alert,

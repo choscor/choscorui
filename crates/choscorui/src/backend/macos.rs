@@ -1,5 +1,3 @@
-//! The AppKit backend: `choscorui-macos` behind the portable interface.
-
 use crate::{AppContext, AppError, WindowId};
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
@@ -17,22 +15,14 @@ use std::time::Duration;
 
 static SHAPER: CoreTextShaper = CoreTextShaper;
 
-/// The backend for macOS: `choscorui-macos` in full, and native access
-/// to the windows of an [`AppContext`]. Code that uses it is not
-/// portable; prefer the services and capabilities of the prelude.
 pub mod platform {
     pub use super::NativeAccess;
     pub use choscorui_macos::*;
 }
 
-/// Native access to a running application, for verification harnesses
-/// and features that the portable layer does not cover.
 pub trait NativeAccess {
-    /// The AppKit application.
     fn native_application(&self) -> &Application;
-    /// The AppKit window of `id`, for its paint timing or geometry.
     fn native_window(&mut self, id: WindowId) -> Option<&mut Window>;
-    /// The installed AppKit menu bar of the command menus.
     fn native_menu(&self) -> Option<&MainMenu>;
 }
 
@@ -54,14 +44,10 @@ impl NativeAccess for AppContext {
     }
 }
 
-/// What the AppKit backend provides on the running system.
 pub(crate) fn capabilities() -> BackendCapabilities {
     choscorui_macos::capabilities()
 }
 
-/// The `multiple_windows` capability of [`capabilities`], without its
-/// GPU probe, so that `App::start` does not wait for the GPU: the probe
-/// then overlaps the start of the application.
 pub(crate) fn window_support() -> Support {
     Support::Supported
 }
@@ -74,7 +60,6 @@ fn app_error(error: Error) -> AppError {
     }
 }
 
-/// The AppKit application.
 pub(crate) struct Platform {
     application: Application,
 }
@@ -86,17 +71,14 @@ impl Platform {
         })
     }
 
-    /// The text measurer of the windows.
     pub(crate) fn text(&self) -> Rc<dyn TextMeasure> {
         Rc::new(ShapedText::new(&SHAPER))
     }
 
-    /// The alert sound of the controls: the system beep.
     pub(crate) fn feedback(&self) -> Rc<dyn Feedback> {
         Rc::new(SystemFeedback)
     }
 
-    /// The desktop services.
     pub(crate) fn services(&self) -> Services {
         Services::new(Rc::new(NativeServices::default()))
     }
@@ -115,17 +97,14 @@ impl Platform {
         })
     }
 
-    /// Waits up to `timeout` for a native event and handles it.
     pub(crate) fn wait(&self, timeout: Duration) {
         self.application.dispatch_next_event(timeout);
     }
 
-    /// Brings the application to the front.
     pub(crate) fn activate(&self) {
         self.application.activate();
     }
 
-    /// The visible frames of the screens, main screen first.
     pub(crate) fn screens(&self) -> Vec<Rect> {
         choscorui_macos::screen_visible_frames().unwrap_or_default()
     }
@@ -162,7 +141,6 @@ fn composition(event: ImeEvent) -> CompositionEvent {
     }
 }
 
-/// An AppKit window.
 pub(crate) struct NativeWindow {
     window: Window,
 }
@@ -176,9 +154,6 @@ impl NativeWindow {
         self.window.show();
     }
 
-    /// Routes the window's events and accessibility requests to `host`.
-    /// Returns whether the window asked to close, and its new focus
-    /// state, if it changed.
     pub(crate) fn deliver(&mut self, host: &mut ViewHost) -> (bool, Option<bool>) {
         let (mut closing, mut focus) = (false, None);
         for event in self.window.take_events() {
@@ -198,8 +173,6 @@ impl NativeWindow {
                 } => {
                     host.pointer_with(event, shortcut_modifiers(modifiers), details);
                 }
-                // A Command-key combination arrives here only when no menu
-                // item took it, or while the focused control captures keys.
                 WindowEvent::Key { event, modifiers } => {
                     host.key(event, shortcut_modifiers(modifiers));
                 }
@@ -244,13 +217,10 @@ impl NativeWindow {
         self.window.set_display_list(list);
     }
 
-    /// Shows `shape` over the content. A shape that AppKit cannot show
-    /// keeps the cursor that shows.
     pub(crate) fn set_cursor(&self, shape: CursorShape) {
         let _ = self.window.set_cursor(shape);
     }
 
-    /// Asks VoiceOver to speak `text`. A failure only loses the speech.
     pub(crate) fn announce(&self, text: &str, priority: AnnouncementPriority) {
         if let Err(error) = self.window.announce(text, priority) {
             eprintln!("choscorui: announcement failed: {error}");
@@ -280,18 +250,15 @@ impl NativeWindow {
     }
 }
 
-/// The installed AppKit menu bar.
 pub(crate) struct NativeMenu {
     menu: MainMenu,
 }
 
 impl NativeMenu {
-    /// The commands that the user chose since the last call.
     pub(crate) fn take_activations(&self) -> Vec<MenuCommandId> {
         self.menu.take_activations()
     }
 
-    /// Chooses `command` through the native action path.
     pub(crate) fn perform(&self, command: MenuCommandId) -> bool {
         self.menu.perform_action(command).unwrap_or(false)
     }

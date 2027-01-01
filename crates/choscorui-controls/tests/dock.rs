@@ -1,8 +1,3 @@
-//! The dock in a control host: floating panels, tab drags with drop
-//! targets, tab close, extent limits, hidden panel places, the order of
-//! its tab stops, the panel and center texts, and a saved arrangement as
-//! its value.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -22,8 +17,6 @@ const BOUNDS: Rect = Rect::new(
     choscorui_core::Size::new(800.0, 600.0),
 );
 
-/// Files on the left, Console and Search on the bottom, and Notes
-/// floating. Console is not closable.
 fn dock() -> DockLayout {
     let mut dock = DockLayout::new(24.0);
     let tab = |area| DockTarget::Tab { area, group: 0 };
@@ -86,7 +79,6 @@ fn a_floating_panel_is_painted_hit_tested_focused_and_exposed() {
     let notes = dock().arrange(BOUNDS).floating[0].1;
     assert_eq!(notes, rect(300.0, 100.0, 200.0, 150.0));
     assert!(texts(&h.paint()).contains(&"Notes".to_owned()));
-    // A press on its title bar focuses it, above the center.
     h.click(Point::new(340.0, 112.0));
     assert_eq!(
         h.focused_node().map(|node| node.role),
@@ -94,12 +86,10 @@ fn a_floating_panel_is_painted_hit_tested_focused_and_exposed() {
     );
     assert_eq!(h.focused_part(), "Notes");
     assert_eq!(h.focused_node().unwrap().description, "Floating");
-    // A press on its content stops there.
     h.click(Point::new(16.0, 12.0));
     assert_eq!(h.focused_part(), "Files");
     h.click(Point::new(400.0, 200.0));
     assert_eq!(h.focused_part(), "Notes");
-    // Its close button closes it.
     h.messages();
     h.click(Point::new(500.0 - 4.0 - 8.0, 112.0));
     assert_eq!(h.messages(), vec![ControlMessage::Dismissed]);
@@ -133,7 +123,6 @@ fn a_tab_drag_docks_in_another_area_or_floats() {
         .unwrap()
         .clone();
     let search = bottom.tab_rect(1, false).center();
-    // Over the left group: Search becomes a tab there.
     drag(&mut h, search, Point::new(120.0, 200.0));
     let moved = changed_layout(&h.messages()).expect("the drop reports the layout");
     assert_eq!(
@@ -145,7 +134,6 @@ fn a_tab_drag_docks_in_another_area_or_floats() {
     );
     assert!(moved.is_active(SEARCH));
 
-    // To the center: Files floats under the pointer.
     let mut h = hosted();
     let files = arrangement.groups[1].tab_rect(0, false).center();
     drag(&mut h, files, Point::new(450.0, 300.0));
@@ -156,7 +144,6 @@ fn a_tab_drag_docks_in_another_area_or_floats() {
         Some(PanelLocation::Floating(_))
     ));
 
-    // To the top edge: Console starts a group in the top area.
     let mut h = hosted();
     let console = bottom.tab_rect(0, false).center();
     drag(&mut h, console, Point::new(400.0, 5.0));
@@ -169,7 +156,6 @@ fn a_tab_drag_docks_in_another_area_or_floats() {
         })
     );
 
-    // Escape during a drag leaves the panel where it is.
     let mut h = hosted();
     h.host.dispatch_pointer(
         &mut h.tree,
@@ -245,7 +231,6 @@ fn splitter_extents_stop_at_what_the_dock_shows() {
     h.click(left.center());
     h.focus();
     h.messages();
-    // End goes to the largest extent: the center keeps 80 points.
     h.key(Key::End);
     assert_eq!(
         h.messages(),
@@ -255,7 +240,6 @@ fn splitter_extents_stop_at_what_the_dock_shows() {
     h.key(Key::ArrowRight);
     assert!(h.messages().is_empty(), "no growth past the limit");
 
-    // Escape cancels a splitter drag and restores the extent.
     let mut h = hosted();
     let from = left.center();
     for event in [
@@ -328,8 +312,6 @@ fn tab_stops_follow_reading_order() {
         h.key(Key::Tab);
         names.push(h.focused_part());
     }
-    // Files and its splitter, the bottom splitter and group, then the
-    // floating panel.
     assert_eq!(
         names,
         [
@@ -366,7 +348,6 @@ fn a_hosted_dock_paints_its_texts_and_takes_a_saved_arrangement() {
         !h.host
             .set_value(&mut h.tree, h.node, &ControlValue::Number(1.0))
     );
-    // The panel text follows the panel to its new area.
     assert!(texts(&h.paint()).contains(&"Files panel".to_owned()));
     assert!(h.messages().is_empty());
 }

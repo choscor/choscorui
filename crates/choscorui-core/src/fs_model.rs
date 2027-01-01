@@ -1,9 +1,3 @@
-//! Lazy filesystem model. Directory listings run on worker threads and are
-//! merged on the UI thread by [`FileSystemModel::poll`], so a slow volume
-//! never blocks event handling. Refreshing a directory diffs the new
-//! listing against the old one by name, keeping item keys (and therefore
-//! selection and expansion) for entries that still exist.
-
 use crate::{
     BasicCollator, Collator, ItemData, ItemKey, ItemModel, ModelChange, ModelError, Role,
     TreeStore, Value,
@@ -25,7 +19,6 @@ pub struct FileEntry {
     pub path: PathBuf,
     pub is_dir: bool,
     pub size: u64,
-    /// Seconds since the Unix epoch.
     pub modified: Option<u64>,
 }
 
@@ -52,7 +45,6 @@ impl ItemData for FileEntry {
     }
 }
 
-/// Byte count with binary units ("1.5 KiB").
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut value = bytes as f64;
@@ -83,7 +75,6 @@ pub struct FileSystemModel {
     root: PathBuf,
     store: TreeStore<FileEntry>,
     states: HashMap<Option<ItemKey>, DirectoryState>,
-    /// Request generation per directory; stale listings are dropped.
     generations: HashMap<Option<ItemKey>, u64>,
     sender: Sender<(Option<ItemKey>, u64, Listing)>,
     receiver: Receiver<(Option<ItemKey>, u64, Listing)>,
@@ -92,9 +83,6 @@ pub struct FileSystemModel {
 }
 
 impl FileSystemModel {
-    /// Browses `root`; nothing is read until [`fetch_more`] is called.
-    ///
-    /// [`fetch_more`]: crate::EditableModel::fetch_more
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let (sender, receiver) = channel();
         let mut states = HashMap::new();
@@ -111,8 +99,6 @@ impl FileSystemModel {
         }
     }
 
-    /// Called from the worker thread when a listing is ready, typically to
-    /// wake the event loop (for example a `WorkSender` or `Poster`).
     pub fn set_waker(&mut self, waker: Option<Waker>) {
         self.waker = waker;
     }
@@ -143,7 +129,6 @@ impl FileSystemModel {
         }
     }
 
-    /// Starts (or restarts) a background listing of `directory`.
     pub fn refresh(&mut self, directory: Option<ItemKey>) -> Result<(), ModelError> {
         let path = self
             .directory_path(directory)
@@ -169,7 +154,6 @@ impl FileSystemModel {
         Ok(())
     }
 
-    /// Merges finished listings. Returns how many directories changed.
     pub fn poll(&mut self) -> usize {
         let mut merged = 0;
         while let Ok((directory, generation, listing)) = self.receiver.try_recv() {
@@ -192,8 +176,6 @@ impl FileSystemModel {
         merged
     }
 
-    /// Blocks until pending listings arrive or `timeout` passes (tests and
-    /// command-line tools; UI code uses the waker and `poll`).
     pub fn wait(&mut self, timeout: std::time::Duration) -> usize {
         let deadline = std::time::Instant::now() + timeout;
         let mut merged = 0;
@@ -347,7 +329,6 @@ impl crate::EditableModel for FileSystemModel {
     fn set_data(&mut self, _: ItemKey, _: usize, _: Role, _: Value) -> Result<(), ModelError> {
         Err(ModelError::ReadOnly)
     }
-    /// Starts a background listing when the directory has not been loaded.
     fn fetch_more(&mut self, parent: Option<ItemKey>) {
         if self.can_fetch_more(parent) {
             let _ = self.refresh(parent);

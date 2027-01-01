@@ -1,7 +1,3 @@
-//! Window placement persistence, screen enumeration, and native context
-//! menus. Coordinates use a top-left origin at the main screen's top-left
-//! corner, y growing downward, matching `WindowGeometry`.
-
 use super::{ContextMenu, Error, MenuCommandId, NSPoint, NSRect, NSSize, Pool, Size, Window};
 use crate::ffi::appkit::{
     CONTENT_VIEW, IS_ZOOMED, NSScreen, POP_UP_MENU, SCREEN_FRAME, SCREEN_VISIBLE_FRAME, SCREENS,
@@ -11,7 +7,6 @@ use crate::ffi::appkit::{
 use crate::ffi::foundation::array_items;
 use choscorui_core::{Point, Rect, WindowGeometry};
 
-/// The connected screens, main (menu-bar) screen first. Requires a pool.
 fn screen_frames(frame: impl Fn(&crate::ffi::Obj<NSScreen>) -> NSRect) -> Vec<NSRect> {
     let Ok(Some(screens)) = SCREENS.class_send(()) else {
         return Vec::new();
@@ -22,8 +17,6 @@ fn screen_frames(frame: impl Fn(&crate::ffi::Obj<NSScreen>) -> NSRect) -> Vec<NS
         .collect()
 }
 
-/// Height of the main (menu-bar) screen, the pivot for flipping AppKit's
-/// bottom-left global coordinates.
 fn main_screen_height() -> Option<f64> {
     let frames = screen_frames(|screen| SCREEN_FRAME.send(screen, ()));
     frames.first().map(|frame| frame.size.height)
@@ -39,8 +32,6 @@ fn flip(rect: NSRect, main_height: f64) -> Rect {
     )
 }
 
-/// Visible frames (excluding menu bar and Dock) of the connected screens,
-/// main screen first.
 pub fn screen_visible_frames() -> Result<Vec<Rect>, Error> {
     let _pool = Pool::new()?;
     let Some(main_height) = main_screen_height() else {
@@ -55,7 +46,6 @@ pub fn screen_visible_frames() -> Result<Vec<Rect>, Error> {
 }
 
 impl Window {
-    /// The current frame (title bar included) and zoom/full-screen state.
     pub fn geometry(&self) -> WindowGeometry {
         let _pool = Pool::new();
         let window = self.ns_window();
@@ -68,10 +58,6 @@ impl Window {
         }
     }
 
-    /// Applies saved placement. Fit the frame first with
-    /// `WindowGeometry::fit_to_screens(&screen_visible_frames()?, ...)`.
-    /// Zoom and full screen are applied after the frame so un-zooming
-    /// returns to the saved size.
     pub fn set_geometry(&mut self, geometry: &WindowGeometry) -> Result<(), Error> {
         let frame = geometry.frame;
         if !(frame.origin.x.is_finite()
@@ -107,15 +93,9 @@ impl Window {
         Ok(())
     }
 
-    /// Shows `menu` at `at` (content-view coordinates, top-left origin) and
-    /// runs AppKit's menu tracking loop until it closes. Returns the chosen
-    /// command, which is also queued in `menu.take_activations()`.
     pub fn show_context_menu(&self, menu: &ContextMenu, at: Point) -> Option<MenuCommandId> {
         let _pool = Pool::new();
         menu.take_activations();
-        // The content view is flipped, so the location is in its top-left
-        // coordinates. The menu and target outlive the synchronous tracking
-        // loop.
         let view = CONTENT_VIEW.send(self.ns_window(), ())?;
         POP_UP_MENU.send(
             menu.menu(),

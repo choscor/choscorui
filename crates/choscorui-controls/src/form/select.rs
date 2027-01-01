@@ -1,5 +1,3 @@
-//! A trigger that opens a popup list of options.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -13,9 +11,6 @@ use choscorui_core::{
     Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size,
 };
 
-/// A select: a trigger that shows the chosen option, and a popup list
-/// below it. The list scrolls past eight options. While the pointer is
-/// on a scroll button, the list scrolls one row per interval.
 #[derive(Clone, Debug)]
 pub struct Select {
     name: String,
@@ -27,7 +22,6 @@ pub struct Select {
     enabled: bool,
     reveal: Reveal,
     motion_ms: u32,
-    /// True for the native-select look of the trigger.
     native: bool,
 }
 
@@ -47,8 +41,6 @@ impl Select {
         }
     }
 
-    /// A select with the native-select look: a plain input box with the
-    /// chevron in its end padding. It behaves like a select.
     pub fn native(name: impl Into<String>, entries: Vec<ListEntry>) -> Self {
         Self {
             native: true,
@@ -56,14 +48,12 @@ impl Select {
         }
     }
 
-    /// The text the trigger shows while no option is chosen.
     #[must_use]
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
-    /// `Default` or `Sm`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -74,13 +64,10 @@ impl Select {
         self.invalid = invalid;
     }
 
-    /// The chosen entry index.
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
 
-    /// Chooses the entry at `index`. An index that is not an enabled
-    /// option clears the choice.
     pub fn set_selected(&mut self, index: Option<usize>) {
         self.selected = index.filter(|index| {
             self.list
@@ -90,7 +77,6 @@ impl Select {
         });
     }
 
-    /// The label of the chosen option.
     pub fn value(&self) -> Option<&str> {
         self.selected.map(|index| self.list.entries[index].label())
     }
@@ -99,7 +85,6 @@ impl Select {
         self.reveal.open
     }
 
-    /// The flags the recipe reads: `host` with open and invalid.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(VisualState::OPEN, self.reveal.open)
             .set(VisualState::INVALID, host.invalid() || self.invalid)
@@ -111,8 +96,6 @@ impl Select {
             .state(state)
     }
 
-    /// A trigger part. The native look has a root box, an end icon, and
-    /// the select placeholder.
     fn part(&self, slot: Slot, state: VisualState) -> StyleQuery {
         let query = self.query(slot, state);
         match (self.native, slot) {
@@ -129,7 +112,6 @@ impl Select {
         }
     }
 
-    /// Opens or closes the popup at `time`. Returns true when it changed.
     fn apply_open(&mut self, open: bool, time: f64) -> bool {
         if self.reveal.open == open {
             return false;
@@ -143,8 +125,6 @@ impl Select {
         true
     }
 
-    /// Opens or closes the popup and reports it. Returns true when it
-    /// changed.
     fn change_open(&mut self, cx: &mut ControlContext<'_>, open: bool) -> bool {
         let changed = self.apply_open(open, cx.time());
         if changed {
@@ -155,7 +135,6 @@ impl Select {
         changed
     }
 
-    /// Closes the popup without a choice, and reports `Dismissed`.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let closed = self.change_open(cx, false);
         hosted::dismissed(cx, closed)
@@ -183,7 +162,6 @@ impl Select {
                     if paint {
                         cx.request_paint();
                     }
-                    // A move goes on to the host's hover tracking.
                     if !matches!(event, PointerEvent::Move { .. }) {
                         return EventReply::Stop;
                     }
@@ -262,7 +240,6 @@ impl CustomControl for Select {
                 cx.text.width(&self.placeholder, &placeholder.text),
                 f64::max,
             );
-        // The native look keeps its icon inside the end padding.
         let icon_width = if self.native {
             0.0
         } else {
@@ -291,7 +268,6 @@ impl CustomControl for Select {
             ControlEvent::Pointer(pointer) => self.pointer(cx, pointer),
             ControlEvent::Key(KeyEvent::Down { key, .. }) => self.key(cx, *key),
             ControlEvent::Text(text) => {
-                // A search on the closed trigger starts at the choice.
                 if !self.reveal.open {
                     self.list.highlighted = self.selected;
                 }
@@ -303,7 +279,6 @@ impl CustomControl for Select {
                     cx.request_paint();
                     cx.request_semantics();
                 } else if self.selected != Some(index) {
-                    // Typing on the closed trigger chooses directly.
                     self.list.highlighted = Some(index);
                     self.selected = Some(index);
                     cx.emit(ControlMessage::Changed(ControlValue::Index(Some(index))));
@@ -344,7 +319,6 @@ impl CustomControl for Select {
             let size = icon.icon_size;
             if native {
                 cx.label(inner, text, &style, TextAlign::Start);
-                // The icon sits in the end padding, inset by its own.
                 let inset = icon.padding.inline_end + size;
                 let x = if cx.rtl {
                     bounds.origin.x + icon.padding.inline_end
@@ -408,14 +382,12 @@ impl CustomControl for Select {
         } else {
             Vec::new()
         };
-        // The native look reads as a pop-up button.
         let role = if self.native {
             SemanticRole::PopUpButton
         } else {
             SemanticRole::ComboBox
         };
         let mut node = hosted::node(role, &self.name, actions);
-        // No choice gives an empty value; the placeholder is a hint.
         node.value = Some(self.value().unwrap_or_default().to_string());
         if self.selected.is_none() {
             node.description.clone_from(&self.placeholder);
@@ -475,7 +447,6 @@ impl CustomControl for Select {
         }
     }
 
-    /// Takes `Index`. Rejects an index that is not an enabled option.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Index(index) = value else {
             return false;

@@ -1,6 +1,3 @@
-//! Clipboard commands, multiple clicks, and input method composition in
-//! the hosted text controls.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -31,7 +28,6 @@ fn value(h: &Harness) -> String {
     h.semantics().value.unwrap_or_default()
 }
 
-/// The start of the first text run that `list` draws.
 fn text_start(list: &DisplayList) -> Point {
     list.commands()
         .iter()
@@ -42,7 +38,6 @@ fn text_start(list: &DisplayList) -> Point {
         .expect("a text run")
 }
 
-/// A point on the first grapheme of the painted text.
 fn first_grapheme(h: &Harness) -> Point {
     let start = text_start(&h.paint());
     Point::new(start.x + 1.0, start.y - 2.0)
@@ -348,9 +343,6 @@ fn a_control_without_composition_gets_the_commit_as_text() {
     assert!(h.host.text_input(&h.tree).is_none());
 }
 
-/// Selects all the text of `h`, then moves focus away. The selection
-/// shows in `primary` at 25% while focused, and in the inactive color
-/// after that.
 fn assert_inactive_selection(mut h: Harness) {
     let tokens = DesignTokens::light();
     let active = tokens.color(ColorRole::Primary).with_alpha(0.25);
@@ -358,7 +350,6 @@ fn assert_inactive_selection(mut h: Harness) {
     h.place(hosted::rect(10.0, 10.0, 240.0, 120.0));
     h.focus();
     assert!(h.host.dispatch_edit(&mut h.tree, EditCommand::SelectAll));
-    // Colors ease between states, so each check waits for the end.
     h.paint();
     h.set_time(1.0);
     assert!(paints(&h.paint(), active));

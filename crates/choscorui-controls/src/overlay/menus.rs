@@ -1,5 +1,3 @@
-//! Hosted menus: a context menu area and an in-window menu bar.
-
 use super::menu_popup::{CommandResult, MenuPopup};
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts};
@@ -13,16 +11,11 @@ use choscorui_core::{
     StrokeStyle,
 };
 
-/// An area that opens a menu at the pointer on a secondary click or a
-/// Control-click. Enter, Space, Shift-F10, the Menu key, or the `ShowMenu`
-/// action opens it at the area's center with the first row highlighted. The area shows a hint text in a bordered box.
 pub struct ContextMenu {
     name: String,
     hint: String,
     popup: MenuPopup,
     enabled: bool,
-    /// The area's center from the last arrange, where the application
-    /// opens the menu.
     center: Point,
 }
 
@@ -41,7 +34,6 @@ impl ContextMenu {
         self.popup.is_open()
     }
 
-    /// Sets the enabled and checked state of a menu command.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         self.popup.set_command(command, state)
     }
@@ -61,8 +53,6 @@ impl ContextMenu {
         cx.request_semantics();
     }
 
-    /// Closes the menu without a choice: reports `OpenChanged(false)` and
-    /// `Dismissed` when it was open.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let open = self.popup.is_open();
         if open {
@@ -124,7 +114,6 @@ impl CustomControl for ContextMenu {
                 }
                 self.dismiss(cx)
             }
-            // A hover outside the panels clears the highlight too.
             ControlEvent::Pointer(PointerEvent::Move { position }) if self.popup.is_open() => {
                 self.popup.pointer(*position, false);
                 cx.request_paint();
@@ -140,7 +129,6 @@ impl CustomControl for ContextMenu {
                     None => EventReply::Continue,
                 }
             }
-            // Command and Control chords go on to the shortcuts.
             ControlEvent::Key(KeyEvent::Down { key, .. }) if !cx.modifiers().is_chord() => {
                 if !self.popup.is_open() {
                     let shortcut = Shortcut {
@@ -164,7 +152,6 @@ impl CustomControl for ContextMenu {
                 EventReply::Stop
             }
             ControlEvent::Dismiss | ControlEvent::FocusChanged(false) => self.dismiss(cx),
-            // The pointer left the area and the panels: the highlight goes.
             ControlEvent::Hover(false) => {
                 if self.popup.menu.leave() {
                     cx.request_paint();
@@ -179,8 +166,6 @@ impl CustomControl for ContextMenu {
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let state = cx.state.set(VisualState::OPEN, self.popup.is_open());
         let mut area = cx.style(StyleQuery::new(ControlKind::Menu, Slot::Placeholder).state(state));
-        // The border is dashed: the slot draws none, and a stroke with
-        // dashes one spacing unit long follows the edge.
         let width = std::mem::take(&mut area.border_width);
         let edge = Path::rounded_rect(cx.bounds.inset(width / 2.0), area.radius.top_start);
         let stroke = StrokeStyle {
@@ -252,7 +237,6 @@ impl CustomControl for ContextMenu {
         }
     }
 
-    /// Opens the menu at the area's center, as `ShowMenu` does.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if !open {
             self.popup.close(time);
@@ -266,31 +250,24 @@ impl CustomControl for ContextMenu {
     }
 }
 
-/// One menu of a [`Menubar`]: its title and its items.
 struct BarMenu {
     title: String,
     popup: MenuPopup,
 }
 
-/// A menu bar inside the window: a row of titles that open dropdown
-/// menus. The application's native menu bar stays native.
 pub struct Menubar {
     name: String,
     menus: Vec<BarMenu>,
     triggers: Vec<Rect>,
-    /// The title that keys move between.
     current: usize,
     open: Option<usize>,
-    /// The hovered and pressed titles.
     parts: Parts,
     enabled: bool,
     rtl: bool,
-    /// The gap between a title and its menu.
     offset: f64,
 }
 
 impl Menubar {
-    /// A bar with one menu per `(title, items)` pair.
     pub fn new(name: impl Into<String>, menus: Vec<(String, Vec<MenuItem>)>) -> Self {
         Self {
             name: name.into(),
@@ -311,12 +288,10 @@ impl Menubar {
         }
     }
 
-    /// The index of the open menu.
     pub fn open_menu(&self) -> Option<usize> {
         self.open
     }
 
-    /// Sets the state of a command in every menu that lists it.
     pub fn set_command(&mut self, command: CommandId, state: CommandState) -> CommandResult {
         let mut result = Err(crate::CommandError::UnknownId);
         for menu in &mut self.menus {
@@ -337,13 +312,10 @@ impl Menubar {
         StyleQuery::new(ControlKind::Menubar, slot).state(state)
     }
 
-    /// The anchor of menu `index`: its title, grown by the gap.
     fn anchor(&self, index: usize) -> Rect {
         gap_anchor(self.triggers[index], self.offset, None)
     }
 
-    /// Opens menu `index` at `time` and closes another open menu. Returns
-    /// false when the menu or its title rectangle does not exist.
     fn show(&mut self, index: usize, time: f64, keyboard: bool) -> bool {
         if index >= self.menus.len() || index >= self.triggers.len() {
             return false;
@@ -358,7 +330,6 @@ impl Menubar {
         true
     }
 
-    /// Closes the open menu at `time`. Returns true when a menu was open.
     fn hide(&mut self, time: f64) -> bool {
         let Some(index) = self.open.take() else {
             return false;
@@ -379,8 +350,6 @@ impl Menubar {
         cx.request_semantics();
     }
 
-    /// Closes the open menu without a choice: reports `OpenChanged(false)`
-    /// and `Dismissed` when a menu was open.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let closed = self.hide(cx.time());
         if closed {
@@ -401,7 +370,6 @@ impl Menubar {
     }
 
     fn key(&mut self, cx: &mut ControlContext<'_>, key: Key) -> EventReply {
-        // Command and Control chords go on to the shortcuts.
         if cx.modifiers().is_chord() {
             return EventReply::Continue;
         }
@@ -429,7 +397,6 @@ impl Menubar {
             )
         });
         let nested = popup.menu.depth() > 1;
-        // The menu maps the arrows itself, so it gets the key as pressed.
         match key.in_reading_order(self.rtl) {
             Key::Tab => {
                 self.dismiss(cx);
@@ -442,7 +409,6 @@ impl Menubar {
             Key::ArrowRight if on_submenu => self.forward(cx, index, key),
             Key::ArrowLeft if nested => self.forward(cx, index, key),
             Key::ArrowLeft | Key::ArrowRight => {
-                // Left and right at the root move to the next title.
                 if let Some(next) = hosted::rove(key, index, count, true, self.rtl) {
                     self.open_at(cx, next, true);
                 }
@@ -452,7 +418,6 @@ impl Menubar {
         }
     }
 
-    /// Sends `key` to menu `index`.
     fn forward(&mut self, cx: &mut ControlContext<'_>, index: usize, key: Key) -> EventReply {
         let popup = &mut self.menus[index].popup;
         let response = popup.key(key, cx.time());
@@ -498,7 +463,6 @@ impl Menubar {
                 }
                 None => self.dismiss(cx),
             },
-            // Hover moves an open menu to another title.
             PointerEvent::Move { .. } => {
                 if let (Some(open), Some(index)) = (self.open, trigger)
                     && open != index
@@ -645,9 +609,6 @@ impl CustomControl for Menubar {
         node
     }
 
-    /// Each title is a `MenuBarItem` with its open menu under it. The
-    /// current title has the focus, and the highlighted item of an open
-    /// menu takes it.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         for (index, (menu, bounds)) in self.menus.iter().zip(&self.triggers).enumerate() {
             let open = self.open == Some(index);
@@ -699,7 +660,6 @@ impl CustomControl for Menubar {
         }
     }
 
-    /// Opens the menu of the current title, as the keyboard does.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if !open {
             self.hide(time);

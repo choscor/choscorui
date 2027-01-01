@@ -1,8 +1,3 @@
-//! Headless tests of the views over control models: the focus frame, the
-//! input dialog, the font dialog, the button group, the sidebar shortcut,
-//! the invalid state of form views, the keys and presses that a view
-//! takes, and the changes in place of a mounted control.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     Button, ButtonGroup, Checkbox, ControlRef, Cx, Env, FocusFrame, FontDialog, Frame, HStack,
@@ -24,7 +19,6 @@ fn host(view: impl View) -> ViewHost {
     host_in(view, "en")
 }
 
-/// A host whose locale has the language `tag`.
 fn host_in(view: impl View, tag: &str) -> ViewHost {
     let locale = Locale::parse(tag).unwrap();
     let mut host = ViewHost::new(
@@ -75,10 +69,6 @@ fn value(host: &mut ViewHost, name: &str) -> Option<String> {
     host.semantic(node).unwrap().value
 }
 
-// ---------------------------------------------------------------------------
-// Focus frame
-
-/// Two buttons that fill a clipping panel, in a focus frame.
 fn framed() -> impl View {
     let button = |name: &'static str| {
         choscorui_compose::view::Button::new(name, || {}).frame(Frame::size(80.0, 30.0))
@@ -92,7 +82,6 @@ fn framed() -> impl View {
     .padding(20.0)
 }
 
-/// The clip depth of each focus ring around `rect` in `list`.
 fn rings_around(list: &DisplayList, rect: Rect, width: f64) -> Vec<usize> {
     let ring = rect.inset(-width / 2.0);
     let mut depth = 0usize;
@@ -120,7 +109,6 @@ fn the_focus_frame_draws_the_ring_outside_the_clip() {
     let rect = bounds(&mut host, "First");
     let list = host.paint();
     let depths = rings_around(&list, rect, width);
-    // The frame draws the ring outside the clip, and the button draws none.
     assert_eq!(depths, vec![0], "rings at clip depths");
     assert!(press(&mut host, Key::Tab));
     let second = bounds(&mut host, "Second");
@@ -185,11 +173,6 @@ fn the_focus_frame_follows_the_mirrored_layout() {
     assert!(rings_around(&list, rect, width).contains(&0));
 }
 
-// ---------------------------------------------------------------------------
-// Input dialog
-
-/// An "Open" button for an input dialog of `kind`, which records the
-/// values it accepts, and a readout of its text.
 struct Asking {
     kind: InputKind,
     text: &'static str,
@@ -215,7 +198,6 @@ impl View for Asking {
     }
 }
 
-/// A host with an `Asking` view for `kind` and `text`, and its log.
 fn asking(kind: InputKind, text: &'static str) -> (ViewHost, Rc<RefCell<Vec<InputValue>>>) {
     let accepted = Rc::new(RefCell::new(Vec::new()));
     let view = Asking {
@@ -226,7 +208,6 @@ fn asking(kind: InputKind, text: &'static str) -> (ViewHost, Rc<RefCell<Vec<Inpu
     (host(view), accepted)
 }
 
-/// Focuses "Open" and activates it, so that the dialog opens.
 fn open_dialog(host: &mut ViewHost) -> choscorui_core::NodeId {
     let open = node(host, "Open");
     host.focus(Some(open));
@@ -302,10 +283,6 @@ fn the_input_dialog_trims_text_and_chooses_with_a_select() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Font dialog
-
-/// A font dialog over three families, with a readout of the style.
 struct Fonts;
 
 impl View for Fonts {
@@ -363,7 +340,6 @@ fn a_missing_family_falls_back_and_stays_in_the_field() {
     let chooser = host.semantic(font).unwrap();
     assert!(chooser.state.invalid, "the family is missing");
     assert_eq!(chooser.value.as_deref(), Some("Comic Neue"));
-    // A change of the binding shows in the field.
     perform(&mut host, "Use Menlo", SemanticAction::Activate, None);
     let chooser = host.semantic(font).unwrap();
     assert!(!chooser.state.invalid);
@@ -372,8 +348,6 @@ fn a_missing_family_falls_back_and_stays_in_the_field() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// Measures Menlo twice as wide as the estimate, so that a test can see
-/// which family measured the text.
 struct WideMenlo;
 
 impl TextMeasure for WideMenlo {
@@ -387,7 +361,6 @@ impl TextMeasure for WideMenlo {
     }
 }
 
-/// A narrow medium-weight font dialog with a long sample and a readout.
 struct NarrowFonts;
 
 impl View for NarrowFonts {
@@ -411,7 +384,6 @@ impl View for NarrowFonts {
     }
 }
 
-/// The sample lines that the preview draws, with their slant.
 fn sample_lines(host: &mut ViewHost) -> Vec<(String, FontSlant)> {
     host.paint()
         .commands()
@@ -448,7 +420,6 @@ fn the_font_preview_draws_italic_and_wraps_in_the_chosen_family() {
     assert!(host.find("16 500 Italic").is_some());
     let lines = sample_lines(&mut host);
     assert!(lines.iter().all(|(_, slant)| *slant == FontSlant::Italic));
-    // Menlo measures wider here, so its preview needs more lines.
     let preview = node(&mut host, "Sphinx of black quartz, judge my vow");
     let georgia = host.tree().bounds(preview).unwrap();
     perform(&mut host, "Use Menlo", SemanticAction::Activate, None);
@@ -480,10 +451,6 @@ fn the_font_dialog_restores_the_weight_keeps_fractions_and_wraps_its_row() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Sidebar shortcut
-
-/// A sidebar beside a button, with the sidebar's open state shown as text.
 struct Shell;
 
 impl View for Shell {
@@ -538,11 +505,6 @@ fn command_b_toggles_the_sidebar_view_while_another_view_has_focus() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Invalid state
-
-/// A checkbox whose invalid state follows a state value, and a button that
-/// clears it.
 struct Consent;
 
 impl View for Consent {
@@ -571,11 +533,6 @@ fn a_form_view_shows_the_invalid_state_and_follows_its_change() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Button group
-
-/// A button, a separator, and a toggle, with a readout of the runs and
-/// the checked members.
 struct Mail;
 
 impl View for Mail {
@@ -611,11 +568,6 @@ fn the_button_group_view_runs_buttons_and_binds_toggles() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Keys and presses that a view takes
-
-/// A search field that Escape clears and ArrowDown counts, and a button
-/// that reports where a press lands.
 struct Search {
     pressed: Rc<RefCell<Vec<Point>>>,
 }
@@ -647,7 +599,6 @@ fn a_view_takes_its_keys_before_the_focused_control() {
     assert!(press(&mut host, Key::ArrowDown));
     assert!(press(&mut host, Key::Escape));
     assert!(host.find("query  down 1").is_some());
-    // A key with a modifier goes to the control.
     let shift = ShortcutModifiers {
         shift: true,
         ..ShortcutModifiers::default()
@@ -659,7 +610,6 @@ fn a_view_takes_its_keys_before_the_focused_control() {
     host.key(key, shift);
     host.layout();
     assert!(host.find("query  down 1").is_some());
-    // A press reports its position from the corner of the view.
     let go = bounds(&mut host, "Go");
     let at = Point::new(go.origin.x + 3.0, go.origin.y + 4.0);
     let (button, none) = (PointerButton::Primary, ShortcutModifiers::default());
@@ -681,11 +631,6 @@ fn a_view_takes_its_keys_before_the_focused_control() {
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-// ---------------------------------------------------------------------------
-// Changes in place and control references
-
-/// A table of 200 rows whose column widths change in place, and whose
-/// scroll offset the app reads through a reference.
 struct Rows {
     table: ControlRef<ItemView>,
     builds: Rc<std::cell::Cell<usize>>,
@@ -731,7 +676,6 @@ fn an_update_changes_the_control_in_place_and_a_reference_reads_it() {
     let offset = table.with(ItemView::offset).unwrap();
     assert!(offset > 0.0, "the list scrolls to the end");
     perform(&mut host, "Widen", SemanticAction::Activate, None);
-    // The control keeps its scroll offset and its current row.
     assert_eq!(table.with(ItemView::offset), Some(offset));
     assert_eq!(table.with(|view| view.current().is_some()), Some(true));
     assert_eq!(builds.get(), 1, "no new build");

@@ -1,5 +1,3 @@
-//! A one-time code input: one character per slot, in groups.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -13,11 +11,6 @@ use choscorui_core::{
     SemanticAction, SemanticNode, SemanticRole, Size,
 };
 
-/// A one-time code input. Typing fills the slots in order, Backspace
-/// clears the last one, and pasted text replaces the code from the first
-/// slot. Full-width digits become ASCII digits. A key or a paste with a
-/// character that the code does not accept changes nothing and beeps.
-/// The caret is always after the last character.
 #[derive(Clone, Debug)]
 pub struct InputOtp {
     name: String,
@@ -31,7 +24,6 @@ pub struct InputOtp {
 }
 
 impl InputOtp {
-    /// A code of `length` characters in one group.
     pub fn new(name: impl Into<String>, length: usize) -> Self {
         Self {
             name: name.into(),
@@ -45,8 +37,6 @@ impl InputOtp {
         }
     }
 
-    /// Splits the slots into groups of these sizes, with a separator
-    /// between groups.
     #[must_use]
     pub fn with_groups(mut self, groups: Vec<usize>) -> Self {
         let groups: Vec<usize> = groups.into_iter().filter(|size| *size > 0).collect();
@@ -56,7 +46,6 @@ impl InputOtp {
         self
     }
 
-    /// Accepts ASCII letters as well as digits.
     #[must_use]
     pub fn alphanumeric(mut self) -> Self {
         self.digits_only = false;
@@ -83,10 +72,6 @@ impl InputOtp {
         }
     }
 
-    /// The characters of `text` with full-width digits as ASCII digits,
-    /// or `None` when one of them is not accepted. White space between
-    /// the groups of a pasted code is skipped. The code keeps at most its
-    /// length.
     fn code(&self, text: &str) -> Option<Vec<char>> {
         let code: Vec<char> = text
             .chars()
@@ -102,8 +87,6 @@ impl InputOtp {
         StyleQuery::new(ControlKind::InputOtp, slot).state(state)
     }
 
-    /// Replaces the value with the accepted characters of `text`, cut to
-    /// the length. Returns whether it changed.
     fn replace(&mut self, cx: &mut ControlContext<'_>, value: Vec<char>) -> bool {
         if value == self.value {
             return false;
@@ -118,8 +101,6 @@ impl InputOtp {
         true
     }
 
-    /// The value after `text`: one typed character fills the next slot,
-    /// and a paste replaces the code. `None` when the code refuses it.
     fn typed(&self, text: &str) -> Option<Vec<char>> {
         let code = self.code(text)?;
         if text.chars().count() > 1 {
@@ -133,8 +114,6 @@ impl InputOtp {
         Some(value)
     }
 
-    /// The accepted characters of pasted `text` from the first slot, cut
-    /// to the length.
     fn pasted(&self, text: &str) -> Vec<char> {
         text.chars()
             .filter(|c| self.accepts(*c))
@@ -142,7 +121,6 @@ impl InputOtp {
             .collect()
     }
 
-    /// The slot that shows the caret: the first empty one, or the last.
     fn active(&self) -> usize {
         self.value.len().min(self.length() - 1)
     }
@@ -250,8 +228,6 @@ impl CustomControl for InputOtp {
             .set(VisualState::INVALID, host.invalid() || self.invalid)
             .set(VisualState::DISABLED, host.disabled());
         let focused = host.focused();
-        // The active slot shows the focus ring while the control has
-        // focus, so the group ring shows only without focus.
         let group = cx.style(Self::query(
             Slot::Group,
             base.set(VisualState::FOCUS_VISIBLE, focused),
@@ -273,9 +249,6 @@ impl CustomControl for InputOtp {
                 first += size;
             }
         }
-        // Each slot with its position in its group and the group size.
-        // The active slot paints last, so that no neighbour covers its
-        // ring.
         let mut slots = Vec::with_capacity(self.slots.len());
         for size in &self.groups {
             let first = slots.len();
@@ -359,8 +332,6 @@ impl CustomControl for InputOtp {
         self.enabled = enabled;
     }
 
-    /// Takes `Text`. Rejects text longer than the code, or with a
-    /// character that the code does not accept.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Text(text) = value else {
             return false;
@@ -374,7 +345,6 @@ impl CustomControl for InputOtp {
     }
 }
 
-/// `c`, or the ASCII digit of a full-width digit.
 fn ascii_digit(c: char) -> char {
     match c {
         '\u{FF10}'..='\u{FF19}' => char::from(b'0' + (c as u32 - 0xFF10) as u8),

@@ -1,5 +1,3 @@
-//! Field text parts and the field layout.
-
 mod hosted;
 
 use choscorui_controls::{

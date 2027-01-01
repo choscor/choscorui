@@ -1,7 +1,3 @@
-//! Reference tables of the separators, resizable handles, scroll areas,
-//! collapsibles, accordions, item rows, typography, and the repainted
-//! editors, as `docs/controls.md` pins them.
-
 use choscorui_controls::{
     ControlKind, ControlSize, Corners, Cursor, Edges, ItemVariant, ResolvedStyle, Ring, Sides,
     Slot, StyleQuery, Styles, Variant, VisualState,
@@ -11,7 +7,6 @@ use choscorui_core::{
     TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -59,7 +54,6 @@ fn separator_matches_its_reference_table() {
     }
 }
 
-/// The grip on a resizable handle and on a size grip.
 fn assert_grip(tokens: &DesignTokens, kind: ControlKind) {
     for slot in [Slot::Icon, Slot::Thumb] {
         let grip = get(tokens, StyleQuery::new(kind, slot));
@@ -166,7 +160,6 @@ fn aspect_ratio_matches_its_reference_table() {
     }
 }
 
-/// The disclosure look that an accordion and a collapsible share.
 fn assert_disclosure(tokens: &DesignTokens, kind: ControlKind) {
     let query = |slot, state| StyleQuery::new(kind, slot).state(state);
     let item = get(tokens, query(Slot::Item, VisualState::NONE));
@@ -235,8 +228,6 @@ fn collapsible_matches_its_reference_table() {
 fn item_matches_its_reference_table() {
     for tokens in schemes() {
         let c = |role| tokens.color(role);
-        // (size, gap, inline padding, block padding, image, group gap,
-        // description text)
         for (size, gap, inline, block, image, group, detail) in [
             (
                 ControlSize::Default,
@@ -271,7 +262,6 @@ fn item_matches_its_reference_table() {
                 FontWeight::NORMAL,
             );
             assert_eq!(get(&tokens, query(Slot::Group)).gap, group, "{name}");
-            // The image media variant.
             let media = get(&tokens, query(Slot::Media).variant(Variant(2)));
             assert_eq!(
                 (media.min_width, media.min_height, media.radius),
@@ -304,7 +294,6 @@ fn item_matches_its_reference_table() {
             let row = get(&tokens, query(Slot::Root).variant(variant));
             assert_eq!((bg(&row), row.border), (fill, edge), "{}", variant.name());
         }
-        // A link row (highlighted) fills `muted` on hover.
         let link = VisualState::HOVERED.with(VisualState::HIGHLIGHTED);
         assert_eq!(
             bg(&get(&tokens, query(Slot::Root).state(link))),
@@ -344,7 +333,6 @@ fn typography_matches_its_reference_table() {
                 (tokens.preset(*preset), c(preset.color())),
                 "{preset:?}"
             );
-            // (border, border width, sides, padding, background, gap)
             let expected = match preset {
                 TextPreset::H2 => (
                     c(ColorRole::Border),
@@ -483,7 +471,6 @@ fn text_editor_matches_its_reference_table() {
         );
         let selection = get(&tokens, query(Slot::Range, VisualState::FOCUSED));
         assert_eq!(bg(&selection), c(ColorRole::Primary).with_alpha(0.25));
-        // Without focus, the selection shows in the inactive color.
         let inactive = get(&tokens, query(Slot::Range, VisualState::NONE));
         assert_eq!(bg(&inactive), c(ColorRole::Foreground).with_alpha(0.1));
         let textarea = |state| {

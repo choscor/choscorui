@@ -1,5 +1,3 @@
-//! The text rules, and the hosted controls that give them the `Input` look.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -121,8 +119,6 @@ fn dates_follow_locale_field_order() {
     ));
 }
 
-/// True when `list` strokes the `Input` root box in `state`, with its
-/// border color and radius. The stroke sits half its width inside.
 fn strokes_input_box(list: &DisplayList, state: VisualState) -> bool {
     let query = StyleQuery::new(ControlKind::Input, Slot::Root).state(state);
     let style = Styles::new().resolve(&DesignTokens::light(), query);
@@ -136,8 +132,6 @@ fn strokes_input_box(list: &DisplayList, state: VisualState) -> bool {
     })
 }
 
-/// The number of paths that `list` strokes in the `Input` icon color: the
-/// stepper chevrons.
 fn chevrons(list: &DisplayList) -> usize {
     let query = StyleQuery::new(ControlKind::Input, Slot::Icon);
     let icon = Styles::new().resolve(&DesignTokens::light(), query);
@@ -153,7 +147,6 @@ fn chevrons(list: &DisplayList) -> usize {
         .count()
 }
 
-/// An `Input` that shows the verdict of a rule.
 fn ruled(validation: ValidationState) -> Harness {
     let mut input = Input::new("Field", "");
     input.set_validation(validation);
@@ -190,7 +183,6 @@ fn a_decimal_spin_box_gives_the_number_rule_the_input_look_with_steppers() {
     assert!(strokes_input_box(&list, VisualState::NONE));
     assert_eq!(chevrons(&list), 2, "the up and down steppers");
 
-    // The spin box validates its text with `NumberInput`.
     let rule = NumberInput::new(locale("en"), 2).with_range(Some(0.0), Some(100.0));
     assert!(matches!(
         rule.validate("120").0,

@@ -1,5 +1,3 @@
-//! A button that opens a calendar in a popover.
-
 use super::input::default_width;
 use crate::calendar_caption::CaptionReply;
 use crate::custom::{
@@ -18,15 +16,9 @@ use choscorui_core::{
     Size,
 };
 
-/// A date picker: an outline button that shows the chosen date, and a
-/// calendar popover below it. A single-date picker closes when a day is
-/// chosen; multiple and range pickers stay open.
 pub struct DatePicker {
     name: String,
     placeholder: String,
-    /// The calendar. A single-date picker runs it in `Multiple` mode with
-    /// at most one chosen day, so arrow keys move a cursor and do not
-    /// choose.
     calendar: Calendar,
     mode: CalendarMode,
     today: Option<CivilDate>,
@@ -37,15 +29,11 @@ pub struct DatePicker {
     focus: CalendarFocus,
     frame: Rect,
     layout: Option<CalendarLayout>,
-    /// How far the calendar scrolls up in a popover that the window
-    /// limits, and whether the next arrange scrolls the cursor day into
-    /// view.
     scroll: f64,
     reveal_cursor: bool,
 }
 
 impl DatePicker {
-    /// A picker that opens on `shown`'s month with no day chosen.
     pub fn new(name: impl Into<String>, locale: Locale, shown: CivilDate) -> Self {
         Self {
             name: name.into(),
@@ -81,8 +69,6 @@ impl DatePicker {
         self.mode
     }
 
-    /// Shows the month and the year as dropdowns in the calendar caption.
-    /// See [`Calendar::with_dropdown_caption`].
     #[must_use]
     pub fn with_dropdown_caption(mut self, first_year: i32, last_year: i32) -> Self {
         self.calendar = self.calendar.with_dropdown_caption(first_year, last_year);
@@ -95,30 +81,24 @@ impl DatePicker {
         self
     }
 
-    /// The day the calendar marks as today.
     #[must_use]
     pub fn with_today(mut self, today: CivilDate) -> Self {
         self.today = Some(today);
         self
     }
 
-    /// Limits the days that can be chosen to `minimum` through
-    /// `maximum`. See [`Calendar::set_range`].
     #[must_use]
     pub fn with_range(mut self, minimum: Option<CivilDate>, maximum: Option<CivilDate>) -> Self {
         self.calendar.set_range(minimum, maximum);
         self
     }
 
-    /// Disables each day for which `disabled` is true. See
-    /// [`Calendar::with_disabled_days`].
     #[must_use]
     pub fn with_disabled_days(mut self, disabled: impl Fn(CivilDate) -> bool + 'static) -> Self {
         self.calendar = self.calendar.with_disabled_days(disabled);
         self
     }
 
-    /// The picker with the invalid state from the start.
     #[must_use]
     pub fn with_invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
@@ -133,13 +113,10 @@ impl DatePicker {
         &self.calendar
     }
 
-    /// The chosen days; empty while nothing is chosen.
     pub fn dates(&self) -> Vec<CivilDate> {
         self.calendar.dates()
     }
 
-    /// Chooses `dates` as the application's value. A single-date picker
-    /// keeps the first.
     pub fn set_dates(&mut self, dates: &[CivilDate]) {
         let dates = if self.mode == CalendarMode::Single {
             &dates[..dates.len().min(1)]
@@ -156,7 +133,6 @@ impl DatePicker {
         self.reveal.open
     }
 
-    /// The flags the trigger recipe reads: `host` with open and invalid.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(VisualState::OPEN, self.reveal.open)
             .set(VisualState::INVALID, host.invalid() || self.invalid)
@@ -166,13 +142,10 @@ impl DatePicker {
         StyleQuery::new(ControlKind::DatePicker, slot).state(state)
     }
 
-    /// The chosen days as text, or `None` while nothing is chosen.
     fn text(&self) -> Option<String> {
         (!self.dates().is_empty()).then(|| self.calendar.value_text())
     }
 
-    /// The trigger label: the placeholder, the chosen days, or the count
-    /// of several days that a multiple picker chose.
     fn label(&self, strings: &Localizer) -> String {
         let count = self.dates().len();
         if self.mode == CalendarMode::Multiple && count > 1 {
@@ -186,8 +159,6 @@ impl DatePicker {
         self.text().unwrap_or_else(|| self.placeholder.clone())
     }
 
-    /// Clears the chosen days and reports it. Returns false when none
-    /// were chosen.
     fn clear(&mut self, cx: &mut ControlContext<'_>) -> bool {
         if self.dates().is_empty() {
             return false;
@@ -203,8 +174,6 @@ impl DatePicker {
         true
     }
 
-    /// Opens or closes the popover at `time`. Returns true when it
-    /// changed.
     fn apply_open(&mut self, open: bool, time: f64) -> bool {
         if self.reveal.open == open {
             return false;
@@ -213,7 +182,6 @@ impl DatePicker {
         self.calendar.close_caption();
         if open {
             self.calendar.parts.clear();
-            // The popover opens at its top, scrolled to the chosen day.
             self.scroll = 0.0;
             self.reveal_cursor = true;
         }
@@ -225,8 +193,6 @@ impl DatePicker {
         true
     }
 
-    /// Opens or closes the popover and reports it. Returns true when it
-    /// changed.
     fn change_open(&mut self, cx: &mut ControlContext<'_>, open: bool) -> bool {
         let changed = self.apply_open(open, cx.time());
         if changed {
@@ -238,13 +204,11 @@ impl DatePicker {
         changed
     }
 
-    /// Closes the popover without a choice, and reports `Dismissed`.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let closed = self.change_open(cx, false);
         hosted::dismissed(cx, closed)
     }
 
-    /// Opens a closed popover, and closes an open one without a choice.
     fn toggle(&mut self, cx: &mut ControlContext<'_>) {
         if self.reveal.open {
             self.dismiss(cx);
@@ -255,7 +219,6 @@ impl DatePicker {
 
     fn activate(&mut self, cx: &mut ControlContext<'_>, date: CivilDate) {
         if self.mode == CalendarMode::Single {
-            // A second choice of the chosen day clears it.
             if self.calendar.dates() == [date] {
                 self.clear(cx);
             } else {
@@ -274,8 +237,6 @@ impl DatePicker {
         cx.request_paint();
     }
 
-    /// Routes a pointer event in the open popover to the caption
-    /// dropdowns first. Returns `None` when they did not use it.
     fn caption_pointer(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -339,7 +300,6 @@ impl DatePicker {
             };
         }
         if key == Key::Escape && self.calendar.caption_open().is_some() {
-            // Escape closes the dropdown list first.
             self.calendar.close_caption();
             cx.request_paint();
             cx.request_semantics();
@@ -387,8 +347,6 @@ impl DatePicker {
             }
             _ if self.focus != CalendarFocus::Grid => EventReply::Continue,
             key => {
-                // Arrow keys, Page Up and Down, Home, and End move the
-                // cursor; Enter or Space chooses.
                 if self.calendar.handle_key(key) {
                     self.reveal_cursor = true;
                     cx.request_layout();
@@ -404,8 +362,6 @@ impl DatePicker {
 }
 
 impl DatePicker {
-    /// The calendar parts in a popover at `frame` with all of its `size`,
-    /// moved up by the scroll offset.
     fn calendar_layout(
         &self,
         cx: &MeasureContext<'_>,
@@ -420,9 +376,6 @@ impl DatePicker {
         Calendar::layout(inner.origin, cx.styles, cx.tokens, cx.rtl())
     }
 
-    /// Tab and Shift+Tab move between the month buttons, the caption
-    /// dropdowns, and the grid. Past the ends they close the popover, and
-    /// focus moves on.
     fn tab(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let stops = self.calendar.stops();
         let current = stops
@@ -448,8 +401,6 @@ impl DatePicker {
 impl CustomControl for DatePicker {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(Self::query(Slot::Root, VisualState::NONE));
-        // A count summary is short, so several days measure as the
-        // placeholder does.
         let text = match self.text() {
             Some(text) if self.mode != CalendarMode::Multiple || self.dates().len() == 1 => text,
             _ => self.placeholder.clone(),
@@ -464,7 +415,6 @@ impl CustomControl for DatePicker {
             constraints: choscorui_core::Constraints::UNBOUNDED,
             ..*cx
         };
-        // A narrower width truncates the label.
         let width = size.width.max(default_width(&unbounded, &root));
         Measured {
             size: cx.constraints.constrain(Size::new(width, size.height)),
@@ -481,8 +431,6 @@ impl CustomControl for DatePicker {
             grid.width + calendar.padding.horizontal(),
             grid.height + calendar.padding.vertical(),
         );
-        // A window that is too short limits the popover, and the
-        // calendar scrolls in it.
         let placed = place_popup(
             gap_anchor(bounds, cx.tokens.spacing, None),
             size,
@@ -590,7 +538,6 @@ impl CustomControl for DatePicker {
         });
     }
 
-    /// The popover, and the open dropdown list that can reach below it.
     fn overlay(&self) -> Option<Rect> {
         let list = self.calendar.caption_frame();
         self.reveal
@@ -610,8 +557,6 @@ impl CustomControl for DatePicker {
         let calendar = cx.style(StyleQuery::new(ControlKind::Calendar, Slot::Root));
         let slide = (0.0, -cx.tokens.spacing * 2.0);
         let frame = self.frame;
-        // The day or caption ring shows only while the last input is the
-        // keyboard: a pointer open shows no ring.
         let focus = if cx.state.focus_visible() {
             self.focus
         } else {
@@ -660,7 +605,6 @@ impl CustomControl for DatePicker {
         node
     }
 
-    /// The open calendar is a `Dialog` part with the parts of a calendar.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let Some(layout) = self.layout.as_ref().filter(|_| self.reveal.open) else {
             return;
@@ -706,9 +650,6 @@ impl CustomControl for DatePicker {
         }
     }
 
-    /// Takes `Date` in single mode and `Dates` in multiple and range
-    /// modes. Rejects more than two dates, or an end before the start, in
-    /// range mode.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         match (self.mode, value) {
             (CalendarMode::Single, ControlValue::Date(date)) => {

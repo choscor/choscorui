@@ -1,6 +1,3 @@
-//! Data display components: cards, badges, avatars, carousels, the data
-//! table, and charts.
-
 use crate::ui::page::{
     Build, PageCx, column, person, portrait, row, section, stateful, status_line,
 };
@@ -64,7 +61,6 @@ pub fn badge(_: &PageCx) -> AnyView {
         ("badge.ghost", BadgeVariant::Ghost),
         ("badge.link", BadgeVariant::Link),
     ];
-    // The ghost and link looks are for links, so they demo as links.
     let badge = |key: &'static str, variant: BadgeVariant| {
         Badge::new(t!(key)).with(move |badge| {
             let badge = badge.with_variant(variant);
@@ -103,7 +99,6 @@ pub fn badge(_: &PageCx) -> AnyView {
     ))
 }
 
-/// A group of three people at `size`, named by the catalog string `name`.
 fn team(name: &'static str, size: ControlSize, count: Option<&'static str>) -> impl View {
     let people = move |env: &Env| {
         vec![
@@ -121,7 +116,6 @@ fn team(name: &'static str, size: ControlSize, count: Option<&'static str>) -> i
     })
 }
 
-/// The avatar view of the sample person `key`.
 fn face(key: &'static str) -> Avatar {
     Avatar::new(t!(format!("people.{key}")), "").with_env(move |_, env| person(env, key))
 }
@@ -162,7 +156,6 @@ fn numbers(count: usize) -> Vec<String> {
     (1..=count).map(|n| n.to_string()).collect()
 }
 
-/// A carousel named by the catalog string `name`.
 fn carousel_of(cx: &mut Cx, name: &'static str, count: usize) -> Configured<controls::Carousel> {
     Carousel::new(
         t!(name),
@@ -201,7 +194,6 @@ pub fn carousel(_: &PageCx) -> AnyView {
     })
 }
 
-/// One payment row: status, email, and amount.
 struct Payment(String, &'static str, f64);
 
 impl ItemData for Payment {
@@ -301,7 +293,6 @@ fn visitors(kind: ChartKind) -> Configured<controls::Chart> {
     .with(|chart| chart.with_legend())
 }
 
-/// Browser names are product names; only the rest category translates.
 fn browsers(kind: ChartKind) -> Configured<controls::Chart> {
     Chart::new(
         t!("chart.visitors_by_browser"),
@@ -333,7 +324,6 @@ pub fn chart(_: &PageCx) -> AnyView {
         ),
         section(
             t!("chart.pie_donut"),
-            // The two charts share the width.
             row((
                 browsers(ChartKind::Pie).layout_priority(1.0),
                 browsers(ChartKind::Pie)
@@ -346,7 +336,6 @@ pub fn chart(_: &PageCx) -> AnyView {
     ))
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "card" => card,

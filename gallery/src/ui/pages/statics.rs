@@ -1,11 +1,8 @@
-//! Static content: labels and separators.
-
 use crate::ui::page::{PageCx, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{AnyView, Divider, Frame, HStack, Label, VStack, ViewExt};
 use choscorui::core::Space;
 
-/// Labels in the label recipe; the second one is disabled.
 pub fn label(_: &PageCx) -> AnyView {
     column((
         Label::new(t!("label.email")),
@@ -32,7 +29,6 @@ pub fn separator(_: &PageCx) -> AnyView {
     ))
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<crate::ui::page::Build> {
     Some(match id {
         "label" => label,

@@ -1,9 +1,3 @@
-//! Toasts. The `toaster` modifier puts a toast queue in the environment
-//! and mounts the controls' toast stack above the window content. Any
-//! descendant posts to the queue through [`Env::toasts`] or the `toast`
-//! modifier. The stack keeps the controls' timers, so toasts close by
-//! themselves and pause while the pointer rests on them.
-
 use super::configured::Configured;
 use super::env::Env;
 use super::host::{Cx, ViewError};
@@ -14,10 +8,8 @@ use crate::reactive::Runtime;
 use choscorui_controls::{ControlKind, Toast, ToastPosition, Toaster, Toasts};
 use std::rc::Rc;
 
-/// Makes a toast in the environment of the view that posts it.
 pub(crate) type MakeToast = Rc<dyn Fn(&Env) -> Toast>;
 
-/// The settings of a `toaster` modifier.
 pub(crate) struct ToasterSpec {
     toasts: Toasts,
     position: ToastPosition,
@@ -26,7 +18,6 @@ pub(crate) struct ToasterSpec {
 }
 
 impl ToasterSpec {
-    /// A toaster with a new, empty queue.
     pub(crate) fn new(
         position: ToastPosition,
         name: Live<TextContent>,
@@ -40,22 +31,17 @@ impl ToasterSpec {
         }
     }
 
-    /// The queue that descendants post to.
     pub(crate) fn toasts(&self) -> Toasts {
         self.toasts.clone()
     }
 }
 
 impl Env {
-    /// The toast queue of the nearest `toaster` above, if any. A toast
-    /// pushed to it shows at the next host time step.
     pub fn toasts(&self) -> Option<Toasts> {
         self.value::<Toasts>().cloned()
     }
 }
 
-/// Mounts the toast stack of `spec` above the window content, until the
-/// view unmounts.
 pub(super) fn mount_toaster(cx: &mut Cx, env: &Env, spec: ToasterSpec) {
     let root = cx.inner.tree.root();
     let root_fragment = cx.inner.fragments.root_of(root);
@@ -86,8 +72,6 @@ pub(super) fn mount_toaster(cx: &mut Cx, env: &Env, spec: ToasterSpec) {
     );
 }
 
-/// Posts the toast of `make` each time `presented` becomes true, and sets
-/// `presented` back to false.
 pub(super) fn post(cx: &mut Cx, env: &Env, presented: Binding<bool>, make: MakeToast) {
     let env = env.clone();
     cx.react(move |inner| {

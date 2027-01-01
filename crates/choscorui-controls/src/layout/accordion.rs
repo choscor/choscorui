@@ -1,5 +1,3 @@
-//! Stacked sections whose content opens under their headers.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -11,26 +9,18 @@ use choscorui_core::{
     PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size, Transform,
 };
 
-/// One frame of a height animation, in seconds.
 const FRAME: f64 = 1.0 / 60.0;
 
-/// An accordion. Each item has a header and content text. A single
-/// accordion keeps at most one item open; `multiple()` lets items open
-/// together. Each header is a tab stop, and ArrowDown, ArrowUp, Home, and
-/// End move between the headers. Enter, Space, or a click toggles an item
-/// and emits `Changed(Indices(open))`. The content height animates.
 pub struct Accordion {
     name: String,
     items: Vec<(String, String)>,
     multiple: bool,
     reveals: Vec<Reveal>,
     disabled: Vec<bool>,
-    /// The host time of the last layout frame of an animation.
     clock: f64,
     focus: usize,
     pressed: Option<usize>,
     hovered: Option<usize>,
-    /// Each item's header and content rectangles.
     rows: Vec<(Rect, Rect)>,
     motion_ms: u32,
     enabled: bool,
@@ -57,14 +47,12 @@ impl Accordion {
         }
     }
 
-    /// Lets several items open at once.
     #[must_use]
     pub fn multiple(mut self) -> Self {
         self.multiple = true;
         self
     }
 
-    /// Opens `index` at the start.
     #[must_use]
     pub fn with_open(mut self, index: usize) -> Self {
         if let Some(reveal) = self.reveals.get_mut(index) {
@@ -73,8 +61,6 @@ impl Accordion {
         self
     }
 
-    /// Disables the item at `index`: its header takes no focus and does
-    /// not toggle. An index past the items changes nothing.
     #[must_use]
     pub fn with_disabled(mut self, index: usize) -> Self {
         if let Some(disabled) = self.disabled.get_mut(index) {
@@ -87,14 +73,12 @@ impl Accordion {
         StyleQuery::new(ControlKind::Accordion, slot)
     }
 
-    /// The enabled items, which are the tab stops.
     fn stops(&self) -> Vec<usize> {
         (0..self.items.len())
             .filter(|index| !self.disabled[*index])
             .collect()
     }
 
-    /// Moves focus to the stop at `stop`.
     fn focus_stop(&mut self, cx: &mut ControlContext<'_>, stop: usize) {
         if let Some(index) = self.stops().get(stop) {
             self.focus = *index;
@@ -128,8 +112,6 @@ impl Accordion {
         cx.request_semantics();
     }
 
-    /// The header height of `index` in `width`: the title wraps beside
-    /// the chevron, with the trigger gap between them.
     fn header_height(&self, cx: &MeasureContext<'_>, index: usize, width: f64) -> f64 {
         let trigger = cx.style(Self::query(Slot::Trigger));
         let room =
@@ -138,8 +120,6 @@ impl Accordion {
         title.max(trigger.text.line_height) + trigger.padding.vertical()
     }
 
-    /// The content height of `index`, with its bottom padding, at the
-    /// point of its open or close animation.
     fn content_height(&self, cx: &MeasureContext<'_>, index: usize, width: f64) -> f64 {
         let reveal = self.reveals[index];
         let progress = reveal.progress(cx.tokens, self.motion_ms, self.clock);
@@ -152,7 +132,6 @@ impl Accordion {
         full * progress.min(1.0)
     }
 
-    /// The border under `index`: none under the last item.
     fn border(&self, index: usize, width: f64) -> f64 {
         if index + 1 < self.items.len() {
             width
@@ -173,7 +152,6 @@ impl CustomControl for Accordion {
         let item = cx.style(Self::query(Slot::Item));
         self.motion_ms = cx.style(Self::query(Slot::Content)).motion_ms;
         let max = cx.constraints.max.width;
-        // An unbounded accordion takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -223,7 +201,6 @@ impl CustomControl for Accordion {
             .unwrap_or(0);
         match event {
             ControlEvent::Timer => {
-                // Lay out the next frame of a height animation.
                 self.clock = cx.time();
                 cx.request_layout();
                 cx.request_paint();
@@ -250,7 +227,6 @@ impl CustomControl for Accordion {
                 if self.pressed.is_some() =>
             {
                 cx.capture_pointer(false);
-                // Only the primary button toggles.
                 let hit = self
                     .header_at(*position)
                     .filter(|_| *button == PointerButton::Primary);
@@ -361,10 +337,8 @@ impl CustomControl for Accordion {
                 } else {
                     inner.max_x() - icon
                 };
-                // The chevron stays beside the first title line.
                 let line = trigger.text.line_height.min(inner.size.height);
                 let mark = Rect::from_xywh(x, inner.origin.y, icon, line);
-                // The chevron turns over while the item opens.
                 let progress = self.reveals[index].progress(cx.tokens, self.motion_ms, cx.time);
                 let center = mark.center();
                 let turn = Transform::translate(-center.x, -center.y)
@@ -380,7 +354,6 @@ impl CustomControl for Accordion {
                 let progress = self.reveals[index].progress(cx.tokens, self.motion_ms, cx.time);
                 let faded =
                     progress < 1.0 && cx.list.push_opacity(progress.clamp(0.0, 1.0)).is_ok();
-                // The text keeps its full height; the growing body clips it.
                 let full = wrapped_height(text, &content.text, body.size.width, cx.text);
                 let text_rect =
                     Rect::from_xywh(body.origin.x, body.origin.y, body.size.width, full);
@@ -400,8 +373,6 @@ impl CustomControl for Accordion {
             .any(|reveal| reveal.animating(self.motion_ms, time))
     }
 
-    /// While the height animates, a timer each frame lays out the next
-    /// height.
     fn deadline(&self) -> Option<f64> {
         let running = self
             .reveals
@@ -431,9 +402,6 @@ impl CustomControl for Accordion {
         node
     }
 
-    /// A `Button` part for each header, expanded while its item is open,
-    /// and a `StaticText` part for each open content. The focused header
-    /// is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         for (index, ((title, content), (header, body))) in
             self.items.iter().zip(&self.rows).enumerate()
@@ -482,9 +450,6 @@ impl CustomControl for Accordion {
         self.enabled = enabled;
     }
 
-    /// Takes `Indices`, the open items, and shows them without an
-    /// animation. Rejects an index past the items, and more than one index
-    /// in a single accordion.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(indices) = value else {
             return false;

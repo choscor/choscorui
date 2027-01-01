@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# Checks the Markdown documentation outside docs/specs/:
-#
-#   1. Each relative link target (inline or reference definition) is a file
-#      or directory in the repository, with the exact case. A #anchor on a
-#      link to a Markdown file matches a heading in that file (GitHub slug
-#      rules). HTML href and src attributes are not checked.
-#   2. No banned history terms or checkbox list items outside fenced code.
-#   3. In the ASD-STE100 scope (all checked files except CLAUDE.md and
-#      .claude/), no prose sentence has more than 25 words. A code span
-#      counts as one word. A `<!-- check-docs: no-sentence-check (reason) -->`
-#      comment turns this check off until the next heading. Use it only for
-#      text that must stay verbatim, such as standard license wording.
-#   4. No tracked file of any type outside docs/specs/ contains the name of
-#      the reference design system or its style (case-insensitive).
-#
-# The generated reference in api-docs/ gets checks 1 and 4 only. Its text
-# comes from the source doc comments, which follow the Rust API style, so
-# the banned-term and sentence checks (2 and 3) do not apply to it.
-#
-# Prints `file:line: message` for each finding and exits 1 when there is a
-# finding (2 when git fails). Runs with macOS bash 3.2 and BSD awk; it needs
-# no network.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,17 +6,12 @@ cd "$root"
 export LC_ALL=C
 
 read -r -d '' program <<'AWK' || true
-# Reads the repository paths (files and their parent directories) once.
-# The comparison is case-exact, because GitHub paths are case-sensitive
-# even when the local file system is not.
 function load_paths(    line) {
     while ((getline line < paths) > 0) known[line] = 1
     close(paths)
     known["."] = 1
 }
 
-# Removes "." and ".." segments. Returns "." for the root and "" for a
-# path above the root.
 function normalize(path,    n, parts, out, depth, i, k) {
     n = split(path, parts, "/")
     depth = 0
@@ -57,8 +30,6 @@ function normalize(path,    n, parts, out, depth, i, k) {
     return path
 }
 
-# Returns the run of ``` or ~~~ that opens a fenced block on this line,
-# or "".
 function fence_marker(line) {
     if (!match(line, /^[ \t]*(```+|~~~+)/)) return ""
     line = substr(line, RSTART, RLENGTH)
@@ -66,16 +37,12 @@ function fence_marker(line) {
     return line
 }
 
-# Returns 1 when the line closes the block that `open` started: the same
-# character, a run at least as long, and nothing after it.
 function closes_fence(line, open,    marker) {
     marker = fence_marker(line)
     return marker != "" && substr(marker, 1, 1) == substr(open, 1, 1) \
         && length(marker) >= length(open) && line ~ /^[ \t]*(`+|~+)[ \t]*$/
 }
 
-# Returns the GitHub anchor of a heading: lowercase, keep letters, digits,
-# spaces, '-' and '_' (and non-ASCII bytes), then spaces become '-'.
 function slug(text,    s, out, i, c, inner) {
     s = tolower(text)
     while (match(s, /\[[^]]*\]\([^)]*\)/)) {
@@ -134,8 +101,6 @@ function dirname(path) {
     return path
 }
 
-# Replaces each code span with one word, so it counts as one word and its
-# contents are not read as links or sentence ends.
 function strip_code(s) {
     gsub(/``[^`]*``/, "CODE", s)
     gsub(/`[^`]*`/, "CODE", s)
@@ -178,7 +143,6 @@ function check_links(s, line,    rest, target) {
 
 function add_prose(s, line) {
     s = strip_code(s)
-    # A link counts as its text, not its target.
     while (match(s, /\]\([^)]*\)/))
         s = substr(s, 1, RSTART) substr(s, RSTART + RLENGTH)
     gsub(/[\[\]]/, "", s)
@@ -209,8 +173,6 @@ function check_sentence(first, last,    words) {
     }
 }
 
-# Splits the collected paragraph or list item into sentences at '.', '?',
-# or '!' followed by a space or the end, and checks each one.
 function flush(    i, n, start) {
     if (unit != "" && ste && !verbatim) {
         start = 1
@@ -230,8 +192,6 @@ function flush(    i, n, start) {
 BEGIN {
     findings = 0
     load_paths()
-    # A line that starts with a block-level HTML tag is not prose. Inline
-    # tags such as <kbd> or <code> start prose.
     html_block = "^[ \t]*</?(details|summary|div|p|table|thead|tbody|tr|td|th|img|picture|source|br|hr|h[1-6])([ \t/>]|$)"
 }
 
@@ -243,17 +203,12 @@ FNR == 1 { load_anchors(FILENAME); fence = ""; comment = 0; verbatim = 0; unit =
     marker = fence_marker(raw)
     if (marker != "") { flush(); fence = marker; next }
 
-    # The bracket in each pattern keeps this script out of its own term search.
-    if (!generated) {
-        if (raw ~ /(^|[^A-Za-z0-9_])Q[t]([^A-Za-z0-9_]|$)/) report(FNR, "banned term: other toolkit name")
-        if (tolower(raw) ~ /phas[e] [0-9]/) report(FNR, "banned term: phase number")
-        if (tolower(raw) ~ /roadma[p]/) report(FNR, "banned term: plan document")
-        if (raw ~ /^[ \t]*[-*] \[[ xX]\]([ \t]|$)/) report(FNR, "banned checkbox list item")
-    }
+    if (raw ~ /(^|[^A-Za-z0-9_])Q[t]([^A-Za-z0-9_]|$)/) report(FNR, "banned term: other toolkit name")
+    if (tolower(raw) ~ /phas[e] [0-9]/) report(FNR, "banned term: phase number")
+    if (tolower(raw) ~ /roadma[p]/) report(FNR, "banned term: plan document")
+    if (raw ~ /^[ \t]*[-*] \[[ xX]\]([ \t]|$)/) report(FNR, "banned checkbox list item")
 
     check_links(raw, FNR)
-    # A reference definition, such as `[name]: path`, is a link, not prose.
-    # A footnote definition (`[^1]: text`) is not a link.
     if (match(raw, /^[ \t]*\[[^]^][^]]*\]:[ \t]*[^ \t]+/)) {
         target = substr(raw, RSTART, RLENGTH)
         sub(/^[^]]*\]:[ \t]*/, "", target)
@@ -265,8 +220,6 @@ FNR == 1 { load_anchors(FILENAME); fence = ""; comment = 0; verbatim = 0; unit =
     if (raw ~ /^#/) { flush(); verbatim = 0 }
     if (raw ~ /<!-- check-docs: no-sentence-check \(.+\) -->/) { flush(); verbatim = 1 }
 
-    # Prose for the sentence check: skip HTML comments, headings, tables,
-    # and HTML blocks.
     s = raw
     if (comment) {
         if (index(s, "-->") == 0) next
@@ -288,9 +241,6 @@ FNR == 1 { load_anchors(FILENAME); fence = ""; comment = 0; verbatim = 0; unit =
 END { flush(); exit findings > 0 }
 AWK
 
-# All repository paths: tracked files, plus new files that are not ignored,
-# so a new document is checked before its first commit. Deleted files are
-# left out. core.quotePath=off keeps non-ASCII names unquoted.
 if ! listing=$(git -c core.quotePath=off ls-files --cached --others --exclude-standard); then
     echo "check-docs: git ls-files failed" >&2
     exit 2
@@ -308,7 +258,6 @@ while IFS= read -r file; do
         printf '%s\n' "$dir" >>"$paths"
     done
     case $file in
-        docs/specs/*) ;;
         *.md) docs="$docs$file
 " ;;
     esac
@@ -321,18 +270,15 @@ status=0
 while IFS= read -r file; do
     [ -n "$file" ] || continue
     case $file in
-        CLAUDE.md | .claude/*) ste=0 generated=0 ;;
-        api-docs/*) ste=0 generated=1 ;;
-        *) ste=1 generated=0 ;;
+        CLAUDE.md | .claude/*) ste=0 ;;
+        *) ste=1 ;;
     esac
-    awk -v ste="$ste" -v generated="$generated" -v paths="$paths" "$program" "$file" || status=1
+    awk -v ste="$ste" -v paths="$paths" "$program" "$file" || status=1
 done <<LIST
 $(printf '%s' "$docs" | sort -u)
 LIST
 
-# Check 4: no tracked file outside docs/specs/ names the reference design
-# system or its style. The brackets keep this script out of its own search.
-if brands=$(git grep -il -e 'shadc[n]' -e 'veg[a]' -- ':!docs/specs'); then
+if brands=$(git grep -il -e 'shadc[n]' -e 'veg[a]'); then
     printf '%s\n' "$brands" | while IFS= read -r file; do
         printf '%s: banned term: reference design system name\n' "$file"
     done

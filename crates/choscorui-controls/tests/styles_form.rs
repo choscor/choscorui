@@ -1,6 +1,3 @@
-//! Reference tables of the buttons, choices, toggles, sliders, labels, and
-//! key caps, as `docs/controls.md` pins them.
-
 use choscorui_controls::{
     ButtonVariant, ControlKind, ControlSize, Corners, Cursor, Edges, KbdVariant, ResolvedStyle,
     Ring, Slot, StyleQuery, Styles, ToggleVariant, VisualState,
@@ -10,7 +7,6 @@ use choscorui_core::{
     ShadowScale, TextSize,
 };
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
@@ -19,7 +15,6 @@ fn get(tokens: &DesignTokens, query: StyleQuery) -> ResolvedStyle {
     Styles::new().resolve(tokens, query)
 }
 
-/// Both schemes of the neutral base and of one tinted base.
 fn schemes() -> [DesignTokens; 4] {
     [
         DesignTokens::light(),
@@ -33,7 +28,6 @@ fn dark(tokens: &DesignTokens) -> bool {
     tokens.scheme == ColorScheme::Dark
 }
 
-/// The light-scheme or the dark-scheme value.
 fn pick<T>(tokens: &DesignTokens, light: T, dark_value: T) -> T {
     if dark(tokens) { dark_value } else { light }
 }
@@ -57,7 +51,6 @@ fn invalid_ring(tokens: &DesignTokens) -> Option<Ring> {
     })
 }
 
-/// The invalid edge: `destructive` at full strength in both schemes.
 fn invalid_border(tokens: &DesignTokens) -> Color {
     tokens.color(ColorRole::Destructive)
 }
@@ -73,7 +66,6 @@ fn button(variant: ButtonVariant, size: ControlSize, state: VisualState) -> Styl
 fn button_matches_its_reference_table() {
     let tokens = DesignTokens::light();
     let md = tokens.radius(RadiusScale::Md);
-    // (size, height, width, inline padding, gap, radius, icon, text)
     let sizes = [
         (
             ControlSize::Xs,
@@ -191,7 +183,6 @@ fn button_matches_its_reference_table() {
         let c = |role| tokens.color(role);
         let a = |role, alpha: f64| tokens.color(role).with_alpha(alpha);
         let clear = Color::TRANSPARENT;
-        // (variant, rest fill, rest text, hover fill, hover text)
         let variants = [
             (
                 ButtonVariant::Default,
@@ -253,7 +244,6 @@ fn button_matches_its_reference_table() {
             let pressed = look(VisualState::PRESSED);
             assert_eq!(pressed.offset_y, 1.0, "{name} pressed");
 
-            // A disabled button ignores hover and fades to half.
             let disabled = look(VisualState::HOVERED.with(VisualState::DISABLED));
             assert_eq!((bg(&disabled), disabled.opacity), (fill, 0.5));
             assert_eq!(disabled.cursor, Cursor::Arrow);
@@ -267,7 +257,6 @@ fn button_matches_its_reference_table() {
                 assert_eq!(focused.ring, focus_ring(&tokens), "{name} focused");
             }
 
-            // A button is not a field: the invalid flag changes nothing.
             assert_eq!(look(VisualState::INVALID), rest, "{name} invalid");
         }
 
@@ -284,7 +273,6 @@ fn button_matches_its_reference_table() {
             pick(&tokens, c(ColorRole::Border), c(ColorRole::Input))
         );
         assert_eq!(outline.shadow, tokens.shadow(ShadowScale::Xs));
-        // An open outline or ghost button keeps the `muted` fill.
         for variant in [ButtonVariant::Outline, ButtonVariant::Ghost] {
             let open = get(
                 &tokens,
@@ -319,7 +307,6 @@ fn button_group_matches_its_reference_table() {
             (bg(&text), text.border, text.border_width),
             (
                 tokens.color(ColorRole::Muted),
-                // The edge of the outline toggle members it joins.
                 tokens.color(ColorRole::Input),
                 1.0
             )
@@ -350,8 +337,6 @@ fn button_group_matches_its_reference_table() {
     }
 }
 
-/// The shared look of a checkbox and a radio button; only the radius
-/// differs.
 fn assert_choice_box(tokens: &DesignTokens, kind: ControlKind, corner: Corners) {
     let query = |state| StyleQuery::new(kind, Slot::Root).state(state);
     let c = |role| tokens.color(role);
@@ -389,13 +374,11 @@ fn assert_choice_box(tokens: &DesignTokens, kind: ControlKind, corner: Corners) 
         (focused.border, focused.ring),
         (c(ColorRole::Ring), focus_ring(tokens))
     );
-    // Invalid: a destructive edge, no ring, and no shadow.
     let invalid = get(tokens, query(VisualState::INVALID));
     assert_eq!(
         (invalid.border, invalid.ring, invalid.shadow),
         (invalid_border(tokens), None, ShadowLayers::NONE)
     );
-    // A checked box keeps its `primary` fill and gets the destructive edge.
     for on in [VisualState::CHECKED, VisualState::INDETERMINATE] {
         let checked_invalid = get(tokens, query(on.with(VisualState::INVALID)));
         assert_eq!(
@@ -413,7 +396,6 @@ fn assert_choice_box(tokens: &DesignTokens, kind: ControlKind, corner: Corners) 
             )
         );
     }
-    // Focus stays visible on an invalid box.
     let focused_invalid = get(
         tokens,
         query(VisualState::FOCUS_VISIBLE.with(VisualState::INVALID)),
@@ -426,9 +408,6 @@ fn assert_choice_box(tokens: &DesignTokens, kind: ControlKind, corner: Corners) 
     assert_eq!(disabled.opacity, 0.5);
 }
 
-/// Checks a form label. `invalid` is the foreground of the invalid
-/// label: `Destructive` for a choice, and `Foreground` for a label that
-/// has no invalid state.
 fn assert_label(tokens: &DesignTokens, query: StyleQuery, invalid: ColorRole) {
     let label = get(tokens, query);
     let mut text = tokens.text(TextSize::Sm, FontWeight::MEDIUM);
@@ -521,7 +500,6 @@ fn switch_matches_its_reference_table() {
     for tokens in schemes() {
         let dark = dark(&tokens);
         let c = |role| tokens.color(role);
-        // (size, track width, track height, thumb)
         for (size, width, height, thumb) in [
             (ControlSize::Default, 32.0, 18.4, 16.0),
             (ControlSize::Sm, 24.0, 14.0, 12.0),
@@ -581,7 +559,6 @@ fn switch_matches_its_reference_table() {
                 );
             }
         }
-        // A switch has no invalid state, so its label does not change.
         assert_label(
             &tokens,
             StyleQuery::new(ControlKind::Switch, Slot::Label),
@@ -590,7 +567,6 @@ fn switch_matches_its_reference_table() {
     }
 }
 
-/// The toggle look, which the toggle group items share.
 fn assert_toggle(tokens: &DesignTokens, kind: ControlKind, slot: Slot) {
     let c = |role| tokens.color(role);
     let query = |variant: ToggleVariant, size, state| {
@@ -655,7 +631,6 @@ fn assert_toggle(tokens: &DesignTokens, kind: ControlKind, slot: Slot) {
             (focused.border, focused.ring),
             (c(ColorRole::Ring), focus_ring(tokens))
         );
-        // A toggle is not a field: the invalid flag changes nothing.
         assert_eq!(look(VisualState::INVALID), rest);
         let disabled = look(VisualState::HOVERED.with(VisualState::DISABLED));
         assert_eq!((bg(&disabled), disabled.opacity), (Color::TRANSPARENT, 0.5));

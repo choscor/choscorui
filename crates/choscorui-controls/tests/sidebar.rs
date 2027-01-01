@@ -1,5 +1,3 @@
-//! Sidebar through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -90,22 +88,18 @@ fn command_b_toggles_the_sidebar_from_anywhere_in_the_window() {
         .mount(&mut h.tree, root, Box::new(Input::new("Search", "")))
         .unwrap();
 
-    // No focus: the window-wide shortcut reaches the sidebar.
     command_b(&mut h);
     assert_eq!(h.messages(), [ControlMessage::OpenChanged(false)]);
 
-    // Focus in a text input that does not use Command+B.
     h.host.move_focus(&mut h.tree, Some(input));
     command_b(&mut h);
     assert_eq!(h.messages(), [ControlMessage::OpenChanged(true)]);
     assert_eq!(h.tree.focus(), Some(input), "focus stays in the input");
 
-    // Focus in the sidebar toggles it once.
     h.focus();
     command_b(&mut h);
     assert_eq!(h.messages(), [ControlMessage::OpenChanged(false)]);
 
-    // A disabled sidebar ignores the shortcut.
     h.host.move_focus(&mut h.tree, Some(input));
     h.set_enabled(false);
     command_b(&mut h);
@@ -216,7 +210,6 @@ fn the_menu_size_sets_the_item_height() {
             .height
     };
     let default = height(ControlSize::Default);
-    // Four items: 28 pt each when small, 48 pt when large.
     assert_eq!(height(ControlSize::Sm), default - 4.0 * 4.0);
     assert_eq!(height(ControlSize::Lg), default + 4.0 * 16.0);
     assert_eq!(
@@ -259,8 +252,6 @@ fn arrows_open_and_close_a_sub_menu_and_move_into_it() {
     h.key(Key::ArrowRight);
     relayout(&mut h);
     assert_eq!(h.semantics().state.expanded, Some(true));
-    // Two 28 pt sub-items with a 4 pt gap, 2 pt padding above and below,
-    // and the 4 pt group gap after the box.
     assert_eq!(h.measure().height, closed + 28.0 * 2.0 + 4.0 + 4.0 + 4.0);
     assert!(texts(&h.paint()).contains(&"Design".to_string()));
     h.key(Key::ArrowRight);
@@ -279,8 +270,6 @@ fn arrows_open_and_close_a_sub_menu_and_move_into_it() {
     assert_eq!(h.measure().height, closed);
     assert!(h.messages().is_empty(), "sub-menu changes emit nothing");
 
-    // Enter and the semantic actions toggle the focused sub-menu; the
-    // sidebar stays expanded.
     h.key(Key::Enter);
     relayout(&mut h);
     assert_eq!(h.semantics().state.expanded, Some(true));

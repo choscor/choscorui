@@ -1,10 +1,3 @@
-//! Reference scenarios from docs/BENCHMARKS.md, driven on real AppKit
-//! windows. Every `present_ms` sample ends when the painter finished the
-//! frame (`Window::last_paint`): the GPU end time with Metal, or the end
-//! of `drawRect:` with Core Graphics. Not at an app-side "done" marker.
-//! `display_ms` samples end when the frame reached the display
-//! (`Window::last_display`); the bench reports them without a budget.
-
 use crate::stats::Results;
 use crate::sys::{self, mib};
 use crate::workspace::Workspace;
@@ -47,7 +40,6 @@ impl Config {
         }
     }
 
-    /// Shorter runs for development and CI smoke checks.
     pub fn quick() -> Self {
         Self {
             idle: Duration::from_secs(5),
@@ -68,8 +60,6 @@ pub fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
-/// Runs the native loop until the window completes a paint newer than
-/// `before` (a `paint_count`), or the timeout expires.
 pub fn present(app: &Application, window: &Window, before: usize) -> Option<PaintTiming> {
     let deadline = Instant::now() + PRESENT_TIMEOUT;
     while Instant::now() < deadline {
@@ -81,7 +71,6 @@ pub fn present(app: &Application, window: &Window, before: usize) -> Option<Pain
     None
 }
 
-/// Latency from an input to the display, for one scenario.
 #[derive(Default)]
 pub struct DisplayLatency {
     samples: Vec<f64>,
@@ -89,8 +78,6 @@ pub struct DisplayLatency {
 }
 
 impl DisplayLatency {
-    /// Runs the native loop until the window shows a frame newer than
-    /// `before` (a `display_count`), and records the time from `started`.
     pub fn record(&mut self, app: &Application, window: &Window, before: usize, started: Instant) {
         let deadline = Instant::now() + PRESENT_TIMEOUT;
         while Instant::now() < deadline {
@@ -106,14 +93,12 @@ impl DisplayLatency {
         self.missed += 1;
     }
 
-    /// Adds `<scenario>.display_ms` and `<scenario>.missed_display`.
     pub fn report(self, results: &mut Results, scenario: &str) {
         results.samples(&format!("{scenario}.display_ms"), self.samples);
         results.metric(format!("{scenario}.missed_display"), self.missed as f64);
     }
 }
 
-/// Lets queued native work (window server round trips, autorelease) settle.
 pub fn settle(app: &Application, window: &mut Window, duration: Duration) {
     let deadline = Instant::now() + duration;
     while Instant::now() < deadline {
@@ -228,10 +213,6 @@ pub fn scroll(
     let mut allocations = Vec::new();
     let mut peak_nodes = 0;
     let mut missed = 0;
-    // When the bench was free to start the next frame: after the previous
-    // frame finished and reached the display. The interval counts the
-    // work from there to the end of the next frame, not the wait for the
-    // display.
     let mut resumed: Option<Instant> = None;
     let mut display = DisplayLatency::default();
     for direction in [1.0, -1.0] {
@@ -308,8 +289,6 @@ fn paint_theme(
         tree.bounds(tree.root()).unwrap(),
         tokens.color(ColorRole::Background),
     );
-    // Structurally distinct looks: outline buttons in dark, filled
-    // buttons in light, through the cached default recipe.
     let variant = if light {
         ButtonVariant::Default
     } else {
@@ -403,7 +382,6 @@ pub fn document_text(characters: usize) -> String {
             text.push('\n');
             count += 1;
         }
-        // Numbered so no two paragraphs share a cached layout.
         let paragraph = format!("{index} {}", PARAGRAPHS[index % PARAGRAPHS.len()]);
         text.push_str(&paragraph);
         count += paragraph.chars().count();
@@ -434,8 +412,6 @@ pub fn document(app: &Application, window: &mut Window, config: &Config, results
         .layout_paragraphs(&CoreTextShaper, &editor.layout_text(), &style, Some(width))
         .expect("document must shape");
     results.metric("document.initial_shape_ms", ms(started.elapsed()));
-    // Type in the middle of the document, where every edit reflows the
-    // following text.
     let caret = layout.grapheme_count() / 2;
     editor.set_selection(caret, caret);
 
@@ -586,7 +562,6 @@ pub fn windows(app: &Application, config: &Config, results: &mut Results) {
     );
 }
 
-/// Child-process body for the stress-workload startup scenario.
 pub fn startup_stress_child(entered: Instant) {
     let app = Application::new().expect("AppKit must initialize");
     let size = Size::new(1200.0, 800.0);

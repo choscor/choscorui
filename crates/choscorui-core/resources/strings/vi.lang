@@ -1,7 +1,3 @@
-# Các thông điệp có sẵn của ChoscorUI bằng tiếng Việt. Tiếng Việt chỉ
-# có một dạng số nhiều (`other`).
-
-# Thông báo kiểm tra.
 choscorui.validation.number = Nhập một số
 choscorui.validation.whole_number = Nhập một số nguyên
 choscorui.validation.decimals[other] = Dùng tối đa {count} chữ số thập phân
@@ -21,7 +17,6 @@ choscorui.validation.read_only = Ô này chỉ đọc
 choscorui.validation.missing_row = Hàng này không còn nữa
 choscorui.validation.rejected = Giá trị bị từ chối
 
-# Tên và mô tả cho trợ năng.
 choscorui.toggle = nút bật tắt
 choscorui.dial = Núm xoay
 choscorui.modal = Hộp thoại chặn
@@ -85,5 +80,4 @@ choscorui.color.saturation = Độ bão hòa
 choscorui.color.brightness = Độ sáng
 choscorui.color.opacity = Độ mờ đục
 
-# Điều kiện của các khả năng của backend.
 choscorui.condition.app_bundle = Cần một gói ứng dụng có mã định danh gói

@@ -1,5 +1,3 @@
-//! A slider with two thumbs that choose a range.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -13,10 +11,6 @@ use choscorui_core::{
     Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRange, SemanticRole, Size,
 };
 
-/// A range slider: a track with a low and a high thumb. Each thumb is a
-/// tab stop: Tab moves from the low thumb to the high thumb, and Shift+Tab
-/// back. The thumbs do not cross. When the thumbs meet, a drag from them
-/// moves the low thumb toward the start and the high thumb toward the end.
 #[derive(Clone, Debug)]
 pub struct RangeSlider {
     name: String,
@@ -25,16 +19,10 @@ pub struct RangeSlider {
     step: f64,
     values: [f64; 2],
     orientation: Orientation,
-    /// The thumb that keys move: 0 for low, 1 for high.
     active: usize,
     dragging: bool,
-    /// A press on the thumbs where they meet: the drag direction picks
-    /// the thumb.
     meeting: bool,
-    /// The thumb under the pointer.
     hovered: Option<usize>,
-    /// The thumb length along the track, and the bounds, from the last
-    /// arrange.
     thumb: f64,
     bounds: Rect,
     enabled: bool,
@@ -42,8 +30,6 @@ pub struct RangeSlider {
 }
 
 impl RangeSlider {
-    /// A range over `minimum..=maximum` in `step` increments, starting at
-    /// `low` and `high`. Values are clamped and snapped to the step.
     pub fn new(
         name: impl Into<String>,
         minimum: f64,
@@ -82,12 +68,10 @@ impl RangeSlider {
         self
     }
 
-    /// The low and high values.
     pub fn values(&self) -> (f64, f64) {
         (self.values[0], self.values[1])
     }
 
-    /// The thumb that keys move: 0 for low, 1 for high.
     pub fn active(&self) -> usize {
         self.active
     }
@@ -113,19 +97,16 @@ impl RangeSlider {
         self.orientation == Orientation::Vertical
     }
 
-    /// The thumb center of `value` on the thumb travel in `bounds`.
     fn point(&self, bounds: Rect, value: f64) -> Point {
         let fraction = self.fraction(value);
         track_point(bounds, self.vertical(), self.rtl, self.thumb, fraction)
     }
 
-    /// The value at `point` on the thumb travel in `bounds`.
     fn value_at(&self, bounds: Rect, point: Point) -> f64 {
         let fraction = track_fraction(bounds, self.vertical(), self.rtl, self.thumb, point);
         self.snap(self.minimum + fraction * (self.maximum - self.minimum))
     }
 
-    /// The thumb under `point`, the nearer one when both are.
     fn thumb_at(&self, bounds: Rect, point: Point) -> Option<usize> {
         let distance = |value: f64| {
             let center = self.point(bounds, value);
@@ -140,8 +121,6 @@ impl RangeSlider {
         (bounds.contains(point) && low.min(high) <= self.thumb / 2.0).then_some(index)
     }
 
-    /// Moves the active thumb to `value`, kept between the other thumb and
-    /// the end. Returns whether it moved.
     fn set_active(&mut self, cx: &mut ControlContext<'_>, value: f64) -> bool {
         let value = self.snap(value);
         let value = if self.active == 0 {
@@ -176,8 +155,6 @@ impl CustomControl for RangeSlider {
         }
     }
 
-    /// Records the direction and the thumb length, so that the pointer
-    /// maps onto the travel that paint draws.
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         self.bounds = bounds;
         self.rtl = cx.rtl();
@@ -200,8 +177,6 @@ impl CustomControl for RangeSlider {
                 button: PointerButton::Primary,
             }) if bounds.contains(*position) => {
                 cx.request_focus();
-                // The nearer thumb follows the pointer. On the point where
-                // the thumbs meet, the drag direction picks it.
                 let value = self.value_at(bounds, *position);
                 let (low, high) = (self.values[0], self.values[1]);
                 self.meeting = low == high && value == low;
@@ -247,7 +222,6 @@ impl CustomControl for RangeSlider {
                 cx.capture_pointer(false);
                 EventReply::Stop
             }
-            // Command and Control chords go on to the shortcuts.
             ControlEvent::Key(KeyEvent::Down { key, .. }) if !cx.modifiers().is_chord() => {
                 let shift = cx.modifiers().shift;
                 let horizontal = self.orientation == Orientation::Horizontal;
@@ -280,7 +254,6 @@ impl CustomControl for RangeSlider {
                 EventReply::Stop
             }
             ControlEvent::FocusChanged(focused) => {
-                // Shift+Tab arrives at the high thumb, Tab at the low one.
                 if *focused && !self.dragging {
                     self.active = usize::from(cx.modifiers().shift);
                 }
@@ -362,8 +335,6 @@ impl CustomControl for RangeSlider {
         node
     }
 
-    /// A `Slider` part for each thumb, named low and high, with its range.
-    /// The active thumb is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         for (index, id) in ["choscorui.range.low", "choscorui.range.high"]
             .into_iter()
@@ -410,7 +381,6 @@ impl CustomControl for RangeSlider {
         }
     }
 
-    /// Disabling ends a drag and the hover.
     fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
@@ -420,8 +390,6 @@ impl CustomControl for RangeSlider {
         }
     }
 
-    /// Takes `Range`, clamped to the bounds and snapped to the step.
-    /// Rejects a value that is not finite and a low value above the high.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Range(low, high) = *value else {
             return false;

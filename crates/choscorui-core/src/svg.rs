@@ -1,17 +1,3 @@
-//! Import of a documented SVG subset for icons and simple vector art.
-//!
-//! Supported: `svg` (`viewBox`, `width`, `height`), `g`, `path`, `rect`
-//! (including `rx`/`ry` as one radius), `circle`, `ellipse`, `line`,
-//! `polyline`, `polygon`; presentation attributes and `style` declarations
-//! for `fill`, `stroke`, `stroke-width`, `stroke-linecap`,
-//! `stroke-linejoin`, `fill-rule`, `opacity`, `fill-opacity`, and
-//! `stroke-opacity`; `transform` with `matrix`, `translate`, `scale`,
-//! `rotate`, `skewX`, and `skewY`; colors as `#rgb`, `#rrggbb`,
-//! `rgb(…)`, `none`, `currentColor`, and basic named colors. `title`,
-//! `desc`, `metadata`, and comments are ignored. Any other element (for
-//! example `text`, `use`, `image`, gradients, filters, masks) is rejected
-//! with [`SvgError::Unsupported`] rather than silently dropped.
-
 use crate::{
     Color, DisplayList, DisplayListError, FillRule, LineCap, LineJoin, Paint, Path, Point, Rect,
     StrokeStyle, Transform,
@@ -50,7 +36,6 @@ enum SvgPaint {
     Current,
 }
 
-/// One filled and/or stroked shape in document coordinates.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgShape {
     pub path: Path,
@@ -62,7 +47,6 @@ pub struct SvgShape {
     pub stroke_opacity: f64,
 }
 
-/// A parsed SVG document ready to draw at any size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgDocument {
     pub view_box: Rect,
@@ -320,7 +304,6 @@ fn parse_transform(text: &str) -> Result<Transform, SvgError> {
             }
             (other, _) => return Err(SvgError::Unsupported(format!("transform {other}"))),
         };
-        // SVG lists apply right to left: the last transform applies first.
         result = next.then(result);
         rest = rest[close + 1..].trim_start();
     }
@@ -337,7 +320,6 @@ impl<'a> Scanner<'a> {
         Self { text, pos: 0 }
     }
 
-    /// Skips whitespace and commas; returns whether input remains.
     fn skip_separators(&mut self) -> bool {
         let bytes = self.text.as_bytes();
         while self.pos < bytes.len()
@@ -405,7 +387,6 @@ impl<'a> Scanner<'a> {
     }
 }
 
-/// Parses SVG path data (`M L H V C S Q T A Z`, absolute and relative).
 pub fn parse_path_data(data: &str) -> Result<Path, SvgError> {
     let mut path = Path::new();
     let mut s = Scanner::new(data);
@@ -436,7 +417,6 @@ pub fn parse_path_data(data: &str) -> Result<Path, SvgError> {
                 current = pt(&mut s)?;
                 start = current;
                 path.move_to(current);
-                // Subsequent pairs are implicit line-tos.
                 command = Some(if relative { b'l' } else { b'L' });
             }
             b'L' => {
@@ -511,7 +491,6 @@ pub fn parse_path_data(data: &str) -> Result<Path, SvgError> {
     Ok(path)
 }
 
-/// Converts an SVG elliptical arc to cubic segments (SVG spec F.6).
 #[allow(clippy::too_many_arguments)]
 fn arc_to(
     path: &mut Path,
@@ -694,8 +673,6 @@ impl SvgDocument {
                     }
                     let parent = stack.last().map(|(_, s)| s.clone()).unwrap_or_default();
                     let mut style = parent.clone();
-                    // Transforms compose with the parent's; other attributes
-                    // override inherited values.
                     style.transform = Transform::IDENTITY;
                     for (name, value) in &element.attributes {
                         apply_style(&mut style, name, value)?;
@@ -802,8 +779,6 @@ impl SvgDocument {
         })
     }
 
-    /// Appends the document scaled uniformly and centered into `dest`.
-    /// `current_color` resolves `currentColor`, so icons follow the theme.
     pub fn draw(
         &self,
         list: &mut DisplayList,

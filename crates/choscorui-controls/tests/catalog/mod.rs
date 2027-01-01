@@ -1,6 +1,3 @@
-//! Every hosted control with sample content, shared by the contract tests
-//! and the facade's golden files.
-
 use choscorui_controls::{
     Accordion, AddonAlign, Alert, AspectRatio, Attachment, AttachmentState, Avatar, AvatarGroup,
     Badge, Breadcrumb, Bubble, Card, Carousel, Chart, ChartKind, ChartSeries, Collapsible, Command,
@@ -18,10 +15,8 @@ pub use builtins::builtins;
 
 pub type Factory = fn() -> Box<dyn CustomControl>;
 
-/// Builds one control of [`every_control`] in a tree.
 pub type AnyFactory = Box<dyn Fn(&mut Tree) -> Box<dyn CustomControl>>;
 
-/// The main catalog, then the built-in controls.
 pub fn every_control() -> Vec<(&'static str, AnyFactory)> {
     let main = catalog()
         .into_iter()
@@ -50,7 +45,6 @@ fn menu() -> Vec<MenuItem> {
     ]
 }
 
-/// Every hosted control, with sample content.
 pub fn catalog() -> Vec<(&'static str, Factory)> {
     vec![
         ("switch", || Box::new(Switch::new("Airplane mode", false))),

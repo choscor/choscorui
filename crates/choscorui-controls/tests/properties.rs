@@ -1,6 +1,3 @@
-//! Seeded property and fuzz tests for data views and structured input.
-//! `CHOSCORUI_PROPTEST_CASES` raises the case count.
-
 use choscorui_controls::{DateInput, InputMask, NumberInput, ValidationState};
 use choscorui_core::{
     BasicCollator, Collator, EditableModel, ItemKey, ItemModel, Locale, MatchMode, Role,

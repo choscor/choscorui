@@ -1,7 +1,3 @@
-//! Companions to [`crate::ItemView`]: a sortable and resizable header,
-//! per-cell editors chosen by a factory, a data-widget mapper, a column
-//! (Miller) browser, and undo-history rows.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -30,17 +26,9 @@ pub struct HeaderColumn {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HeaderInput {
-    Press {
-        x: f64,
-    },
-    Drag {
-        x: f64,
-    },
-    /// The pointer release at `x`. A release in the pressed column sorts.
-    Release {
-        x: f64,
-    },
-    /// Ends a press or a resize without a change: the width returns.
+    Press { x: f64 },
+    Drag { x: f64 },
+    Release { x: f64 },
     Cancel,
     Key(Key),
 }
@@ -51,29 +39,19 @@ pub struct HeaderResponse {
     pub resized: Option<usize>,
 }
 
-/// Table header: a click sorts (ascending, descending, then no sort),
-/// dragging a column edge resizes, and the keyboard moves between columns
-/// (Left, Right, Home, and End), sorts (Space or Return), and resizes
-/// (`+` and `-`). Escape during a resize restores the width.
 #[derive(Clone, Debug)]
 pub struct HeaderView {
     columns: Vec<HeaderColumn>,
     sort: Option<(usize, SortOrder)>,
     focused: usize,
-    /// The column, the pointer offset, and the width at a resize press.
     resizing: Option<(usize, f64, f64)>,
-    /// The column that a press started on; the release sorts it.
     pressed: Option<usize>,
-    /// The start edge of the first column in reading order.
     origin_x: f64,
-    /// The bounds of the last arrange in a control host.
     bounds: Rect,
     rtl: bool,
-    /// Hover and press of the cells.
     tracked: Parts,
 }
 
-/// Distance from a column edge that starts a resize.
 const RESIZE_SLOP: f64 = 4.0;
 const KEYBOARD_RESIZE_STEP: f64 = 10.0;
 
@@ -103,18 +81,12 @@ impl HeaderView {
     pub fn focused_column(&self) -> usize {
         self.focused
     }
-    /// Places the start edge of the first column at `x`: its left edge,
-    /// or its right edge in a right-to-left layout.
     pub fn set_origin_x(&mut self, x: f64) {
         self.origin_x = x;
     }
-    /// Runs the columns from the right in a right-to-left layout, for
-    /// pointer input and the arrow keys. Paint reads the direction from
-    /// its context.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
-    /// Restores saved widths (extra or missing entries are ignored).
     pub fn restore_widths(&mut self, widths: &[f64]) {
         for (column, width) in self.columns.iter_mut().zip(widths) {
             if width.is_finite() {
@@ -122,12 +94,10 @@ impl HeaderView {
             }
         }
     }
-    /// Restores a saved sort. A column past the last column clears it.
     pub fn restore_sort(&mut self, sort: Option<(usize, SortOrder)>) {
         self.sort = sort.filter(|(column, _)| *column < self.columns.len());
     }
 
-    /// The distance of `x` from the start edge, in reading order.
     fn offset(&self, x: f64) -> f64 {
         if self.rtl {
             self.origin_x - x
@@ -158,7 +128,6 @@ impl HeaderView {
         None
     }
 
-    /// Sorts by `column`: ascending, descending, then no sort.
     fn toggle_sort(&mut self, column: usize) {
         self.sort = match self.sort {
             Some((current, SortOrder::Ascending)) if current == column => {
@@ -169,7 +138,6 @@ impl HeaderView {
         };
     }
 
-    /// Ends a press or a resize. A resize gets its first width back.
     fn cancel(&mut self, response: &mut HeaderResponse) {
         self.pressed = None;
         if let Some((column, _, width)) = self.resizing.take()
@@ -252,8 +220,6 @@ impl HeaderView {
         response
     }
 
-    /// The semantics of header `column`, with the sort order and the
-    /// width in the language of `strings`.
     pub fn column_semantics(&self, column: usize, strings: &Localizer) -> Option<SemanticNode> {
         let entry = self.columns.get(column)?;
         let value = match self.sort {
@@ -278,8 +244,6 @@ impl HeaderView {
         })
     }
 
-    /// Paints the header row in the context's bounds with the `Table`
-    /// recipe. `focus_visible` rings the focused column.
     pub fn paint(&self, cx: &mut PaintContext<'_>, focus_visible: bool) {
         let host = cx.state;
         let bounds = cx.bounds;
@@ -336,7 +300,6 @@ impl HeaderView {
                 cx.label(text, &column.title, &cell, TextAlign::Start);
             });
             let _ = cx.list.pop_clip();
-            // The resize divider at the column's end.
             let end = if cx.rtl { x } else { x + column.width };
             let divider = Rect::from_xywh(
                 if cx.rtl {
@@ -349,7 +312,6 @@ impl HeaderView {
                 (bounds.size.height - cell.padding.vertical()).max(0.0),
             );
             cx.list.fill_rect(divider, header.border);
-            // The edge that starts a resize shows the cursor of a handle.
             let edge = Rect::from_xywh(
                 end - RESIZE_SLOP,
                 bounds.origin.y,
@@ -357,8 +319,6 @@ impl HeaderView {
                 bounds.size.height,
             );
             cx.cursor(edge, handle.cursor);
-            // The ring stays inside the cell: the control clips its
-            // bounds, and the next cell paints over the cell's end.
             if state.focus_visible() {
                 let root = cx.style(query(Slot::Root).state(state));
                 cx.ring_inside(rect, &root);
@@ -368,7 +328,6 @@ impl HeaderView {
     }
 }
 
-/// Which editor a cell uses.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditorKind {
     Text,
@@ -378,8 +337,6 @@ pub enum EditorKind {
     Date,
 }
 
-/// Chooses an editor per cell; the default picks by the cell's
-/// [`Role::Edit`] value type.
 pub trait EditorFactory {
     fn editor_for(&self, model: &dyn ItemModel, key: ItemKey, column: usize) -> Option<EditorKind>;
 }
@@ -402,8 +359,6 @@ impl EditorFactory for DefaultEditorFactory {
     }
 }
 
-/// An in-progress cell edit. The text stays editable while invalid;
-/// [`commit`](Self::commit) writes only a valid value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellEdit {
     pub key: ItemKey,
@@ -414,9 +369,6 @@ pub struct CellEdit {
     range: (Option<f64>, Option<f64>),
 }
 
-/// The text that an editor shows for `value`: a number in the locale
-/// format, with `fraction_digits` fraction digits for a decimal, or the
-/// display string of another value.
 fn edit_text(value: &Value, fraction_digits: usize, locale: &Locale) -> String {
     match value {
         Value::Int(number) => locale.format_integer(*number),
@@ -441,7 +393,6 @@ impl CellEdit {
             _ => 0,
         };
         let value = model.data(key, column, Role::Edit);
-        // A date edits in the short date format of the locale.
         let date = match (&kind, &value) {
             (EditorKind::Date, Value::Text(text)) => CivilDate::parse_iso(text).ok(),
             _ => None,
@@ -460,9 +411,6 @@ impl CellEdit {
         })
     }
 
-    /// Limits a number column to `min` and `max`. With a minimum that is
-    /// not negative, the editor refuses a minus sign. A value outside the
-    /// range gets an error that names the bound.
     #[must_use]
     pub fn with_range(mut self, min: Option<f64>, max: Option<f64>) -> Self {
         self.range = (min, max);
@@ -473,9 +421,6 @@ impl CellEdit {
         self.text = text.into();
     }
 
-    /// The filter of the editor's text: the number rule for a number
-    /// column, and the date rule for a date column. A bool column takes
-    /// no typed text: its editor is a checkbox.
     pub fn filter(&self) -> InputFilter {
         match &self.kind {
             EditorKind::Text => InputFilter::new(),
@@ -486,8 +431,6 @@ impl CellEdit {
         }
     }
 
-    /// The value of a bool column's checkbox, or `None` for another
-    /// column.
     pub fn checked(&self) -> Option<bool> {
         match (&self.kind, self.parse()) {
             (EditorKind::Bool, Ok(Value::Bool(checked))) => Some(checked),
@@ -496,7 +439,6 @@ impl CellEdit {
         }
     }
 
-    /// Sets the value of a bool column's checkbox. Space toggles it.
     pub fn set_checked(&mut self, checked: bool) {
         if self.kind == EditorKind::Bool {
             self.text = checked.to_string();
@@ -530,8 +472,6 @@ impl CellEdit {
                 "false" | "no" | "0" | "off" => Ok(Value::Bool(false)),
                 _ => Err(ValidationError::YesNo),
             },
-            // The model keeps the date in ISO 8601 form, whatever the
-            // locale of the editor.
             EditorKind::Date => CivilDate::parse_short(text, &self.locale)
                 .map(|date| Value::Text(date.iso()))
                 .map_err(|_| DateError::NotADate.into()),
@@ -545,7 +485,6 @@ impl CellEdit {
         }
     }
 
-    /// Writes the parsed value; on error the edit stays open unchanged.
     pub fn commit(&self, model: &mut dyn EditableModel) -> Result<(), ValidationError> {
         let value = self.parse()?;
         model
@@ -564,10 +503,6 @@ impl From<ModelError> for ValidationError {
     }
 }
 
-/// Binds editor fields to columns of the current model item. Pending
-/// (uncommitted or invalid) text is kept per item, so switching rows and
-/// back restores it. The errors of the last submit stay with their
-/// pending text.
 #[derive(Clone, Debug, Default)]
 pub struct DataMapper {
     current: Option<ItemKey>,
@@ -585,16 +520,12 @@ impl DataMapper {
         }
     }
 
-    /// Formats the numbers of the model in the conventions of `locale`
-    /// when the fields fill: integers with group separators, and decimals
-    /// with two fraction digits.
     #[must_use]
     pub fn with_locale(mut self, locale: Locale) -> Self {
         self.locale = Some(locale);
         self
     }
 
-    /// The text of the model value of `column` in item `key`.
     fn model_text(&self, model: &dyn ItemModel, key: ItemKey, column: usize) -> String {
         let value = model.data(key, column, Role::Edit);
         match &self.locale {
@@ -610,8 +541,6 @@ impl DataMapper {
         self.current = key;
         changed
     }
-    /// Field texts for the current item: pending text, else the model's
-    /// edit value.
     pub fn values(&self, model: &dyn ItemModel) -> Vec<(usize, String)> {
         let Some(key) = self.current else {
             return Vec::new();
@@ -628,10 +557,6 @@ impl DataMapper {
             })
             .collect()
     }
-    /// Keeps `text` as the pending text of `column` in the current item.
-    /// Text that equals the model value, apart from surrounding spaces,
-    /// is not pending. The field keeps its error until
-    /// [`check`](Self::check) or [`submit`](Self::submit) runs again.
     pub fn edit(&mut self, model: &dyn ItemModel, column: usize, text: impl Into<String>) {
         let Some(key) = self.current.filter(|_| self.columns.contains(&column)) else {
             return;
@@ -645,8 +570,6 @@ impl DataMapper {
         }
     }
 
-    /// Checks the pending text of `column` in the current item again with
-    /// `parse`, when the field has an error. A fix clears the error.
     pub fn check(
         &mut self,
         column: usize,
@@ -668,20 +591,14 @@ impl DataMapper {
         self.pending.keys().any(|(item, _)| *item == key)
     }
 
-    /// Whether `column` of the current item has pending text.
     pub fn is_pending(&self, column: usize) -> bool {
         self.current
             .is_some_and(|key| self.pending.contains_key(&(key, column)))
     }
 
-    /// The error of `column` in the current item, from the last submit
-    /// or check.
     pub fn error(&self, column: usize) -> Option<&ValidationError> {
         self.errors.get(&(self.current?, column))
     }
-    /// Writes every pending field of the current item that `parse`
-    /// accepts. Invalid fields stay pending and are returned with their
-    /// errors, as are the fields that the model refuses.
     pub fn submit(
         &mut self,
         model: &mut dyn EditableModel,
@@ -717,7 +634,6 @@ impl DataMapper {
             Err(errors)
         }
     }
-    /// Drops pending text for keys that no longer exist.
     pub fn retain_existing(&mut self, model: &dyn ItemModel) {
         self.pending.retain(|(key, _), _| model.row(*key).is_some());
         self.errors.retain(|(key, _), _| model.row(*key).is_some());
@@ -727,8 +643,6 @@ impl DataMapper {
     }
 }
 
-/// Column (Miller) browser: column `n` lists the children of the item
-/// selected in column `n - 1`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnBrowser {
     path: Vec<ItemKey>,
@@ -745,7 +659,6 @@ impl ColumnBrowser {
     pub fn focused_column(&self) -> usize {
         self.focused_column
     }
-    /// Parents shown by each column, root first.
     pub fn columns(&self, model: &dyn ItemModel) -> Vec<Option<ItemKey>> {
         let mut columns = vec![None];
         for key in &self.path {
@@ -755,9 +668,6 @@ impl ColumnBrowser {
         }
         columns
     }
-    /// Paints one entry in the context's bounds with the `ListView` row
-    /// look. A `selected` entry fills `muted`; in the `active` column it
-    /// fills `accent`. An entry with children ends in a chevron.
     pub fn paint_entry(
         cx: &mut PaintContext<'_>,
         label: &str,
@@ -768,8 +678,6 @@ impl ColumnBrowser {
         Self::paint_row(cx, label, has_children, selected, active, VisualState::NONE);
     }
 
-    /// Paints one entry as [`Self::paint_entry`] does, with the hover,
-    /// press, and disabled flags in `pointer`.
     fn paint_row(
         cx: &mut PaintContext<'_>,
         label: &str,
@@ -823,13 +731,11 @@ impl ColumnBrowser {
         });
     }
 
-    /// Selects `key` in `column`, truncating deeper columns.
     pub fn select(&mut self, column: usize, key: ItemKey) {
         self.path.truncate(column);
         self.path.push(key);
         self.focused_column = column;
     }
-    /// Arrow-key navigation across and within columns.
     pub fn handle_key(&mut self, model: &dyn ItemModel, key: Key) -> bool {
         let column = self.focused_column;
         let parent = if column == 0 {
@@ -883,19 +789,13 @@ impl ColumnBrowser {
     }
 }
 
-/// One row of an undo-history view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndoHistoryRow {
     pub label: String,
-    /// The state the document is in now.
     pub current: bool,
-    /// Rows after the current one are redoable.
     pub redoable: bool,
 }
 
-/// Rows for an undo-history list: the initial state (`empty_label`), then
-/// one row per group. Selecting row `n` means "undo or redo until
-/// `applied() == n`"; see [`undo_steps_to`].
 pub fn undo_history<T>(stack: &UndoStack<T>, empty_label: &str) -> Vec<UndoHistoryRow> {
     let applied = stack.applied();
     std::iter::once(empty_label.to_owned())
@@ -909,15 +809,11 @@ pub fn undo_history<T>(stack: &UndoStack<T>, empty_label: &str) -> Vec<UndoHisto
         .collect()
 }
 
-/// Signed number of steps from the current state to history row `target`:
-/// negative means undo that many groups, positive means redo.
 pub fn undo_steps_to<T>(stack: &UndoStack<T>, target: usize) -> isize {
     target.min(stack.len()) as isize - stack.applied() as isize
 }
 
 impl HeaderView {
-    /// Runs `input` and reports the response: a sort change as
-    /// `ItemActivated(column)` and a resize as `Changed(Index(column))`.
     fn hosted_input(&mut self, cx: &mut ControlContext<'_>, input: HeaderInput) {
         let response = self.handle(input);
         if response.sort_changed {
@@ -934,7 +830,6 @@ impl HeaderView {
 }
 
 impl CustomControl for HeaderView {
-    /// The columns' widths side by side, one header cell high.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let cell = cx.style(StyleQuery::new(ControlKind::Table, Slot::HeaderCell));
         let height = cell
@@ -1024,13 +919,10 @@ impl CustomControl for HeaderView {
         HeaderView::paint(self, cx, focus_visible);
     }
 
-    /// The focused column's node: the header is one tab stop whose arrow
-    /// keys move between columns.
     fn semantics(&self) -> SemanticNode {
         self.semantics_in(Localizer::builtin())
     }
 
-    /// A `Group` with the actions of the focused column.
     fn semantics_in(&self, _strings: &Localizer) -> SemanticNode {
         let actions = if self.columns.is_empty() {
             Vec::new()
@@ -1040,8 +932,6 @@ impl CustomControl for HeaderView {
         crate::hosted::node(SemanticRole::Group, "", actions)
     }
 
-    /// A `ColumnHeader` part for each column. The focused column is the
-    /// focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let bounds = self.bounds;
         let mut offset = 0.0;
@@ -1091,7 +981,6 @@ impl CustomControl for HeaderView {
     }
 }
 
-/// The model of a hosted browser: read-only, or lazy with `fetch_more`.
 enum BrowserModel {
     Plain(Box<dyn ItemModel>),
     Lazy(Box<dyn EditableModel>),
@@ -1107,14 +996,10 @@ impl BrowserModel {
 }
 
 impl ColumnBrowser {
-    /// A browser over its own `model` that mounts in a
-    /// [`crate::ControlHost`] as a single node named `name`.
     pub fn hosted(self, name: impl Into<String>, model: Box<dyn ItemModel>) -> HostedColumnBrowser {
         self.mount(name.into(), BrowserModel::Plain(model))
     }
 
-    /// A hosted browser over a lazy `model`: when a column opens whose
-    /// parent can fetch more children, the browser calls `fetch_more`.
     pub fn hosted_lazy(
         self,
         name: impl Into<String>,
@@ -1144,10 +1029,6 @@ impl ColumnBrowser {
     }
 }
 
-/// A [`ColumnBrowser`] with its model, mounted in a
-/// [`crate::ControlHost`]. It paints one column per level and reports the
-/// path as `Changed(Indices(rows))`: the row of each path item among its
-/// siblings.
 pub struct HostedColumnBrowser {
     name: String,
     browser: ColumnBrowser,
@@ -1156,15 +1037,10 @@ pub struct HostedColumnBrowser {
     row_height: f64,
     bounds: Rect,
     rtl: bool,
-    /// Hover and press of the rows, by column and row.
     tracked: Parts<(usize, usize)>,
-    /// The vertical scroll offset of each column, in points.
     offsets: Vec<f64>,
-    /// The horizontal scroll offset of the columns, in points.
     scroll_x: f64,
-    /// The scroll bar look; each column places a copy at its edge.
     bar: OverlayScrollBar,
-    /// The column whose scroll bar thumb follows a drag.
     dragging: Option<(usize, OverlayScrollBar)>,
     type_ahead: TypeAhead,
 }
@@ -1178,7 +1054,6 @@ impl HostedColumnBrowser {
         self.model.get()
     }
 
-    /// The row of each path item among its siblings.
     pub fn path_rows(&self) -> Vec<usize> {
         self.browser
             .path()
@@ -1187,13 +1062,10 @@ impl HostedColumnBrowser {
             .collect()
     }
 
-    /// The parent that each column lists, root first.
     fn parents(&self) -> Vec<Option<ItemKey>> {
         self.browser.columns(self.model())
     }
 
-    /// Calls `fetch_more` for each shown column of a lazy model that can
-    /// fetch more children.
     fn fetch(&mut self) {
         let parents = self.parents();
         if let BrowserModel::Lazy(model) = &mut self.model {
@@ -1205,8 +1077,6 @@ impl HostedColumnBrowser {
         }
     }
 
-    /// The rectangle of column `column`; columns follow reading order and
-    /// scroll by the horizontal offset.
     fn column_rect(&self, column: usize) -> Rect {
         let offset = column as f64 * self.column_width - self.scroll_x;
         let x = if self.rtl {
@@ -1222,12 +1092,10 @@ impl HostedColumnBrowser {
         )
     }
 
-    /// The column at `position`, among `count` columns.
     fn column_at(&self, position: Point, count: usize) -> Option<usize> {
         (0..count).find(|column| self.column_rect(*column).contains(position))
     }
 
-    /// Rows that fit in a column.
     fn page(&self) -> usize {
         ((self.bounds.size.height / self.row_height).floor() as usize).max(1)
     }
@@ -1236,7 +1104,6 @@ impl HostedColumnBrowser {
         self.offsets.get(column).copied().unwrap_or(0.0)
     }
 
-    /// The scroll bar of `column`, placed at its edge with its offset.
     fn column_bar(&self, column: usize, parent: Option<ItemKey>) -> OverlayScrollBar {
         let mut bar = self.bar.clone();
         bar.set_viewport(self.column_rect(column));
@@ -1245,8 +1112,6 @@ impl HostedColumnBrowser {
         bar
     }
 
-    /// Keeps the path item of each column and the focused column in view,
-    /// and drops the offsets of closed columns.
     fn reveal(&mut self) {
         let parents = self.parents();
         self.offsets.resize(parents.len(), 0.0);
@@ -1274,7 +1139,6 @@ impl HostedColumnBrowser {
         self.scroll_x = self.scroll_x.clamp(0.0, (total - width).max(0.0));
     }
 
-    /// Reports a path change, or repaints after a focus change.
     fn moved(&mut self, cx: &mut ControlContext<'_>, before: &ColumnBrowser) {
         if self.browser == *before {
             return;
@@ -1290,7 +1154,6 @@ impl HostedColumnBrowser {
         cx.request_paint();
     }
 
-    /// The column at `position` and the row that it shows there.
     fn entry_at(&self, position: Point) -> Option<(usize, usize)> {
         if !self.bounds.contains(position) {
             return None;
@@ -1318,9 +1181,6 @@ impl HostedColumnBrowser {
         EventReply::Stop
     }
 
-    /// Gives a pointer event to the scroll bar of the column under it, or
-    /// to the bar whose thumb follows a drag. Returns true when a bar
-    /// used it.
     fn bar_pointer(&mut self, cx: &mut ControlContext<'_>, event: &PointerEvent) -> bool {
         let (column, mut bar) = match self.dragging.take() {
             Some(dragging) => dragging,
@@ -1342,9 +1202,6 @@ impl HostedColumnBrowser {
         used
     }
 
-    /// Selects a row in the focused column: the first for Home, the last
-    /// for End, one page away for PageUp and PageDown, or the row that
-    /// `typed` text (at a time in seconds) starts.
     fn move_in_column(&mut self, key: Key, typed: Option<(&str, f64)>) {
         let column = self.browser.focused_column();
         let Some(parent) = self.parents().get(column).copied() else {
@@ -1384,7 +1241,6 @@ impl HostedColumnBrowser {
 
     fn key(&mut self, cx: &mut ControlContext<'_>, key: Key) -> EventReply {
         let before = self.browser.clone();
-        // Columns follow reading order, so the keys mirror too.
         let key = key.in_reading_order(self.rtl);
         match key {
             Key::Enter => {
@@ -1405,9 +1261,6 @@ impl HostedColumnBrowser {
         EventReply::Stop
     }
 
-    /// Scrolls the column under `position` by a wheel event, and the
-    /// columns sideways by its horizontal part. At the limits the event
-    /// goes on to an outer scroll view.
     fn wheel(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1433,7 +1286,6 @@ impl HostedColumnBrowser {
             reply = EventReply::Stop;
         }
         if reply == EventReply::Stop {
-            // Other rows move under the pointer.
             self.tracked.hovered = None;
         }
         reply
@@ -1441,8 +1293,6 @@ impl HostedColumnBrowser {
 }
 
 impl CustomControl for HostedColumnBrowser {
-    /// A browser takes the offered size; unbounded, it shows three
-    /// columns of ten rows.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let row_height = list_row_height(cx);
         let max = cx.constraints.max;
@@ -1511,8 +1361,6 @@ impl CustomControl for HostedColumnBrowser {
         }
     }
 
-    /// Paints only the rows in view in each column, a divider at the end
-    /// of each column, and the scroll bar of each column that overflows.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state;
         let focused = host.focused();
@@ -1553,7 +1401,6 @@ impl CustomControl for HostedColumnBrowser {
                 );
             }
             let _ = cx.list.pop_clip();
-            // The divider at the end edge of the column.
             let width = divider.min_width;
             let x = if self.rtl {
                 rect.origin.x
@@ -1571,7 +1418,6 @@ impl CustomControl for HostedColumnBrowser {
                 _ => self.column_bar(column, *parent).paint(cx),
             }
         }
-        // Keyboard focus rings the focused column.
         let column = self.column_rect(self.browser.focused_column());
         let radius = cx
             .style(StyleQuery::new(ControlKind::ListView, Slot::Root))
@@ -1585,10 +1431,6 @@ impl CustomControl for HostedColumnBrowser {
         crate::hosted::node(SemanticRole::Tree, &self.name, vec![SemanticAction::Focus])
     }
 
-    /// A `List` part for each column, named by the item that it lists,
-    /// with its row count as the collection. Each row in view is a
-    /// `ListItem` part with its row index, selected on the path. The path
-    /// item of the focused column is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let model = self.model();
         let page = self.page();
@@ -1625,8 +1467,6 @@ impl CustomControl for HostedColumnBrowser {
                 if model.has_children(key) || model.can_fetch_more(Some(key)) {
                     item.node.state.expanded = Some(path.get(column + 1).is_some() && selected);
                 }
-                // Each column numbers its rows from 0, so the column also
-                // goes in the key.
                 item.item(row).key += (column as u64) << 32;
                 if selected && column == self.browser.focused_column() {
                     parts.set_focused(Some(parts.len() - 1));
@@ -1648,7 +1488,6 @@ impl CustomControl for HostedColumnBrowser {
         true
     }
 
-    /// Takes `Indices`: the row of each path item among its siblings.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(rows) = value else {
             return false;

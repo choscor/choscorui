@@ -1,10 +1,3 @@
-//! Interactive view of a `Scene`: zoom and pan, hit testing and selection
-//! in transformed coordinates, rubber-band selection, dragging, keyboard
-//! nudging and focus, viewport culling, and accessible items.
-//!
-//! Several views may show one scene; each keeps its own zoom, pan, and
-//! selection.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -21,7 +14,6 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-/// Points that one wheel line pans in a control host.
 const WHEEL_LINE: f64 = 20.0;
 
 pub const MIN_ZOOM: f64 = 0.05;
@@ -29,8 +21,6 @@ pub const MAX_ZOOM: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CanvasInput {
-    /// Primary press in view coordinates. `extend` toggles membership
-    /// (⌘/⇧-click).
     Press {
         at: Point,
         extend: bool,
@@ -41,14 +31,12 @@ pub enum CanvasInput {
     Release {
         at: Point,
     },
-    /// Scroll pans; with `zoom` (pinch or ⌘-scroll) it zooms about `at`.
     Wheel {
         dx: f64,
         dy: f64,
         at: Point,
         zoom: bool,
     },
-    /// Magnification gesture factor about `at`.
     Magnify {
         factor: f64,
         at: Point,
@@ -57,41 +45,27 @@ pub enum CanvasInput {
         key: Key,
         shift: bool,
     },
-    /// Moves focus to the next or the previous selectable item, and wraps
-    /// at the ends (Option and an arrow key in a control host).
     Cycle {
         forward: bool,
     },
-    /// Selects every selectable item (Command-A in a control host).
     SelectAll,
 }
 
-/// How far, in view points, a press on a selected item moves before the
-/// items follow it.
 pub const DRAG_THRESHOLD: f64 = 3.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CanvasResponse {
     pub repaint: bool,
     pub selection_changed: bool,
-    /// Items moved by drag or nudge (scene delta).
     pub moved: Option<(Vec<SceneItemId>, f64, f64)>,
-    /// Delete/Backspace with a selection; the app removes the items.
     pub delete_requested: Vec<SceneItemId>,
-    /// Return on the focused item.
     pub activated: Option<SceneItemId>,
-    /// The view used the input, although it changed nothing that
-    /// repaints, such as Tab back to the canvas itself.
     pub handled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Gesture {
     None,
-    /// A press on the selected `item` at the view point `start`. The
-    /// selection moves once the pointer passes the drag threshold; `last`
-    /// is the last scene point and `total` the scene delta so far. A
-    /// release before the threshold selects only `item` when `collapse`.
     Move {
         start: Point,
         last: Point,
@@ -100,7 +74,6 @@ enum Gesture {
         item: SceneItemId,
         collapse: bool,
     },
-    /// Rubber band from a view-space anchor.
     Band {
         anchor: Point,
         current: Point,
@@ -108,13 +81,10 @@ enum Gesture {
     },
 }
 
-/// Which items a rubber band selects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BandMode {
-    /// Items that lie fully inside the band.
     #[default]
     Contain,
-    /// Items that the band touches.
     Intersect,
 }
 
@@ -123,7 +93,6 @@ pub struct CanvasView {
     pub name: String,
     viewport: Rect,
     zoom: f64,
-    /// Scene point shown at the viewport's top-left.
     origin: Point,
     selection: BTreeSet<SceneItemId>,
     band_base: BTreeSet<SceneItemId>,
@@ -147,8 +116,6 @@ impl CanvasView {
         }
     }
 
-    /// Sets which items a rubber band selects. The default is
-    /// [`BandMode::Contain`].
     #[must_use]
     pub fn with_band_mode(mut self, mode: BandMode) -> Self {
         self.band_mode = mode;
@@ -173,7 +140,6 @@ impl CanvasView {
         self.zoom
     }
 
-    /// Scene → view transform.
     pub fn transform(&self) -> Transform {
         Transform::translate(-self.origin.x, -self.origin.y)
             .then(Transform::scale(self.zoom, self.zoom))
@@ -191,7 +157,6 @@ impl CanvasView {
     pub fn scene_to_view(&self, point: Point) -> Point {
         self.transform().apply(point)
     }
-    /// The scene area currently visible.
     pub fn visible_scene_rect(&self) -> Rect {
         Rect::new(
             self.origin,
@@ -202,7 +167,6 @@ impl CanvasView {
         )
     }
 
-    /// Zooms about a view point, keeping the scene point under it fixed.
     pub fn zoom_at(&mut self, at: Point, zoom: f64) -> bool {
         if !zoom.is_finite() {
             return false;
@@ -219,7 +183,6 @@ impl CanvasView {
         );
         true
     }
-    /// Pans by a view-space delta.
     pub fn pan(&mut self, dx: f64, dy: f64) -> bool {
         if !(dx.is_finite() && dy.is_finite()) || (dx == 0.0 && dy == 0.0) {
             return false;
@@ -230,7 +193,6 @@ impl CanvasView {
         );
         true
     }
-    /// Fits a scene rect into the viewport (with a margin), centered.
     pub fn fit(&mut self, rect: Rect, margin: f64) {
         if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
             return;
@@ -259,7 +221,6 @@ impl CanvasView {
         self.focus
     }
 
-    /// Drops selection and focus for items no longer in the scene.
     pub fn prune(&mut self, scene: &Scene) -> bool {
         let before = self.selection.len();
         self.selection.retain(|id| scene.item(*id).is_some());
@@ -269,7 +230,6 @@ impl CanvasView {
         before != self.selection.len()
     }
 
-    /// The rubber band in view coordinates while dragging one.
     pub fn rubber_band(&self) -> Option<Rect> {
         match self.gesture {
             Gesture::Band {
@@ -386,7 +346,6 @@ impl CanvasView {
             },
             CanvasInput::Release { .. } => {
                 response.repaint = matches!(self.gesture, Gesture::Band { .. });
-                // A click on one item of a selection selects only it.
                 if let Gesture::Move {
                     dragging: false,
                     collapse: true,
@@ -430,9 +389,6 @@ impl CanvasView {
         response
     }
 
-    /// The selectable item after (or before) the focused item in paint
-    /// order. The scene keeps an index of the selectable items, so the
-    /// cost does not follow the size of the scene.
     fn step_focus(&self, scene: &mut Scene, forward: bool) -> Option<SceneItemId> {
         let at = self.focus.and_then(|id| scene.selectable_position(id));
         let index = match (at, forward) {
@@ -445,13 +401,11 @@ impl CanvasView {
         scene.selectable_items().get(index).copied()
     }
 
-    /// The first (or the last) selectable item, for a cycle that wraps.
     fn wrap(scene: &mut Scene, forward: bool) -> Option<SceneItemId> {
         let items = scene.selectable_items();
         if forward { items.first() } else { items.last() }.copied()
     }
 
-    /// Focuses and selects `id`, and scrolls it into view.
     fn focus_item(&mut self, scene: &Scene, id: SceneItemId, response: &mut CanvasResponse) {
         self.focus = Some(id);
         self.selection = BTreeSet::from([id]);
@@ -460,9 +414,6 @@ impl CanvasView {
         response.repaint = true;
     }
 
-    /// Escape during a drag: the moved items go back, or the rubber band
-    /// restores the selection from before it. Returns false when no drag
-    /// is in progress.
     fn cancel_gesture(&mut self, scene: &mut Scene, response: &mut CanvasResponse) -> bool {
         match std::mem::replace(&mut self.gesture, Gesture::None) {
             Gesture::None => return false,
@@ -509,34 +460,26 @@ impl CanvasView {
             let ids = self.movable(scene);
             if let Some(first) = ids.first().copied() {
                 scene.move_by(&ids, dx, dy);
-                // The view follows the focused item, or the first moved
-                // item.
                 let shown = self.focus.filter(|focus| ids.contains(focus));
                 self.ensure_visible(scene, shown.unwrap_or(first));
                 response.moved = Some((ids, dx, dy));
                 response.repaint = true;
             } else {
-                // Nothing selected: arrows scroll the view.
                 response.repaint = self.pan(dx * 20.0, dy * 20.0);
             }
             return;
         }
         let center = self.viewport.center();
         match key {
-            Key::Tab => {
-                // Focus moves through the selectable items in paint order.
-                // Shift+Tab from the first item goes back to the canvas,
-                // and Tab past the last item leaves it.
-                match self.step_focus(scene, !shift) {
-                    Some(id) => self.focus_item(scene, id, response),
-                    None if shift && self.focus.is_some() => {
-                        self.focus = None;
-                        response.handled = true;
-                        response.repaint = true;
-                    }
-                    None => {}
+            Key::Tab => match self.step_focus(scene, !shift) {
+                Some(id) => self.focus_item(scene, id, response),
+                None if shift && self.focus.is_some() => {
+                    self.focus = None;
+                    response.handled = true;
+                    response.repaint = true;
                 }
-            }
+                None => {}
+            },
             Key::Space => {
                 if let Some(focus) = self.focus {
                     if !self.selection.remove(&focus) {
@@ -567,7 +510,6 @@ impl CanvasView {
         }
     }
 
-    /// Pans the minimum amount so the item's bounds are visible.
     pub fn ensure_visible(&mut self, scene: &Scene, id: SceneItemId) {
         let (Some(bounds), visible) = (scene.world_bounds(id), self.visible_scene_rect()) else {
             return;
@@ -599,9 +541,6 @@ impl CanvasView {
         );
     }
 
-    /// Paints visible items (culled through the spatial index), selection
-    /// outlines, focus outline or ring, and rubber band. The outlines and the band
-    /// come from the `Canvas` recipe. Returns items painted.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -629,8 +568,6 @@ impl CanvasView {
                 style,
             )
         };
-        // Only the selected items in view get an outline. Without a
-        // selection, the paint does not query the items in view again.
         if !self.selection.is_empty() {
             for id in scene.items_in_rect(self.visible_scene_rect()) {
                 if self.selection.contains(&id)
@@ -640,8 +577,6 @@ impl CanvasView {
                 }
             }
         }
-        // The focused item shows a dashed outline while the canvas has
-        // focus. With no focused item, keyboard focus rings the canvas.
         let item = self.focus.and_then(|focus| scene.world_bounds(focus));
         if let Some(bounds) = item.filter(|_| focused) {
             outline(list, self.transform().apply_rect(bounds).inset(-2.0), true)?;
@@ -657,8 +592,6 @@ impl CanvasView {
         Ok(painted)
     }
 
-    /// Accessible container for the canvas, with the zoom in the
-    /// language of `strings`.
     pub fn semantics(
         &self,
         scene: &mut Scene,
@@ -684,9 +617,6 @@ impl CanvasView {
         )
     }
 
-    /// Accessible items currently in view: (id, index among all
-    /// accessible items, node, view-space bounds). Offscreen items are
-    /// virtualized like list rows.
     pub fn item_semantics(
         &self,
         scene: &mut Scene,
@@ -726,8 +656,6 @@ impl CanvasView {
             .collect()
     }
 
-    /// Applies an assistive action to an item: Focus focuses and reveals
-    /// it; Activate selects it.
     pub fn perform(&mut self, scene: &Scene, id: SceneItemId, action: SemanticAction) -> bool {
         if scene.item(id).is_none() {
             return false;
@@ -756,8 +684,6 @@ fn rect_from(a: Point, b: Point) -> Rect {
 }
 
 impl CanvasView {
-    /// The view for a control host, over its own `scene`. The hosted
-    /// control lays the viewport out on its node's bounds.
     pub fn hosted(self, scene: Scene) -> HostedCanvas {
         HostedCanvas {
             view: self,
@@ -768,27 +694,14 @@ impl CanvasView {
     }
 }
 
-/// A [`CanvasView`] mounted in a control host, with the scene it shows.
-/// The scene sits in a `RefCell` because painting the scene updates its
-/// spatial index.
-///
-/// - Pointer, wheel, and key input go to [`CanvasView::handle`]. Shift or
-///   Command extends a press, and Command turns the wheel into zoom.
-/// - A selection change reports `Changed(Indices(ids))` and Enter reports
-///   `ItemActivated(id)`, with the `SceneItemId` numbers.
-/// - Delete and Backspace remove the selected items from the scene.
 pub struct HostedCanvas {
     view: CanvasView,
     scene: RefCell<Scene>,
-    /// A primary press is down, so moves drag.
     pressed: bool,
-    /// Whether the layout runs right to left, from `arrange`.
     rtl: bool,
 }
 
 impl HostedCanvas {
-    /// The canvas input for a routed pointer or key event, or `None` when
-    /// the canvas does not use it.
     fn routed(&mut self, cx: &mut ControlContext<'_>, routed: Routed) -> Option<CanvasInput> {
         let modifiers = cx.modifiers();
         Some(match routed {
@@ -827,7 +740,6 @@ impl HostedCanvas {
                     zoom: modifiers.command,
                 }
             }
-            // Option and an arrow key move focus between the items.
             Routed::Key(KeyEvent::Down { key, .. })
                 if modifiers.option && !modifiers.is_chord() =>
             {
@@ -837,9 +749,7 @@ impl HostedCanvas {
                     _ => return None,
                 }
             }
-            // Command and Control chords go on to the shortcuts.
             Routed::Key(KeyEvent::Down { key, .. }) if !modifiers.is_chord() => {
-                // Escape during a drag cancels it and ends the press.
                 if key == Key::Escape && self.pressed {
                     self.pressed = false;
                     cx.capture_pointer(false);
@@ -880,8 +790,6 @@ impl HostedCanvas {
         )
     }
 
-    /// Applies one input and reports what changed. Returns whether the
-    /// input changed anything.
     fn apply(&mut self, cx: &mut ControlContext<'_>, input: CanvasInput) -> bool {
         let scene = self.scene.get_mut();
         let response = self.view.handle(scene, input);
@@ -913,8 +821,6 @@ impl HostedCanvas {
 
 impl CustomControl for HostedCanvas {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
-        // A canvas takes the offered size, and its viewport's size when
-        // unbounded.
         let max = cx.constraints.max;
         let viewport = self.view.viewport().size;
         let size = Size::new(
@@ -939,7 +845,6 @@ impl CustomControl for HostedCanvas {
 
     fn event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
         let input = match (crate::hosted::route(cx, event), event) {
-            // A pinch zooms about the pointer.
             (_, ControlEvent::Gesture(GestureEvent::Magnify { position, scale })) => {
                 CanvasInput::Magnify {
                     factor: *scale,
@@ -972,8 +877,6 @@ impl CustomControl for HostedCanvas {
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
-        // Paint has no error channel. The view fails only on an unbalanced
-        // clip or transform stack, and it pops everything it pushes.
         let _ = self.view.paint(cx, &mut self.scene.borrow_mut());
     }
 
@@ -985,9 +888,6 @@ impl CustomControl for HostedCanvas {
         self.view.semantics(&mut self.scene.borrow_mut(), strings).0
     }
 
-    /// A part for each accessible item in view, with its index among all
-    /// accessible items, and their count as the collection. The focused
-    /// item is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let scene = &mut self.scene.borrow_mut();
         parts.set_collection(self.view.semantics(scene, strings).1);

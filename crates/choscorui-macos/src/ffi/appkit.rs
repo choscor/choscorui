@@ -1,5 +1,3 @@
-//! AppKit classes, messages, constants, and functions.
-
 use super::class::{Obj, Sel, objc_class, objc_protocol};
 use super::foundation::{NSArray, NSData, NSDate, NSDictionary, NSObject, NSString, NsUrl};
 use super::geometry::{NSPoint, NSRange, NSRect, NSSize};
@@ -42,45 +40,33 @@ objc_protocol!(NSDraggingSource);
 objc_protocol!(NSApplicationDelegate);
 objc_protocol!(NSWindowDelegate);
 objc_protocol!(NSTextInputClient);
-objc_protocol!(
-    /// The accessibility attributes of views and accessibility elements.
-    NSAccessibility
-);
+objc_protocol!(NSAccessibility);
 objc_class!(NSAccessibilityElement: NSObject);
 objc_class!(
-    /// The accessibility element of one semantic node, registered by
-    /// `accessibility_bridge`.
     ChoscoruiV2AccessibilityElement: NSAccessibilityElement: NSObject
 );
 objc_class!(NSAttributedString: NSObject);
 objc_class!(
-    /// A uniform type identifier, from the UniformTypeIdentifiers framework
-    /// that AppKit loads.
     UTType: NSObject
 );
 
 objc_class!(
-    /// The target of the menu items, registered by `menu_native`.
     ChoscorMenuTarget: NSObject
 );
 
 objc_class!(
-    /// The application and notification delegate, registered by `desktop`.
     ChoscoruiV2AppDelegate: NSObject
 );
 
 objc_class!(
-    /// The content view of every window, registered by the crate root.
     ChoscoruiV2ContentView: NSView: NSResponder: NSObject
 );
 
 objc_class!(
-    /// The delegate of every window, registered by the crate root.
     ChoscoruiV2WindowDelegate: NSObject
 );
 
 objc_class!(
-    /// The dragging info of simulated drags, registered by `dnd`.
     ChoscoruiV2SimulatedDraggingInfo: NSObject
 );
 
@@ -503,8 +489,6 @@ c_functions! {
         pub(crate) safe static NSAccessibilityOutlineRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityMenuRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityMenuItemRole: &'static Obj<NSString>;
-        // SAFETY: AppKit exports these role and subrole strings as
-        // immutable `NSString` constants that live for the whole process.
         pub(crate) safe static NSAccessibilityMenuBarRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityMenuBarItemRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilitySwitchSubrole: &'static Obj<NSString>;
@@ -531,8 +515,6 @@ c_functions! {
             element: &Obj<NSObject>,
             notification: &Obj<NSString>,
         );
-        // SAFETY: `NSBeep` takes no arguments, returns nothing, and has no
-        // preconditions: AppKit plays the alert sound on any thread.
         pub(crate) safe fn NSBeep();
     }
 }

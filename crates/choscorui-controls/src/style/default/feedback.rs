@@ -1,6 +1,3 @@
-//! Feedback: alerts, toasts, progress, skeletons, spinners, and empty
-//! states.
-
 use super::{Cx, focus, muted_text, text};
 use crate::style::{
     AlertVariant, ControlKind, ControlSize, Corners, Edges, EmptyMediaVariant, ResolvedStyle, Slot,
@@ -90,7 +87,6 @@ fn toast(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Group => {
-            // The stack: inset from the window corner, a gap and a peek.
             let mut style = cx.base();
             style.padding = Edges::all(cx.sp(4.0));
             style.gap = cx.sp(3.0);
@@ -124,7 +120,6 @@ fn progress(cx: &Cx) -> ResolvedStyle {
             style.motion_ms = cx.motion(150);
             style
         }
-        // The control paints only the track and the indicator.
         Slot::Root => cx.base(),
         _ => {
             let mut style = cx.base();
@@ -140,7 +135,6 @@ fn skeleton(cx: &Cx) -> ResolvedStyle {
     let mut style = cx.base();
     style.background = cx.c(ColorRole::Muted).into();
     style.radius = Corners::all(cx.r(RadiusScale::Md));
-    // The pulse: 2 s per cycle, still with reduced motion.
     style.motion_ms = cx.motion(2000);
     style
 }
@@ -153,7 +147,6 @@ fn spinner(cx: &Cx) -> ResolvedStyle {
         ControlSize::Lg | ControlSize::IconLg => 24.0,
         _ => 16.0,
     };
-    // One turn per second. Reduced motion gives zero: no turn.
     style.motion_ms = cx.motion(1000);
     style
 }
@@ -195,7 +188,6 @@ fn empty(cx: &Cx) -> ResolvedStyle {
             style.max_width = 384.0;
             style
         }
-        // The header and the buttons set the space between the parts.
         _ => {
             let mut style = cx.base();
             style.radius = Corners::all(cx.r(RadiusScale::Lg));

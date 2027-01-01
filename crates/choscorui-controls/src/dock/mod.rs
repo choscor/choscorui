@@ -1,11 +1,3 @@
-//! Dockable panels around a central area: tabbed groups in four edge
-//! areas, floating panels, hide/show with remembered location, keyboard
-//! resizing, and a text form for settings persistence.
-//!
-//! MDI (child windows inside a main-window workspace) is intentionally not
-//! provided. Documents use tabs in the central area or separate native
-//! windows, which is what macOS users expect.
-
 mod host;
 
 use choscorui_core::{
@@ -49,12 +41,10 @@ impl DockArea {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DockPanel {
-    /// Stable persistence key, such as `"files"`.
     pub key: String,
     pub title: String,
     pub closable: bool,
     pub floatable: bool,
-    /// The text that a control host paints in the panel content.
     pub text: String,
 }
 
@@ -69,8 +59,6 @@ impl DockPanel {
         }
     }
 
-    /// Gives the panel a text that a control host paints at the top of
-    /// the panel content.
     #[must_use]
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.text = text.into();
@@ -78,29 +66,16 @@ impl DockPanel {
     }
 }
 
-/// Where a panel lives (or lived, while hidden).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PanelLocation {
-    /// `group` is an index into the area's tab groups.
-    Docked {
-        area: DockArea,
-        group: usize,
-    },
+    Docked { area: DockArea, group: usize },
     Floating(Rect),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DockTarget {
-    /// Adds a tab to an existing group.
-    Tab {
-        area: DockArea,
-        group: usize,
-    },
-    /// Starts a new group at `index` in the area (clamped).
-    NewGroup {
-        area: DockArea,
-        index: usize,
-    },
+    Tab { area: DockArea, group: usize },
+    NewGroup { area: DockArea, index: usize },
     Floating(Rect),
 }
 
@@ -152,8 +127,6 @@ pub struct GroupFrame {
 }
 
 impl GroupFrame {
-    /// The tab at `index` in the tab bar. Tabs share the bar equally, in
-    /// reading order.
     pub fn tab_rect(&self, index: usize, rtl: bool) -> Rect {
         let count = self.tabs.len().max(1);
         let width = self.tab_bar.size.width / count as f64;
@@ -172,7 +145,6 @@ impl GroupFrame {
     }
 }
 
-/// The dock part that shows a keyboard focus ring.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum DockFocus {
     #[default]
@@ -185,17 +157,13 @@ pub enum DockFocus {
 pub struct DockArrangement {
     pub center: Rect,
     pub groups: Vec<GroupFrame>,
-    /// Draggable handle between each non-empty area and the center.
     pub splitters: Vec<(DockArea, Rect)>,
     pub floating: Vec<(PanelId, Rect)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DockRestoreReport {
-    /// Keys in the saved layout that no registered panel has.
     pub unknown_keys: Vec<String>,
-    /// Registered panels absent from the saved layout; they keep their
-    /// registration location (for example, panels added in an update).
     pub unplaced: Vec<PanelId>,
 }
 
@@ -203,7 +171,6 @@ const MIN_EXTENT: f64 = 80.0;
 const SPLITTER: f64 = 4.0;
 const KEY_STEP: f64 = 10.0;
 
-/// Dock layout model; geometry is computed by `arrange`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DockLayout {
     panels: BTreeMap<PanelId, DockPanel>,
@@ -211,9 +178,7 @@ pub struct DockLayout {
     floating: Vec<(PanelId, Rect)>,
     hidden: BTreeMap<PanelId, PanelLocation>,
     tab_height: f64,
-    /// The text that a control host paints in the middle of the center.
     center_text: String,
-    /// Focus and drag state in a control host.
     hosted: HostState,
 }
 
@@ -234,14 +199,12 @@ impl DockLayout {
         }
     }
 
-    /// Gives the center a text that a control host paints in its middle.
     #[must_use]
     pub fn with_center_text(mut self, text: impl Into<String>) -> Self {
         self.center_text = text.into();
         self
     }
 
-    /// Registers a panel at its default location.
     pub fn add(
         &mut self,
         id: PanelId,
@@ -289,7 +252,6 @@ impl DockLayout {
         self.location(id).is_some()
     }
 
-    /// Whether `id` is the selected tab of its group (or floating).
     pub fn is_active(&self, id: PanelId) -> bool {
         match self.location(id) {
             Some(PanelLocation::Docked { area, group }) => {
@@ -352,13 +314,11 @@ impl DockLayout {
         }
     }
 
-    /// Moves a visible or hidden panel; it becomes visible and active.
     pub fn dock(&mut self, id: PanelId, target: DockTarget) -> Result<(), DockError> {
         let panel = self.panels.get(&id).ok_or(DockError::UnknownPanel(id))?;
         if matches!(target, DockTarget::Floating(_)) && !panel.floatable {
             return Err(DockError::NotFloatable(id));
         }
-        // Resolve the target before detaching shifts group indexes.
         let target = match (target, self.location(id)) {
             (
                 DockTarget::Tab { area, group },
@@ -383,9 +343,6 @@ impl DockLayout {
         Ok(())
     }
 
-    /// Hides (closes) a panel, remembering where it was. Returns the panel
-    /// that should receive focus next (the newly active tab in the same
-    /// group), if any.
     pub fn close(&mut self, id: PanelId) -> Result<Option<PanelId>, DockError> {
         let panel = self.panels.get(&id).ok_or(DockError::UnknownPanel(id))?;
         if !panel.closable {
@@ -405,7 +362,6 @@ impl DockLayout {
         })
     }
 
-    /// Shows a panel at its remembered location and makes it active.
     pub fn show(&mut self, id: PanelId) -> Result<(), DockError> {
         if !self.panels.contains_key(&id) {
             return Err(DockError::UnknownPanel(id));
@@ -425,7 +381,6 @@ impl DockLayout {
         Ok(())
     }
 
-    /// Selects the panel's tab.
     pub fn activate(&mut self, id: PanelId) -> Result<(), DockError> {
         match self.location(id) {
             Some(PanelLocation::Docked { area, group }) => {
@@ -452,19 +407,12 @@ impl DockLayout {
         self.areas[area.index()].extent
     }
 
-    /// Sets an area's width (left/right) or height (top/bottom). In a
-    /// control host the extent is clamped to the largest value that
-    /// `arrange` can show in the last bounds. `arrange` also clamps it, so
-    /// that the center keeps `MIN_EXTENT`.
     pub fn set_extent(&mut self, area: DockArea, extent: f64) {
         if extent.is_finite() {
             self.areas[area.index()].extent = extent.min(self.limit(area)).max(MIN_EXTENT);
         }
     }
 
-    /// The largest extent of `area` that `arrange` shows in the bounds of
-    /// the last host arrange, with the opposite area kept as it shows.
-    /// Infinite before a host arranges the dock.
     fn limit(&self, area: DockArea) -> f64 {
         let bounds = self.hosted.bounds;
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
@@ -484,8 +432,6 @@ impl DockLayout {
         (length - MIN_EXTENT - SPLITTER - other).max(MIN_EXTENT)
     }
 
-    /// The extent that `arrange` shows for each area in `bounds`, by area
-    /// index. An empty area shows nothing.
     fn extents(&self, bounds: Rect) -> [f64; 4] {
         let mut center = bounds;
         let mut shown = [0.0; 4];
@@ -506,8 +452,6 @@ impl DockLayout {
         shown
     }
 
-    /// The extent of `area` as the last host arrange shows it, or the set
-    /// extent before a host arranges the dock.
     fn shown_extent(&self, area: DockArea) -> f64 {
         if self.limit(area).is_finite() && !self.areas[area.index()].groups.is_empty() {
             self.extents(self.hosted.bounds)[area.index()]
@@ -516,9 +460,6 @@ impl DockLayout {
         }
     }
 
-    /// Keyboard resizing of an area's splitter: the arrows move the edge
-    /// by 10 points, Home goes to the minimum, and End goes to the largest
-    /// extent that the host shows. Returns whether the extent changed.
     pub fn handle_splitter_key(&mut self, area: DockArea, key: Key) -> bool {
         let grow = match (area, key) {
             (DockArea::Left, Key::ArrowRight)
@@ -548,7 +489,6 @@ impl DockLayout {
         after != before
     }
 
-    /// Relative size of a group within its area (default 1.0).
     pub fn set_group_weight(&mut self, area: DockArea, group: usize, weight: f64) {
         if let Some(tabs) = self.areas[area.index()].groups.get_mut(group)
             && weight.is_finite()
@@ -558,11 +498,6 @@ impl DockLayout {
         }
     }
 
-    /// Computes frames. Top and bottom areas span the full width; left and
-    /// right areas sit between them. Extents are clamped so the center
-    /// keeps at least `MIN_EXTENT` in each direction. A floating rectangle
-    /// is relative to the origin of `bounds`, and it is moved and shrunk
-    /// to stay inside `bounds`.
     pub fn arrange(&self, bounds: Rect) -> DockArrangement {
         let mut center = bounds;
         let mut groups = Vec::new();
@@ -581,7 +516,6 @@ impl DockLayout {
             let mut offset = 0.0;
             for (index, group) in state.groups.iter().enumerate() {
                 let share = group.weight / total;
-                // Groups stack across the area's long axis.
                 let rect = if area.horizontal() {
                     let height = area_rect.size.height * share;
                     Rect::new(
@@ -627,8 +561,6 @@ impl DockLayout {
         }
     }
 
-    /// The content part of a floating panel at `rect` in an arrangement:
-    /// the rectangle below its title bar.
     pub fn floating_content(&self, rect: Rect) -> Rect {
         let title = self.tab_height.min(rect.size.height);
         Rect::new(
@@ -637,9 +569,6 @@ impl DockLayout {
         )
     }
 
-    /// Splitter semantics: an adjustable value in points with its range,
-    /// named in the language of `strings`. Before a host arranges the
-    /// dock, the maximum is infinite.
     pub fn splitter_semantics(&self, area: DockArea, strings: &Localizer) -> SemanticNode {
         let id = match area {
             DockArea::Left => "choscorui.dock.left",
@@ -667,8 +596,6 @@ impl DockLayout {
         }
     }
 
-    /// Panel semantics: a tab panel named by its title, with Dismiss when
-    /// closable. A floating panel says so in the language of `strings`.
     pub fn panel_semantics(&self, id: PanelId, strings: &Localizer) -> Option<SemanticNode> {
         let panel = self.panels.get(&id)?;
         let mut actions = vec![SemanticAction::Focus];
@@ -693,7 +620,6 @@ impl DockLayout {
         })
     }
 
-    /// Serializes the layout (one line per record) for a `text` setting.
     pub fn save(&self) -> String {
         let mut out = String::from("dock 1\n");
         for area in DockArea::ALL {
@@ -736,9 +662,6 @@ impl DockLayout {
         out
     }
 
-    /// Restores a saved layout. Unknown keys are skipped; registered panels
-    /// missing from the text keep their current location. On error the
-    /// layout is unchanged.
     pub fn restore(&mut self, text: &str) -> Result<DockRestoreReport, DockError> {
         let mut next = self.clone();
         for area in &mut next.areas {
@@ -820,7 +743,6 @@ impl DockLayout {
                 }
                 Some("hidden") => {
                     let key = words.next().ok_or_else(|| error("missing panel key"))?;
-                    // The saved place, when the text has one.
                     let saved = match words.next() {
                         None => None,
                         Some("float") => Some(PanelLocation::Floating(Rect::new(
@@ -851,7 +773,6 @@ impl DockLayout {
                 Some(_) => return Err(error("unknown record")),
             }
         }
-        // Panels the saved layout does not mention keep their location.
         for id in self.panels.keys().copied().collect::<Vec<_>>() {
             if placed.contains(&id) {
                 continue;
@@ -883,7 +804,6 @@ fn resolve(
 ) -> Option<PanelId> {
     let key = key.trim_start_matches('*');
     match layout.panel_by_key(key) {
-        // A panel listed twice keeps its first placement.
         Some(id) if placed.insert(id) => Some(id),
         Some(_) => None,
         None => {
@@ -893,7 +813,6 @@ fn resolve(
     }
 }
 
-/// The order in which `arrange` takes space for the areas.
 const ARRANGE_ORDER: [DockArea; 4] = [
     DockArea::Top,
     DockArea::Bottom,
@@ -901,8 +820,6 @@ const ARRANGE_ORDER: [DockArea; 4] = [
     DockArea::Right,
 ];
 
-/// `rect`, relative to the origin of `bounds`, moved and shrunk so that
-/// it stays inside `bounds`.
 fn inside(rect: Rect, bounds: Rect) -> Rect {
     let size = Size::new(
         rect.size.width.min(bounds.size.width).max(0.0),

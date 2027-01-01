@@ -109,14 +109,11 @@ fn a_right_to_left_splitter_mirrors_its_panes_drag_and_keys() {
     .unwrap()
     .with_direction(LayoutDirection::Rtl);
     splitter.install(&mut tree).unwrap();
-    // The first pane is at the right.
     assert_eq!(tree.bounds(first), Some(rect(260.0, 0.0, 240.0, 200.0)));
     assert_eq!(tree.bounds(handle), Some(rect(252.0, 0.0, 8.0, 200.0)));
     assert_eq!(tree.bounds(second), Some(rect(0.0, 0.0, 252.0, 200.0)));
     tree.set_focus(Some(handle)).unwrap();
     let key = |key| ResizableInput::Key(KeyEvent::Down { key, repeat: false });
-    // ArrowLeft goes toward the end of the reading order: the first pane
-    // grows.
     assert_eq!(
         splitter.handle(&mut tree, key(Key::ArrowLeft)).unwrap(),
         Some(250.0)
@@ -126,7 +123,6 @@ fn a_right_to_left_splitter_mirrors_its_panes_drag_and_keys() {
         splitter.handle(&mut tree, key(Key::ArrowRight)).unwrap(),
         Some(240.0)
     );
-    // A drag to the left also makes the first pane larger.
     let press = Point::new(256.0, 100.0);
     splitter
         .handle(
@@ -320,7 +316,6 @@ fn group_box_paints_a_small_card_with_its_title() {
     let box_control = GroupBox::new("Account", group, None, vec![member]).unwrap();
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
     let bounds = rect(0.0, 0.0, 400.0, 124.0);
-    // 16 pt padding, a 21 pt title line, and a 16 pt gap.
     let content = box_control.content_rect(bounds, &styles, &tokens);
     assert_eq!(content, rect(16.0, 53.0, 368.0, 55.0));
     let mut list = DisplayList::new();
@@ -392,12 +387,10 @@ fn splitter_handle_drags_within_the_pane_minimums() {
             .unwrap()
     };
 
-    // A press on a pane is not a drag.
     assert_eq!(input(&mut tree, down(Point::new(50.0, 100.0))), None);
     assert_eq!(tree.pointer_capture(), None);
     assert_eq!(input(&mut tree, moved(Point::new(80.0, 100.0))), None);
 
-    // The handle keeps its offset under the pointer.
     assert_eq!(input(&mut tree, down(Point::new(244.0, 100.0))), None);
     assert_eq!(tree.focus(), Some(handle));
     assert_eq!(tree.pointer_capture(), Some(handle));
@@ -419,7 +412,6 @@ fn splitter_handle_drags_within_the_pane_minimums() {
     assert_eq!(tree.pointer_capture(), None);
     assert_eq!(input(&mut tree, moved(Point::new(200.0, 100.0))), None);
 
-    // A cancel ends a drag and keeps the position.
     input(&mut tree, down(Point::new(376.0, 100.0)));
     assert_eq!(
         input(&mut tree, moved(Point::new(304.0, 100.0))),
@@ -429,7 +421,6 @@ fn splitter_handle_drags_within_the_pane_minimums() {
     assert_eq!(tree.pointer_capture(), None);
     assert_eq!(splitter.position(), 300.0);
 
-    // The keys still move the handle, and the semantics do not change.
     assert_eq!(
         splitter
             .handle(
@@ -481,18 +472,15 @@ fn a_hosted_resizable_drags_its_handle_and_clamps_to_the_minimums() {
     h.place(rect(0.0, 0.0, 300.0, 100.0));
     let at = |x| Point::new(x, 50.0);
 
-    // A press on a pane does not drag.
     drag(&mut h, at(20.0), &[at(60.0)]);
     assert!(h.messages().is_empty());
 
-    // The handle is 100..104, and the pointer keeps its 2 pt offset.
     drag(&mut h, at(102.0), &[at(152.0), at(-40.0), at(400.0)]);
     assert_eq!(h.messages(), changes(&[150.0, 50.0, 246.0]));
     assert_eq!(h.tree.pointer_capture(), None);
     h.hover(at(120.0));
     assert!(h.messages().is_empty());
 
-    // A loss of focus cancels a drag and keeps the position.
     h.host.dispatch_pointer(&mut h.tree, down(at(248.0)));
     assert_eq!(h.tree.pointer_capture(), Some(h.node));
     h.host.move_focus(&mut h.tree, None);
@@ -500,7 +488,6 @@ fn a_hosted_resizable_drags_its_handle_and_clamps_to_the_minimums() {
     h.hover(at(150.0));
     assert!(h.messages().is_empty());
 
-    // The keys still work, and the semantics are those of a slider.
     h.focus();
     h.key(Key::ArrowLeft);
     assert_eq!(h.messages(), changes(&[236.0]));
@@ -522,7 +509,6 @@ fn a_hosted_resizable_drags_its_handle_and_clamps_to_the_minimums() {
 fn a_hosted_resizable_mirrors_its_drag_right_to_left() {
     let mut h = Harness::with_direction(hosted_sidebar(), LayoutDirection::Rtl);
     h.place(rect(0.0, 0.0, 300.0, 100.0));
-    // The first pane is on the right, and its handle is 196..200.
     drag(&mut h, Point::new(198.0, 50.0), &[Point::new(148.0, 50.0)]);
     assert_eq!(h.messages(), changes(&[150.0]));
 }
@@ -553,15 +539,12 @@ fn a_hosted_panel_group_moves_each_handle_between_its_neighbors() {
     h.place(rect(0.0, 0.0, 400.0, 100.0));
     let at = |x| Point::new(x, 50.0);
 
-    // The second handle is 204..208. It moves only the panes beside it.
     drag(&mut h, at(206.0), &[at(256.0), at(900.0)]);
     assert_eq!(h.messages(), changes(&[150.0, 242.0]));
-    // The first handle is 100..104, and the middle pane has 242 pt.
     drag(&mut h, at(102.0), &[at(400.0)]);
     assert_eq!(h.messages(), changes(&[292.0]));
     assert_eq!(h.semantics().value.as_deref(), Some("292"));
 
-    // Tab moves between the handles inside the node.
     let mut h = Harness::new(group());
     h.place(rect(0.0, 0.0, 400.0, 100.0));
     h.focus();
@@ -610,7 +593,6 @@ fn a_panel_group_names_the_moved_handle_and_takes_all_sizes() {
     )
     .unwrap();
     assert_eq!(control.minimum_extent(), 158.0);
-    // Pane rectangles in other bounds, before any arrange, mirrored.
     let (panes, handles) = control.rects_in(rect(0.0, 0.0, 400.0, 100.0), true);
     assert_eq!(panes[0], rect(300.0, 0.0, 100.0, 100.0));
     assert_eq!(handles[1], rect(192.0, 0.0, 4.0, 100.0));
@@ -623,13 +605,11 @@ fn a_panel_group_names_the_moved_handle_and_takes_all_sizes() {
     arrange(&mut control, rect(0.0, 0.0, 400.0, 100.0));
     assert_eq!(control.sizes(), vec![60.0, 120.0, 212.0]);
 
-    // After a drag of the second handle, `active` names it.
     let mut h = Harness::new(control);
     h.place(rect(0.0, 0.0, 400.0, 100.0));
     let at = |x| Point::new(x, 50.0);
     drag(&mut h, at(186.0), &[at(206.0)]);
     assert_eq!(h.messages(), changes(&[140.0]));
-    // The value is the pane before the active handle: the middle one.
     assert_eq!(h.semantics().value.as_deref(), Some("140"));
 }
 
@@ -646,7 +626,6 @@ fn a_panel_group_with_handle_nodes_leaves_the_handles_to_them() {
         .unwrap()
         .with_handle_nodes(true)
     };
-    // The group node is a plain group: no focus, no actions, no input.
     let mut h = Harness::new(group());
     h.place(rect(0.0, 0.0, 400.0, 100.0));
     h.focus();
@@ -662,7 +641,6 @@ fn a_panel_group_with_handle_nodes_leaves_the_handles_to_them() {
     assert!(!control.focusable());
     assert_eq!(control.handle_count(), 2);
     arrange(&mut control, rect(0.0, 0.0, 400.0, 100.0));
-    // Each handle gives the pane before it and that pane's range.
     let first = control.handle_semantics(0);
     assert_eq!(first.role, SemanticRole::Slider);
     assert_eq!(first.value.as_deref(), Some("100"));
@@ -674,7 +652,6 @@ fn a_panel_group_with_handle_nodes_leaves_the_handles_to_them() {
     assert_eq!(control.handle_semantics(2).value, None);
 }
 
-/// Arranges `control` in `bounds` as a host would.
 fn arrange(control: &mut HostedResizable, bounds: Rect) {
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
     let cx = MeasureContext {

@@ -1,7 +1,3 @@
-//! Records a [`Plan`] into a command buffer: the coverage passes of the
-//! first atlases, then the frame, its opacity groups, its blurs, and the
-//! coverage passes of later atlases in list order.
-
 use super::coverage::{ATLAS_SIZE, EDGE_WORDS, PixelBox};
 use super::plan::{ATLAS_LIMIT, BlurPass, Op, Plan, Source, Target};
 use super::surface::{IN_FLIGHT, drawable_size};
@@ -21,46 +17,27 @@ use crate::ffi::metal::{
 };
 use crate::ffi::retained::Retained;
 
-/// The most blur texture pairs that a window keeps.
 const BLUR_LIMIT: usize = 8;
 
-/// The buffers of instances, stops, and clips that a window keeps. The
-/// frames take them in turn, so a frame writes the buffer of the frame
-/// this many frames before it. At most [`IN_FLIGHT`] frames of a window
-/// are on the GPU, frames complete in the order of their commits, and a
-/// capture waits for its frame, so the GPU no longer reads that buffer.
 const BUFFERS: usize = IN_FLIGHT + 1;
 
-/// The two textures of one blur size.
 type BlurPair = [Retained<MTLTexture>; 2];
 
-/// The textures that one window draws with, kept between frames.
 #[derive(Default)]
 pub(super) struct Targets {
-    /// The pixel size of the frame and group textures, which can be
-    /// larger than the frame, as the drawables can.
     size: (usize, usize),
-    /// The pixel size of the last frame.
     last: (usize, usize),
     frame: Option<Retained<MTLTexture>>,
     groups: Vec<Retained<MTLTexture>>,
-    /// The coverage atlas texture slots, at most [`ATLAS_LIMIT`].
     atlases: Vec<Retained<MTLTexture>>,
-    /// The blur texture pairs by size. A list, as it holds at most
-    /// [`BLUR_LIMIT`] pairs.
     blurs: Vec<((usize, usize), BlurPair)>,
     empty_color: Option<Retained<MTLTexture>>,
     empty_coverage: Option<Retained<MTLTexture>>,
     buffers: [Option<Retained<MTLBuffer>>; BUFFERS],
-    /// The index in `buffers` of the last frame.
     turn: usize,
 }
 
 impl Targets {
-    /// Drops the frame and group textures when a frame of `frame` pixels
-    /// needs another size. While the size changes from frame to frame,
-    /// as in a resize, the textures keep the largest size, so a resize
-    /// step does not allocate new ones. See [`drawable_size`].
     fn fit(&mut self, frame: (usize, usize)) {
         let size = drawable_size(self.size, self.last, frame);
         self.last = frame;
@@ -71,9 +48,6 @@ impl Targets {
         }
     }
 
-    /// The next buffer in turn, with the instances, stops, and clips of
-    /// `plan` one after the other. A frame does not make a new buffer
-    /// unless its words do not fit.
     fn words(&mut self, gpu: &Gpu, plan: &Plan) -> Option<Retained<MTLBuffer>> {
         let parts = [&plan.instances[..], &plan.stops, &plan.clips];
         let words = parts.iter().map(|part| part.len()).sum::<usize>();
@@ -90,13 +64,10 @@ impl Targets {
         Some(slot.insert(buffer).clone())
     }
 
-    /// Releases the coverage atlas slots past the first after a frame
-    /// that needed more of them.
     fn trim(&mut self) {
         self.atlases.truncate(1);
     }
 
-    /// The number of textures that the window keeps.
     pub(super) fn count(&self) -> usize {
         usize::from(self.frame.is_some())
             + self.groups.len()
@@ -107,8 +78,6 @@ impl Targets {
     }
 }
 
-/// Records a pass that clears `output`, a texture of `size` pixels, to
-/// transparent.
 pub(super) fn clear(
     command_buffer: &Obj<MTLCommandBuffer>,
     output: &Obj<MTLTexture>,
@@ -119,7 +88,6 @@ pub(super) fn clear(
     Some(())
 }
 
-/// A texture of `targets`, created on first use.
 fn texture_in(
     slot: &mut Option<Retained<MTLTexture>>,
     create: impl FnOnce() -> Option<Retained<MTLTexture>>,
@@ -130,12 +98,9 @@ fn texture_in(
     slot.as_ref()
 }
 
-/// The open render pass.
 struct Pass {
     encoder: Retained<MTLRenderCommandEncoder>,
     target: Target,
-    /// The scissor box that the pass has, or `None` for the whole
-    /// target.
     scissor: Option<PixelBox>,
 }
 
@@ -143,7 +108,6 @@ struct Encoder<'a> {
     gpu: &'a Gpu,
     command_buffer: &'a Obj<MTLCommandBuffer>,
     plan: &'a Plan,
-    /// The instances, stops, and clips of the plan.
     words: Retained<MTLBuffer>,
     frame: Retained<MTLTexture>,
     groups: Vec<Retained<MTLTexture>>,
@@ -156,10 +120,6 @@ struct Encoder<'a> {
     clear_groups: Vec<bool>,
 }
 
-/// Records `plan` into `command_buffer`, drawing into the top-left part
-/// of `output`, a BGRA8 texture of at least the plan's size. Returns
-/// `None` when Metal could not create a buffer, a texture, or an
-/// encoder; the command buffer must then not be committed.
 pub(super) fn encode(
     gpu: &Gpu,
     targets: &mut Targets,
@@ -213,8 +173,6 @@ pub(super) fn encode(
         frame_started: false,
         clear_groups: vec![false; plan.groups as usize + 1],
     };
-    // The first atlas of each slot needs no draw before it, so its
-    // coverage pass goes first and does not split the frame pass.
     for op in &plan.ops {
         if let Op::Coverage(atlas) = *op
             && atlas < ATLAS_LIMIT
@@ -266,7 +224,6 @@ pub(super) fn encode(
     Some(())
 }
 
-/// The coverage atlas texture slots that `plan` uses.
 fn atlas_slots(plan: &Plan) -> usize {
     let atlases = plan
         .ops
@@ -280,10 +237,6 @@ fn atlas_slots(plan: &Plan) -> usize {
     atlases.min(ATLAS_LIMIT) as usize
 }
 
-/// A render pass into `texture` with `load` for its one attachment. Its
-/// viewport is the top-left `area` of the texture, in pixels, so a frame
-/// fills that part of a drawable that is larger than the frame. A clear
-/// clears to `color`, premultiplied.
 fn begin_render(
     command_buffer: &Obj<MTLCommandBuffer>,
     texture: &Obj<MTLTexture>,
@@ -321,7 +274,6 @@ fn begin_render(
 }
 
 impl Encoder<'_> {
-    /// Adds the edges of `atlas` into its texture slot.
     fn coverage(&mut self, atlas: u32) -> Option<()> {
         let texture = self.slot(atlas)?;
         let side = ATLAS_SIZE as usize;
@@ -348,7 +300,6 @@ impl Encoder<'_> {
         Some(())
     }
 
-    /// The texture slot of `atlas`.
     fn slot(&self, atlas: u32) -> Option<&Retained<MTLTexture>> {
         self.atlases.get((atlas % ATLAS_LIMIT) as usize)
     }
@@ -366,7 +317,6 @@ impl Encoder<'_> {
         }
     }
 
-    /// Opens a pass into `target`, clearing it on its first pass.
     fn begin_pass(&mut self, target: Target) -> Option<()> {
         self.end_pass();
         let clear = match target {
@@ -390,8 +340,6 @@ impl Encoder<'_> {
         SET_VERTEX_BUFFER.send(&encoder, (words, 0, 0));
         let viewport = [self.plan.width as f32, self.plan.height as f32];
         set_vertex_floats(&encoder, &viewport, 1);
-        // The stops and the clips follow the instances, at offsets of a
-        // multiple of 16 bytes.
         let stops = self.plan.instances.len() * 4;
         let clips = stops + self.plan.stops.len() * 4;
         SET_FRAGMENT_BUFFER.send(&encoder, (words, 0, 0));
@@ -436,8 +384,6 @@ impl Encoder<'_> {
         let pass = self.pass.as_mut()?;
         let encoder = &pass.encoder;
         if pass.scissor != Some(scissor) {
-            // The plan keeps each scissor box inside the frame, and the
-            // group textures have the size of the frame.
             let [left, top, right, bottom] = scissor.map(|v| v.max(0) as usize);
             let rect = MTLScissorRect {
                 x: left,
@@ -463,8 +409,6 @@ impl Encoder<'_> {
         Some(())
     }
 
-    /// Copies a region of the frame and blurs it with three box passes in
-    /// each direction, as `blur_pixels` does.
     fn blur(&mut self, targets: &mut Targets, index: u32) -> Option<()> {
         let BlurPass {
             origin,

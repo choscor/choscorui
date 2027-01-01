@@ -1,6 +1,3 @@
-//! Form field text parts and the field layout: legends, labels, titles,
-//! descriptions, errors, and separators, stacked or side by side.
-
 use super::measured::{measured_layout, paint_wrapped};
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted;
@@ -13,20 +10,13 @@ use choscorui_core::{
     Measured, Point, PointerButton, PointerEvent, Rect, SemanticNode, SemanticRole, Size,
 };
 
-/// Which text part of a field a [`FieldText`] is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FieldPart {
-    /// The caption of a field set.
     Legend,
-    /// The label of one field.
     Label,
-    /// A title inside a field's content, beside a choice control.
     Title,
-    /// Muted help text.
     Description,
-    /// A validation message.
     Error,
-    /// A rule between field groups, with optional text in its middle.
     Separator,
 }
 
@@ -43,18 +33,11 @@ impl FieldPart {
     }
 }
 
-/// One text part of a form field. Descriptions and errors wrap to the
-/// width they are given. A field text takes no focus.
-///
-/// A primary click on a label emits `Activated`, so the field can focus
-/// or toggle its control. A label in the host's invalid state uses the
-/// destructive foreground.
 #[derive(Clone, Debug)]
 pub struct FieldText {
     part: FieldPart,
     text: String,
     size: ControlSize,
-    /// A primary press on a label that has not ended.
     armed: bool,
 }
 
@@ -68,7 +51,6 @@ impl FieldText {
         }
     }
 
-    /// `Sm` gives a legend the label size.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -206,21 +188,14 @@ impl CustomControl for FieldText {
     }
 }
 
-/// How far apart a field group, a field set, or a field's content places
-/// its items.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FieldGap {
-    /// Fields inside a field group: 28 pt.
     Group,
-    /// The legend, description, and group of a field set: 24 pt.
     Set,
-    /// The text parts of a field's content, and the parts beside the
-    /// first part of a horizontal field: 4 pt.
     Content,
 }
 
 impl FieldGap {
-    /// The gap in points, from the `Field` recipe.
     pub fn resolve(self, styles: &Styles, tokens: &DesignTokens) -> f64 {
         let slot = match self {
             Self::Group => Slot::Group,
@@ -233,14 +208,11 @@ impl FieldGap {
     }
 }
 
-/// The layout of one form field: its parts in order, stacked or side by
-/// side.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Field {
     pub orientation: FieldOrientation,
 }
 
-/// The narrowest width at which a responsive field goes side by side.
 const RESPONSIVE_WIDTH: f64 = 448.0;
 
 impl Field {
@@ -248,7 +220,6 @@ impl Field {
         Self { orientation }
     }
 
-    /// True when the parts go side by side at `width`.
     pub fn is_horizontal(&self, width: f64) -> bool {
         match self.orientation {
             FieldOrientation::Vertical => false,
@@ -257,8 +228,6 @@ impl Field {
         }
     }
 
-    /// The field layout with the gaps of the `Field` recipe. It is a
-    /// [`CustomLayout`] for a layout node whose children are the parts.
     pub fn layout(&self, styles: &Styles, tokens: &DesignTokens) -> FieldLayout {
         let gap = |query: StyleQuery| styles.resolve(tokens, query).gap;
         FieldLayout {
@@ -269,9 +238,6 @@ impl Field {
     }
 }
 
-/// A [`Field`] with its gaps resolved. Stacked parts fill the width, with
-/// the field gap between them. Side by side, the first part sits at the
-/// leading edge, and the others stack beside it with the content gap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldLayout {
     field: Field,
@@ -280,9 +246,6 @@ pub struct FieldLayout {
 }
 
 impl FieldLayout {
-    /// Places parts of `sizes` in a field `width` wide, from the origin.
-    /// Rectangles come back in the order of the sizes. An infinite width
-    /// gives each part its own width. `rtl` mirrors side-by-side parts.
     pub fn place(&self, width: f64, rtl: bool, sizes: &[Size]) -> Vec<Rect> {
         let widest = |sizes: &[Size]| sizes.iter().map(|size| size.width).fold(0.0, f64::max);
         if !self.field.is_horizontal(width) || sizes.len() < 2 {
@@ -314,7 +277,6 @@ impl FieldLayout {
                 rect
             }
         };
-        // One line of content centers on the lead; more align to the top.
         let lead_y = if rest.len() == 1 {
             (height - lead.height) / 2.0
         } else {
@@ -334,8 +296,6 @@ impl FieldLayout {
 }
 
 impl CustomLayout for FieldLayout {
-    /// Measures the parts at the width that each gets, and places them
-    /// with [`FieldLayout::place`]. A finite width fills it.
     fn layout(
         &self,
         space: Constraints,
@@ -365,7 +325,6 @@ impl CustomLayout for FieldLayout {
     }
 }
 
-/// Places `sizes` top to bottom from `origin` with `gap` between them.
 fn stack(origin: Point, gap: f64, sizes: &[Size], fit: impl Fn(Size) -> Size) -> Vec<Rect> {
     let mut y = origin.y;
     sizes

@@ -1,0 +1,113 @@
+use crate::comments::{Syntax, find};
+use crate::docs::is_allowed;
+
+fn lines(path: &str, source: &str) -> Vec<usize> {
+    let syntax = Syntax::of(path).expect("a checked file type");
+    find(syntax, source)
+        .iter()
+        .map(|finding| finding.line)
+        .collect()
+}
+
+#[test]
+fn every_rust_comment_form_is_found() {
+    let source = "//! a\n/// b\nfn f() {} // c\n/* d /* e */\n */ fn g() {}\n/** h */\n";
+    assert_eq!(lines("a.rs", source), [1, 2, 3, 4, 6]);
+}
+
+#[test]
+fn documentation_attributes_are_found() {
+    let source = "#![doc = \"a\"]\n#[doc(hidden)]\n#[doc = include_str!(\"b\")]\n#[ doc=\"c\" ]\n";
+    assert_eq!(lines("a.rs", source), [1, 3, 4]);
+}
+
+#[test]
+fn rust_literals_are_not_comments() {
+    for source in [
+        r#"let a = "https://example.com /* x */";"#,
+        r##"let a = r#"a " // b"#;"##,
+        r#"let a = br"\"; let b = c"//";"#,
+        r#"let a = "\" // b";"#,
+        r"let a = ('/', '\'', '\\', '\u{2F}', '→');",
+        "let a = \"first\n// second\";",
+        "fn f<'a>(a: &'a str) -> &'a str { a }",
+        "let r = 1 / 2; let doc = 3;",
+    ] {
+        assert!(lines("a.rs", source).is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_comment_after_a_literal_is_found() {
+    for source in [
+        r#"let a = "//"; // b"#,
+        r##"let a = r#"""#; // b"##,
+        r"let a = '\''; // b",
+        "let a = '\"'; // b",
+        "fn f<'a>() {} // b",
+    ] {
+        assert_eq!(lines("a.rs", source), [1], "{source}");
+    }
+}
+
+#[test]
+fn shader_comments_are_found() {
+    let source = "float a = 1.0 / 2.0;\n/* b */\nfloat c; // d\n";
+    assert_eq!(lines("a.metal", source), [2, 3]);
+}
+
+#[test]
+fn hash_comments_are_found_except_the_shebang() {
+    let source = "#!/bin/sh\n# a\nb=${#c} # d\necho \"e # f\" 'g # h'\n  # i\n#!j\n";
+    assert_eq!(lines("a.sh", source), [2, 3, 5, 6]);
+    assert_eq!(lines("a.toml", "a = \"# b\"\nc = 1 # d\n"), [2]);
+    assert_eq!(lines("bench/budgets.txt", "# a\nb <= 1\n"), [1]);
+    assert_eq!(lines(".gitignore", "a\n# b\n"), [2]);
+}
+
+#[test]
+fn translations_may_contain_a_hash() {
+    assert_eq!(lines("en.lang", "a = Channel # one\n# b\n"), [2]);
+}
+
+#[test]
+fn only_a_pinned_action_may_name_its_version() {
+    let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+    let pinned = format!("- uses: actions/checkout@{commit} # v7.0.1\n");
+    assert!(lines("ci.yml", &pinned).is_empty());
+    let note = format!("- uses: actions/checkout@{commit} # vendored\n");
+    assert_eq!(lines("ci.yml", &note), [1]);
+    assert_eq!(lines("ci.yml", "- uses: actions/checkout@v7 # v7\n"), [1]);
+}
+
+#[test]
+fn only_the_named_documents_are_allowed() {
+    for path in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "CLAUDE.md",
+        "SECURITY.md",
+        ".claude/skills/pr-description/SKILL.md",
+        ".github/pull_request_template.md",
+        "crates/choscorui-macos/README.md",
+        "crates/choscorui-core/THIRD-PARTY-NOTICES.txt",
+        "crates/choscorui/tests/golden/views.txt",
+        "LICENSE-MIT",
+        "gallery/src/main.rs",
+    ] {
+        assert!(is_allowed(path), "{path}");
+    }
+    for path in [
+        "NOTES.md",
+        "docs/README.md",
+        "docs/guide.MD",
+        "crates/choscorui/docs/README.md",
+        "crates/choscorui/DESIGN.md",
+        "crates/choscorui/tests/golden/notes.md",
+        ".claude/plan.md",
+        "plan.txt",
+        "spec.pdf",
+    ] {
+        assert!(!is_allowed(path), "{path}");
+    }
+}

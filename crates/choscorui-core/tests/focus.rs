@@ -93,7 +93,6 @@ fn keyboard_focus_shows_the_ring_and_a_pointer_press_does_not() {
     assert_eq!(tree.focus(), Some(b));
     assert!(!tree.focus_visible(b));
 
-    // A key press brings the ring back on the focused node.
     tree.dispatch_key(
         KeyEvent::Down {
             key: Key::ArrowRight,

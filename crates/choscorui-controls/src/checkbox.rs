@@ -22,7 +22,6 @@ pub struct CheckboxSemantics {
     pub role: &'static str,
     pub name: String,
     pub checked: bool,
-    /// Shown as mixed; `checked` still holds the value a toggle flips.
     pub mixed: bool,
     pub invalid: bool,
     pub enabled: bool,
@@ -62,7 +61,6 @@ impl CheckboxSemantics {
     }
 }
 
-/// Independent Boolean value control. Returns Some(value) only on a change.
 pub struct Checkbox {
     label: String,
     checked: bool,
@@ -73,8 +71,6 @@ pub struct Checkbox {
     pointer_armed: bool,
     pointer_inside: bool,
     space_armed: bool,
-    /// The box and the label inside the arranged bounds: the part that
-    /// takes pointer input.
     hit_area: Option<Rect>,
 }
 
@@ -94,8 +90,6 @@ impl Checkbox {
         }
     }
 
-    /// The checkbox with the invalid state from the start, for a host
-    /// that has no tree to give [`Checkbox::set_invalid`].
     #[must_use]
     pub fn with_invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
@@ -114,7 +108,6 @@ impl Checkbox {
         self.indeterminate
     }
 
-    /// Shows the mixed state until the next change of value.
     pub fn set_indeterminate(
         &mut self,
         tree: &mut Tree,
@@ -255,7 +248,6 @@ impl Checkbox {
         Ok(None)
     }
 
-    /// The flags the checkbox recipe reads.
     pub fn visual_state(&self, tree: &Tree, id: NodeId) -> VisualState {
         let pressed = self.enabled
             && ((self.pointer_armed && self.pointer_inside && tree.pointer_capture() == Some(id))
@@ -271,19 +263,15 @@ impl Checkbox {
             .set(VisualState::INDETERMINATE, self.indeterminate)
     }
 
-    /// The natural size: the box, the gap, and the label.
     pub fn measure(&self, styles: &Styles, tokens: &DesignTokens, text: &dyn TextMeasure) -> Size {
         choice_size(ControlKind::Checkbox, &self.label, styles, tokens, text)
     }
 
-    /// Paints the checkbox in the context's bounds.
     pub fn paint(&self, cx: &mut PaintContext<'_>, tree: &Tree, id: NodeId) {
         let state = self.visual_state(tree, id);
         self.paint_state(cx, state);
     }
 
-    /// Paints the box at the start of the bounds and the label after it,
-    /// in an explicit visual state.
     pub fn paint_state(&self, cx: &mut PaintContext<'_>, state: VisualState) {
         let indicator = cx.style(StyleQuery::new(ControlKind::Checkbox, Slot::Root).state(state));
         let mark = if state.indeterminate() {
@@ -320,8 +308,6 @@ impl Checkbox {
 }
 
 impl Checkbox {
-    /// The state flags that the checkbox keeps itself, without the host's
-    /// hover and focus.
     fn own_state(&self) -> VisualState {
         let pressed =
             self.enabled && ((self.pointer_armed && self.pointer_inside) || self.space_armed);

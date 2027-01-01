@@ -1,8 +1,3 @@
-//! View constructors for the dialog models that are not hosted controls:
-//! [`InputDialog`] and [`FontDialog`]. The models in `choscorui-controls`
-//! validate the value, handle the keys, and resolve a missing font; the
-//! views mount their fields and buttons and connect them to state.
-
 use super::configured::Configured;
 use super::dynamic::Dynamic;
 use super::env::Fill;
@@ -28,49 +23,8 @@ use choscorui_core::{
 };
 use std::rc::Rc;
 
-/// A modal dialog for one validated value. While `presented` is true, it
-/// shows the title, the prompt, a field that edits `text`, the validation
-/// message, and Cancel and accept buttons. A Choice kind uses a `Select`,
-/// and the other kinds use an `Input`. The accept button is enabled only
-/// while the value is valid, and Return in the field accepts only a valid
-/// value. Both run `on_accept` with the value and close the dialog.
-/// Cancel, Escape, and a press outside the dialog close it without a
-/// value. Focus moves into the dialog when it opens, and returns when it
-/// closes. `controls::InputDialog` validates the text for `kind` in the
-/// locale of the environment. An Integer or Decimal field rejects keys
-/// that cannot make a number. A number below the minimum is incomplete
-/// while the user types, and invalid when the user accepts it. Accept
-/// writes the value back to `text`: a number in the locale format, and
-/// text without the spaces at its ends.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::InputKind;
-/// struct Rename;
-///
-/// impl View for Rename {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let name = cx.state(String::new());
-///         let open = cx.state(false);
-///         let kind = InputKind::Text { allow_empty: false };
-///         VStack::new((
-///             Button::new("Rename…", move || open.set(true)),
-///             InputDialog::new(
-///                 ("Rename", "New name", "Rename"),
-///                 kind,
-///                 name.binding(),
-///                 open.binding(),
-///                 |value| println!("{value:?}"),
-///             ),
-///         ))
-///     }
-/// }
-/// ```
 pub struct InputDialog(Rc<InputParts>);
 
-/// What an input dialog shows and edits.
 struct InputParts {
     title: Label,
     prompt: Label,
@@ -82,8 +36,6 @@ struct InputParts {
 }
 
 impl InputDialog {
-    /// An input dialog with a title, a prompt, and an accept button label,
-    /// for a value of `kind`, open while `presented` is true.
     pub fn new<M, N, O>(
         (title, prompt, accept): (
             impl IntoLive<TextContent, M>,
@@ -117,7 +69,6 @@ impl View for InputDialog {
     }
 }
 
-/// The content of an open input dialog.
 struct InputPanel(Rc<InputParts>);
 
 impl View for InputPanel {
@@ -142,9 +93,7 @@ impl View for InputPanel {
             let model = model.clone();
             cx.memo(move || model().validate().0)
         };
-        // The validation of the last accept that failed, until an edit.
         let refused = cx.state(None::<ValidationState>);
-        // A memo reads as incomplete after the view unmounts.
         let current = move || match refused.try_get().ok().flatten() {
             Some(state) => state,
             None => validation
@@ -198,7 +147,6 @@ impl View for InputPanel {
                     .into_any()
             }
         };
-        // The field publishes the message, so the visible copy is hidden.
         let message = Dynamic::new(move || match current() {
             ValidationState::Invalid(error) => Some(
                 Text::new(error.message(&message_env.localizer()))
@@ -214,7 +162,6 @@ impl View for InputPanel {
         });
         let accept = Button::new(parts.accept.clone(), submit)
             .disabled(move || current() != ValidationState::Valid);
-        // The dialog carries the title, and the field carries the prompt.
         VStack::new((
             Text::new(parts.title.clone())
                 .text_style(TextPreset::Small)
@@ -234,8 +181,6 @@ impl View for InputPanel {
     }
 }
 
-/// The `Select` of a Choice dialog over `options`. It writes the chosen
-/// option to `value`, and clears a refused accept.
 fn choice(
     name: Label,
     options: &[String],
@@ -259,31 +204,6 @@ fn choice(
     Select::new(name, entries, selected)
 }
 
-/// A font dialog that edits `style`: a family combobox, a size field,
-/// bold and italic toggles, and a preview of `sample` in the chosen
-/// style. The labels name the family, size, bold, and italic controls.
-/// `controls::FontDialog` applies each change. A family that is not in
-/// `families` resolves to its fallback, and the size stays from 1 to 4096
-/// points, with one decimal. Bold off restores the weight from before
-/// bold. The other fields of `style` do not change. The controls wrap to
-/// more lines when the width is too small.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::TextStyle;
-/// struct Fonts;
-///
-/// impl View for Fonts {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let style = cx.state(TextStyle::new("Helvetica", 13.0));
-///         let families = vec!["Helvetica".to_owned(), "Menlo".to_owned()];
-///         let labels = ("Font", "Size", "Bold", "Italic");
-///         FontDialog::new("The quick fox", labels, families, style.binding())
-///     }
-/// }
-/// ```
 pub struct FontDialog {
     sample: Label,
     labels: [Label; 4],
@@ -292,8 +212,6 @@ pub struct FontDialog {
 }
 
 impl FontDialog {
-    /// A font dialog with a preview of `sample` that edits `style`. The
-    /// labels name the family, size, bold, and italic controls.
     pub fn new<M, N, O, P, Q>(
         sample: impl IntoLive<TextContent, M>,
         (family, size, bold, italic): (
@@ -314,20 +232,16 @@ impl FontDialog {
     }
 }
 
-/// The font dialog model of `style`.
 fn model(families: &[String], style: &TextStyle) -> controls::FontDialog {
     controls::FontDialog::new(families.to_vec(), style)
 }
 
-/// The value of `style`, or an empty style after its owner unmounts.
 fn read(style: Binding<TextStyle>) -> TextStyle {
     style
         .try_get()
         .unwrap_or_else(|_| TextStyle::new(String::new(), 1.0))
 }
 
-/// Applies `change` to the model of `style`, and writes the family, size,
-/// weight, and slant of the result back to `style`.
 fn apply(
     families: &[String],
     style: Binding<TextStyle>,
@@ -344,7 +258,6 @@ fn apply(
     });
 }
 
-/// Types `family` into the family combobox of the model and commits it.
 fn choose_family(dialog: &mut controls::FontDialog, family: String) {
     dialog.family(ComboInput::SetText(family));
     dialog.family(ComboInput::Key {
@@ -353,7 +266,6 @@ fn choose_family(dialog: &mut controls::FontDialog, family: String) {
     });
 }
 
-/// A binding to one field of `style`, which the model changes.
 fn field<T: Clone + PartialEq + 'static>(
     families: &Rc<[String]>,
     style: Binding<TextStyle>,
@@ -367,7 +279,6 @@ fn field<T: Clone + PartialEq + 'static>(
     )
 }
 
-/// The weight that bold off goes back to: `weight` when it is not bold.
 fn plain(weight: FontWeight) -> FontWeight {
     if weight >= FontWeight::SEMIBOLD {
         FontWeight::REGULAR
@@ -385,9 +296,7 @@ impl View for FontDialog {
             style,
         } = self;
         let initial = Runtime::untracked(|| read(style));
-        // The family that the user typed or chose. It can be missing.
         let requested = cx.state(initial.family);
-        // The weight from before bold went on.
         let regular = cx.state(plain(initial.weight));
         let chooser = {
             let (build, shown, chosen) = (families.clone(), families.clone(), families.clone());
@@ -397,8 +306,6 @@ impl View for FontDialog {
                     .into_chooser()
                     .with_name(text(&family_label, env))
             })
-            // Shows the family of `style`, but keeps a typed family that
-            // is missing while `style` has its fallback.
             .value(move || {
                 let family = read(style).family;
                 let typed = model(&shown, &TextStyle::new(requested.get(), 1.0));
@@ -481,20 +388,14 @@ impl View for FontDialog {
     }
 }
 
-/// The most lines of the sample that the preview shows.
 const PREVIEW_LINES: f64 = 4.0;
 
-/// The sample text of a font dialog in the chosen family, size, weight,
-/// and slant, on the card surface. The sample wraps to the width. The
-/// preview is at most four lines high, and at most a third of the window
-/// high.
 struct FontPreview {
     sample: String,
     style: TextStyle,
 }
 
 impl FontPreview {
-    /// The card style, and the type of the sample in it.
     fn styles(&self, resolve: impl Fn(StyleQuery) -> ResolvedStyle) -> (ResolvedStyle, TypeSpec) {
         let card = resolve(StyleQuery::new(ControlKind::Card, Slot::Root));
         let size = self.style.size;
@@ -509,7 +410,6 @@ impl FontPreview {
         (card, spec)
     }
 
-    /// The font of the sample.
     fn run(&self) -> TextRun<'_> {
         TextRun {
             family: &self.style.family,
@@ -520,7 +420,6 @@ impl FontPreview {
         }
     }
 
-    /// The lines of the sample in `width`, each with its width.
     fn lines(&self, measure: &dyn TextMeasure, width: f64) -> Vec<(String, f64)> {
         let run = self.run();
         let width_of = |line: &str| measure.run_width(line, &run);

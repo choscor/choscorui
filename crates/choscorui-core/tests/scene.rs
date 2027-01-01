@@ -15,7 +15,6 @@ fn red() -> ItemStyle {
 #[test]
 fn hit_testing_respects_transforms_z_order_and_shapes() {
     let mut scene = Scene::new();
-    // A 100x20 bar rotated 45° about the origin, then moved to (200, 200).
     let bar = scene
         .add(
             SceneItem::new(ItemShape::Rect(rect(-50.0, -10.0, 100.0, 20.0)), red()).with_transform(
@@ -23,7 +22,6 @@ fn hit_testing_respects_transforms_z_order_and_shapes() {
             ),
         )
         .unwrap();
-    // Along the rotated axis: inside. Its axis-aligned bounds corner: not.
     assert_eq!(scene.hit_test(Point::new(225.0, 225.0)), Some(bar));
     assert_eq!(scene.hit_test(Point::new(235.0, 165.0)), None);
     let bounds = scene.world_bounds(bar).unwrap();
@@ -91,7 +89,6 @@ fn groups_compose_transforms_clip_and_reparent() {
         scene.world_bounds(group),
         Some(rect(1000.0, 0.0, 200.0, 200.0))
     );
-    // Clipped: the part beyond the group's edge does not hit.
     assert_eq!(scene.hit_test(Point::new(1190.0, 30.0)), Some(child));
     assert_eq!(scene.hit_test(Point::new(1230.0, 30.0)), None);
 
@@ -139,9 +136,6 @@ fn large_scene_queries_scale_with_area() {
     let window = rect(3000.0, 3000.0, 300.0, 300.0);
     let visible = scene.items_in_rect(window);
     assert_eq!(visible.len(), 100);
-    // Compare against a whole-scene query in the same process rather than a
-    // wall-clock budget, so parallel test load cannot fail the check. The
-    // fastest of several runs filters out scheduling noise.
     let everything = rect(0.0, 0.0, 12_000.0, 7_500.0);
     assert_eq!(scene.items_in_rect(everything).len(), 100_000);
     let fastest = |scene: &mut Scene, area: Rect| {

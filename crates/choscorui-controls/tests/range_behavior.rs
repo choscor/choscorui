@@ -1,7 +1,3 @@
-//! The step, page, repeat, wrap, and animation behavior of the range
-//! controls through the control host: Slider, RangeSlider, SpinBox, Dial,
-//! ScrollBar, NumericDisplay, and Progress.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -39,13 +35,11 @@ fn up(h: &mut Harness, at: Point) {
     h.host.dispatch_pointer(&mut h.tree, event);
 }
 
-/// Advances the host time to `time`, which fires the due timers.
 fn advance(h: &mut Harness, time: f64) {
     h.set_time(time);
     h.host.advance(&mut h.tree, time);
 }
 
-/// The point at `fraction` across the bounds of `h`, at its middle.
 fn across(h: &Harness, fraction: f64) -> Point {
     let bounds = h.bounds();
     Point::new(
@@ -58,11 +52,8 @@ fn across(h: &Harness, fraction: f64) -> Point {
 fn a_slider_snaps_the_pointer_and_set_value_to_the_step_and_pages() {
     let range = IntegerRange::new(0, 10, 4, 2, 5).unwrap();
     let mut h = Harness::new(Slider::new("Level", range, SliderOrientation::Horizontal));
-    // The ends of the bounds are the ends of the range: the thumb travel
-    // stays inside the track.
     h.click(across(&h, 0.0));
     h.click(across(&h, 0.999));
-    // The middle is 5, which snaps to the step grid.
     h.click(across(&h, 0.5));
     assert!(h.perform(SemanticAction::SetValue, Some("3")));
     h.focus();
@@ -96,7 +87,6 @@ fn range_slider_thumbs_that_meet_follow_the_drag_direction() {
         ]
     );
 
-    // Disabling ends a drag.
     down(&mut h, low);
     h.messages();
     h.set_enabled(false);
@@ -124,7 +114,6 @@ fn a_spin_box_pages_repeats_its_steppers_and_formats_with_the_locale() {
     h.focus();
     h.key(Key::PageUp);
     assert!(texts(&h.paint()).contains(&"1,600".to_owned()));
-    // A held up stepper repeats after a delay, until the release.
     let bounds = h.bounds();
     let stepper = Point::new(bounds.max_x() - 4.0, bounds.origin.y + 4.0);
     down(&mut h, stepper);
@@ -137,8 +126,6 @@ fn a_spin_box_pages_repeats_its_steppers_and_formats_with_the_locale() {
         h.messages(),
         [1600.0, 1601.0, 1602.0, 1603.0].map(number).to_vec()
     );
-    // Left and Right move the caret in the text: typed digits go to the
-    // start.
     h.key(Key::ArrowLeft);
     assert!(h.text("1"));
     assert!(texts(&h.paint()).contains(&"11,603".to_owned()));
@@ -164,7 +151,6 @@ fn a_dial_drag_keeps_its_end_snaps_and_hits_only_the_circle() {
     let bounds = h.bounds();
     let center = bounds.center();
     let radius = bounds.size.width.min(bounds.size.height) * 0.4;
-    // Clockwise degrees from straight up.
     let at = |degrees: f64| {
         let angle = degrees.to_radians();
         Point::new(
@@ -172,16 +158,12 @@ fn a_dial_drag_keeps_its_end_snaps_and_hits_only_the_circle() {
             center.y - angle.cos() * radius,
         )
     };
-    // 90 degrees is 83 of 100, which snaps to 80.
     down(&mut h, at(90.0));
     drag(&mut h, at(130.0));
-    // Through the gap at the bottom and back in at the minimum end, the
-    // drag stays at the maximum.
     drag(&mut h, at(180.0));
     drag(&mut h, at(220.0));
     drag(&mut h, at(240.0));
     up(&mut h, at(240.0));
-    // A press in a corner of the bounds is outside the circle.
     down(&mut h, bounds.origin);
     up(&mut h, bounds.origin);
     assert_eq!(h.messages(), [80.0, 100.0].map(number).to_vec());
@@ -193,7 +175,6 @@ fn a_scroll_bar_repeats_track_paging_and_reports_its_limits() {
     bar.set_range(1000.0, 100.0, 200.0);
     let mut h = Harness::new(bar);
     let bounds = h.bounds();
-    // A held press at 150 of 200 points pages until the thumb reaches it.
     let press = Point::new(bounds.center().x, bounds.origin.y + 150.0);
     down(&mut h, press);
     for step in 0..20 {

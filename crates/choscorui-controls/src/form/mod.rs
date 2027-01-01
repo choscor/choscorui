@@ -1,6 +1,3 @@
-//! Form controls that mount through the control host: switches, toggles,
-//! toggle groups, key caps, selects, text inputs, and code inputs.
-
 mod date_picker;
 mod field;
 pub(crate) mod input;

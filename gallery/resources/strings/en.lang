@@ -1,6 +1,3 @@
-# English (reference locale). `id = text`; plural variants use `id[category]`.
-# Page titles must match the English titles in gallery/src/catalog.rs.
-
 app.name = choscorui gallery
 window.title = choscorui gallery — {page}
 state.enabled = Enabled
@@ -156,7 +153,6 @@ page.button-recipes = Button recipes
 page.custom-control = Custom control
 page.desktop = Desktop integration
 
-# Pages: form, inputs, range, datetime, statics
 switch.default = Default size
 switch.small = Small size
 switch.airplane = Airplane mode
@@ -425,7 +421,6 @@ label.cjk = 日本語と中文の混在テキスト
 separator.horizontal = Horizontal separators
 separator.vertical = Vertical separators
 
-# Pages: overlay, chat, nav, popups, navigation
 context-menu.back = Back
 context-menu.forward = Forward
 context-menu.reload = Reload
@@ -688,7 +683,6 @@ dialog-keys.ok_enabled = OK enabled
 dialog-keys.ok_disabled = OK disabled: Return is consumed but does nothing
 dialog-keys.return_ignored = Return ignored: OK is disabled
 
-# Pages: display, feedback, sections, text, recipes
 card.header_action = Header action and footer
 card.login_title = Login to your account
 card.login_description = Enter your email below to login to your account.
@@ -928,7 +922,6 @@ custom-control.food = Food
 custom-control.service = Service
 custom-control.locked = Ambience (closed for rating)
 
-# Pages: data, products, canvas, hosting, shell, selection, system
 item-view.search = Search records
 item-view.search_placeholder = Search (try “hoi an” or “tel”)
 item-view.list_layout = List layout
@@ -1077,7 +1070,6 @@ desktop.remove_status_item = Remove the status item
 desktop.notification_waiting = The notification waits for permission
 desktop.notification_clicked = Notification clicked
 desktop.unsupported_reason = The {backend} backend does not support this
-# Pages: dialogs, containers
 alert-dialog.title = Unsaved changes
 alert-dialog.message = Do you want to save the changes you made to “{file}”?
 alert-dialog.detail = Your changes will be lost if you don't save them.

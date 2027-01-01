@@ -1,10 +1,3 @@
-//! Guards what each page shows: every variant and size of the control it
-//! demonstrates, its invalid, checked, and mixed states where the control
-//! has them, and a way to open each overlay.
-//!
-//! A recipe that records each style query sees what the page paints. It
-//! returns no style, so the default recipe still paints the page.
-
 use super::tests::Harness;
 use choscorui::controls::{
     AddonAlign, AlertVariant, AttachmentState, BadgeVariant, BubbleVariant, ButtonVariant,
@@ -22,7 +15,6 @@ use std::rc::Rc;
 
 type Seen = Rc<RefCell<BTreeSet<(ControlKind, Slot, Variant, ControlSize, VisualState)>>>;
 
-/// Records each query and leaves the style to the default recipe.
 struct Recorder(Seen);
 
 impl Recipe for Recorder {
@@ -39,22 +31,14 @@ impl Recipe for Recorder {
     }
 }
 
-/// What one page must paint for one control kind.
 struct Expect {
     page: &'static str,
     kind: ControlKind,
-    /// The slot to check, or `None` for every slot of the kind.
     slot: Option<Slot>,
-    /// Every variant, or empty when the kind has none.
     variants: Vec<Variant>,
-    /// Every size, or empty when the kind has one.
     sizes: &'static [ControlSize],
-    /// Whether every variant must show in every size.
     grid: bool,
-    /// Flags that some painted query of the kind must carry.
     states: &'static [VisualState],
-    /// Controls to activate first, by name, for content that shows only
-    /// after an action, such as an open menu or a queued toast.
     activate: &'static [&'static str],
 }
 
@@ -107,7 +91,6 @@ fn expectations() -> Vec<Expect> {
             ..expect("button-group", K::ButtonGroup)
         },
         Expect {
-            // The button members of the text size group.
             variants: all(&[ButtonVariant::Outline]),
             ..expect("button-group", K::Button)
         },
@@ -215,7 +198,6 @@ fn expectations() -> Vec<Expect> {
         },
         Expect {
             slot: Some(Slot::Link),
-            // A selected sub-item paints only in an open sub-menu.
             states: &[S::SELECTED],
             ..expect("sidebar", K::Sidebar)
         },
@@ -290,11 +272,8 @@ fn expectations() -> Vec<Expect> {
     ]
 }
 
-/// The queries of `kind` that page `page` paints after activating the
-/// controls named in `activate`.
 fn painted(page: &str, activate: &[&str]) -> Seen {
     let mut harness = Harness::new(page);
-    // A tall window, so that the page column paints every section.
     harness.host.resize(Size::new(900.0, 20_000.0));
     let seen = Seen::default();
     let recorder: Rc<dyn Recipe> = Rc::new(Recorder(seen.clone()));
@@ -304,8 +283,6 @@ fn painted(page: &str, activate: &[&str]) -> Seen {
     }
     harness.host.layout();
     harness.host.paint();
-    // Paints after each action, as a stack of toasts shows only the
-    // newest few.
     for (step, name) in activate.iter().enumerate() {
         assert!(
             harness.act(name, SemanticAction::Activate),
@@ -396,15 +373,12 @@ fn every_overlay_and_disclosure_opens_from_the_keyboard() {
         let event = KeyEvent::Down { key, repeat: false };
         harness.host.key(event, ShortcutModifiers::default());
         harness.host.layout();
-        // A sheet or drawer trigger becomes the dialog node while open.
         let node = harness.host.semantic(node).expect("the trigger stays");
         let open = node.state.expanded == Some(true) || node.role == SemanticRole::Dialog;
         assert!(open, "{page}: {name} did not open");
     }
 }
 
-/// Toast variants differ only in their icon, which no style query
-/// carries, so this checks that a trigger pushes a toast of each variant.
 #[test]
 fn every_toast_variant_has_a_trigger() {
     let triggers = [
@@ -437,7 +411,6 @@ fn every_toast_variant_has_a_trigger() {
     }
 }
 
-/// A hover card opens only while the pointer rests on its link.
 #[test]
 fn the_hover_card_opens_under_a_resting_pointer() {
     let mut harness = Harness::new("hover-card");

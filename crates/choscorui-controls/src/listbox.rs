@@ -1,7 +1,3 @@
-//! A popup list of options for the hosted controls: placement, highlight,
-//! type-ahead, scrolling, and paint. `Select` uses it, and other popup
-//! lists can share it.
-
 use crate::custom::MeasureContext;
 use crate::popup::{Placement, gap_anchor, place_popup};
 use crate::style::{
@@ -12,14 +8,10 @@ use choscorui_core::{
     WheelUnit,
 };
 
-/// One row of a popup list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ListEntry {
-    /// A choice the user can highlight and pick.
     Option { label: String, enabled: bool },
-    /// A caption above the options that follow it.
     Group(String),
-    /// A rule between groups.
     Separator,
 }
 
@@ -31,7 +23,6 @@ impl ListEntry {
         }
     }
 
-    /// An option the user cannot pick.
     pub fn disabled(label: impl Into<String>) -> Self {
         Self::Option {
             label: label.into(),
@@ -43,7 +34,6 @@ impl ListEntry {
         Self::Group(label.into())
     }
 
-    /// The option or group caption text, empty for a separator.
     pub fn label(&self) -> &str {
         match self {
             Self::Option { label, .. } | Self::Group(label) => label,
@@ -51,35 +41,24 @@ impl ListEntry {
         }
     }
 
-    /// True for an option the user can pick.
     pub fn is_enabled_option(&self) -> bool {
         matches!(self, Self::Option { enabled: true, .. })
     }
 }
 
-/// How long typed characters build one type-ahead search, in seconds.
 const TYPE_AHEAD_SECONDS: f64 = 1.0;
 
-/// The most rows the list shows before it scrolls.
 const MAX_ROWS: usize = 8;
 
-/// How long the pointer rests on a scroll button before the list moves
-/// one more row, in seconds.
 const SCROLL_REPEAT_SECONDS: f64 = 0.05;
 
-/// What a pointer event did to an open list.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ListPointer {
-    /// The event is not for the list.
     Ignored,
-    /// The list used the event; `paint` says that its look changed.
     Used { paint: bool },
-    /// A release on the enabled option at this index.
     Chosen(usize),
 }
 
-/// The open list's geometry and highlight. Rectangles are in window
-/// coordinates with no scroll applied.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ListPopup {
     kind: ControlKind,
@@ -89,12 +68,8 @@ pub(crate) struct ListPopup {
     pub frame: Rect,
     viewport: Rect,
     rows: Vec<Rect>,
-    /// The height of the scroll-up and scroll-down buttons.
     button_height: f64,
-    /// The scroll step of one row or wheel line: the option height.
     line: f64,
-    /// The direction of the scroll button under the pointer and the
-    /// host time of its next row step.
     auto_scroll: Option<(f64, f64)>,
     typed: String,
     typed_at: f64,
@@ -142,8 +117,6 @@ impl ListPopup {
         }
     }
 
-    /// The width that fits every row, the content padding, and the
-    /// content's minimum width.
     pub fn natural_width(&self, cx: &MeasureContext<'_>) -> f64 {
         let content = cx.style(self.query(Slot::Content, VisualState::NONE));
         let rows = self
@@ -157,10 +130,6 @@ impl ListPopup {
         (rows + content.padding.horizontal()).max(content.min_width)
     }
 
-    /// Places the list `gap` below `anchor`, at least `min_width` wide and
-    /// aligned with the anchor's leading edge. It shows at most 8 options.
-    /// It flips above the anchor when it does not fit below, and it
-    /// shrinks to the window (and scrolls) when it fits on neither side.
     pub fn place(&mut self, cx: &MeasureContext<'_>, anchor: Rect, min_width: f64, gap: f64) {
         let content = cx.style(self.query(Slot::Content, VisualState::NONE));
         self.button_height = cx
@@ -228,21 +197,14 @@ impl ListPopup {
         self.scroll = (self.scroll + delta).clamp(0.0, self.max_scroll());
     }
 
-    /// Stops the scroll that a hovered scroll button drives, for example
-    /// when the pointer leaves the list or the list closes.
     pub fn stop_scroll(&mut self) {
         self.auto_scroll = None;
     }
 
-    /// The host time of the next row step while the pointer rests on a
-    /// scroll button.
     pub fn deadline(&self) -> Option<f64> {
         self.auto_scroll.map(|(_, at)| at)
     }
 
-    /// Scrolls one row for the hovered scroll button at `time`. The
-    /// scroll stops at the end of the list, where the button goes away.
-    /// Returns true when the list scrolled.
     pub fn step_scroll(&mut self, time: f64) -> bool {
         let Some((direction, _)) = self.auto_scroll else {
             return false;
@@ -257,10 +219,6 @@ impl ListPopup {
         true
     }
 
-    /// Handles a pointer event at `time` while the list is open: a press
-    /// on a scroll button scrolls one row, resting on a scroll button
-    /// scrolls on, a move highlights the option under the pointer, the
-    /// wheel scrolls, and a primary-button release on an option chooses it.
     pub fn pointer(&mut self, event: &PointerEvent, time: f64) -> ListPointer {
         match *event {
             PointerEvent::Down {
@@ -314,7 +272,6 @@ impl ListPopup {
         }
     }
 
-    /// Scrolls so that the entry at `index` is in view.
     fn scroll_to(&mut self, index: usize) {
         let Some(row) = self.rows.get(index) else {
             return;
@@ -328,7 +285,6 @@ impl ListPopup {
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
     }
 
-    /// Highlights the entry at `index` and scrolls it into view.
     pub fn highlight(&mut self, index: Option<usize>) {
         self.highlighted = index;
         if let Some(index) = index {
@@ -336,7 +292,6 @@ impl ListPopup {
         }
     }
 
-    /// The enabled options, in order.
     pub fn options(&self) -> impl Iterator<Item = usize> + '_ {
         self.entries
             .iter()
@@ -345,8 +300,6 @@ impl ListPopup {
             .map(|(index, _)| index)
     }
 
-    /// Moves the highlight for ArrowUp, ArrowDown, Home, or End. The
-    /// arrows stop at the ends. Returns false for other keys.
     pub fn step(&mut self, key: Key) -> bool {
         let options: Vec<usize> = self.options().collect();
         let (Some(first), Some(last)) = (options.first(), options.last()) else {
@@ -366,9 +319,6 @@ impl ListPopup {
         true
     }
 
-    /// The option that matches the characters typed so far, searching
-    /// after the highlight. Repeating one character cycles through the
-    /// options that start with it.
     pub fn type_ahead(&mut self, text: &str, time: f64) -> Option<usize> {
         if time - self.typed_at > TYPE_AHEAD_SECONDS {
             self.typed.clear();
@@ -386,7 +336,6 @@ impl ListPopup {
         let current = self
             .highlighted
             .and_then(|index| options.iter().position(|option| *option == index));
-        // A new search starts after the highlight; a longer one keeps it.
         let start = match current {
             Some(at) if repeated => at + 1,
             Some(at) => at,
@@ -402,10 +351,6 @@ impl ListPopup {
             })
     }
 
-    /// Adds the list as a `List` part named `name` under `parent`, with a
-    /// `ListItem` part for each option in view and a `StaticText` part for
-    /// each group label in view. The option at `selected` is selected. The
-    /// highlighted option has the focus, as the active descendant.
     pub fn semantic_parts(
         &self,
         name: &str,
@@ -443,7 +388,6 @@ impl ListPopup {
         }
     }
 
-    /// The enabled option under `point`, if any.
     pub fn hit(&self, point: Point) -> Option<usize> {
         if !self.viewport.contains(point) || self.scroll_button(point).is_some() {
             return None;
@@ -455,7 +399,6 @@ impl ListPopup {
             .filter(|index| self.entries[*index].is_enabled_option())
     }
 
-    /// The scroll-up or scroll-down button under `point`: `-1` or `1`.
     fn scroll_button(&self, point: Point) -> Option<f64> {
         let (up, down) = self.scroll_buttons();
         if up.is_some_and(|rect| rect.contains(point)) {
@@ -488,8 +431,6 @@ impl ListPopup {
         (up, down)
     }
 
-    /// Paints the list. `checked` marks options that show `indicator` at
-    /// the end of their row.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -521,7 +462,6 @@ impl ListPopup {
                             cx.label(inner, label, &item, TextAlign::Start);
                         });
                         if checked(index) {
-                            // The indicator is centered in the row's end padding.
                             let end = item.padding.inline_end;
                             let x = if cx.rtl {
                                 row.origin.x
