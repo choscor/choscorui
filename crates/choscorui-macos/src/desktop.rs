@@ -1,19 +1,20 @@
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
-    APPLICATION_DELEGATE, BUTTON_TITLE, ChoscoruiV2AppDelegate, IS_STATUS_ITEM_VISIBLE,
-    NSApplication, NSStatusItem, OPEN_URLS, REMOVE_STATUS_ITEM, REVEAL_URLS,
-    SET_APPLICATION_DELEGATE, SET_BUTTON_TITLE, SET_STATUS_ITEM_MENU, SET_STATUS_ITEM_VISIBLE,
-    SET_TOOL_TIP, SHARED_APPLICATION, SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN, STATUS_ITEM_BUTTON,
-    STATUS_ITEM_WITH_LENGTH, SYSTEM_STATUS_BAR, URL_FOR_APPLICATION_TO_OPEN_URL,
-    WORKSPACE_OPEN_URL,
+    APPLICATION_DELEGATE, BUTTON_TITLE, CORE_EVENT_CLASS, ChoscoruiV2AppDelegate,
+    IS_STATUS_ITEM_VISIBLE, NSApplication, NSStatusItem, OPEN_URLS, QUIT_EVENT, QUIT_EVENT_ID,
+    REMOVE_STATUS_ITEM, REVEAL_URLS, SET_APPLICATION_DELEGATE, SET_BUTTON_TITLE,
+    SET_STATUS_ITEM_MENU, SET_STATUS_ITEM_VISIBLE, SET_TOOL_TIP, SHARED_APPLICATION,
+    SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN, STATUS_ITEM_BUTTON, STATUS_ITEM_WITH_LENGTH,
+    SYSTEM_STATUS_BAR, URL_FOR_APPLICATION_TO_OPEN_URL, WORKSPACE_OPEN_URL,
 };
 use crate::ffi::block::{AuthorizationArgs, AuthorizationHandler, Block, GlobalBlock};
 use crate::ffi::encode::Bool;
 use crate::ffi::foundation::{
-    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, FILE_URL_WITH_PATH, IS_FILE_URL, MAIN_BUNDLE, NSArray,
-    NSNotification, NSObject, NSString, NsUrl, PATH, SCHEME, TextError, URL_WITH_STRING,
-    array_items, string,
+    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, FILE_URL_WITH_PATH, IS_FILE_URL, MAIN_BUNDLE,
+    NSAppleEventDescriptor, NSArray, NSNotification, NSObject, NSString, NsUrl, PATH, SCHEME,
+    SET_APPLE_EVENT_HANDLER, SHARED_APPLE_EVENT_MANAGER, TextError, URL_WITH_STRING, array_items,
+    string,
 };
 use crate::ffi::retained::{ProcessObject, Retained, alloc_init};
 use crate::ffi::user_notifications::{
@@ -31,6 +32,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub enum AppEvent {
     Activated,
     Deactivated,
+    QuitRequested,
     Reopen { has_visible_windows: bool },
     OpenFiles(Vec<PathBuf>),
     OpenUrls(Vec<String>),
@@ -118,6 +120,18 @@ pub(crate) fn app_did_resign_active(
     _: Option<&Obj<NSNotification>>,
 ) {
     push_event(AppEvent::Deactivated);
+}
+
+pub(crate) fn app_quit_chosen(_: &Obj<ChoscoruiV2AppDelegate>, _: Option<&Obj<NSObject>>) {
+    push_event(AppEvent::QuitRequested);
+}
+
+pub(crate) fn app_quit_event(
+    _: &Obj<ChoscoruiV2AppDelegate>,
+    _: Option<&Obj<NSAppleEventDescriptor>>,
+    _: Option<&Obj<NSAppleEventDescriptor>>,
+) {
+    push_event(AppEvent::QuitRequested);
 }
 
 pub(crate) fn app_should_handle_reopen(
@@ -211,6 +225,22 @@ pub(super) fn install_app_delegate(application: &Obj<NSApplication>) -> Result<(
     if installed.is_none_or(|installed| installed.addr() != delegate.addr()) {
         SET_APPLICATION_DELEGATE.send(application, (Some(delegate),));
     }
+    Ok(())
+}
+
+pub(super) fn handle_quit_events() -> Result<(), Error> {
+    let manager = SHARED_APPLE_EVENT_MANAGER
+        .class_send(())?
+        .ok_or(Error::AppKitUnavailable)?;
+    SET_APPLE_EVENT_HANDLER.send(
+        manager,
+        (
+            app_delegate()?,
+            QUIT_EVENT.selector(),
+            CORE_EVENT_CLASS,
+            QUIT_EVENT_ID,
+        ),
+    );
     Ok(())
 }
 

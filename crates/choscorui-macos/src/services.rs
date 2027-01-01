@@ -136,6 +136,7 @@ impl ServiceBackend for NativeServices {
             .map(|event| match event {
                 AppEvent::Activated => DesktopEvent::Activated,
                 AppEvent::Deactivated => DesktopEvent::Deactivated,
+                AppEvent::QuitRequested => DesktopEvent::QuitRequested,
                 AppEvent::Reopen {
                     has_visible_windows,
                 } => DesktopEvent::Reopen {

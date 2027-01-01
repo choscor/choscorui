@@ -8,7 +8,7 @@ use choscorui_core::{
 };
 mod ime;
 pub use choscorui_core::{
-    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
+    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuRole, MenuShortcut,
     MenuShortcutModifiers, MenuSpec, WindowOptions,
 };
 pub use ime::{ImeEvent, TextInputState};
@@ -18,6 +18,7 @@ mod dialog;
 mod metal;
 pub use metal::{MetalUsage, Painter};
 mod menu_native;
+mod menu_role;
 mod paint;
 pub use dialog::{
     AlertButton, AlertResponse, AlertSpec, AlertStyle, DialogError, FileDialogMode,
@@ -156,7 +157,9 @@ pub enum WindowEvent {
         scale: f64,
     },
     Focused(bool),
+    CloseRequested,
     Closing,
+    Menu(MenuRole),
     Pointer {
         event: PointerEvent,
         modifiers: Modifiers,
@@ -595,6 +598,7 @@ impl Application {
         desktop::install_app_delegate(application)?;
         static FINISH_LAUNCHING_ONCE: Once = Once::new();
         FINISH_LAUNCHING_ONCE.call_once(|| FINISH_LAUNCHING.send(application, ()));
+        desktop::handle_quit_events()?;
         let runloop = MainRunLoop::get().ok_or(Error::AppKitUnavailable)?;
         let posted = Arc::new(PostInner {
             runloop,

@@ -320,6 +320,7 @@ fn main() {
         window.set_title("bad\0title"),
         Err(Error::InvalidTitle)
     ));
+    check_standard_actions(&app, &mut window);
     window.close();
     assert!(!window.is_visible());
     assert!(window.take_events().contains(&WindowEvent::Closing));
@@ -1060,6 +1061,40 @@ fn set_second_accessibility_value(value: &str) {
         c"setAccessibilityValue:",
         (native::ns_string(value),),
     );
+}
+
+#[cfg(target_os = "macos")]
+fn check_standard_actions(app: &Application, window: &mut choscorui_macos::Window) {
+    use choscorui_macos::MenuRole;
+    use native::Id;
+
+    window.take_events();
+    let view = native::content_view();
+    let edits = [
+        (c"undo:", MenuRole::Undo),
+        (c"redo:", MenuRole::Redo),
+        (c"cut:", MenuRole::Cut),
+        (c"copy:", MenuRole::Copy),
+        (c"paste:", MenuRole::Paste),
+        (c"selectAll:", MenuRole::SelectAll),
+    ];
+    for (selector, role) in edits {
+        native::send::<_, ()>(view, selector, (view,));
+        assert!(window.take_events().contains(&WindowEvent::Menu(role)));
+    }
+
+    let native_window: Id = native::send(view, c"window", ());
+    native::send::<_, ()>(native_window, c"performClose:", (view,));
+    assert!(window.take_events().contains(&WindowEvent::CloseRequested));
+    assert!(window.is_visible(), "the app decides whether to close");
+
+    app.take_app_events();
+    assert!(app.perform_role(MenuRole::Quit));
+    assert_eq!(
+        app.take_app_events(),
+        [choscorui_macos::AppEvent::QuitRequested]
+    );
+    assert!(!app.perform_role(MenuRole::Services));
 }
 
 #[cfg(target_os = "macos")]

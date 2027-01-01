@@ -1,3 +1,4 @@
+use super::class::Sel;
 use super::class::{AnyClass, AnyProtocol, ClassType, Obj, ProtocolType, objc_class};
 use super::msg::{Autoreleased, Init, Shared, Utf8, messages};
 use super::retained::Retained;
@@ -18,6 +19,8 @@ objc_class!(NSBundle: NSObject);
 objc_class!(NSDate: NSObject);
 objc_class!(NSNotification: NSObject);
 objc_class!(NSRunLoop: NSObject);
+objc_class!(NSAppleEventManager: NSObject);
+objc_class!(NSAppleEventDescriptor: NSObject);
 
 messages! {
     pub(crate) RETAIN: instance NSObject, c"retain", () -> Option<&Obj<NSObject>>;
@@ -27,6 +30,11 @@ messages! {
     pub(crate) INIT: instance NSObject, c"init", () -> Init<NSObject>;
     IS_KIND_OF_CLASS: instance NSObject, c"isKindOfClass:", (&AnyClass) -> bool;
     CONFORMS_TO_PROTOCOL: instance NSObject, c"conformsToProtocol:", (&AnyProtocol) -> bool;
+    pub(crate) SHARED_APPLE_EVENT_MANAGER: class NSAppleEventManager,
+        c"sharedAppleEventManager", () -> Shared<NSAppleEventManager>;
+    pub(crate) SET_APPLE_EVENT_HANDLER: instance NSAppleEventManager,
+        c"setEventHandler:andSelector:forEventClass:andEventID:",
+        (&Obj<NSObject>, Sel, u32, u32) -> ();
     pub(crate) DRAIN: instance NSAutoreleasePool, c"drain", () -> ();
     STRING_WITH_UTF8_STRING: class NSString, c"stringWithUTF8String:",
         (&CStr) -> Autoreleased<NSString>;

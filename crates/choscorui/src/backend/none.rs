@@ -1,10 +1,11 @@
+use super::Delivery;
 use crate::AppError;
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CursorShape, DisplayList, Feedback,
-    MenuBarModel, MenuCommandId, MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry,
-    Services, Size, Support, WindowGeometry, WindowOptions,
+    MenuBarModel, MenuCommandId, MenuError, MenuRole, NoFeedback, Point, Rect, SemanticChange,
+    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -59,6 +60,8 @@ impl Platform {
 
     pub(crate) fn activate(&self) {}
 
+    pub(crate) fn perform_role(&self, _role: MenuRole) {}
+
     pub(crate) fn screens(&self) -> Vec<Rect> {
         Vec::new()
     }
@@ -77,8 +80,8 @@ impl NativeWindow {
 
     pub(crate) fn show(&mut self) {}
 
-    pub(crate) fn deliver(&mut self, _host: &mut ViewHost) -> (bool, Option<bool>) {
-        (false, None)
+    pub(crate) fn deliver(&mut self, _host: &mut ViewHost) -> Delivery {
+        Delivery::default()
     }
 
     pub(crate) fn title(&self) -> String {

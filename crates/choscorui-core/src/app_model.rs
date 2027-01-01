@@ -1,4 +1,4 @@
-use crate::Size;
+use crate::{MenuRole, Size};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +88,10 @@ pub enum MenuEntry {
         title: String,
         entries: Vec<MenuEntry>,
     },
+    Role {
+        role: MenuRole,
+        title: String,
+    },
     Separator,
 }
 
@@ -100,6 +104,13 @@ impl MenuEntry {
         Self::Submenu {
             title: title.into(),
             entries,
+        }
+    }
+
+    pub fn role(role: MenuRole, title: impl Into<String>) -> Self {
+        Self::Role {
+            role,
+            title: title.into(),
         }
     }
 
@@ -223,6 +234,7 @@ fn index_entries(
                 validate_text(title)?;
                 index_entries(entries, path, locations)?;
             }
+            MenuEntry::Role { title, .. } => validate_text(title)?,
             MenuEntry::Separator => {}
         }
         path.pop();

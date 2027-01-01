@@ -115,6 +115,7 @@ pub enum NotificationDelivery {
 pub enum DesktopEvent {
     Activated,
     Deactivated,
+    QuitRequested,
     Reopen {
         has_visible_windows: bool,
     },

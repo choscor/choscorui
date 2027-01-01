@@ -185,6 +185,7 @@ plain_value!(
     usize,
     i16,
     u16,
+    u32,
     f64,
     NSPoint,
     NSSize,

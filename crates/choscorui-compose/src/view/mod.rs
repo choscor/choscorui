@@ -1,3 +1,5 @@
+mod actions;
+pub use actions::{AppAction, AppActions, WindowAction, WindowActions};
 mod builtins;
 mod canvas;
 pub(crate) mod commands;

@@ -54,6 +54,8 @@ pub use app_model::{
     MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
     MenuShortcutModifiers, MenuSpec, WindowOptions,
 };
+mod menu_role;
+pub use menu_role::MenuRole;
 mod services;
 pub use services::{
     DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationDelivery,

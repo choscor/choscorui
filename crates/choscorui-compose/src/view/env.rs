@@ -1,3 +1,4 @@
+use super::actions::{AppActions, WindowActions};
 use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
@@ -160,6 +161,8 @@ pub struct Env {
     announcer: Announcer,
     log: Log,
     system_appearance: Live<SystemAppearance>,
+    app: AppActions,
+    window: WindowActions,
     values: HashMap<TypeId, Rc<dyn Any>>,
 }
 
@@ -178,6 +181,8 @@ impl Default for Env {
             announcer: Announcer::default(),
             log: Log::none(),
             system_appearance: Live::Value(SystemAppearance::default()),
+            app: AppActions::default(),
+            window: WindowActions::default(),
             values: HashMap::new(),
         }
     }
@@ -247,6 +252,22 @@ impl Env {
 
     pub fn set_system_appearance<M>(&mut self, appearance: impl IntoLive<SystemAppearance, M>) {
         self.system_appearance = appearance.into_live();
+    }
+
+    pub fn app(&self) -> &AppActions {
+        &self.app
+    }
+
+    pub fn set_app(&mut self, app: AppActions) {
+        self.app = app;
+    }
+
+    pub fn window(&self) -> &WindowActions {
+        &self.window
+    }
+
+    pub fn set_window(&mut self, window: WindowActions) {
+        self.window = window;
     }
 
     pub fn log(&self) -> &Log {
