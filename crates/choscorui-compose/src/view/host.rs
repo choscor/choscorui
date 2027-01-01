@@ -2,10 +2,10 @@ use super::View;
 use super::animate::{Tickers, Transaction, Transactions};
 use super::env::{Corner, Elevation, Env, Fill};
 use super::fragment::{FragmentId, Fragments};
-use super::layout::ScrollShared;
 use super::lazy::LazyHook;
 use super::present::Anchor;
 use super::scope::{self, Owned};
+use super::scroll::{Scroller, Watched};
 use super::state::{Binding, Live, Memo, State};
 use super::storage::StorageError;
 use super::transition::{Effect, MotionState, Presence};
@@ -158,7 +158,7 @@ pub(crate) struct NodeData {
     pub kind: Option<ControlKind>,
     pub child_align: Option<(ItemAlign, ItemAlign)>,
     pub grid_columns: Option<usize>,
-    pub scroll: Option<Rc<ScrollShared>>,
+    pub scroll_id: Option<u64>,
     pub internal: Option<InternalHandler>,
     pub aspect: Option<f64>,
     pub focus_binding: Option<Binding<bool>>,
@@ -247,7 +247,8 @@ pub(crate) struct Inner {
     pub gestures: super::gesture::Gestures,
     errors: Vec<ViewError>,
     arrange: BTreeSet<NodeId>,
-    pub scrolls: BTreeSet<NodeId>,
+    pub scrolls: BTreeMap<NodeId, Rc<Scroller>>,
+    pub watched: BTreeMap<NodeId, Watched>,
     pub aspects: BTreeSet<NodeId>,
     focus: Option<NodeId>,
     reveal: Option<NodeId>,
@@ -365,59 +366,12 @@ impl Inner {
         if let Some(node) = self.reveal.take() {
             again |= self.reveal_node(node);
         }
-        for node in &self.scrolls {
-            if let Some(shared) = self.nodes.get(node).and_then(|data| data.scroll.as_ref()) {
-                shared.offset.set(self.engine.scroll_offset(*node));
-                let bounds = self.tree.bounds(*node).unwrap_or_default();
-                shared
-                    .content
-                    .set(self.engine.content_size(*node).unwrap_or(bounds.size));
-            }
-        }
+        again |= self.settle_scrolls();
         let hooks: Vec<LazyHook> = self.lazies.values().cloned().collect();
         for hook in hooks {
-            again |= hook(self);
+            again |= (hook.update)(self);
         }
         again
-    }
-
-    fn reveal_node(&mut self, node: NodeId) -> bool {
-        let Some(target) = self.tree.bounds(node) else {
-            return false;
-        };
-        let mut moved = false;
-        let mut current = self.tree.parent(node);
-        while let Some(id) = current {
-            if self.scrolls.contains(&id)
-                && let Some(view) = self.tree.bounds(id)
-            {
-                let offset = self.engine.scroll_offset(id);
-                let mut next = offset;
-                if target.min_y() < view.min_y() {
-                    next.y -= view.min_y() - target.min_y();
-                } else if target.max_y() > view.max_y() {
-                    next.y += (target.max_y() - view.max_y()).min(target.min_y() - view.min_y());
-                }
-                let rtl = self
-                    .nodes
-                    .get(&id)
-                    .and_then(|data| data.scroll.as_ref())
-                    .is_some_and(|shared| shared.rtl.get());
-                let sign = if rtl { -1.0 } else { 1.0 };
-                if target.min_x() < view.min_x() {
-                    next.x -= sign * (view.min_x() - target.min_x());
-                } else if target.max_x() > view.max_x() {
-                    next.x +=
-                        sign * (target.max_x() - view.max_x()).min(target.min_x() - view.min_x());
-                }
-                if next != offset {
-                    super::layout::set_scroll(self, id, next);
-                    moved = true;
-                }
-            }
-            current = self.tree.parent(id);
-        }
-        moved
     }
 
     fn sync_focus(&mut self) {
@@ -722,6 +676,7 @@ impl Inner {
             self.touched.remove(node);
             self.semantic_dirty.remove(node);
             self.scrolls.remove(node);
+            self.watched.remove(node);
             self.aspects.remove(node);
             self.arrange.remove(node);
             self.anchors.remove(node);
@@ -940,7 +895,8 @@ impl ViewHost {
             gestures: super::gesture::Gestures::default(),
             errors: Vec::new(),
             arrange: BTreeSet::new(),
-            scrolls: BTreeSet::new(),
+            scrolls: BTreeMap::new(),
+            watched: BTreeMap::new(),
             aspects: BTreeSet::new(),
             focus: None,
             reveal: None,
@@ -1169,6 +1125,16 @@ impl ViewHost {
         if !self.inner.needs_layout {
             return;
         }
+        self.settle_layout();
+        if self.inner.tell_scrolls() {
+            self.flush();
+            if self.inner.needs_layout {
+                self.settle_layout();
+            }
+        }
+    }
+
+    fn settle_layout(&mut self) {
         for _ in 0..LAYOUT_PASSES {
             self.layout_pass();
             let inner = &mut self.inner;

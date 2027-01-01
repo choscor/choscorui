@@ -229,6 +229,8 @@ pub(crate) enum Modifier {
     Gesture(Gesture),
     Cursor(Live<CursorShape>),
     WindowDrag,
+    ScrollId(u64),
+    Visible(f64, Rc<dyn Fn(bool)>),
     OnMessage(Handler),
     Focused(Binding<bool>),
     Focusable(bool),
@@ -373,6 +375,9 @@ modifiers! {
     fn on_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::Hover(Rc::new(action)));
     fn on_pointer_move(action: impl Fn(Option<Point>) + 'static) => Modifier::Gesture(Gesture::PointerMove(Rc::new(action)));
     fn cursor<M>(shape: impl IntoLive<CursorShape, M>) => Modifier::Cursor(shape.into_live());
+    fn scroll_id(id: impl Hash) => Modifier::ScrollId(transition::hashed(&id));
+    fn on_visible(action: impl Fn(bool) + 'static) => Modifier::Visible(0.0, Rc::new(action));
+    fn on_visible_part(part: f64, action: impl Fn(bool) + 'static) => Modifier::Visible(part.clamp(0.0, 1.0), Rc::new(action));
     fn window_drag_area() => Modifier::WindowDrag;
     fn on_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(1, Rc::new(action)));
     fn on_double_tap(action: impl Fn(Tap) + 'static) => Modifier::Gesture(Gesture::Tap(2, Rc::new(action)));
@@ -1131,6 +1136,8 @@ fn apply(
             cx.bind(env.disabled.clone(), move |_, disabled| live.set(!disabled));
             cx.inner.gestures.add(target.node, enabled, gesture);
         }
+        Modifier::ScrollId(id) => cx.inner.data(target.node).scroll_id = Some(id),
+        Modifier::Visible(part, action) => cx.inner.watch(target.node, part, action),
         Modifier::WindowDrag => {
             let (window, zoomed) = (env.window().clone(), env.window().clone());
             let drag = Gesture::Drag(Rc::new(move |drag: Drag| {

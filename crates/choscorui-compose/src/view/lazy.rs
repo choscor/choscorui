@@ -16,7 +16,11 @@ use std::rc::Rc;
 
 type ItemFn = Rc<dyn Fn(usize) -> AnyView>;
 
-pub(crate) type LazyHook = Rc<dyn Fn(&mut Inner) -> bool>;
+#[derive(Clone)]
+pub(crate) struct LazyHook {
+    pub update: Rc<dyn Fn(&mut Inner) -> bool>,
+    pub item: Rc<dyn Fn(usize) -> Option<(f64, f64)>>,
+}
 
 pub struct LazyVStack {
     lazy: Lazy,
@@ -142,7 +146,15 @@ impl Lazy {
         });
         let hook_state = state.clone();
         let hook_mounter = mounter.clone();
-        let hook: LazyHook = Rc::new(move |inner| update(inner, &hook_mounter, &hook_state));
+        let placed = state.clone();
+        let hook = LazyHook {
+            update: Rc::new(move |inner| update(inner, &hook_mounter, &hook_state)),
+            item: Rc::new(move |index| {
+                let stack = placed.borrow().stack;
+                let start = stack.offset(index);
+                (index < stack.count()).then_some((start, start + stack.extent()))
+            }),
+        };
         cx.inner.lazies.insert(track, hook);
         cx.bind(self.count, move |inner, count| {
             set_count(inner, &mounter, &state, count);
@@ -297,7 +309,7 @@ fn visible_span(inner: &Inner, track: NodeId, axis: Axis, rtl: bool) -> Option<(
     let mut clips = vec![inner.tree.root()];
     let mut current = inner.tree.parent(track);
     while let Some(node) = current {
-        if inner.scrolls.contains(&node) {
+        if inner.scrolls.contains_key(&node) {
             clips.push(node);
         }
         current = inner.tree.parent(node);

@@ -39,6 +39,11 @@ mod paint;
 mod present;
 mod resizable;
 mod scope;
+mod scroll;
+mod scroll_control;
+pub use scroll::{
+    ScrollAlign, ScrollMetrics, ScrollPosition, ScrollSnap, ScrollTarget, ScrollView,
+};
 mod state;
 mod storage;
 mod text;
@@ -72,8 +77,8 @@ pub use focus::FocusFrame;
 pub use form::{Form, FormRow};
 pub use host::{Cx, ViewError, ViewHost};
 pub use layout::{
-    Alignment, Divider, Grid, GridItem, Group, HStack, HorizontalAlignment, ScrollView, Spacer,
-    VStack, VerticalAlignment, ZStack,
+    Alignment, Divider, Grid, GridItem, Group, HStack, HorizontalAlignment, Spacer, VStack,
+    VerticalAlignment, ZStack,
 };
 pub use lazy::{LazyHStack, LazyVStack};
 pub use menus::MenuChoice;
