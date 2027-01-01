@@ -67,7 +67,7 @@ pub(crate) fn all() -> Vec<Module> {
     ]
 }
 
-pub use log::{Level, Record};
+pub use log::{Field, Level, Record};
 pub(crate) use os::AppFolders;
 pub(crate) use path::normalize;
 

@@ -1,7 +1,7 @@
 use crate::harness::App;
 use crate::sandbox::Sandbox;
 use choscorui_luau::mlua::FromLuaMulti;
-use choscorui_luau::{Kind, Level, Runtime};
+use choscorui_luau::{Field, Kind, Level, Runtime};
 use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::Write;
@@ -180,10 +180,15 @@ fn log_records_reach_the_host_with_their_fields() {
     let records = records.borrow();
     assert_eq!(records[0].level, Level::Debug);
     assert_eq!(records[1].level, Level::Error);
-    assert_eq!(records[1].fields.as_deref(), Some(r#"{"code":7}"#));
+    assert_eq!(records[1].target, "luau.test");
+    assert_eq!(records[1].fields, [("code".to_owned(), Field::Number(7.0))]);
     assert!(
         records[1]
             .to_string()
-            .ends_with(r#"error failed\nfake line {"code":7}"#)
+            .ends_with(r"error luau.test failed\nfake line code=7")
     );
+    let nested = app
+        .run::<()>("require('@choscorui/log').info('a', { b = {} })")
+        .unwrap_err();
+    assert_eq!(nested.kind, Kind::Invalid);
 }
