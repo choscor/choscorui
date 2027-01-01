@@ -44,6 +44,32 @@ jobs:
         if: matrix.os == 'macos-15'
         run: cargo publish --workspace --dry-run --locked
 
+  luau:
+    name: Luau runtime (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Lint
+        run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test -p choscorui-luau --locked
+      - name: Luau types
+        if: runner.os == 'Linux'
+        env:
+          LUAU_RELEASE: https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip
+          LUAU_SHA256: 5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9
+        run: |
+          curl -sSfL "$LUAU_RELEASE" -o "$RUNNER_TEMP/luau.zip"
+          echo "$LUAU_SHA256  $RUNNER_TEMP/luau.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
+          LUAU_ANALYZE="$RUNNER_TEMP/luau/luau-analyze" scripts/check-luau.sh
+
   native:
     name: native macOS app (${{ matrix.os }})
     needs: check

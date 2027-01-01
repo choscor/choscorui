@@ -26,6 +26,8 @@ The gallery shows each public control on its own page. It uses only the `choscor
 - [`crates/choscorui`](crates/choscorui/src/lib.rs) is the facade. Its `prelude` module has the types that most applications use.
 - [`gallery/src/ui/pages`](gallery/src/ui/pages) has an example of each public control.
 
+- [`crates/choscorui-luau`](crates/choscorui-luau/README.md) runs app logic in Luau. It is an optional crate, and no other crate depends on it.
+
 ## Install, release, and security
 
 - Add ChoscorUI to an application with `cargo add choscorui`. Each release publishes the crates to crates.io.

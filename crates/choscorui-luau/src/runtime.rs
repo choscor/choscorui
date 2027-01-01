@@ -1,0 +1,456 @@
+use crate::failure::{Failure, Thrown};
+use crate::fault::{Fault, Faults, Kind};
+use crate::mailbox::{Completion, Mailbox, Wake};
+use crate::modules::{Module, Modules, load_file};
+use crate::scheduler::{Scheduler, Task};
+use crate::watchdog::Watchdog;
+use crate::{errors, task};
+use mlua::luau::InterruptHandle;
+use mlua::{
+    Error, FromLuaMulti, Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Value,
+};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::fmt;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+const TASK_LIMIT: Duration = Duration::from_secs(5);
+const WORKERS: usize = 2;
+
+#[derive(Debug)]
+pub enum RuntimeError {
+    AppRoot(PathBuf, std::io::Error),
+    DuplicateModule(&'static str),
+    Load(Failure),
+    Luau(Error),
+    Thread(std::io::Error),
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AppRoot(path, error) => {
+                write!(f, "cannot open the app folder {}: {error}", path.display())
+            }
+            Self::DuplicateModule(name) => write!(f, "two modules are named {name}"),
+            Self::Load(failure) => write!(f, "cannot load the app: {failure}"),
+            Self::Luau(error) => write!(f, "cannot start Luau: {error}"),
+            Self::Thread(error) => write!(f, "cannot start a background thread: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+impl From<Error> for RuntimeError {
+    fn from(error: Error) -> Self {
+        Self::Luau(error)
+    }
+}
+
+pub(crate) struct Inner {
+    pub(crate) scheduler: Scheduler,
+    pub(crate) mailbox: std::sync::Arc<Mailbox>,
+    pub(crate) modules: Vec<Module>,
+    pub(crate) on_error: Box<dyn Fn(&Failure)>,
+    pub(crate) run: Function,
+    immediate: Function,
+    waitable: Function,
+    faults: Faults,
+    thrown: Recorded,
+    depth: Cell<usize>,
+    watchdog: Watchdog,
+    background: Option<tokio::runtime::Runtime>,
+    root: Option<PathBuf>,
+    pub(crate) lua: Lua,
+}
+
+impl Inner {
+    pub(crate) fn error_value(&self, fault: &Fault) -> Value {
+        self.faults
+            .value(&self.lua, fault)
+            .unwrap_or_else(|error| Value::Error(Box::new(error)))
+    }
+
+    pub(crate) fn thrown(&self, fault: Fault) -> Thrown {
+        let value = self.error_value(&fault);
+        Thrown {
+            failure: Box::new(Failure::without_source(fault)),
+            value,
+        }
+    }
+
+    pub(crate) fn described(&self, value: &Value) -> Thrown {
+        self.thrown
+            .take()
+            .unwrap_or_else(|| self.thrown(Fault::of_value(value)))
+    }
+
+    pub(crate) fn guarded<R>(&self, call: impl FnOnce() -> mlua::Result<R>) -> Result<R, Thrown> {
+        let depth = self.depth.get();
+        if depth == 0 {
+            self.thrown.replace(None);
+            self.watchdog.begin();
+        }
+        self.depth.set(depth + 1);
+        let called = call();
+        self.depth.set(depth);
+        let expired = depth == 0 && self.watchdog.end();
+        match called {
+            Ok(value) => Ok(value),
+            Err(_) if expired && self.thrown.borrow().is_some() => Err(self.described(&Value::Nil)),
+            Err(error) => {
+                let failure = Box::new(Failure::from_error(&error));
+                let value = self.error_value(&Fault::of(&error));
+                Err(Thrown { failure, value })
+            }
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.scheduler.clear();
+        if let Some(background) = self.background.take() {
+            background.shutdown_background();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Runtime {
+    inner: Rc<Inner>,
+}
+
+impl From<Rc<Inner>> for Runtime {
+    fn from(inner: Rc<Inner>) -> Self {
+        Self { inner }
+    }
+}
+
+impl Runtime {
+    pub fn builder() -> RuntimeBuilder {
+        RuntimeBuilder {
+            app_root: None,
+            modules: vec![errors::module(), task::module()],
+            task_limit: TASK_LIMIT,
+            wake: Box::new(|| {}),
+            on_error: Box::new(|failure| eprintln!("{failure}\n{}", failure.traceback)),
+        }
+    }
+
+    pub fn lua(&self) -> &Lua {
+        &self.inner.lua
+    }
+
+    pub fn load(&self, file: impl AsRef<Path>) -> Result<Function, RuntimeError> {
+        let root = self.inner.root.clone().unwrap_or_default();
+        load_file(self.lua(), &root, &root.join(file))
+            .map_err(|error| RuntimeError::Load(Failure::from_error(&error)))
+    }
+
+    pub fn spawn(&self, work: &Function, args: impl IntoLuaMulti) -> Result<TaskHandle, Fault> {
+        Ok(TaskHandle {
+            task: self.inner.spawn_task(work, args)?,
+            runtime: self.downgrade(),
+        })
+    }
+
+    pub fn call<R: FromLuaMulti>(
+        &self,
+        work: &Function,
+        args: impl IntoLuaMulti,
+    ) -> Result<R, Failure> {
+        let lua = self.lua();
+        let convert = |error: Error| Failure::from_error(&error);
+        let mut args = args.into_lua_multi(lua).map_err(convert)?;
+        args.push_front(Value::Function(work.clone()));
+        let mut values = self
+            .inner
+            .guarded(|| self.inner.run.call::<MultiValue>(args))
+            .map_err(|thrown| *thrown.failure)?;
+        match values.pop_front() {
+            Some(Value::Boolean(true)) => R::from_lua_multi(values, lua).map_err(convert),
+            _ => {
+                let value = values.pop_front().unwrap_or(Value::Nil);
+                Err(*self.inner.described(&value).failure)
+            }
+        }
+    }
+
+    pub fn poll(&self) {
+        self.inner.poll();
+    }
+
+    pub fn report(&self, failure: &Failure) {
+        (self.inner.on_error)(failure);
+    }
+
+    pub fn function<A, R>(
+        &self,
+        name: &'static str,
+        call: impl Fn(&Lua, A) -> Result<R, Fault> + 'static,
+    ) -> mlua::Result<Function>
+    where
+        A: FromLuaMulti,
+        R: IntoLuaMulti,
+    {
+        let faults = self.faults();
+        let native = self.lua().create_function(move |lua, args: MultiValue| {
+            let called = arguments(lua, name, args).and_then(|args| call(lua, args));
+            match called {
+                Ok(values) => tagged(Value::Boolean(true), values.into_lua_multi(lua)?),
+                Err(fault) => tagged(
+                    Value::Boolean(false),
+                    MultiValue::from_iter([faults.value(lua, &fault)?]),
+                ),
+            }
+        })?;
+        self.inner.immediate.call(native)
+    }
+
+    pub fn waitable<A, F, T>(
+        &self,
+        name: &'static str,
+        begin: impl Fn(&Lua, A) -> Result<F, Fault> + 'static,
+    ) -> mlua::Result<Function>
+    where
+        A: FromLuaMulti,
+        F: Future<Output = Result<T, Fault>> + Send + 'static,
+        T: IntoLuaMulti + Send + 'static,
+    {
+        let runtime = self.downgrade();
+        self.waiting_function(name, move |lua, args: A| {
+            let inner = runtime.upgrade().ok_or_else(Fault::cancelled)?;
+            let wait = inner.begin_wait(lua.current_thread())?;
+            let work = begin(lua, args).inspect_err(|_| inner.forget_wait(wait))?;
+            let mailbox = inner.mailbox.clone();
+            let background = inner.background.as_ref().ok_or_else(Fault::cancelled)?;
+            let started = background.spawn(async move {
+                let result = work.await;
+                mailbox.post(Completion {
+                    wait,
+                    deliver: Box::new(move |lua| {
+                        result?
+                            .into_lua_multi(lua)
+                            .map_err(|error| Fault::of(&error))
+                    }),
+                });
+            });
+            inner.abort_with(wait, started.abort_handle());
+            Ok(None)
+        })
+    }
+
+    pub(crate) fn waiting_function<A: FromLuaMulti>(
+        &self,
+        name: &'static str,
+        begin: impl Fn(&Lua, A) -> Result<Option<Result<MultiValue, Value>>, Fault> + 'static,
+    ) -> mlua::Result<Function> {
+        let faults = self.faults();
+        let native = self.lua().create_function(move |lua, args: MultiValue| {
+            let begun = arguments(lua, name, args).and_then(|args| begin(lua, args));
+            match begun {
+                Ok(None) => Ok(MultiValue::new()),
+                Ok(Some(Ok(values))) => tagged(Value::Boolean(true), values),
+                Ok(Some(Err(value))) => {
+                    tagged(Value::Boolean(false), MultiValue::from_iter([value]))
+                }
+                Err(fault) => tagged(
+                    Value::Boolean(false),
+                    MultiValue::from_iter([faults.value(lua, &fault)?]),
+                ),
+            }
+        })?;
+        self.inner.waitable.call(native)
+    }
+
+    pub(crate) fn faults(&self) -> Faults {
+        self.inner.faults.clone()
+    }
+
+    pub(crate) fn downgrade(&self) -> Weak<Inner> {
+        Rc::downgrade(&self.inner)
+    }
+}
+
+fn arguments<A: FromLuaMulti>(lua: &Lua, name: &str, args: MultiValue) -> Result<A, Fault> {
+    A::from_lua_multi(args, lua).map_err(|error| {
+        Fault::new(
+            Kind::Invalid,
+            format!("{name}: {}", Fault::of(&error).message),
+        )
+    })
+}
+
+fn tagged(ok: Value, mut values: MultiValue) -> mlua::Result<MultiValue> {
+    values.push_front(ok);
+    Ok(values)
+}
+
+pub struct TaskHandle {
+    task: Rc<Task>,
+    runtime: Weak<Inner>,
+}
+
+impl TaskHandle {
+    pub fn cancel(&self) {
+        if let Some(inner) = self.runtime.upgrade() {
+            inner.cancel_task(&self.task);
+        }
+    }
+
+    pub fn outcome(&self) -> Option<Result<MultiValue, Failure>> {
+        self.task.outcome()
+    }
+}
+
+pub struct RuntimeBuilder {
+    app_root: Option<PathBuf>,
+    modules: Vec<Module>,
+    task_limit: Duration,
+    wake: Wake,
+    on_error: Box<dyn Fn(&Failure)>,
+}
+
+impl RuntimeBuilder {
+    pub fn app_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.app_root = Some(root.into());
+        self
+    }
+
+    pub fn module(mut self, module: Module) -> Self {
+        self.modules.push(module);
+        self
+    }
+
+    pub fn task_limit(mut self, limit: Duration) -> Self {
+        self.task_limit = limit;
+        self
+    }
+
+    pub fn on_wake(mut self, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        self.wake = Box::new(wake);
+        self
+    }
+
+    pub fn on_error(mut self, on_error: impl Fn(&Failure) + 'static) -> Self {
+        self.on_error = Box::new(on_error);
+        self
+    }
+
+    pub fn build(self) -> Result<Runtime, RuntimeError> {
+        for (index, module) in self.modules.iter().enumerate() {
+            if self.modules[..index]
+                .iter()
+                .any(|other| other.name == module.name)
+            {
+                return Err(RuntimeError::DuplicateModule(module.name));
+            }
+        }
+        let root = self
+            .app_root
+            .map(|root| {
+                root.canonicalize()
+                    .map_err(|error| RuntimeError::AppRoot(root, error))
+            })
+            .transpose()?;
+        let background = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(WORKERS)
+            .thread_name("choscorui-luau")
+            .enable_time()
+            .build()
+            .map_err(RuntimeError::Thread)?;
+        let lua = Lua::new_with(StdLib::ALL_SAFE, LuaOptions::new())?;
+        let faults = Faults::new(&lua)?;
+        let thrown = Rc::new(RefCell::new(None));
+        let (immediate, waitable, run) = bootstrap(&lua, &faults, &thrown)?;
+        let interrupt = install_interrupt(&lua, &faults, &thrown, self.task_limit);
+        let watchdog = Watchdog::start(interrupt, self.task_limit).map_err(RuntimeError::Thread)?;
+        let inner = Rc::new(Inner {
+            scheduler: Scheduler::default(),
+            mailbox: std::sync::Arc::new(Mailbox::new(self.wake)),
+            modules: self.modules,
+            on_error: self.on_error,
+            run,
+            immediate,
+            waitable,
+            faults,
+            thrown,
+            depth: Cell::default(),
+            watchdog,
+            background: Some(background),
+            root: root.clone(),
+            lua,
+        });
+        let require = Modules::new(Rc::downgrade(&inner), root);
+        let require = inner.lua.create_require_function(require)?;
+        inner.lua.globals().raw_set("require", require)?;
+        inner.lua.sandbox(true)?;
+        Ok(Runtime { inner })
+    }
+}
+
+type Recorded = Rc<RefCell<Option<Thrown>>>;
+
+fn bootstrap(
+    lua: &Lua,
+    faults: &Faults,
+    thrown: &Recorded,
+) -> mlua::Result<(Function, Function, Function)> {
+    let recorded = thrown.clone();
+    let describe = lua.create_function(move |lua, value: Value| {
+        let mut slot = recorded.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(Thrown {
+                failure: Box::new(Failure::here(lua, Fault::of_value(&value))),
+                value: value.clone(),
+            });
+        }
+        Ok(value)
+    })?;
+    let faults = faults.clone();
+    let not_in_task = lua.create_function(move |lua, ()| {
+        faults.value(
+            lua,
+            &Fault::new(
+                Kind::Invalid,
+                "this call waits, so it must run inside a task; use task.spawn",
+            ),
+        )
+    })?;
+    lua.load(include_str!("../luau/bootstrap.luau"))
+        .set_name("=choscorui")
+        .call((describe, not_in_task))
+}
+
+fn install_interrupt(
+    lua: &Lua,
+    faults: &Faults,
+    thrown: &Recorded,
+    limit: Duration,
+) -> InterruptHandle {
+    let own: Rc<OnceCell<InterruptHandle>> = Rc::default();
+    let (again, faults, thrown) = (own.clone(), faults.clone(), thrown.clone());
+    let interrupt = lua.set_interrupt_oneshot(move |lua| {
+        if let Some(interrupt) = again.get() {
+            interrupt.arm();
+        }
+        let fault = Fault::new(
+            Kind::Timeout,
+            format!("the code ran for more than {limit:?} without waiting"),
+        );
+        let mut slot = thrown.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(Thrown {
+                failure: Box::new(Failure::here(lua, fault.clone())),
+                value: faults.value(lua, &fault)?,
+            });
+        }
+        Err(Error::external(fault))
+    });
+    let _ = own.set(interrupt.clone());
+    interrupt
+}
