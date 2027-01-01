@@ -395,8 +395,11 @@ fn a_hosted_text_editor_scrolls_with_the_wheel_and_follows_the_caret() {
     let thumb = DesignTokens::light().color(ColorRole::Border);
     let thumbs = hosted::rounded_fills(&h.paint(), thumb);
     assert!(thumbs.iter().any(|rect| rect.min_x() > 200.0), "{thumbs:?}");
+    let shown = baseline_of(&h.paint(), "line 4");
     wheel(&mut h, 60.0);
-    assert_eq!(baseline_of(&h.paint(), "line 0"), top - 60.0);
+    let moved = shown - baseline_of(&h.paint(), "line 4");
+    assert!((moved - 60.0).abs() < 1.0e-9, "{moved}");
+    assert!(!texts(&h.paint()).contains(&"line 20".to_string()));
     wheel(&mut h, -1.0e4);
     assert_eq!(baseline_of(&h.paint(), "line 0"), top);
     for _ in 0..29 {

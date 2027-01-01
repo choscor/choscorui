@@ -1,4 +1,4 @@
-use choscorui_core::{Point, Rect, Size, Tree, TreeError};
+use choscorui_core::{Dirty, Point, Rect, Size, Tree, TreeError};
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
@@ -37,4 +37,23 @@ fn hidden_subtrees_do_not_receive_input_or_focus() {
     tree.set_focus(Some(child)).unwrap();
     tree.set_pointer_capture(Some(child)).unwrap();
     assert_eq!(tree.hit_test(Point::new(15.0, 15.0)), Some(child));
+}
+
+#[test]
+fn showing_or_hiding_a_node_repaints_and_updates_semantics_up_to_the_root() {
+    let mut tree = Tree::new(rect(0.0, 0.0, 200.0, 100.0));
+    let node = tree
+        .attach(tree.root(), rect(0.0, 0.0, 100.0, 100.0))
+        .unwrap();
+    let root = tree.root();
+    for visible in [false, true] {
+        tree.take_dirty(root).unwrap();
+        tree.set_visible(node, visible).unwrap();
+        assert_eq!(
+            tree.take_dirty(root),
+            Ok(Dirty::PAINT.with(Dirty::SEMANTICS))
+        );
+        tree.set_visible(node, visible).unwrap();
+        assert_eq!(tree.take_dirty(root), Ok(Dirty::NONE), "no change");
+    }
 }

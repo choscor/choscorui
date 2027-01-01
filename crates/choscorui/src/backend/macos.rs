@@ -221,10 +221,14 @@ impl NativeWindow {
         let _ = self.window.set_cursor(shape);
     }
 
-    pub(crate) fn announce(&self, text: &str, priority: AnnouncementPriority) {
-        if let Err(error) = self.window.announce(text, priority) {
-            eprintln!("choscorui: announcement failed: {error}");
-        }
+    pub(crate) fn announce(
+        &self,
+        text: &str,
+        priority: AnnouncementPriority,
+    ) -> Result<(), String> {
+        self.window
+            .announce(text, priority)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn publish(

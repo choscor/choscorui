@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::style::{
     PaintContext, ResolvedStyle, TextAlign, TextLine, TextMeasure, TextOverflow, draw_text,
 };
@@ -14,15 +16,10 @@ pub(crate) fn measured_layout(
         .windows(2)
         .map(|pair| &text[pair[0]..pair[1]])
         .collect();
+    let mut widths: HashMap<&str, f64> = HashMap::from([("\n", 0.0)]);
     let advances: Vec<f64> = graphemes
         .iter()
-        .map(|g| {
-            if *g == "\n" {
-                0.0
-            } else {
-                measure.width(g, spec)
-            }
-        })
+        .map(|g| *widths.entry(g).or_insert_with(|| measure.width(g, spec)))
         .collect();
     let mut lines = Vec::new();
     let mut start = 0;

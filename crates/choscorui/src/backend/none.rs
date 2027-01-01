@@ -95,7 +95,13 @@ impl NativeWindow {
         self.cursor = shape;
     }
 
-    pub(crate) fn announce(&self, _text: &str, _priority: AnnouncementPriority) {}
+    pub(crate) fn announce(
+        &self,
+        _text: &str,
+        _priority: AnnouncementPriority,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 
     pub(crate) fn publish(
         &self,

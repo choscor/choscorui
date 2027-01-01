@@ -15,6 +15,7 @@ pub mod compose {
 mod app;
 mod backend;
 mod context;
+mod diagnostics;
 pub use app::{App, AppError, Scene, WindowId};
 pub use backend::platform;
 pub use context::AppContext;
@@ -39,8 +40,9 @@ pub mod prelude {
     pub use choscorui_core::{
         BaseColor, Catalog, Color, ColorRole, ColorScheme, DesignTokens, DesktopEvent,
         DesktopListener, FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection,
-        Locale, NotificationDelivery, NotificationPermission, Point, Rect, ServiceError, Services,
-        Size, Space, StatusItemSpec, SystemNotification, TextPreset, WindowOptions,
+        Locale, Log, LogLevel, LogRecord, NotificationDelivery, NotificationPermission, Point,
+        Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemNotification, TextPreset,
+        WindowOptions,
     };
 }
 
