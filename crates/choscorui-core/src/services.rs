@@ -1,6 +1,6 @@
 use crate::{
-    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, MenuCommandId, MenuSpec,
-    Support,
+    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, ImageDecoder,
+    MenuCommandId, MenuSpec, Support,
 };
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -270,6 +270,10 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::SystemAppearance))
     }
 
+    fn image_decoder(&self) -> Option<ImageDecoder> {
+        None
+    }
+
     fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
         let _ = item;
         Err(ServiceError::Unsupported(Service::StatusItem))
@@ -441,6 +445,10 @@ impl Services {
 
     pub fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
         self.check(Service::OpenUrls)?.url_handler(url)
+    }
+
+    pub fn image_decoder(&self) -> Option<ImageDecoder> {
+        self.backend.image_decoder()
     }
 
     pub fn open_url(&self, url: &str) -> Result<(), ServiceError> {

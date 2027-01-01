@@ -8,8 +8,8 @@ pub use input::{
 };
 mod path;
 pub use path::{
-    FillRule, GradientStop, Image, ImageError, ImageSampling, LineCap, LineJoin, Paint, Path,
-    PathElement, StrokeStyle, lerp_color,
+    FillRule, GradientStop, Image, ImageDecoder, ImageError, ImageSampling, LineCap, LineJoin,
+    Paint, Path, PathElement, StrokeStyle, lerp_color,
 };
 mod blur;
 mod stroke;

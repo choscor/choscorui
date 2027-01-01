@@ -130,6 +130,10 @@ impl ServiceBackend for NativeServices {
         Ok(())
     }
 
+    fn image_decoder(&self) -> Option<choscorui_core::ImageDecoder> {
+        Some(crate::decode_image)
+    }
+
     fn take_events(&self) -> Vec<DesktopEvent> {
         let mut events: Vec<DesktopEvent> = crate::desktop::take_app_events()
             .into_iter()

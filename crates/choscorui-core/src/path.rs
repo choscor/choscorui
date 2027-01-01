@@ -2,6 +2,8 @@ use crate::{Color, Point, Rect, Transform};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub type ImageDecoder = fn(&[u8]) -> Result<Image, ImageError>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathElement {
     MoveTo(Point),
