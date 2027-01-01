@@ -61,6 +61,7 @@ const DECORATION_SET_MODE: u16 = 1;
 const MODE_SERVER_SIDE: u32 = 2;
 const WM_DIALOG_GET_XDG_DIALOG: u16 = 1;
 const DIALOG_DESTROY: u16 = 0;
+const EXPORTED_DESTROY: u16 = 0;
 const DIALOG_SET_MODAL: u16 = 1;
 const VIEWPORT_SET_DESTINATION: u16 = 2;
 
@@ -109,9 +110,50 @@ pub(crate) struct WaylandWindow {
     viewport: RefCell<Option<Proxy>>,
     pub(crate) inner: RefCell<Inner>,
     wants_paint: Cell<bool>,
-    hidden: Cell<bool>,
+    modal: Cell<bool>,
     app_id: String,
     parent: RefCell<Weak<WaylandWindow>>,
+}
+
+struct Roles {
+    xdg_surface: Proxy,
+    toplevel: Proxy,
+    decoration: Option<Proxy>,
+}
+
+impl Roles {
+    fn request(
+        wm_base: &Proxy,
+        decorations: Option<&Proxy>,
+        surface: &Proxy,
+    ) -> Result<Self, Error> {
+        let xdg_surface = wm_base
+            .request(2, &[Arg::NewId, Arg::Object(Some(surface))])
+            .map_err(protocol_error)?
+            .ok_or(Error::MissingProtocol("xdg_surface"))?;
+        let toplevel = xdg_surface
+            .request(XDG_SURFACE_GET_TOPLEVEL, &[Arg::NewId])
+            .map_err(protocol_error)?
+            .ok_or(Error::MissingProtocol("xdg_toplevel"))?;
+        let wants_client =
+            std::env::var("CHOSCORUI_DECORATIONS").is_ok_and(|value| value == "client");
+        let decoration = match decorations {
+            Some(manager) if !wants_client => manager
+                .request(1, &[Arg::NewId, Arg::Object(Some(&toplevel))])
+                .map_err(protocol_error)?,
+            _ => None,
+        };
+        if let Some(decoration) = &decoration {
+            decoration
+                .request(DECORATION_SET_MODE, &[Arg::Uint(MODE_SERVER_SIDE)])
+                .map_err(protocol_error)?;
+        }
+        Ok(Self {
+            xdg_surface,
+            toplevel,
+            decoration,
+        })
+    }
 }
 
 fn protocol_error(error: impl std::fmt::Display) -> Error {
@@ -142,39 +184,7 @@ impl WaylandWindow {
             .request(0, &[Arg::NewId])
             .map_err(protocol_error)?
             .ok_or(Error::MissingProtocol("wl_surface"))?;
-        let xdg_surface = wm_base
-            .request(2, &[Arg::NewId, Arg::Object(Some(&surface))])
-            .map_err(protocol_error)?
-            .ok_or(Error::MissingProtocol("xdg_surface"))?;
-        let toplevel = xdg_surface
-            .request(XDG_SURFACE_GET_TOPLEVEL, &[Arg::NewId])
-            .map_err(protocol_error)?
-            .ok_or(Error::MissingProtocol("xdg_toplevel"))?;
-        let title = shared.title.borrow().clone();
-        toplevel
-            .request(TOPLEVEL_SET_TITLE, &[Arg::Str(Some(&title))])
-            .map_err(protocol_error)?;
-        if !app_id.is_empty() {
-            toplevel
-                .request(TOPLEVEL_SET_APP_ID, &[Arg::Str(Some(app_id))])
-                .map_err(protocol_error)?;
-        }
-        let wants_client =
-            std::env::var("CHOSCORUI_DECORATIONS").is_ok_and(|value| value == "client");
-        let decoration = match (&globals.decoration_manager, wants_client) {
-            (Some(manager), false) => {
-                let decoration = manager
-                    .request(1, &[Arg::NewId, Arg::Object(Some(&toplevel))])
-                    .map_err(protocol_error)?;
-                if let Some(decoration) = &decoration {
-                    decoration
-                        .request(DECORATION_SET_MODE, &[Arg::Uint(MODE_SERVER_SIDE)])
-                        .map_err(protocol_error)?;
-                }
-                decoration
-            }
-            _ => None,
-        };
+        let roles = Roles::request(wm_base, globals.decoration_manager.as_ref(), &surface)?;
         let fractional = match &globals.fractional_scale {
             Some(manager) if globals.viewporter.is_some() => manager
                 .request(1, &[Arg::NewId, Arg::Object(Some(&surface))])
@@ -194,10 +204,10 @@ impl WaylandWindow {
             shared,
             gles: RefCell::new(None),
             surface: Rc::new(surface),
-            xdg_surface: RefCell::new(Some(xdg_surface)),
-            toplevel: RefCell::new(Some(toplevel)),
+            xdg_surface: RefCell::new(None),
+            toplevel: RefCell::new(None),
             popup: RefCell::new(None),
-            decoration: RefCell::new(decoration),
+            decoration: RefCell::new(None),
             fractional: RefCell::new(fractional),
             exported: RefCell::new(None),
             dialog: RefCell::new(None),
@@ -221,27 +231,18 @@ impl WaylandWindow {
                 mapped: false,
             }),
             wants_paint: Cell::new(true),
-            hidden: Cell::new(false),
+            modal: Cell::new(false),
             app_id: app_id.to_owned(),
             parent: RefCell::default(),
         });
         let mut routes = client.routes.borrow_mut();
         let weak = Rc::downgrade(&window);
         routes.insert(window.surface.id(), Role::Surface(weak.clone()));
-        if let Some(proxy) = &*window.xdg_surface.borrow() {
-            routes.insert(proxy.id(), Role::XdgSurface(weak.clone()));
-        }
-        if let Some(proxy) = &*window.toplevel.borrow() {
-            routes.insert(proxy.id(), Role::Toplevel(weak.clone()));
-        }
-        if let Some(proxy) = &*window.decoration.borrow() {
-            routes.insert(proxy.id(), Role::Decoration(weak.clone()));
-        }
         if let Some(proxy) = &*window.fractional.borrow() {
             routes.insert(proxy.id(), Role::FractionalScale(weak));
         }
         drop(routes);
-        window.limits_changed();
+        window.take_roles(client, roles);
         Ok(window)
     }
 
@@ -365,7 +366,7 @@ impl WaylandWindow {
                 mapped: false,
             }),
             wants_paint: Cell::new(true),
-            hidden: Cell::new(false),
+            modal: Cell::new(false),
             app_id: String::new(),
             parent: RefCell::default(),
         });
@@ -728,7 +729,7 @@ impl WaylandWindow {
                 return false;
             }
         }
-        self.shared.visible.set(true);
+        self.appeared(client);
         self.shared.painted(start);
         true
     }
@@ -844,7 +845,7 @@ impl WaylandWindow {
         self.frame_requests(client, inner, size);
         drop(globals);
         let _ = self.surface.request(SURFACE_COMMIT, &[]);
-        self.shared.visible.set(true);
+        self.appeared(client);
         self.shared.painted(start);
         true
     }
@@ -858,6 +859,98 @@ impl WaylandWindow {
         }
     }
 
+    fn send_modal(&self) {
+        let Some(client) = self.client.upgrade() else {
+            return;
+        };
+        let toplevel = self.toplevel.borrow();
+        let Some(toplevel) = toplevel.as_ref().filter(|_| self.modal.get()) else {
+            return;
+        };
+        let globals = client.globals.borrow();
+        let mut dialog = self.dialog.borrow_mut();
+        if let (Some(manager), None) = (&globals.wm_dialog, dialog.as_ref()) {
+            *dialog = manager
+                .request(
+                    WM_DIALOG_GET_XDG_DIALOG,
+                    &[Arg::NewId, Arg::Object(Some(toplevel))],
+                )
+                .ok()
+                .flatten();
+            if let Some(dialog) = dialog.as_ref() {
+                let _ = dialog.request(DIALOG_SET_MODAL, &[]);
+            }
+        }
+    }
+
+    fn appeared(&self, client: &Client) {
+        if self.shared.visible.replace(true) {
+            return;
+        }
+        for window in client.windows.borrow().iter() {
+            if window.parent.borrow().ptr_eq(&self.me) {
+                window.send_parent();
+            }
+        }
+    }
+
+    fn take_roles(&self, client: &Client, roles: Roles) {
+        let mut routes = client.routes.borrow_mut();
+        routes.insert(roles.xdg_surface.id(), Role::XdgSurface(self.me.clone()));
+        routes.insert(roles.toplevel.id(), Role::Toplevel(self.me.clone()));
+        if let Some(decoration) = &roles.decoration {
+            routes.insert(decoration.id(), Role::Decoration(self.me.clone()));
+        }
+        drop(routes);
+        *self.xdg_surface.borrow_mut() = Some(roles.xdg_surface);
+        *self.toplevel.borrow_mut() = Some(roles.toplevel);
+        *self.decoration.borrow_mut() = roles.decoration;
+        self.describe();
+    }
+
+    fn renew_roles(&self, client: &Client) -> Result<(), Error> {
+        if self.is_popup() || self.toplevel.borrow().is_some() {
+            return Ok(());
+        }
+        let globals = client.globals.borrow();
+        let wm_base = globals
+            .wm_base
+            .as_ref()
+            .ok_or(Error::MissingProtocol("xdg_wm_base"))?;
+        let decorations = globals.decoration_manager.as_ref();
+        let roles = Roles::request(wm_base, decorations, &self.surface)?;
+        drop(globals);
+        self.take_roles(client, roles);
+        Ok(())
+    }
+
+    fn destroy_roles(&self) {
+        let roles = [
+            (&self.decoration, DECORATION_DESTROY),
+            (&self.dialog, DIALOG_DESTROY),
+            (&self.exported, EXPORTED_DESTROY),
+            (&self.toplevel, TOPLEVEL_DESTROY),
+            (&self.popup, POPUP_DESTROY),
+            (&self.xdg_surface, XDG_SURFACE_DESTROY),
+        ];
+        let client = self.client.upgrade();
+        for (role, opcode) in roles {
+            let Some(proxy) = role.borrow_mut().take() else {
+                continue;
+            };
+            if let Some(client) = &client {
+                client.routes.borrow_mut().remove(&proxy.id());
+            }
+            let _ = proxy.destroy(opcode, &[]);
+        }
+        self.shared.parent_handle.borrow_mut().take();
+        let _ = self.surface.request(
+            SURFACE_ATTACH,
+            &[Arg::Object(None), Arg::Int(0), Arg::Int(0)],
+        );
+        let _ = self.surface.request(SURFACE_COMMIT, &[]);
+    }
+
     fn describe(&self) {
         self.set_title(&self.shared.title.borrow());
         if !self.app_id.is_empty()
@@ -867,6 +960,7 @@ impl WaylandWindow {
         }
         self.limits_changed();
         self.send_parent();
+        self.send_modal();
     }
 
     fn press_serial(&self) -> Option<(u32, Rc<Client>)> {
@@ -883,26 +977,7 @@ impl WaylandWindow {
         self.inner.borrow_mut().frame = None;
         self.viewport.borrow_mut().take();
         self.fractional.borrow_mut().take();
-        if let Some(decoration) = self.decoration.borrow_mut().take() {
-            let _ = decoration.destroy(DECORATION_DESTROY, &[]);
-        }
-        if let Some(dialog) = self.dialog.borrow_mut().take() {
-            let _ = dialog.destroy(DIALOG_DESTROY, &[]);
-        }
-        if let Some(toplevel) = self.toplevel.borrow_mut().take() {
-            let _ = toplevel.destroy(TOPLEVEL_DESTROY, &[]);
-        }
-        if let Some(popup) = self.popup.borrow_mut().take() {
-            let _ = popup.destroy(POPUP_DESTROY, &[]);
-        }
-        if let Some(xdg_surface) = self.xdg_surface.borrow_mut().take() {
-            let _ = xdg_surface.destroy(XDG_SURFACE_DESTROY, &[]);
-        }
-        let _ = self.surface.request(
-            SURFACE_ATTACH,
-            &[Arg::Object(None), Arg::Int(0), Arg::Int(0)],
-        );
-        let _ = self.surface.request(SURFACE_COMMIT, &[]);
+        self.destroy_roles();
         self.inner.borrow_mut().buffers.clear();
         if let Some(client) = self.client.upgrade() {
             let _ = client.connection.flush();
@@ -912,22 +987,19 @@ impl WaylandWindow {
 
 impl Surface for WaylandWindow {
     fn show(&self) {
-        let mut inner = self.inner.borrow_mut();
-        if inner.protocol.initial_commit_sent() {
+        let Some(client) = self.client.upgrade() else {
+            return;
+        };
+        if self.inner.borrow().protocol.initial_commit_sent()
+            || self.renew_roles(&client).is_err()
+            || self.inner.borrow_mut().protocol.commit_initial().is_err()
+        {
             return;
         }
-        if inner.protocol.commit_initial().is_ok() {
-            drop(inner);
-            if self.hidden.take() {
-                self.describe();
-            }
-            let _ = self.surface.request(SURFACE_COMMIT, &[]);
-            if let Some(client) = self.client.upgrade()
-                && !self.is_popup()
-            {
-                client.activate_window(self);
-                client.export_window(self);
-            }
+        let _ = self.surface.request(SURFACE_COMMIT, &[]);
+        if !self.is_popup() {
+            client.activate_window(self);
+            client.export_window(self);
         }
     }
 
@@ -947,12 +1019,7 @@ impl Surface for WaylandWindow {
             inner.tiled = false;
         }
         self.gles.borrow_mut().take();
-        let _ = self.surface.request(
-            SURFACE_ATTACH,
-            &[Arg::Object(None), Arg::Int(0), Arg::Int(0)],
-        );
-        let _ = self.surface.request(SURFACE_COMMIT, &[]);
-        self.hidden.set(true);
+        self.destroy_roles();
         self.shared.visible.set(false);
     }
 
@@ -1155,26 +1222,9 @@ impl Surface for WaylandWindow {
             .cloned();
         *self.parent.borrow_mut() = parent.as_ref().map_or_else(Weak::new, Rc::downgrade);
         self.send_parent();
-        if !modal {
-            return;
-        }
-        let toplevel = self.toplevel.borrow();
-        let Some(toplevel) = toplevel.as_ref() else {
-            return;
-        };
-        let globals = client.globals.borrow();
-        let mut dialog = self.dialog.borrow_mut();
-        if let (Some(manager), None) = (&globals.wm_dialog, dialog.as_ref()) {
-            *dialog = manager
-                .request(
-                    WM_DIALOG_GET_XDG_DIALOG,
-                    &[Arg::NewId, Arg::Object(Some(toplevel))],
-                )
-                .ok()
-                .flatten();
-            if let Some(dialog) = dialog.as_ref() {
-                let _ = dialog.request(DIALOG_SET_MODAL, &[]);
-            }
+        if modal {
+            self.modal.set(true);
+            self.send_modal();
         }
     }
 
