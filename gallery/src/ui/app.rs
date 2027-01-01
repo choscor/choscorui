@@ -6,8 +6,8 @@ use crate::ui::page::PageStore;
 use crate::ui::shell::{GalleryRoot, Request, Shared, Theme, WindowState, binding, matching_pages};
 use choscorui::compose::Runtime;
 use choscorui::compose::view::{CommandMenu, Env, Localized, MenuChoice};
-use choscorui::controls::{EditCommand, ShortcutModifiers};
-use choscorui::core::{Settings, Size};
+use choscorui::controls::ShortcutModifiers;
+use choscorui::core::{MenuRole, Settings, Size};
 use choscorui::{App, AppContext, AppError, Scene, WindowId, WindowOptions};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -42,42 +42,15 @@ fn commands(shared: &Shared) -> Vec<CommandMenu> {
         .map(|(tag, name)| MenuChoice::radio(name, binding(&shared.language), tag))
         .collect();
     vec![
-        CommandMenu::new(
-            Localized::new("app.name"),
-            vec![item("menu.quit", Request::Quit, 'q')],
-        ),
+        CommandMenu::app(),
         CommandMenu::new(
             Localized::new("menu.file"),
             vec![
                 item("menu.new_window", Request::NewActiveWindow, 'n'),
-                item("menu.close_window", Request::CloseWindow, 'w'),
+                MenuChoice::role(MenuRole::CloseWindow),
             ],
         ),
-        CommandMenu::new(
-            Localized::new("menu.edit"),
-            vec![
-                item("menu.undo", Request::Edit(EditCommand::Undo), 'z'),
-                MenuChoice::action(
-                    Localized::new("menu.redo"),
-                    ask(Request::Edit(EditCommand::Redo)),
-                )
-                .keyboard_shortcut(
-                    'z',
-                    ShortcutModifiers {
-                        shift: true,
-                        ..command
-                    },
-                ),
-                item("menu.cut", Request::Edit(EditCommand::Cut), 'x'),
-                item("menu.copy", Request::Edit(EditCommand::Copy), 'c'),
-                item("menu.paste", Request::Edit(EditCommand::Paste), 'v'),
-                item(
-                    "menu.select_all",
-                    Request::Edit(EditCommand::SelectAll),
-                    'a',
-                ),
-            ],
-        ),
+        CommandMenu::edit(),
         CommandMenu::new(
             Localized::new("menu.view"),
             vec![
@@ -92,6 +65,7 @@ fn commands(shared: &Shared) -> Vec<CommandMenu> {
                 item("menu.previous_page", Request::StepPage(false), '['),
             ],
         ),
+        CommandMenu::window(),
     ]
 }
 
@@ -248,18 +222,7 @@ impl Gallery {
                         .unwrap_or(0);
                     self.new_window(cx, page);
                 }
-                Request::CloseWindow => {
-                    if let Some(id) = cx.active() {
-                        self.close(cx, id);
-                    }
-                }
                 Request::StepPage(forward) => self.step_page(cx, forward),
-                Request::Edit(command) => {
-                    if let Some(host) = cx.active().and_then(|id| cx.host(id)) {
-                        host.edit(command);
-                    }
-                }
-                Request::Quit => cx.quit(),
             }
         }
         let main = *self.main.borrow();
@@ -297,6 +260,7 @@ impl Gallery {
 pub fn start(launch: &Launch) -> Result<(Rc<Gallery>, AppContext), AppError> {
     let (catalog, source, notes) = strings::load(&strings::resources_dir());
     let mut app = App::new()
+        .name(settings::APP_NAME)
         .id(settings::APP_ID)
         .settings_schema(settings::schema());
     if let Some(path) = settings::override_path() {

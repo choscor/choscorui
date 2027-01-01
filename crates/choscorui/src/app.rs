@@ -1,10 +1,14 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, Commands, ErrorHandler, Hook, Hooks, Root};
+use crate::context::{AppContext, CloseHandler, ErrorHandler, Hook, Hooks, Look, Root};
 use crate::diagnostics::{Session, default_log};
-use choscorui_compose::Runtime;
-use choscorui_compose::view::{CommandMenu, Env, IntoLive, Live, Storage, View, ViewError};
+use crate::menus::Commands;
+use choscorui_compose::view::{
+    AppActions, CommandMenu, Env, IntoLive, Live, Storage, View, ViewError,
+};
+use choscorui_compose::{Property, Runtime};
 use choscorui_core::{
-    DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, WindowOptions,
+    BaseColor, DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, SystemAppearance,
+    WindowOptions,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -42,6 +46,12 @@ impl std::error::Error for AppError {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CloseReply {
+    Close,
+    Keep,
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WindowId(pub(crate) u64);
 
@@ -50,6 +60,7 @@ pub struct Scene {
     pub(crate) title: Option<Live<String>>,
     pub(crate) root: Root,
     pub(crate) restore: Option<String>,
+    pub(crate) on_close_request: Option<CloseHandler>,
 }
 
 impl Scene {
@@ -59,6 +70,7 @@ impl Scene {
             title: None,
             root: Rc::new(move || root().into_any()),
             restore: None,
+            on_close_request: None,
         }
     }
 
@@ -73,14 +85,23 @@ impl Scene {
         self.restore = Some(key.to_owned());
         self
     }
+
+    #[must_use]
+    pub fn on_close_request(mut self, ask: impl Fn() -> CloseReply + 'static) -> Self {
+        self.on_close_request = Some(Rc::new(ask));
+        self
+    }
 }
 
 pub struct App {
     runtime: Runtime,
     env: Env,
+    appearance: Property<SystemAppearance>,
     tokens: Live<DesignTokens>,
     scenes: Vec<Scene>,
-    commands: Vec<CommandMenu>,
+    commands: Option<Vec<CommandMenu>>,
+    actions: AppActions,
+    on_quit_request: Option<CloseHandler>,
     on_tick: Option<Hook>,
     on_error: ErrorHandler,
     id: Option<String>,
@@ -97,12 +118,20 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        let runtime = Runtime::new();
+        let appearance = runtime.property(SystemAppearance::default());
+        let system = appearance.clone();
         Self {
-            runtime: Runtime::new(),
+            runtime,
+            appearance,
             env: Env::new(Rc::default(), Locale::root()),
-            tokens: Live::Value(DesignTokens::light()),
+            tokens: Live::Computed(Rc::new(move || {
+                DesignTokens::new(BaseColor::default(), system.get().scheme)
+            })),
             scenes: Vec::new(),
-            commands: Vec::new(),
+            commands: None,
+            actions: AppActions::new(&executable_name()),
+            on_quit_request: None,
             on_tick: None,
             on_error: Rc::new(|_, _| {}),
             id: None,
@@ -114,6 +143,10 @@ impl App {
 
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
+    }
+
+    pub fn system_appearance(&self) -> Property<SystemAppearance> {
+        self.appearance.clone()
     }
 
     #[must_use]
@@ -141,7 +174,23 @@ impl App {
 
     #[must_use]
     pub fn commands(mut self, menus: impl IntoIterator<Item = CommandMenu>) -> Self {
-        self.commands.extend(menus);
+        self.commands.get_or_insert_default().extend(menus);
+        self
+    }
+
+    #[must_use]
+    pub fn name(mut self, name: &str) -> Self {
+        self.actions = self.actions.named(name);
+        self
+    }
+
+    pub fn actions(&self) -> AppActions {
+        self.actions.clone()
+    }
+
+    #[must_use]
+    pub fn on_quit_request(mut self, ask: impl Fn() -> CloseReply + 'static) -> Self {
+        self.on_quit_request = Some(Rc::new(ask));
         self
     }
 
@@ -206,7 +255,13 @@ impl App {
         };
         let mut env = self.env;
         env.set_log(log);
+        env.set_app(self.actions);
         env.set_services(platform.services());
+        if let Ok(appearance) = env.services().system_appearance() {
+            self.appearance.set(appearance);
+        }
+        let appearance = self.appearance.clone();
+        env.set_system_appearance(move || appearance.get());
         env.set_storage(storage.clone());
         let mut context = AppContext::new(
             session,
@@ -214,14 +269,21 @@ impl App {
             self.runtime,
             env,
             storage,
-            self.tokens,
+            Look {
+                appearance: self.appearance,
+                tokens: self.tokens,
+            },
             Hooks {
                 on_tick: self.on_tick,
+                on_quit_request: self.on_quit_request,
                 on_error: self.on_error,
             },
         );
-        if !self.commands.is_empty() {
-            context.commands = Some(Commands::new(&context, self.commands));
+        let commands = self
+            .commands
+            .unwrap_or_else(|| CommandMenu::standard().into());
+        if !commands.is_empty() {
+            context.commands = Some(Commands::new(&context, commands));
             context.install_menu()?;
         }
         for scene in self.scenes {
@@ -235,6 +297,13 @@ impl App {
         while context.pump() {}
         Ok(())
     }
+}
+
+fn executable_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -296,5 +365,95 @@ mod tests {
         assert_eq!(error.level, LogLevel::Error);
         assert!(error.message.contains("duplicate key"));
         assert_eq!(records.last().unwrap().message, "app stopped");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_default_theme_follows_the_system() {
+        use choscorui_core::{ColorScheme, Support, SystemAppearance};
+
+        let app = App::new().window(WindowOptions::new("Hello", 320.0, 200.0), || {
+            Text::new("Hello")
+        });
+        let system = app.system_appearance();
+        let mut app = app.start_on(Support::Supported).unwrap();
+        assert_eq!(app.tokens().scheme, ColorScheme::Light);
+        system.set(SystemAppearance {
+            scheme: ColorScheme::Dark,
+            ..SystemAppearance::default()
+        });
+        assert!(app.pump());
+        assert_eq!(app.tokens().scheme, ColorScheme::Dark);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_window_and_the_app_ask_before_they_close() {
+        use crate::CloseReply;
+        use choscorui_compose::view::{Cx, Empty, View, WindowActions};
+        use choscorui_core::Support;
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+
+        struct Draft(Rc<RefCell<Option<WindowActions>>>);
+
+        impl View for Draft {
+            fn body(&self, cx: &mut Cx) -> impl View {
+                *self.0.borrow_mut() = Some(cx.env().window().clone());
+                Empty
+            }
+        }
+
+        let reply = Rc::new(Cell::new(CloseReply::Keep));
+        let asked = Rc::new(Cell::new(0));
+        let actions: Rc<RefCell<Option<WindowActions>>> = Rc::default();
+        let (answer, count, slot) = (reply.clone(), asked.clone(), actions.clone());
+        let options = WindowOptions::new("Draft", 320.0, 200.0);
+        let app = App::new().scene(
+            crate::Scene::new(options.clone(), move || Draft(slot.clone())).on_close_request(
+                move || {
+                    count.set(count.get() + 1);
+                    answer.get()
+                },
+            ),
+        );
+        let quit = app.actions();
+        let mut app = app
+            .window(options, || Text::new("Other"))
+            .start_on(Support::Supported)
+            .unwrap();
+        let [draft, other] = app.windows()[..] else {
+            panic!("two windows")
+        };
+        let window = actions.borrow().clone().unwrap();
+
+        window.request_close();
+        quit.request_quit();
+        assert!(app.pump());
+        assert_eq!((app.windows().len(), asked.get()), (2, 2));
+        quit.perform(crate::MenuRole::CloseWindow);
+        assert!(app.pump());
+        assert_eq!(app.windows(), [draft], "{other:?} has no question to ask");
+
+        reply.set(CloseReply::Close);
+        window.request_close();
+        window.request_close();
+        assert!(!app.pump());
+        assert_eq!(asked.get(), 3);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_quit_without_questions_stops_the_app() {
+        use choscorui_core::Support;
+
+        let app = App::new().window(WindowOptions::new("Hello", 320.0, 200.0), || {
+            Text::new("Hello")
+        });
+        let actions = app.actions();
+        let mut app = app.start_on(Support::Supported).unwrap();
+        assert!(app.menu_bar().is_some_and(|menu| menu.menus().len() == 3));
+        actions.request_quit();
+        assert!(!app.pump());
     }
 }

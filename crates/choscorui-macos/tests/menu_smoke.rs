@@ -1,7 +1,8 @@
 use choscorui_macos::{
-    Application, MenuBarModel, MenuCommandId, MenuEntry, MenuItemState, MenuShortcut,
-    MenuShortcutModifiers, MenuSpec,
+    AppEvent, Application, MenuBarModel, MenuCommandId, MenuEntry, MenuItemState, MenuRole,
+    MenuShortcut, MenuShortcutModifiers, MenuSpec,
 };
+use std::time::{Duration, Instant};
 
 fn main() {
     if std::env::var_os("CHOSCORUI_RUN_MACOS_SMOKE").is_none() {
@@ -57,4 +58,41 @@ fn main() {
     assert!(!menu.perform_action(command).unwrap());
     assert!(menu.take_activations().is_empty());
     assert_eq!(menu.callback_panic_count(), 0);
+    drop(menu);
+
+    let roles = MenuRole::ALL.map(|role| MenuEntry::role(role, format!("{role:?}")));
+    let standard = MenuBarModel::new(vec![MenuSpec::new("Standard", roles.into())]).unwrap();
+    let menu = app
+        .install_main_menu(standard)
+        .expect("the standard items must install");
+    app.take_app_events();
+    let pressed = menu.perform_key_equivalent(
+        "q",
+        MenuShortcutModifiers {
+            command: true,
+            ..MenuShortcutModifiers::default()
+        },
+    );
+    assert_eq!(pressed, Ok(true));
+    assert_eq!(app.take_app_events(), [AppEvent::QuitRequested]);
+    quit_from_another_process(&app);
+}
+
+fn quit_from_another_process(app: &Application) {
+    let script = format!(
+        "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({}).terminate",
+        std::process::id()
+    );
+    let mut sender = std::process::Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", &script])
+        .spawn()
+        .expect("osascript must start");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut events = Vec::new();
+    while !events.contains(&AppEvent::QuitRequested) && Instant::now() < deadline {
+        app.dispatch_next_event(Duration::from_millis(50));
+        events.extend(app.take_app_events());
+    }
+    assert!(sender.wait().expect("osascript must finish").success());
+    assert!(events.contains(&AppEvent::QuitRequested), "{events:?}");
 }

@@ -1,5 +1,7 @@
 use super::class::{Obj, Sel, objc_class, objc_protocol};
-use super::foundation::{NSArray, NSData, NSDate, NSDictionary, NSObject, NSString, NsUrl};
+use super::foundation::{
+    NSAppleEventDescriptor, NSArray, NSData, NSDate, NSDictionary, NSObject, NSString, NsUrl,
+};
 use super::geometry::{NSPoint, NSRange, NSRect, NSSize};
 use super::graphics::{CGContext, CGImage};
 use super::msg::{Autoreleased, Init, Shared, messages};
@@ -112,6 +114,8 @@ sdk_const! {
     pub(crate) CONTROL_STATE_ON: isize = 1, sdk = NSControlStateValueOn;
     pub(crate) FRAME_RESIZE_TOP_LEFT: usize = 3, sdk = NSCursorFrameResizePositionTopLeft;
     pub(crate) FRAME_RESIZE_TOP_RIGHT: usize = 9, sdk = NSCursorFrameResizePositionTopRight;
+    pub(crate) CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt"), sdk = kCoreEventClass;
+    pub(crate) QUIT_EVENT_ID: u32 = u32::from_be_bytes(*b"quit"), sdk = kAEQuitApplication;
     pub(crate) FRAME_RESIZE_ALL: usize = 3, sdk = NSCursorFrameResizeDirectionsAll;
 }
 
@@ -196,6 +200,12 @@ messages! {
     pub(crate) CURRENT_EVENT: instance NSApplication, c"currentEvent", () -> Option<&Obj<NSEvent>>;
     pub(crate) EFFECTIVE_APPEARANCE: instance NSApplication, c"effectiveAppearance",
         () -> Autoreleased<NSAppearance>;
+    pub(crate) APPEARANCE_NAMED: class NSAppearance, c"appearanceNamed:",
+        (&Obj<NSString>) -> Autoreleased<NSAppearance>;
+    pub(crate) SET_WINDOW_APPEARANCE: instance NSWindow, c"setAppearance:",
+        (Option<&Obj<NSAppearance>>) -> ();
+    pub(crate) WINDOW_APPEARANCE: instance NSWindow, c"effectiveAppearance",
+        () -> Autoreleased<NSAppearance>;
     pub(crate) APPEARANCE_NAME: instance NSAppearance, c"name", () -> Autoreleased<NSString>;
     pub(crate) OPEN_URLS: instance NSApplicationDelegate, c"application:openURLs:",
         (&Obj<NSApplication>, &Obj<NSArray>) -> ();
@@ -207,6 +217,8 @@ messages! {
     pub(crate) URL_FOR_APPLICATION_TO_OPEN_URL: instance NSWorkspace,
         c"URLForApplicationToOpenURL:", (&Obj<NsUrl>) -> Autoreleased<NsUrl>;
     pub(crate) WORKSPACE_OPEN_URL: instance NSWorkspace, c"openURL:", (&Obj<NsUrl>) -> bool;
+    pub(crate) REVEAL_URLS: instance NSWorkspace, c"activateFileViewerSelectingURLs:",
+        (&Obj<NSArray>) -> ();
     pub(crate) SHOULD_INCREASE_CONTRAST: instance NSWorkspace,
         c"accessibilityDisplayShouldIncreaseContrast", () -> bool;
     pub(crate) SHOULD_REDUCE_MOTION: instance NSWorkspace,
@@ -436,6 +448,31 @@ messages! {
     pub(crate) MENU_ITEM_ACTIVATED: instance ChoscorMenuTarget, c"choscorMenuItemActivated:",
         (&Obj<NSMenuItem>) -> ();
 
+    pub(crate) SHOW_ABOUT_PANEL: instance NSApplication, c"orderFrontStandardAboutPanel:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) HIDE: instance NSApplication, c"hide:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) HIDE_OTHERS: instance NSApplication, c"hideOtherApplications:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) UNHIDE_ALL: instance NSApplication, c"unhideAllApplications:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) ARRANGE_IN_FRONT: instance NSApplication, c"arrangeInFront:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) SET_SERVICES_MENU: instance NSApplication, c"setServicesMenu:",
+        (Option<&Obj<NSMenu>>) -> ();
+    pub(crate) SET_WINDOWS_MENU: instance NSApplication, c"setWindowsMenu:",
+        (Option<&Obj<NSMenu>>) -> ();
+    pub(crate) SEND_ACTION: instance NSApplication, c"sendAction:to:from:",
+        (Sel, Option<&Obj<NSObject>>, Option<&Obj<NSObject>>) -> bool;
+    pub(crate) PERFORM_CLOSE: instance NSWindow, c"performClose:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) PERFORM_MINIATURIZE: instance NSWindow, c"performMiniaturize:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) PERFORM_ZOOM: instance NSWindow, c"performZoom:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_UNDO: instance ChoscoruiV2ContentView, c"undo:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_REDO: instance ChoscoruiV2ContentView, c"redo:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_CUT: instance ChoscoruiV2ContentView, c"cut:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_COPY: instance ChoscoruiV2ContentView, c"copy:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_PASTE: instance ChoscoruiV2ContentView, c"paste:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) EDIT_SELECT_ALL: instance ChoscoruiV2ContentView, c"selectAll:", (Option<&Obj<NSObject>>) -> ();
+    pub(crate) QUIT_CHOSEN: instance ChoscoruiV2AppDelegate, c"choscoruiQuit:",
+        (Option<&Obj<NSObject>>) -> ();
+    pub(crate) QUIT_EVENT: instance ChoscoruiV2AppDelegate, c"choscoruiQuitEvent:withReply:",
+        (Option<&Obj<NSAppleEventDescriptor>>, Option<&Obj<NSAppleEventDescriptor>>) -> ();
+
     pub(crate) GENERAL_PASTEBOARD: class NSPasteboard, c"generalPasteboard",
         () -> Autoreleased<NSPasteboard>;
     pub(crate) PASTEBOARD_WITH_UNIQUE_NAME: class NSPasteboard, c"pasteboardWithUniqueName",
@@ -466,6 +503,8 @@ c_functions! {
         pub(crate) safe static NSAccessibilityAnnouncementRequestedNotification: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityAnnouncementKey: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityPriorityKey: &'static Obj<NSString>;
+        pub(crate) safe static NSAppearanceNameAqua: &'static Obj<NSString>;
+        pub(crate) safe static NSAppearanceNameDarkAqua: &'static Obj<NSString>;
         pub(crate) safe static NSPasteboardTypeString: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityButtonRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityCheckBoxRole: &'static Obj<NSString>;

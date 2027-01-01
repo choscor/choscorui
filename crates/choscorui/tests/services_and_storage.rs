@@ -353,3 +353,66 @@ fn stored_state_without_a_storage_is_plain_state() {
     assert!(plain.find("count 1").is_some());
     assert_eq!(plain.take_errors(), []);
 }
+
+#[derive(Default)]
+struct Opener {
+    opened: RefCell<Vec<String>>,
+}
+
+impl ServiceBackend for Opener {
+    fn capabilities(&self) -> BackendCapabilities {
+        let mut capabilities = BackendCapabilities::none("opener");
+        capabilities.open_urls = Support::Supported;
+        capabilities
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        self.opened.borrow_mut().push(url.to_owned());
+        if url.starts_with("https:") {
+            Ok(())
+        } else {
+            Err(ServiceError::NoHandler)
+        }
+    }
+}
+
+#[test]
+fn a_link_opens_its_url_and_logs_a_refusal() {
+    use choscorui::core::{LogBuffer, LogSink, SemanticRole};
+    let backend = Rc::new(Opener::default());
+    let logged = LogBuffer::new(4);
+    let mut env = Env::default();
+    env.set_services(Services::new(backend.clone()));
+    env.set_log(Log::new([(
+        LogLevel::Warn,
+        Box::new(logged.clone()) as Box<dyn LogSink>,
+    )]));
+    let mut host = ViewHost::new(
+        Size::new(320.0, 200.0),
+        DesignTokens::light(),
+        env,
+        Runtime::new(),
+        Rc::new(EstimatedText),
+    );
+    host.mount(VStack::new((
+        Link::new("Site", "https://example.com/"),
+        Link::new("Odd", "odd://example"),
+    )));
+    host.layout();
+    for name in ["Site", "Odd"] {
+        let link = host.find(name).unwrap();
+        assert_eq!(host.semantic(link).unwrap().role, SemanticRole::Link);
+        host.perform(link, SemanticAction::Activate, None);
+    }
+    assert_eq!(
+        *backend.opened.borrow(),
+        ["https://example.com/", "odd://example"]
+    );
+    let records = logged.records();
+    assert_eq!(records.len(), 1);
+    assert!(
+        records[0]
+            .message
+            .contains("no application opens this item")
+    );
+}

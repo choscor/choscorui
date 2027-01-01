@@ -1,18 +1,20 @@
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
-    APPLICATION_DELEGATE, BUTTON_TITLE, ChoscoruiV2AppDelegate, IS_STATUS_ITEM_VISIBLE,
-    NSApplication, NSStatusItem, OPEN_URLS, REMOVE_STATUS_ITEM, SET_APPLICATION_DELEGATE,
-    SET_BUTTON_TITLE, SET_STATUS_ITEM_MENU, SET_STATUS_ITEM_VISIBLE, SET_TOOL_TIP,
-    SHARED_APPLICATION, SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN, STATUS_ITEM_BUTTON,
-    STATUS_ITEM_WITH_LENGTH, SYSTEM_STATUS_BAR, URL_FOR_APPLICATION_TO_OPEN_URL,
-    WORKSPACE_OPEN_URL,
+    APPLICATION_DELEGATE, BUTTON_TITLE, CORE_EVENT_CLASS, ChoscoruiV2AppDelegate,
+    IS_STATUS_ITEM_VISIBLE, NSApplication, NSStatusItem, OPEN_URLS, QUIT_EVENT, QUIT_EVENT_ID,
+    REMOVE_STATUS_ITEM, REVEAL_URLS, SET_APPLICATION_DELEGATE, SET_BUTTON_TITLE,
+    SET_STATUS_ITEM_MENU, SET_STATUS_ITEM_VISIBLE, SET_TOOL_TIP, SHARED_APPLICATION,
+    SHARED_WORKSPACE, SHOULD_HANDLE_REOPEN, STATUS_ITEM_BUTTON, STATUS_ITEM_WITH_LENGTH,
+    SYSTEM_STATUS_BAR, URL_FOR_APPLICATION_TO_OPEN_URL, WORKSPACE_OPEN_URL,
 };
 use crate::ffi::block::{AuthorizationArgs, AuthorizationHandler, Block, GlobalBlock};
 use crate::ffi::encode::Bool;
 use crate::ffi::foundation::{
-    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, IS_FILE_URL, MAIN_BUNDLE, NSArray, NSNotification,
-    NSObject, NSString, NsUrl, PATH, SCHEME, TextError, URL_WITH_STRING, array_items, string,
+    ABSOLUTE_STRING, BUNDLE_IDENTIFIER, FILE_URL_WITH_PATH, IS_FILE_URL, MAIN_BUNDLE,
+    NSAppleEventDescriptor, NSArray, NSNotification, NSObject, NSString, NsUrl, PATH, SCHEME,
+    SET_APPLE_EVENT_HANDLER, SHARED_APPLE_EVENT_MANAGER, TextError, URL_WITH_STRING, array_items,
+    string,
 };
 use crate::ffi::retained::{ProcessObject, Retained, alloc_init};
 use crate::ffi::user_notifications::{
@@ -23,13 +25,14 @@ use crate::ffi::user_notifications::{
     SET_CENTER_DELEGATE, SET_CONTENT_BODY, SET_CONTENT_SOUND, SET_CONTENT_TITLE, UNNotification,
     UNNotificationResponse, UNUserNotificationCenter,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppEvent {
     Activated,
     Deactivated,
+    QuitRequested,
     Reopen { has_visible_windows: bool },
     OpenFiles(Vec<PathBuf>),
     OpenUrls(Vec<String>),
@@ -117,6 +120,18 @@ pub(crate) fn app_did_resign_active(
     _: Option<&Obj<NSNotification>>,
 ) {
     push_event(AppEvent::Deactivated);
+}
+
+pub(crate) fn app_quit_chosen(_: &Obj<ChoscoruiV2AppDelegate>, _: Option<&Obj<NSObject>>) {
+    push_event(AppEvent::QuitRequested);
+}
+
+pub(crate) fn app_quit_event(
+    _: &Obj<ChoscoruiV2AppDelegate>,
+    _: Option<&Obj<NSAppleEventDescriptor>>,
+    _: Option<&Obj<NSAppleEventDescriptor>>,
+) {
+    push_event(AppEvent::QuitRequested);
 }
 
 pub(crate) fn app_should_handle_reopen(
@@ -213,6 +228,22 @@ pub(super) fn install_app_delegate(application: &Obj<NSApplication>) -> Result<(
     Ok(())
 }
 
+pub(super) fn handle_quit_events() -> Result<(), Error> {
+    let manager = SHARED_APPLE_EVENT_MANAGER
+        .class_send(())?
+        .ok_or(Error::AppKitUnavailable)?;
+    SET_APPLE_EVENT_HANDLER.send(
+        manager,
+        (
+            app_delegate()?,
+            QUIT_EVENT.selector(),
+            CORE_EVENT_CLASS,
+            QUIT_EVENT_ID,
+        ),
+    );
+    Ok(())
+}
+
 fn shared_application() -> Result<&'static Obj<NSApplication>, Error> {
     SHARED_APPLICATION
         .class_send(())?
@@ -288,18 +319,51 @@ pub fn url_handler(url: &str) -> Result<Option<PathBuf>, DesktopError> {
         .map(PathBuf::from))
 }
 
-pub fn open_url(url: &str) -> Result<(), DesktopError> {
-    if url_handler(url)?.is_none() {
-        return Err(DesktopError::NoHandler);
-    }
-    let _pool = Pool::new()?;
-    let url = ns_url(url)?;
+fn open(url: &Obj<NsUrl>) -> Result<(), DesktopError> {
     let workspace = SHARED_WORKSPACE
         .class_send(())?
         .ok_or(DesktopError::AppKitUnavailable)?;
-    if !WORKSPACE_OPEN_URL.send(workspace, (&url,)) {
+    let handled = URL_FOR_APPLICATION_TO_OPEN_URL
+        .send(workspace, (url,))
+        .is_some();
+    if handled && WORKSPACE_OPEN_URL.send(workspace, (url,)) {
+        Ok(())
+    } else {
+        Err(DesktopError::NoHandler)
+    }
+}
+
+fn existing_file_url(path: &Path) -> Result<Retained<NsUrl>, DesktopError> {
+    if !path.exists() {
         return Err(DesktopError::NoHandler);
     }
+    let path = std::path::absolute(path).map_err(|_| DesktopError::InvalidUrl)?;
+    let path = ns_string(path.to_str().ok_or(DesktopError::InvalidText)?)?;
+    FILE_URL_WITH_PATH
+        .class_send((&path,))?
+        .ok_or(DesktopError::InvalidUrl)
+}
+
+pub fn open_url(url: &str) -> Result<(), DesktopError> {
+    let _pool = Pool::new()?;
+    let url = ns_url(url)?;
+    open(&url)
+}
+
+pub fn open_path(path: &Path) -> Result<(), DesktopError> {
+    let _pool = Pool::new()?;
+    let url = existing_file_url(path)?;
+    open(&url)
+}
+
+pub fn reveal_path(path: &Path) -> Result<(), DesktopError> {
+    let _pool = Pool::new()?;
+    let url = existing_file_url(path)?;
+    let urls = ffi::foundation::ns_array(&[url.upcast()])?;
+    let workspace = SHARED_WORKSPACE
+        .class_send(())?
+        .ok_or(DesktopError::AppKitUnavailable)?;
+    REVEAL_URLS.send(workspace, (&urls,));
     Ok(())
 }
 

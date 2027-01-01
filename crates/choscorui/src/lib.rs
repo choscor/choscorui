@@ -16,7 +16,8 @@ mod app;
 mod backend;
 mod context;
 mod diagnostics;
-pub use app::{App, AppError, Scene, WindowId};
+mod menus;
+pub use app::{App, AppError, CloseReply, Scene, WindowId};
 pub use backend::platform;
 pub use context::AppContext;
 
@@ -28,7 +29,7 @@ pub fn capabilities() -> BackendCapabilities {
 
 pub mod prelude {
     pub use crate::capabilities;
-    pub use crate::{App, AppContext, AppError, Scene, WindowId};
+    pub use crate::{App, AppContext, AppError, CloseReply, Scene, WindowId};
     pub use choscorui_compose::Runtime;
     pub use choscorui_compose::t;
     pub use choscorui_compose::view::*;
@@ -40,9 +41,9 @@ pub mod prelude {
     pub use choscorui_core::{
         BaseColor, Catalog, Color, ColorRole, ColorScheme, DesignTokens, DesktopEvent,
         DesktopListener, FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection,
-        Locale, Log, LogLevel, LogRecord, NotificationDelivery, NotificationPermission, Point,
-        Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemNotification, TextPreset,
-        WindowOptions,
+        Locale, Log, LogLevel, LogRecord, MenuRole, NotificationDelivery, NotificationPermission,
+        Point, Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemAppearance,
+        SystemNotification, TextPreset, WindowOptions,
     };
 }
 
@@ -98,6 +99,6 @@ pub enum Event {
 }
 
 pub use choscorui_core::{
-    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
+    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuRole, MenuShortcut,
     MenuShortcutModifiers, MenuSpec, WindowOptions,
 };
