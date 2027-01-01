@@ -93,6 +93,17 @@ fn hash_comments_are_found_except_the_shebang() {
 }
 
 #[test]
+fn model_and_proof_comments_are_found() {
+    let lean = "import A -- b\n/- c /- d -/\n -/ def e := 1\n/-- f -/\ndef g := \"-- h\"\n";
+    assert_eq!(lines("a.lean", lean), [1, 2, 4]);
+    assert!(lines("a.lean", "theorem a' : 1 - 1 = 0 := by simp [← b', '\"']\n").is_empty());
+    let tla =
+        "---- MODULE A ----\nB == x' \\* c\n(* d (* e *)\n*) F == {1} \\ {2}\nG == \"(* h\"\n";
+    assert_eq!(lines("a.tla", tla), [2, 3]);
+    assert_eq!(lines("a.cfg", "INIT Init\n\\* b\n"), [2]);
+}
+
+#[test]
 fn translations_may_contain_a_hash() {
     assert_eq!(lines("en.lang", "a = Channel # one\n# b\n"), [2]);
 }
@@ -114,7 +125,7 @@ fn only_the_named_documents_are_allowed() {
         "CONTRIBUTING.md",
         "CLAUDE.md",
         "SECURITY.md",
-        ".claude/skills/pr-description/SKILL.md",
+        ".claude/skills/verify/SKILL.md",
         ".github/pull_request_template.md",
         "crates/choscorui-macos/README.md",
         "crates/choscorui-core/THIRD-PARTY-NOTICES.txt",
@@ -137,4 +148,18 @@ fn only_the_named_documents_are_allowed() {
     ] {
         assert!(!is_allowed(path), "{path}");
     }
+}
+
+#[test]
+fn luau_comments_are_found_outside_strings() {
+    let source = concat!(
+        "local a = \"-- text\" .. '--' .. `-- {a}`\n",
+        "local b = [[\n-- long text ]]\n",
+        "local c = [==[ ]] -- ]==]\n",
+        "local d = list[1] - -2 -- trailing\n",
+        "--[[ block\nblock ]] local e = 1\n",
+        "--!strict\n",
+        "return a --[=[ inline ]=]\n",
+    );
+    assert_eq!(lines("ui.luau", source), [5, 6, 8, 9]);
 }

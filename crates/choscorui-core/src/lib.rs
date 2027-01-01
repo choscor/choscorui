@@ -1,5 +1,7 @@
 mod geometry;
 pub use geometry::{PixelRect, ScaleFactor, Transform};
+mod pose;
+pub use pose::Pose;
 mod input;
 pub use input::{
     CompositionEvent, DragEvent, DragFormat, DragItem, DragOperation, DragOperations, DropRouter,
@@ -8,8 +10,8 @@ pub use input::{
 };
 mod path;
 pub use path::{
-    FillRule, GradientStop, Image, ImageError, ImageSampling, LineCap, LineJoin, Paint, Path,
-    PathElement, StrokeStyle, lerp_color,
+    FillRule, GradientStop, Image, ImageDecoder, ImageError, ImageSampling, LineCap, LineJoin,
+    Paint, Path, PathElement, StrokeStyle, lerp_color,
 };
 mod blur;
 mod stroke;
@@ -52,13 +54,22 @@ pub use capabilities::{BackendCapabilities, Condition, Support};
 mod app_model;
 pub use app_model::{
     MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
-    MenuShortcutModifiers, MenuSpec, WindowOptions,
+    MenuShortcutModifiers, MenuSpec,
 };
+mod window;
+pub use window::{
+    Screen, TitleBar, WindowBackdrop, WindowCommand, WindowLevel, WindowMaterial, WindowOptions,
+    WindowPlacement, WindowState, WindowStyle,
+};
+mod system_notification;
+pub use system_notification::{NotificationAction, NotificationSound, SystemNotification};
+mod menu_role;
+pub use menu_role::MenuRole;
 mod services;
 pub use services::{
-    DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationDelivery,
-    NotificationPermission, Service, ServiceBackend, ServiceError, Services, StatusItemSpec,
-    SystemNotification,
+    Attention, DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest,
+    NotificationDelivery, NotificationPermission, Service, ServiceBackend, ServiceError, Services,
+    StatusItemSpec, SystemAppearance,
 };
 mod text;
 pub use text::{TextBuffer, TextError, TextMotion, UNDO_LIMIT, grapheme_boundaries};
@@ -130,6 +141,8 @@ pub use notify::{
 };
 mod feedback;
 pub use feedback::{Feedback, NoFeedback};
+mod animate;
+pub use animate::{Animatable, Animation, Components, Flight, FlightSample, Spring};
 mod animation;
 pub use animation::{
     AnimationClock, AnimationError, AnimationFrame, AnimationId, AnimationKey, AnimationSpec,
@@ -339,8 +352,10 @@ struct Node {
     children: Vec<NodeId>,
     dirty: Dirty,
     focusable: bool,
+    tab_stop: bool,
     visible: bool,
     hit_testable: bool,
+    clips: bool,
     revision: u64,
 }
 
@@ -352,6 +367,7 @@ pub struct Tree {
     focus: Option<NodeId>,
     modality: InputModality,
     pointer_capture: Option<NodeId>,
+    poses: HashMap<NodeId, Pose>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -372,8 +388,10 @@ impl Tree {
                 children: Vec::new(),
                 dirty: Dirty(Dirty::LAYOUT.0 | Dirty::PAINT.0 | Dirty::SEMANTICS.0),
                 focusable: false,
+                tab_stop: true,
                 visible: true,
                 hit_testable: true,
+                clips: false,
                 revision: 0,
             },
         )]);
@@ -385,6 +403,7 @@ impl Tree {
             focus: None,
             modality: InputModality::Keyboard,
             pointer_capture: None,
+            poses: HashMap::new(),
         }
     }
 
@@ -484,8 +503,10 @@ impl Tree {
                 children: Vec::new(),
                 dirty: Dirty(Dirty::LAYOUT.0 | Dirty::PAINT.0 | Dirty::SEMANTICS.0),
                 focusable: false,
+                tab_stop: true,
                 visible: true,
                 hit_testable: true,
+                clips: false,
                 revision: 0,
             },
         );
@@ -515,6 +536,7 @@ impl Tree {
         let mut pending = vec![id];
         while let Some(current) = pending.pop() {
             if let Some(node) = self.nodes.remove(&current) {
+                self.poses.remove(&current);
                 if self.focus == Some(current) {
                     self.focus = None;
                 }
@@ -703,6 +725,19 @@ impl Tree {
         Ok(())
     }
 
+    pub fn set_clips(&mut self, id: NodeId, clips: bool) -> Result<(), TreeError> {
+        self.nodes.get_mut(&id).ok_or(TreeError::MissingNode)?.clips = clips;
+        Ok(())
+    }
+
+    pub fn set_tab_stop(&mut self, id: NodeId, tab_stop: bool) -> Result<(), TreeError> {
+        self.nodes
+            .get_mut(&id)
+            .ok_or(TreeError::MissingNode)?
+            .tab_stop = tab_stop;
+        Ok(())
+    }
+
     pub fn focus_next(&mut self, reverse: bool) -> Option<NodeId> {
         self.focus_next_within(self.root, reverse)
     }
@@ -719,7 +754,7 @@ impl Tree {
             if !node.visible {
                 continue;
             }
-            if node.focusable {
+            if node.focusable && (node.tab_stop || self.focus == Some(id)) {
                 order.push(id);
             }
             pending.extend(node.children.iter().rev().copied());
@@ -801,7 +836,7 @@ impl Tree {
     }
 
     pub fn hit_test(&self, point: Point) -> Option<NodeId> {
-        self.hit_node(self.root, point)
+        self.hit_node(self.root, point, true)
     }
 
     pub fn dispatch_pointer(
@@ -883,17 +918,21 @@ impl Tree {
         }
     }
 
-    fn hit_node(&self, id: NodeId, point: Point) -> Option<NodeId> {
+    fn hit_node(&self, id: NodeId, point: Point, reached: bool) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
-        if !node.visible || !node.hit_testable || !node.bounds.contains(point) {
+        if !node.visible || !node.hit_testable {
             return None;
         }
-        for child in node.children.iter().rev() {
-            if let Some(hit) = self.hit_node(*child, point) {
-                return Some(hit);
-            }
+        let point = self.unposed(id, point)?;
+        let inside = node.bounds.contains(point) && (reached || self.poses.contains_key(&id));
+        if !inside && (node.clips || self.poses.is_empty()) {
+            return None;
         }
-        Some(id)
+        node.children
+            .iter()
+            .rev()
+            .find_map(|child| self.hit_node(*child, point, inside))
+            .or(inside.then_some(id))
     }
 
     fn is_descendant_or_self(&self, node: NodeId, ancestor: NodeId) -> bool {

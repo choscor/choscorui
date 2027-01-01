@@ -16,9 +16,13 @@ mod app;
 mod backend;
 mod context;
 mod diagnostics;
-pub use app::{App, AppError, Scene, WindowId};
+mod menus;
+mod scene;
+mod windows;
+pub use app::{App, AppError};
 pub use backend::platform;
-pub use context::AppContext;
+pub use context::{AppContext, Waker};
+pub use scene::{CloseReply, Scene, WindowEnv, WindowId};
 
 pub use choscorui_core::{BackendCapabilities, Condition, Support};
 
@@ -28,7 +32,7 @@ pub fn capabilities() -> BackendCapabilities {
 
 pub mod prelude {
     pub use crate::capabilities;
-    pub use crate::{App, AppContext, AppError, Scene, WindowId};
+    pub use crate::{App, AppContext, AppError, CloseReply, Scene, WindowEnv, WindowId};
     pub use choscorui_compose::Runtime;
     pub use choscorui_compose::t;
     pub use choscorui_compose::view::*;
@@ -38,11 +42,14 @@ pub mod prelude {
         Toasts,
     };
     pub use choscorui_core::{
-        BaseColor, Catalog, Color, ColorRole, ColorScheme, DesignTokens, DesktopEvent,
-        DesktopListener, FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection,
-        Locale, Log, LogLevel, LogRecord, NotificationDelivery, NotificationPermission, Point,
-        Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemNotification, TextPreset,
-        WindowOptions,
+        Animatable, Animation, Attention, BaseColor, Catalog, Color, ColorRole, ColorScheme,
+        CursorShape, DesignTokens, DesktopEvent, DesktopListener, DragFormat, DragItem,
+        DragOperation, FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection,
+        Locale, Log, LogLevel, LogRecord, MenuRole, NotificationAction, NotificationDelivery,
+        NotificationPermission, NotificationSound, Point, Rect, Screen, ServiceError, Services,
+        Size, Space, Spring, StatusItemSpec, SystemAppearance, SystemNotification, TextPreset,
+        TitleBar, WindowBackdrop, WindowLevel, WindowMaterial, WindowOptions, WindowPlacement,
+        WindowState, WindowStyle,
     };
 }
 
@@ -98,6 +105,6 @@ pub enum Event {
 }
 
 pub use choscorui_core::{
-    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuShortcut,
+    MenuBarModel, MenuCommandId, MenuEntry, MenuError, MenuItemState, MenuRole, MenuShortcut,
     MenuShortcutModifiers, MenuSpec, WindowOptions,
 };

@@ -2,6 +2,8 @@ use crate::{Color, Point, Rect, Transform};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub type ImageDecoder = fn(&[u8]) -> Result<Image, ImageError>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathElement {
     MoveTo(Point),
@@ -689,6 +691,30 @@ impl Image {
     }
 
     pub const MAX_SIDE: u32 = 16_384;
+
+    pub fn crop(&self, region: Rect, scale: f64) -> Result<Self, ImageError> {
+        let edge =
+            |value: f64, limit: u32| (value * scale).round().clamp(0.0, f64::from(limit)) as u32;
+        let left = edge(region.origin.x, self.width);
+        let top = edge(region.origin.y, self.height);
+        let right = edge(region.origin.x + region.size.width, self.width);
+        let bottom = edge(region.origin.y + region.size.height, self.height);
+        let row = self.width as usize * 4;
+        let (from, to) = (left as usize * 4, right as usize * 4);
+        let pixels = self
+            .pixels
+            .chunks_exact(row)
+            .take(bottom as usize)
+            .skip(top as usize)
+            .flat_map(|line| &line[from.min(to)..to])
+            .copied()
+            .collect();
+        Self::from_rgba8(
+            right.saturating_sub(left),
+            bottom.saturating_sub(top),
+            pixels,
+        )
+    }
 
     pub fn id(&self) -> u64 {
         self.id

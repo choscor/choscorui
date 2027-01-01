@@ -29,6 +29,8 @@ pub fn capability_rows(capabilities: &BackendCapabilities) -> Vec<(&'static str,
         ("desktop.text_shaping", capabilities.text_shaping),
         ("desktop.image_codecs", capabilities.image_codecs),
         ("desktop.gpu_painting", capabilities.gpu_painting),
+        ("desktop.app_icon", capabilities.app_icon),
+        ("desktop.window_styles", capabilities.window_styles),
     ]
 }
 
@@ -310,8 +312,8 @@ mod tests {
             Ok(())
         }
 
-        fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
-            *self.item.borrow_mut() = item.cloned();
+        fn set_status_items(&self, items: &[StatusItemSpec]) -> Result<(), ServiceError> {
+            *self.item.borrow_mut() = items.first().cloned();
             Ok(())
         }
 

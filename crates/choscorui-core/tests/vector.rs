@@ -420,3 +420,18 @@ fn a_gradient_blends_between_its_stops_and_holds_the_ends() {
         assert_eq!(radial.color_at(out), expected, "radial at {t}");
     }
 }
+
+#[test]
+fn a_cropped_image_keeps_the_pixels_inside_the_region() {
+    let image = Image::from_fn(8, 6, |x, y| [x as u8, y as u8, 0, 255]);
+    let region = Rect::new(Point::new(1.0, 1.0), Size::new(10.0, 1.0));
+    let cropped = image.crop(region, 2.0).unwrap();
+    assert_eq!((cropped.width(), cropped.height()), (6, 2));
+    assert_eq!(cropped.pixels()[..4], [2, 2, 0, 255]);
+    assert_eq!(
+        cropped.pixels()[cropped.pixels().len() - 4..],
+        [7, 3, 0, 255]
+    );
+    let outside = Rect::new(Point::new(9.0, 0.0), Size::new(1.0, 1.0));
+    assert!(image.crop(outside, 1.0).is_err());
+}

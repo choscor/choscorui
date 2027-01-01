@@ -424,7 +424,7 @@ impl SemanticTree {
                 result.push(SemanticEntry {
                     id,
                     parent: semantic_parent,
-                    bounds: retained.bounds,
+                    bounds: tree.window_bounds(id).unwrap_or(retained.bounds),
                     focused: focused && focused_part.is_none(),
                     node: node.clone(),
                     collection: self.collections.get(&id).copied(),
@@ -437,7 +437,7 @@ impl SemanticTree {
                     result.push(SemanticEntry {
                         id,
                         parent: Some(id),
-                        bounds: part.bounds,
+                        bounds: tree.window_transform(id).apply_rect(part.bounds),
                         focused: focused && focused_part == Some(position),
                         node: part.node.clone(),
                         collection: part.collection,

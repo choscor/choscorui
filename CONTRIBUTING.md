@@ -34,7 +34,7 @@ scripts/check-docs.sh
 cargo run -p choscorui-tidy --locked
 cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
-cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked
+cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
@@ -71,9 +71,19 @@ target/release/choscorui-bench --check bench/budgets.txt
 
 Raise a budget only for a stated reason that the user can see.
 
-### Luau runtime
+### Formal verification
 
-The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. It needs Rust 1.89 or later, because the patched SQLite package needs it. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+For changes to `choscorui-core`, `choscorui-compose`, the Metal code of `choscorui-macos`, or `verification/`, also run the formal checks:
+
+```sh
+scripts/verify.sh
+```
+
+The script checks the TLA+ models, the Lean proofs, and the Kani proofs. It also replays the traces of the models against the Rust code. It needs Java, Lean, and Kani, and it shows how to install a missing tool. The [verify-models skill](.claude/skills/verify-models/SKILL.md) describes each property and its limits.
+
+### Luau crates
+
+The crates `choscorui-luau` and `choscorui-luau-ui` build on macOS, Linux, and Windows. They need Rust 1.89 or later, because the patched SQLite package needs it. The CI `luau` job tests them on Linux and Windows, and the `macos` job tests them after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
 
 To check the types, run this command with the path of your `luau-analyze`:
 
@@ -81,7 +91,7 @@ To check the types, run this command with the path of your `luau-analyze`:
 LUAU_ANALYZE=/path/to/luau-analyze scripts/check-luau.sh
 ```
 
-The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. Each library obeys these rules:
+The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. The `ui` library gets its native part from `choscorui-luau-ui`. Each other library obeys these rules:
 
 - A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
 - A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
@@ -89,7 +99,12 @@ The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of
 
 On Linux, the test of global shortcuts needs an X11 display. Without one, it checks only that the call is refused. `xvfb-run cargo test -p choscorui-luau` supplies the display.
 
-An accepted use goes in `tests/types/accepted.luau`. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+An accepted use goes in `tests/types/accepted.luau` of the crate. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+
+The `choscorui-luau-ui` tests run each control without a window. Obey these rules when you add a control or a modifier:
+
+- A script error never stops the app. It reports a problem with the file, the line, and the correction.
+- Each Luau function stays in the scope of its view, so it leaves memory with the view. Add the control to the memory test in `tests/ui/lifetime.rs`.
 
 ### Metal shaders
 
@@ -111,7 +126,8 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | `lint`: documents, format, lints for both Mac architectures, minimum Rust version, portable builds, packages | yes | yes |
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `headless`: tests that need no window system, on Linux | yes | yes |
-| `luau`: lints, tests, and types of `choscorui-luau`, on Linux and Windows | yes | yes |
+| `formal`: models, proofs, and trace replay | only for changes to the verified code | yes, with the Kani proofs |
+| `luau`: lints, tests, and types of the Luau crates, on Linux and Windows | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
 | `macos` on Intel | no | yes |
 
@@ -145,7 +161,7 @@ The `publish` job reads the secret `CARGO_REGISTRY_TOKEN` of the `crates-io` env
 
 The code has no comments except safety notes, and the repository has no free-form documents. `cargo run -p choscorui-tidy --locked` checks these rules, and the CI `lint` job runs it.
 
-The tool reports each comment in Rust, shader, shell, TOML, YAML, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
+The tool reports each comment in Rust, shader, shell, Luau, TOML, YAML, TLA+, Lean, and `.lang` files. Documentation comments and `#[doc = "..."]` attributes are also comments. These forms are permitted:
 
 - a `// SAFETY:` comment in Rust that tells why the `unsafe` code below it is correct
 - a `/// # Safety` section on an `unsafe` function, with only the conditions that the caller must keep

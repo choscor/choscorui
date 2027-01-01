@@ -1,0 +1,19 @@
+[package]
+name = "choscorui-verification"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[target.'cfg(kani)'.dependencies]
+choscorui-core = { path = "../crates/choscorui-core" }
+
+[dev-dependencies]
+choscorui-compose = { path = "../crates/choscorui-compose" }
+choscorui-core = { path = "../crates/choscorui-core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

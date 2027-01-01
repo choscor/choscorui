@@ -195,7 +195,7 @@ impl Resizable {
             ResizableInput::Pointer(PointerEvent::Down {
                 position,
                 button: PointerButton::Primary,
-            }) if tree.hit_test(position) == Some(self.handle) => {
+            }) if tree.is_hit(self.handle, position) => {
                 tree.focus_by_pointer(self.handle)?;
                 tree.set_pointer_capture(Some(self.handle))?;
                 self.drag = Some(self.along(position) - self.position);

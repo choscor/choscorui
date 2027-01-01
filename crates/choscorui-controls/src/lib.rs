@@ -122,6 +122,8 @@ mod custom;
 mod data;
 mod editing;
 pub use editing::EditCommand;
+mod text_selection;
+pub use text_selection::TextSelection;
 pub(crate) mod feedback;
 mod form;
 mod hosted;

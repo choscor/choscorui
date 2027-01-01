@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      formal: ${{ steps.changes.outputs.formal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,12 +37,15 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           code=true
+          formal=true
+          verified='^(crates/choscorui-(core|compose)/|crates/choscorui-macos/src/(metal/|address_map\.rs$)|verification/|scripts/verify\.sh$|\.github/workflows/ci\.yml$)'
           if [ "$PULL_REQUEST" = true ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             printf '%s\n' "$changed"
             grep -qv '\.md$' <<<"$changed" || code=false
+            grep -qE "$verified" <<<"$changed" || formal=false
           fi
-          echo "code=$code" >>"$GITHUB_OUTPUT"
+          printf 'code=%s\nformal=%s\n' "$code" "$formal" >>"$GITHUB_OUTPUT"
 
   lint:
     name: lint
@@ -62,11 +66,11 @@ jobs:
       - name: No comments or stray documents
         run: cargo run -p choscorui-tidy --locked
       - name: Lint for Apple silicon
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Lint for Intel
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Minimum supported Rust version
-        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin
+        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin
       - name: Portable app layer
         run: |
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
@@ -135,7 +139,7 @@ jobs:
         run: cargo test -p choscorui-core -p choscorui-controls -p choscorui-compose -p choscorui-render -p choscorui-gallery -p choscorui-tidy --locked
 
   luau:
-    name: Luau runtime (${{ matrix.os }})
+    name: Luau (${{ matrix.os }})
     needs: scope
     if: needs.scope.outputs.code == 'true'
     strategy:
@@ -153,16 +157,16 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy
           rustup toolchain install 1.89 --profile minimal
       - name: Lint
-        run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
+        run: cargo clippy -p choscorui-luau -p choscorui-luau-ui --all-targets --locked -- -D warnings
       - name: Tests
         if: runner.os != 'Linux'
-        run: cargo test -p choscorui-luau --locked
+        run: cargo test -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Tests with an X11 display
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum cargo test -p choscorui-luau --locked
+        run: xvfb-run --auto-servernum cargo test -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
-        run: cargo +1.89 check -p choscorui-luau --locked
+        run: cargo +1.89 check -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Luau types
         if: runner.os == 'Linux'
         env:
@@ -173,6 +177,37 @@ jobs:
           echo "$LUAU_SHA256  $RUNNER_TEMP/luau.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
           LUAU_ANALYZE="$RUNNER_TEMP/luau/luau-analyze" scripts/check-luau.sh
+
+  formal:
+    name: formal verification
+    needs: scope
+    if: needs.scope.outputs.formal == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/choscorui-verify
+          key: verify-${{ runner.os }}-${{ hashFiles('scripts/verify.sh') }}
+      - name: Models, proofs, and replay
+        run: scripts/verify.sh models proofs replay
+      - name: Install Kani
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Proofs on the Rust code
+        if: github.event_name != 'pull_request'
+        env:
+          RUSTFLAGS: ""
+        run: scripts/verify.sh kani
 
   macos:
     name: macOS (${{ matrix.os }})
@@ -214,6 +249,11 @@ jobs:
           NSZombieEnabled: "YES"
           MallocScribble: "1"
         run: CHOSCORUI_GALLERY_SETTINGS="$RUNNER_TEMP/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery --locked
+      - name: Luau app in a window
+        env:
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
+        run: cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
       - name: Metal and software painters agree
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"
@@ -224,7 +264,7 @@ jobs:
 
   passed:
     name: ci passed
-    needs: [scope, lint, analysis, headless, luau, macos]
+    needs: [scope, lint, analysis, headless, luau, formal, macos]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

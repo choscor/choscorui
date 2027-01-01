@@ -408,7 +408,7 @@ fn mount_layer(
 
 pub(crate) fn place_anchored(inner: &mut Inner, layer: NodeId, anchor: &Anchor) -> bool {
     let (target, gap) = match anchor {
-        Anchor::Node(node) => (inner.tree.bounds(*node), ANCHOR_GAP),
+        Anchor::Node(node) => (inner.tree.window_bounds(*node), ANCHOR_GAP),
         Anchor::Point(point) => (Some(Rect::new(point.get(), Size::ZERO)), 0.0),
     };
     let (Some(target), Some(window)) = (target, inner.tree.bounds(layer)) else {

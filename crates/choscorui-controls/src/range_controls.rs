@@ -296,7 +296,7 @@ impl Slider {
             SliderInput::Pointer(PointerEvent::Down {
                 position,
                 button: PointerButton::Primary,
-            }) if tree.hit_test(position) == Some(id) => {
+            }) if tree.is_hit(id, position) => {
                 tree.focus_by_pointer(id)?;
                 tree.set_pointer_capture(Some(id))?;
                 self.dragging = true;
@@ -304,7 +304,7 @@ impl Slider {
             }
             SliderInput::Pointer(PointerEvent::Move { position }) => {
                 let hovered = bounds.contains(position)
-                    && (tree.pointer_capture() == Some(id) || tree.hit_test(position) == Some(id));
+                    && (tree.pointer_capture() == Some(id) || tree.is_hit(id, position));
                 if hovered != self.hovered {
                     self.hovered = hovered;
                     tree.invalidate(id, Dirty::PAINT)?;
@@ -597,7 +597,7 @@ impl SpinBox {
             SpinBoxInput::Pointer(PointerEvent::Down {
                 position,
                 button: PointerButton::Primary,
-            }) if tree.hit_test(position) == Some(id) => {
+            }) if tree.is_hit(id, position) => {
                 tree.focus_by_pointer(id)?;
                 if self.stepper_rect(bounds).contains(position) {
                     if position.y < bounds.origin.y + bounds.size.height / 2.0 {

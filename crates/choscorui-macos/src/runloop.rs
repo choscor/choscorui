@@ -1,6 +1,7 @@
 use super::*;
 use crate::ffi::appkit::{
-    EVENT_APPLICATION_DEFINED, OTHER_EVENT, POST_EVENT_AT_START, SHARED_APPLICATION, STOP,
+    EVENT_APPLICATION_DEFINED, NSApplication, OTHER_EVENT, POST_EVENT_AT_START, SHARED_APPLICATION,
+    STOP,
 };
 use crate::ffi::runloop::{Fire, MainRunLoop, Perform, RunLoopTimer, SourceSignal};
 
@@ -51,6 +52,15 @@ impl Poster {
         Ok(())
     }
 
+    pub fn wake(&self) -> Result<(), PostError> {
+        self.post(|| {
+            let _pool = Pool::new();
+            if let Some(application) = SHARED_APPLICATION.class_send(()).ok().flatten() {
+                post_empty_event(application);
+            }
+        })
+    }
+
     pub fn request_stop(&self) -> Result<(), PostError> {
         self.post(stop_application)
     }
@@ -81,6 +91,10 @@ pub(crate) fn stop_application() {
         return;
     };
     STOP.send(application, (None,));
+    post_empty_event(application);
+}
+
+fn post_empty_event(application: &Obj<NSApplication>) {
     let origin = NSPoint { x: 0.0, y: 0.0 };
     let event = OTHER_EVENT
         .class_send((EVENT_APPLICATION_DEFINED, origin, 0, 0.0, 0, None, 0, 0, 0))

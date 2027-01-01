@@ -1,0 +1,6 @@
+{
+  "languageMode": "strict",
+  "aliases": {
+    "choscorui": "../../../choscorui-luau/luau"
+  }
+}

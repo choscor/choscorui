@@ -1,0 +1,457 @@
+use crate::live::Place;
+use crate::node::build;
+use crate::parse::{self, check_fields, field};
+use crate::problem::{Problem, Site};
+use crate::script::{Host, Phase, Script, site_of};
+use crate::theme::Sheet;
+use crate::watch::Watched;
+use choscorui::compose::Subscription;
+use choscorui::compose::view::{AnyView, Cx, Env, Live, View, ViewError, ViewHost};
+use choscorui::controls::{EstimatedText, TextMeasure};
+use choscorui::core::{DesignTokens, RecipeSet, Size};
+use choscorui::{App, AppContext, AppError, Scene, Waker, WindowOptions};
+use choscorui_luau::mlua::{Function, Table, Value};
+use choscorui_luau::{Module, Runtime, RuntimeBuilder, RuntimeError};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+const WIDTH: f64 = 800.0;
+const HEIGHT: f64 = 600.0;
+
+#[derive(Debug)]
+pub enum LuauAppError {
+    NoFile(PathBuf),
+    Runtime(RuntimeError),
+    Script(Problem),
+    App(AppError),
+}
+
+impl std::fmt::Display for LuauAppError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoFile(path) => write!(f, "{} is not a file", path.display()),
+            Self::Runtime(RuntimeError::Load(failure)) => Problem::from(failure).fmt(f),
+            Self::Runtime(error) => error.fmt(f),
+            Self::Script(problem) => problem.fmt(f),
+            Self::App(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for LuauAppError {}
+
+impl From<RuntimeError> for LuauAppError {
+    fn from(error: RuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
+impl From<AppError> for LuauAppError {
+    fn from(error: AppError) -> Self {
+        Self::App(error)
+    }
+}
+
+type OnProblem = Rc<dyn Fn(&Problem)>;
+
+struct Engine {
+    runtime: Runtime,
+    on_problem: OnProblem,
+}
+
+impl Host for Engine {
+    fn runtime(&self) -> &Runtime {
+        &self.runtime
+    }
+
+    fn report(&self, problem: Problem) {
+        (self.on_problem)(&problem);
+    }
+}
+
+pub struct LuauAppBuilder {
+    runtime: RuntimeBuilder,
+    on_problem: OnProblem,
+    watch: bool,
+}
+
+impl LuauAppBuilder {
+    #[must_use]
+    pub fn module(mut self, module: Module) -> Self {
+        self.runtime = self.runtime.module(module);
+        self
+    }
+
+    #[must_use]
+    pub fn on_problem(mut self, on_problem: impl Fn(&Problem) + 'static) -> Self {
+        self.on_problem = Rc::new(on_problem);
+        self
+    }
+
+    #[must_use]
+    pub fn watch_themes(mut self, watch: bool) -> Self {
+        self.watch = watch;
+        self
+    }
+
+    pub fn open(self, file: impl AsRef<Path>) -> Result<LuauApp, LuauAppError> {
+        let file = file.as_ref();
+        let path = file
+            .canonicalize()
+            .map_err(|_| LuauAppError::NoFile(file.to_owned()))?;
+        let (Some(root), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(LuauAppError::NoFile(file.to_owned()));
+        };
+        let reactive = choscorui::Runtime::new();
+        let script = Script::new(reactive);
+        let native = script.clone();
+        let waker: Arc<OnceLock<Waker>> = Arc::default();
+        let wake = waker.clone();
+        let on_problem = self.on_problem.clone();
+        let runtime = self
+            .runtime
+            .app_root(root)
+            .module(Module::new(
+                "ui",
+                include_str!("../../choscorui-luau/luau/ui.luau"),
+                move |runtime| native.native(runtime.lua()),
+            ))
+            .on_wake(move || {
+                if let Some(waker) = wake.get() {
+                    waker.wake();
+                }
+            })
+            .on_error(move |failure| on_problem(&Problem::from(failure)))
+            .build()?;
+        let engine = Rc::new(Engine {
+            runtime,
+            on_problem: self.on_problem,
+        });
+        let host: Rc<dyn Host> = engine.clone();
+        script.set_host(Rc::downgrade(&host));
+        let main = engine.runtime.load(name)?;
+        let result = script
+            .themes
+            .record(|| engine.runtime.call::<Value>(&main, ()))
+            .map_err(|failure| LuauAppError::Script(Problem::from(&failure)))?;
+        let main = Site {
+            file: name.to_string_lossy().into_owned(),
+            line: 0,
+        };
+        let options = Options::parse(&script, &main, &result)?;
+        let watched = if self.watch {
+            let files = script.themes.files().into_iter();
+            files
+                .filter(|file| *file != main.file)
+                .map(|file| Watched::new(root, file))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let themed = follow_theme(&script, &options);
+        Ok(LuauApp {
+            engine,
+            script,
+            options,
+            waker,
+            watched: RefCell::new(watched),
+            theme: themed,
+        })
+    }
+}
+
+fn follow_theme(script: &Rc<Script>, options: &Options) -> Option<Subscription> {
+    let theme = options.theme.clone()?;
+    let look = script.look.clone();
+    Some(script.reactive.effect(move || {
+        if let Some(sheet) = theme.get() {
+            choscorui::Runtime::untracked(|| look.set(sheet));
+        }
+    }))
+}
+
+struct Options {
+    title: Live<String>,
+    size: Size,
+    minimum: Size,
+    id: Option<String>,
+    theme: Option<Live<Option<Sheet>>>,
+    body: Function,
+}
+
+impl Options {
+    fn parse(script: &Rc<Script>, main: &Site, result: &Value) -> Result<Self, LuauAppError> {
+        let app = match result {
+            Value::Table(table) => table.raw_get::<Option<Table>>("__app").ok().flatten(),
+            _ => None,
+        };
+        let (Value::Table(table), Some(content)) = (result, app) else {
+            return Err(LuauAppError::Script(Problem::error(
+                main,
+                "the main file must return ui.App({ title = ..., body = ... })",
+            )));
+        };
+        let place = Place::new(script, site_of(table), "App");
+        let fail = |message: String| LuauAppError::Script(place.problem(message));
+        let known = [
+            "title",
+            "width",
+            "height",
+            "minWidth",
+            "minHeight",
+            "id",
+            "theme",
+            "body",
+        ];
+        for problem in check_fields("option", &content, &known) {
+            place.report(problem);
+        }
+        let size = |name, fallback| {
+            field(&content, name, parse::length)
+                .map(|size| size.unwrap_or(fallback))
+                .map_err(fail)
+        };
+        let Ok(Value::Function(body)) = content.raw_get::<Value>("body") else {
+            return Err(fail(
+                "body must be a function that returns a view".to_owned(),
+            ));
+        };
+        let title = content.raw_get("title").unwrap_or(Value::Nil);
+        if title.is_nil() {
+            return Err(fail("the app needs a title".to_owned()));
+        }
+        let theme = match content.raw_get("theme").unwrap_or(Value::Nil) {
+            Value::Nil => None,
+            theme => {
+                let themes = script.clone();
+                Some(place.part("theme").themed(&theme, None, move |value| {
+                    let Value::Table(theme) = value else {
+                        return Err("expected the result of ui.Theme({ ... })".to_owned());
+                    };
+                    Ok(themes.sheet(theme))
+                }))
+            }
+        };
+        Ok(Self {
+            title: place.part("title").live(&title, String::new(), parse::text),
+            size: Size::new(size("width", WIDTH)?, size("height", HEIGHT)?),
+            minimum: Size::new(size("minWidth", 0.0)?, size("minHeight", 0.0)?),
+            id: field(&content, "id", parse::text).map_err(fail)?,
+            theme,
+            body,
+        })
+    }
+}
+
+struct Root {
+    script: Rc<Script>,
+    body: Function,
+}
+
+impl View for Root {
+    fn body(&self, _cx: &mut Cx) -> impl View {
+        build(&self.script, Phase::Build, &self.body, ())
+    }
+}
+
+pub struct LuauApp {
+    engine: Rc<Engine>,
+    script: Rc<Script>,
+    options: Options,
+    waker: Arc<OnceLock<Waker>>,
+    watched: RefCell<Vec<Watched>>,
+    theme: Option<Subscription>,
+}
+
+impl Drop for LuauApp {
+    fn drop(&mut self) {
+        if let Some(theme) = self.theme.take() {
+            self.script.reactive.unsubscribe(theme);
+        }
+    }
+}
+
+impl LuauApp {
+    pub fn builder() -> LuauAppBuilder {
+        LuauAppBuilder {
+            runtime: Runtime::builder(),
+            on_problem: Rc::new(print_problem),
+            watch: false,
+        }
+    }
+
+    pub fn runtime(&self) -> &Runtime {
+        &self.engine.runtime
+    }
+
+    pub fn title(&self) -> String {
+        self.options.title.get()
+    }
+
+    pub fn tokens(&self) -> DesignTokens {
+        self.script.look.tokens()
+    }
+
+    fn root(&self) -> Root {
+        Root {
+            script: self.script.clone(),
+            body: self.options.body.clone(),
+        }
+    }
+
+    pub fn update(&self) -> bool {
+        self.reload_themes();
+        self.script.settle();
+        self.engine.runtime.poll();
+        self.script.settle();
+        self.script.restyled()
+    }
+
+    fn reload_themes(&self) {
+        for watched in self.watched.borrow_mut().iter_mut() {
+            if !watched.changed() {
+                continue;
+            }
+            self.script.themes.restart(&watched.file);
+            let loaded = self.engine.runtime.load(&watched.file);
+            let ran = loaded.map_err(LuauAppError::from).and_then(|load| {
+                self.script
+                    .themes
+                    .record(|| self.engine.runtime.call::<Value>(&load, ()))
+                    .map_err(|failure| LuauAppError::Script(Problem::from(&failure)))
+            });
+            match ran {
+                Ok(_) => self.script.themes_changed(),
+                Err(LuauAppError::Runtime(RuntimeError::Load(failure))) => {
+                    self.engine.report(Problem::from(&failure));
+                }
+                Err(error) => self.engine.report(match error {
+                    LuauAppError::Script(problem) => problem,
+                    other => Problem::error(&Site::default(), other.to_string()),
+                }),
+            }
+        }
+    }
+
+    pub fn headless(self) -> Headless {
+        let mut host = ViewHost::new(
+            self.options.size,
+            self.tokens(),
+            Env::default(),
+            self.script.reactive.clone(),
+            Rc::new(EstimatedText) as Rc<dyn TextMeasure>,
+        );
+        for (kind, recipe) in self.script.look.recipes() {
+            host.styles_mut()
+                .set_recipe(RecipeSet::DEFAULT, kind, recipe);
+        }
+        host.mount(self.root());
+        host.layout();
+        Headless { host, app: self }
+    }
+
+    pub fn run(self) -> Result<(), LuauAppError> {
+        self.drive(None)
+    }
+
+    pub fn run_for(self, time: Duration) -> Result<(), LuauAppError> {
+        self.drive(Some(time))
+    }
+
+    fn drive(self, limit: Option<Duration>) -> Result<(), LuauAppError> {
+        let app = Rc::new(self);
+        let script = &app.script;
+        let options = &app.options;
+        let window =
+            WindowOptions::new(options.title.get(), options.size.width, options.size.height)
+                .minimum_size(options.minimum);
+        let rooted = app.clone();
+        let scene = Scene::new(window, move || rooted.root()).title(options.title.clone());
+        let look = script.look.clone();
+        let (ticking, reporting) = (app.clone(), app.engine.clone());
+        let mut shell = App::with_runtime(script.reactive.clone())
+            .tokens(move || look.tokens())
+            .on_error(move |_, error| reporting.report(view_problem(error)))
+            .on_tick(move |context: &mut AppContext| {
+                if ticking.update() {
+                    for window in context.windows() {
+                        if let Some(host) = context.host(window) {
+                            host.restyle();
+                        }
+                    }
+                }
+            })
+            .scene(scene);
+        for (kind, recipe) in script.look.recipes() {
+            shell = shell.recipe(kind, recipe);
+        }
+        if let Some(id) = &options.id {
+            shell = shell.id(id);
+        }
+        let mut context = shell.start()?;
+        let _ = app.waker.set(context.waker());
+        context.waker().wake();
+        let started = Instant::now();
+        while context.pump() {
+            if limit.is_some_and(|limit| started.elapsed() >= limit) {
+                context.quit();
+            }
+        }
+        Ok(())
+    }
+}
+
+fn view_problem(error: &ViewError) -> Problem {
+    Problem::error(&Site::default(), error.to_string())
+}
+
+pub fn print_problem(problem: &Problem) {
+    let kind = match problem.severity {
+        crate::Severity::Warning => "warning",
+        crate::Severity::Error => "error",
+    };
+    eprintln!("{kind}: {problem}");
+    if let Some(traceback) = &problem.traceback {
+        for line in traceback.lines() {
+            eprintln!("    {line}");
+        }
+    }
+}
+
+pub struct Headless {
+    host: ViewHost,
+    app: LuauApp,
+}
+
+impl Headless {
+    pub fn host(&mut self) -> &mut ViewHost {
+        &mut self.host
+    }
+
+    pub fn app(&self) -> &LuauApp {
+        &self.app
+    }
+
+    pub fn update(&mut self) {
+        let restyled = self.app.update();
+        self.host.set_tokens(self.app.tokens());
+        if restyled {
+            self.host.restyle();
+        }
+        self.host.flush();
+        self.host.layout();
+        for error in self.host.take_errors() {
+            self.app.engine.report(view_problem(&error));
+        }
+    }
+
+    pub fn close(mut self) -> LuauApp {
+        self.host
+            .mount(AnyView::new(choscorui::compose::view::Empty));
+        self.update();
+        self.app
+    }
+}

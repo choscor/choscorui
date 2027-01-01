@@ -136,6 +136,7 @@ pub(crate) fn desktop_record(event: &DesktopEvent) -> LogRecord {
     match event {
         DesktopEvent::Activated => record("activated"),
         DesktopEvent::Deactivated => record("deactivated"),
+        DesktopEvent::QuitRequested => record("the system asked to quit"),
         DesktopEvent::Reopen {
             has_visible_windows,
         } => record("reopened").field("has_visible_windows", *has_visible_windows),
@@ -152,6 +153,8 @@ pub(crate) fn desktop_record(event: &DesktopEvent) -> LogRecord {
         )
         .field("error", error.to_string()),
         DesktopEvent::StatusMenu(_) => record("status menu chosen"),
+        DesktopEvent::StatusClicked { .. } => record("status item clicked"),
+        DesktopEvent::DockMenu(_) => record("dock menu chosen"),
         _ => record("other desktop event"),
     }
 }

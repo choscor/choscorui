@@ -83,3 +83,23 @@ choscorui.color.brightness = Brightness
 choscorui.color.opacity = Opacity
 
 choscorui.condition.app_bundle = Needs an app bundle with a bundle identifier
+
+choscorui.menu.about = About {app}
+choscorui.menu.services = Services
+choscorui.menu.hide = Hide {app}
+choscorui.menu.hide_others = Hide Others
+choscorui.menu.show_all = Show All
+choscorui.menu.quit = Quit {app}
+choscorui.menu.edit = Edit
+choscorui.menu.undo = Undo
+choscorui.menu.redo = Redo
+choscorui.menu.cut = Cut
+choscorui.menu.copy = Copy
+choscorui.menu.paste = Paste
+choscorui.menu.select_all = Select All
+choscorui.menu.window = Window
+choscorui.menu.close_window = Close Window
+choscorui.menu.minimize = Minimize
+choscorui.menu.zoom = Zoom
+choscorui.menu.full_screen = Toggle Full Screen
+choscorui.menu.bring_all_to_front = Bring All to Front

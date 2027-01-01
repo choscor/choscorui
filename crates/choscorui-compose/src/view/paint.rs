@@ -1,4 +1,5 @@
 use super::host::{Inner, Layer};
+use super::transition::{Effect, Ghost};
 use choscorui_controls::{FocusFrame, HostEnv, PaintContext};
 use choscorui_core::{
     Axis, DesignTokens, DisplayList, LayoutDirection, LayoutKind, NodeId, Path, Rect, Transform,
@@ -28,6 +29,25 @@ pub(crate) fn paint(inner: &Inner, list: &mut DisplayList) {
     };
     painter.node(root, &raw, &tokens, clip);
     inner.controls.paint_overlays(&inner.tree, list, &env);
+}
+
+pub(crate) fn snapshot(inner: &Inner, node: NodeId) -> DisplayList {
+    let mut list = DisplayList::new();
+    let tokens = inner.themes.resolve(&inner.tree, node);
+    let tokens = tokens.unwrap_or_else(|_| inner.themes.application());
+    let clip = inner.tree.bounds(inner.tree.root()).unwrap_or_default();
+    let env = HostEnv::new(&inner.themes, &inner.styles, &*inner.text)
+        .direction(inner.direction)
+        .time(inner.time);
+    let mut painter = Painter {
+        inner,
+        env: &env,
+        list: &mut list,
+        transforms: Vec::new(),
+        focus: None,
+    };
+    painter.node(node, &tokens, &tokens, clip);
+    list
 }
 
 fn visible_children<'c>(
@@ -98,15 +118,13 @@ impl Painter<'_, '_> {
             if decor.opacity < 1.0 && self.list.push_opacity(decor.opacity.max(0.0)).is_ok() {
                 pushed.push(Pop::Opacity);
             }
-            if (decor.offset.x != 0.0 || decor.offset.y != 0.0)
-                && self
-                    .list
-                    .push_transform(Transform::translate(decor.offset.x, decor.offset.y))
-                    .is_ok()
-            {
-                pushed.push(Pop::Transform);
-                let offset = Transform::translate(decor.offset.x, decor.offset.y);
-                self.transforms.push(offset);
+            let own = Effect {
+                opacity: 1.0,
+                pose: inner.tree.pose(node),
+            };
+            let effects = data.effects.iter().map(|effect| effect.get());
+            for effect in std::iter::once(own).chain(effects) {
+                clip = self.effect(&effect, bounds, clip, &mut pushed);
             }
             if let Some(motion) = &data.motion {
                 let (opacity, transform) = motion.effect(&tokens, bounds, self.env.time);
@@ -161,6 +179,11 @@ impl Painter<'_, '_> {
                 self.node(*child, &raw, &tokens, clip);
             }
         }
+        for ghost in &inner.motion.ghosts {
+            if ghost.parent == node {
+                self.ghost(ghost);
+            }
+        }
         if scrolls && inner.nodes.get(&node).is_some_and(|data| data.control) {
             inner
                 .controls
@@ -193,6 +216,41 @@ impl Painter<'_, '_> {
                 Pop::Clip => self.list.pop_clip(),
             };
         }
+    }
+
+    fn effect(&mut self, effect: &Effect, bounds: Rect, clip: Rect, pushed: &mut Vec<Pop>) -> Rect {
+        if effect.opacity < 1.0 && self.list.push_opacity(effect.opacity.max(0.0)).is_ok() {
+            pushed.push(Pop::Opacity);
+        }
+        if effect.pose.is_identity() {
+            return clip;
+        }
+        let transform = effect.pose.transform(bounds);
+        if self.list.push_transform(transform).is_err() {
+            return clip;
+        }
+        pushed.push(Pop::Transform);
+        self.transforms.push(transform);
+        transform
+            .invert()
+            .map_or(Rect::default(), |inverse| inverse.apply_rect(clip))
+    }
+
+    fn ghost(&mut self, ghost: &Ghost) {
+        let (effect, moved) = ghost.placed(&self.inner.tree);
+        let list = &mut *self.list;
+        let transform = effect
+            .pose
+            .transform(ghost.bounds)
+            .then(Transform::translate(moved.x, moved.y));
+        if list.push_opacity(effect.opacity.clamp(0.0, 1.0)).is_err() {
+            return;
+        }
+        if list.push_transform(transform).is_ok() {
+            let _ = list.append(&ghost.list);
+            let _ = list.pop_transform();
+        }
+        let _ = list.pop_opacity();
     }
 
     fn frames_focus(&self, node: NodeId) -> bool {

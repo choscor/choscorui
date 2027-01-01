@@ -1,10 +1,11 @@
+use super::actions::{AppActions, WindowActions};
 use super::state::{IntoLive, Live};
 use super::storage::Storage;
 use choscorui_controls::{ButtonVariant, ControlSize};
 use choscorui_core::{
-    AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight, LayoutDirection,
-    Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers, ShadowScale, Space,
-    TextPreset, Tracking,
+    Animation, AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight,
+    LayoutDirection, Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers,
+    ShadowScale, Space, SystemAppearance, TextPreset, Tracking,
 };
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -144,6 +145,7 @@ pub struct TextEnv {
     pub weight: Option<Live<FontWeight>>,
     pub tracking: Option<Live<Tracking>>,
     pub foreground: Option<Live<Fill>>,
+    pub selectable: bool,
 }
 
 #[derive(Clone)]
@@ -155,10 +157,14 @@ pub struct Env {
     pub(crate) button_variant: Option<Live<ButtonVariant>>,
     pub(crate) control_size: Option<Live<ControlSize>>,
     pub(crate) text: TextEnv,
+    pub(crate) animation: Option<Animation>,
     services: Services,
     storage: Option<Storage>,
     announcer: Announcer,
     log: Log,
+    system_appearance: Live<SystemAppearance>,
+    app: AppActions,
+    window: WindowActions,
     values: HashMap<TypeId, Rc<dyn Any>>,
 }
 
@@ -172,10 +178,14 @@ impl Default for Env {
             button_variant: None,
             control_size: None,
             text: TextEnv::default(),
+            animation: None,
             services: Services::none(),
             storage: None,
             announcer: Announcer::default(),
             log: Log::none(),
+            system_appearance: Live::Value(SystemAppearance::default()),
+            app: AppActions::default(),
+            window: WindowActions::default(),
             values: HashMap::new(),
         }
     }
@@ -237,6 +247,30 @@ impl Env {
 
     pub fn set_services(&mut self, services: Services) {
         self.services = services;
+    }
+
+    pub fn system_appearance(&self) -> SystemAppearance {
+        self.system_appearance.get()
+    }
+
+    pub fn set_system_appearance<M>(&mut self, appearance: impl IntoLive<SystemAppearance, M>) {
+        self.system_appearance = appearance.into_live();
+    }
+
+    pub fn app(&self) -> &AppActions {
+        &self.app
+    }
+
+    pub fn set_app(&mut self, app: AppActions) {
+        self.app = app;
+    }
+
+    pub fn window(&self) -> &WindowActions {
+        &self.window
+    }
+
+    pub fn set_window(&mut self, window: WindowActions) {
+        self.window = window;
     }
 
     pub fn log(&self) -> &Log {

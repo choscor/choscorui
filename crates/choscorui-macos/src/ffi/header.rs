@@ -84,6 +84,7 @@ header_as!(Scalar:
     usize => "NSUInteger",
     i16 => "int16_t",
     u16 => "uint16_t",
+    u32 => "uint32_t",
     f32 => "float",
     f64 => "double",
 );

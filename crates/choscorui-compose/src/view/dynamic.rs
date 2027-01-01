@@ -11,16 +11,17 @@ use std::cell::{Cell, RefCell};
 use std::hash::Hash;
 use std::rc::Rc;
 
-pub(super) fn mount_in(
+pub(super) fn mount_in<V: View>(
     inner: &mut Inner,
     owner: ScopeId,
     parent: NodeId,
     fragment: FragmentId,
     env: Env,
-    view: impl View,
+    make: impl FnOnce() -> V,
 ) -> ScopeId {
     let scope = inner.child_scope(owner);
     let _owner = scope::enter(inner.owned(scope));
+    let view = Runtime::untracked(make);
     let mut cx = Cx {
         inner,
         parent,
@@ -28,7 +29,9 @@ pub(super) fn mount_in(
         scope,
         env,
     };
+    cx.inner.motion.mounting += 1;
     cx.mount(view);
+    cx.inner.motion.mounting -= 1;
     scope
 }
 
@@ -57,9 +60,13 @@ where
         mount_branch(
             cx,
             Box::new(move || {
-                let view = AnyView::new(choose());
+                let (view, made) = scope::collect(|| AnyView::new(choose()));
                 runs.set(runs.get() + 1);
-                (runs.get(), Box::new(move || view) as Make)
+                let make = move || {
+                    scope::adopt(made);
+                    view
+                };
+                (runs.get(), Box::new(make) as Make)
             }),
         );
     }
@@ -130,6 +137,7 @@ where
                 *current.borrow_mut() = Some(child);
                 return;
             }
+            inner.depart(fragment);
             if let Some(child) = old {
                 inner.dispose_scope(child.scope);
             }
@@ -138,7 +146,8 @@ where
             let Some(parent) = inner.fragments.parent(fragment) else {
                 return;
             };
-            let scope = mount_in(inner, owner, parent, fragment, env.clone(), make());
+            let scope = mount_in(inner, owner, parent, fragment, env.clone(), make);
+            inner.arrive(fragment);
             *current.borrow_mut() = Some(Child { key, scope });
         });
     });
@@ -206,6 +215,7 @@ where
                 let mut old: Vec<Option<Entry<K, T>>> = old.into_iter().map(Some).collect();
                 for index in &plan.removed {
                     if let Some(entry) = old[*index].take() {
+                        inner.depart(entry.fragment);
                         inner.dispose_scope(entry.scope);
                         let nodes = inner.fragments.remove(entry.fragment);
                         inner.remove_nodes(&nodes);
@@ -222,14 +232,10 @@ where
                         continue;
                     };
                     let item_fragment = inner.fragments.child(fragment);
-                    let scope = mount_in(
-                        inner,
-                        owner,
-                        parent,
-                        item_fragment,
-                        env.clone(),
-                        view(&item),
-                    );
+                    let scope = mount_in(inner, owner, parent, item_fragment, env.clone(), || {
+                        view(&item)
+                    });
+                    inner.arrive(item_fragment);
                     next.push(Entry {
                         key: child.key,
                         item,

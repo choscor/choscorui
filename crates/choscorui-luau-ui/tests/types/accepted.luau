@@ -1,0 +1,55 @@
+local ui = require("@choscorui/ui")
+
+type Todo = { id: number, title: string, done: boolean }
+
+local theme = ui.Theme({
+	scheme = "dark",
+	colors = { danger = { light = "#DD3333", dark = "#AA0000" }, mark = "#112233" },
+	styles = {
+		Button = { radius = 6 },
+		["Button.danger"] = { background = "danger", hover = { opacity = 0.9 } },
+	},
+})
+
+local function Todos(): ui.View
+	local initial: { Todo } = { { id = 1, title = "one", done = false } }
+	local todos = ui.state(initial)
+	local name = ui.state("")
+	local level = ui.state(3)
+	local open = ui.state(false)
+	local left = ui.derived(function()
+		return #todos.value
+	end)
+	ui.effect(function()
+		print(left.value)
+	end)
+	return ui.VStack({
+		spacing = 8,
+		alignment = "leading",
+		ui.Text(function()
+			return `{left.value} left`
+		end):font("title"):foreground("danger"),
+		ui.TextField("Name", name, { kind = "email" }):onSubmit(function()
+			name.value = ""
+		end),
+		ui.Slider("Level", level, { min = 0, max = 10 }),
+		ui.Button("Save", function()
+			todos:update(function(list)
+				table.insert(list, { id = 2, title = name.value, done = false })
+			end)
+		end, { icon = "check" }):style("danger"):disabled(open),
+		ui.ForEach(todos, function(todo)
+			return ui.Checkbox(function()
+				return todo.value.title
+			end, todo:field("done"))
+		end),
+		ui.Show(open, function()
+			return ui.Text("open")
+		end),
+		function()
+			return if open.value then ui.Spinner("Wait") else nil
+		end,
+	}):padding(20)
+end
+
+return ui.App({ title = "Todos", body = Todos, theme = theme })

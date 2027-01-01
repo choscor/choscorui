@@ -15,6 +15,9 @@ use std::{cell::Cell, rc::Rc};
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/native.rs"]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "window_smoke/window_control.rs"]
+mod window_control;
 
 #[cfg(target_os = "macos")]
 #[path = "window_smoke/scroll.rs"]
@@ -324,6 +327,7 @@ fn main() {
         window.set_title("bad\0title"),
         Err(Error::InvalidTitle)
     ));
+    check_standard_actions(&app, &mut window);
     window.close();
     assert!(!window.is_visible());
     assert!(window.take_events().contains(&WindowEvent::Closing));
@@ -539,6 +543,7 @@ fn main() {
     check_drop_target(&mut window);
     check_geometry_and_context_menu(&mut window);
     check_desktop_integration(&app);
+    window_control::check(&app);
     send_native_window_close();
     assert!(!window.is_visible());
     assert!(window.take_events().contains(&WindowEvent::Closing));
@@ -740,6 +745,21 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         window.simulate_external_drag(Phase::Enter, &board, at, DragOperations::ALL),
         DragOperation::None
     );
+    board.write_text("dropped").unwrap();
+    window.set_drop_regions(vec![Rect::new(at, Size::new(20.0, 20.0))]);
+    let inside = Point::new(at.x + 5.0, at.y + 5.0);
+    for (point, operation) in [
+        (inside, DragOperation::Copy),
+        (Point::new(5.0, 5.0), DragOperation::None),
+    ] {
+        assert_eq!(
+            window.simulate_external_drag(Phase::Enter, &board, point, DragOperations::ALL),
+            operation
+        );
+    }
+    let region = Rect::new(at, Size::new(20.0, 10.0));
+    let preview = window.capture_region(region).unwrap();
+    assert_eq!(preview.width(), 2 * preview.height());
     window.accept_drops(&[], DragOperations::NONE).unwrap();
     assert!(matches!(
         window.begin_drag(&[], DragOperations::ALL, at, None),
@@ -843,10 +863,11 @@ fn check_accessibility_collections_and_announcements(
 
 #[cfg(target_os = "macos")]
 fn check_desktop_integration(app: &Application) {
+    use choscorui_core::SystemNotification;
     use choscorui_macos::{
         AppEvent, ContextMenu, DesktopError, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
         NotificationPermission, StatusItem, has_bundle_identifier, notification_permission,
-        open_url, post_notification, url_handler,
+        open_path, open_url, post_notification, reveal_path, url_handler,
     };
     use std::path::PathBuf;
     app.take_app_events();
@@ -869,6 +890,9 @@ fn check_desktop_integration(app: &Application) {
         Err(DesktopError::NoHandler)
     );
     assert!(url_handler("file:///").unwrap().is_some());
+    let missing = PathBuf::from("/choscorui-no-such-file");
+    assert_eq!(open_path(&missing), Err(DesktopError::NoHandler));
+    assert_eq!(reveal_path(&missing), Err(DesktopError::NoHandler));
 
     let mut item = StatusItem::new("Choscor").unwrap();
     assert_eq!(item.title(), "Choscor");
@@ -892,7 +916,7 @@ fn check_desktop_integration(app: &Application) {
 
     if !has_bundle_identifier() {
         assert_eq!(
-            post_notification("build", "Done", "Build finished"),
+            post_notification(&SystemNotification::new("build", "Done", "Build finished")),
             Err(DesktopError::RequiresAppBundle)
         );
         assert_eq!(
@@ -1061,6 +1085,40 @@ fn set_second_accessibility_value(value: &str) {
         c"setAccessibilityValue:",
         (native::ns_string(value),),
     );
+}
+
+#[cfg(target_os = "macos")]
+fn check_standard_actions(app: &Application, window: &mut choscorui_macos::Window) {
+    use choscorui_macos::MenuRole;
+    use native::Id;
+
+    window.take_events();
+    let view = native::content_view();
+    let edits = [
+        (c"undo:", MenuRole::Undo),
+        (c"redo:", MenuRole::Redo),
+        (c"cut:", MenuRole::Cut),
+        (c"copy:", MenuRole::Copy),
+        (c"paste:", MenuRole::Paste),
+        (c"selectAll:", MenuRole::SelectAll),
+    ];
+    for (selector, role) in edits {
+        native::send::<_, ()>(view, selector, (view,));
+        assert!(window.take_events().contains(&WindowEvent::Menu(role)));
+    }
+
+    let native_window: Id = native::send(view, c"window", ());
+    native::send::<_, ()>(native_window, c"performClose:", (view,));
+    assert!(window.take_events().contains(&WindowEvent::CloseRequested));
+    assert!(window.is_visible(), "the app decides whether to close");
+
+    app.take_app_events();
+    assert!(app.perform_role(MenuRole::Quit));
+    assert_eq!(
+        app.take_app_events(),
+        [choscorui_macos::AppEvent::QuitRequested]
+    );
+    assert!(!app.perform_role(MenuRole::Services));
 }
 
 #[cfg(target_os = "macos")]
