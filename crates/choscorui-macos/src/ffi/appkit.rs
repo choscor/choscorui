@@ -1,6 +1,7 @@
 use super::class::{Obj, Sel, objc_class, objc_protocol};
 use super::foundation::{
-    NSAppleEventDescriptor, NSArray, NSData, NSDate, NSDictionary, NSObject, NSString, NsUrl,
+    NSAppleEventDescriptor, NSArray, NSData, NSDate, NSDictionary, NSNotification, NSObject,
+    NSString, NsUrl,
 };
 use super::geometry::{NSPoint, NSRange, NSRect, NSSize};
 use super::graphics::{CGContext, CGImage};
@@ -472,6 +473,11 @@ messages! {
         (Option<&Obj<NSObject>>) -> ();
     pub(crate) QUIT_EVENT: instance ChoscoruiV2AppDelegate, c"choscoruiQuitEvent:withReply:",
         (Option<&Obj<NSAppleEventDescriptor>>, Option<&Obj<NSAppleEventDescriptor>>) -> ();
+
+    pub(crate) SLEEPING: instance ChoscoruiV2AppDelegate, c"choscoruiSleeping:",
+        (Option<&Obj<NSNotification>>) -> ();
+    pub(crate) WOKE: instance ChoscoruiV2AppDelegate, c"choscoruiWoke:",
+        (Option<&Obj<NSNotification>>) -> ();
 
     pub(crate) GENERAL_PASTEBOARD: class NSPasteboard, c"generalPasteboard",
         () -> Autoreleased<NSPasteboard>;

@@ -22,7 +22,7 @@ use super::user_notifications::UNUserNotificationCenterDelegate;
 use super::user_notifications::{UNNotification, UNNotificationResponse, UNUserNotificationCenter};
 use crate::{
     accessibility_bridge, desktop, dnd, dock, ime, menu_native, menu_role, notifications,
-    status_item, surface, window_events,
+    status_item, surface, system, window_events,
 };
 
 define_classes! {
@@ -179,6 +179,8 @@ define_classes! {
         Own c"choscoruiQuitEvent:withReply:"
             (event: Option<&Obj<NSAppleEventDescriptor>>, reply: Option<&Obj<NSAppleEventDescriptor>>)
             => desktop::app_quit_event;
+        Own c"choscoruiSleeping:" (notification: Option<&Obj<NSNotification>>) => system::sleeping;
+        Own c"choscoruiWoke:" (notification: Option<&Obj<NSNotification>>) => system::woke;
         Own c"choscoruiStatusItemClicked:" (sender: Option<&Obj<NSObject>>)
             => status_item::clicked;
         Protocol(NSApplicationDelegate) c"applicationDockMenu:"

@@ -295,6 +295,10 @@ impl<C: DocumentContent> Documents<C> {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
+        let _ = match paths.first() {
+            Some(newest) => context.services().add_recent_file(newest),
+            None => context.services().clear_recent_files(),
+        };
         recent.set(paths);
         if let Err(error) = context.storage().set(RECENT_KEY, SettingValue::List(list)) {
             context.storage().report(error);

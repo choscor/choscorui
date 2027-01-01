@@ -1,7 +1,11 @@
-use crate::{AppEvent, Clipboard, ContextMenu, DesktopError, Error, FileDialogSpec, StatusItem};
+use crate::{
+    AlertButton, AlertResponse, AlertSpec, AlertStyle, AppEvent, Clipboard, ContextMenu,
+    DesktopError, Error, FileDialogSpec, StatusItem,
+};
 use choscorui_core::{
-    Attention, BackendCapabilities, ColorScheme, Condition, DesktopEvent, FileDialogKind,
-    FileDialogRequest, MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PrintJob,
+    AlertKind, AlertRequest, AppInfo, Attention, Awake, BackendCapabilities, ColorScheme,
+    Condition, DesktopEvent, DragFormat, DragItem, FileDialogKind, FileDialogRequest, KeepAwake,
+    MediaPlayer, MediaSource, MenuSpec, NotificationPermission, Point, PowerState, PrintJob, Rect,
     Screen, Service, ServiceBackend, ServiceError, StatusItemSpec, SystemAppearance,
     SystemNotification,
 };
@@ -9,6 +13,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Default)]
 pub struct NativeServices {
@@ -70,6 +75,86 @@ impl ServiceBackend for NativeServices {
         clipboard
             .write_text(text)
             .map_err(failed(Service::Clipboard))
+    }
+
+    fn clipboard(&self, formats: &[DragFormat]) -> Result<Vec<DragItem>, ServiceError> {
+        Clipboard::general()
+            .and_then(|clipboard| clipboard.read(formats))
+            .map_err(failed(Service::Clipboard))
+    }
+
+    fn set_clipboard(&self, items: &[DragItem]) -> Result<(), ServiceError> {
+        Clipboard::general()
+            .and_then(|clipboard| clipboard.write(items))
+            .map_err(failed(Service::Clipboard))
+    }
+
+    fn clipboard_changes(&self) -> Result<u64, ServiceError> {
+        Clipboard::general()
+            .map(|clipboard| clipboard.changes())
+            .map_err(failed(Service::Clipboard))
+    }
+
+    fn trash(&self, path: &Path) -> Result<(), ServiceError> {
+        crate::move_to_trash(path).map_err(desktop(Service::Trash))
+    }
+
+    fn share(&self, items: &[DragItem], from: Rect) -> Result<(), ServiceError> {
+        crate::share(items, from).map_err(desktop(Service::Sharing))
+    }
+
+    fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {
+        crate::add_recent_file(path).map_err(desktop(Service::RecentFiles))
+    }
+
+    fn recent_files(&self) -> Result<Vec<PathBuf>, ServiceError> {
+        crate::recent_files().map_err(desktop(Service::RecentFiles))
+    }
+
+    fn clear_recent_files(&self) -> Result<(), ServiceError> {
+        crate::clear_recent_files().map_err(desktop(Service::RecentFiles))
+    }
+
+    fn power(&self) -> Result<PowerState, ServiceError> {
+        crate::power_state().map_err(desktop(Service::Power))
+    }
+
+    fn idle_time(&self) -> Result<Duration, ServiceError> {
+        Ok(crate::idle_time())
+    }
+
+    fn keep_awake(&self, awake: Awake, reason: &str) -> Result<KeepAwake, ServiceError> {
+        crate::keep_awake(awake, reason).map_err(desktop(Service::Power))
+    }
+
+    fn authenticate(&self, reason: &str) -> Result<(), ServiceError> {
+        crate::authenticate(reason).map_err(desktop(Service::Authentication))
+    }
+
+    fn alert(&self, request: &AlertRequest) -> Result<usize, ServiceError> {
+        let invalid = |_| ServiceError::InvalidText;
+        let buttons = request
+            .buttons
+            .iter()
+            .map(|title| AlertButton::new(title.clone()));
+        let mut spec = AlertSpec::new(request.message.clone(), buttons)
+            .map_err(invalid)?
+            .with_style(match request.kind {
+                AlertKind::Information => AlertStyle::Informational,
+                AlertKind::Warning => AlertStyle::Warning,
+                AlertKind::Critical => AlertStyle::Critical,
+            });
+        if let Some(detail) = &request.detail {
+            spec = spec.with_detail(detail.clone()).map_err(invalid)?;
+        }
+        match crate::dialog::show_alert(&spec) {
+            Ok(AlertResponse::Button(index)) => Ok(index),
+            _ => Err(ServiceError::Failed(Service::Alerts)),
+        }
+    }
+
+    fn app_info(&self) -> AppInfo {
+        crate::app_info()
     }
 
     fn notification_permission(&self) -> Result<NotificationPermission, ServiceError> {
@@ -178,6 +263,7 @@ impl ServiceBackend for NativeServices {
                 ColorScheme::Light
             },
             accessibility: crate::system_accessibility_preferences().map_err(&failed)?,
+            accent: crate::system_accent(),
         })
     }
 
@@ -228,6 +314,9 @@ impl ServiceBackend for NativeServices {
                 AppEvent::StatusClicked { identifier, frame } => {
                     DesktopEvent::StatusClicked { identifier, frame }
                 }
+                AppEvent::Sleeping => DesktopEvent::Sleeping,
+                AppEvent::Woke => DesktopEvent::Woke,
+                AppEvent::Authenticated { granted } => DesktopEvent::Authenticated { granted },
             })
             .collect();
         for (_, item) in self.status_items.borrow().iter() {

@@ -73,6 +73,12 @@ pub struct BackendCapabilities {
     pub printing: Support,
     pub native_views: Support,
     pub media: Support,
+    pub alerts: Support,
+    pub trash: Support,
+    pub sharing: Support,
+    pub recent_files: Support,
+    pub power: Support,
+    pub authentication: Support,
     pub window_styles: Support,
 }
 
@@ -101,6 +107,12 @@ impl BackendCapabilities {
             printing: Support::Unsupported,
             native_views: Support::Unsupported,
             media: Support::Unsupported,
+            alerts: Support::Unsupported,
+            trash: Support::Unsupported,
+            sharing: Support::Unsupported,
+            recent_files: Support::Unsupported,
+            power: Support::Unsupported,
+            authentication: Support::Unsupported,
             window_styles: Support::Unsupported,
         }
     }

@@ -31,7 +31,9 @@ const PRELUDE: &str = r#"#import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreText/CoreText.h>
+#import <IOKit/ps/IOPowerSources.h>
 #import <ImageIO/ImageIO.h>
+#import <LocalAuthentication/LocalAuthentication.h>
 #import <Metal/Metal.h>
 #import <PDFKit/PDFKit.h>
 #import <QuartzCore/QuartzCore.h>

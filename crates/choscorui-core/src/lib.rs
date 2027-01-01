@@ -73,6 +73,10 @@ mod system_notification;
 pub use system_notification::{NotificationAction, NotificationSound, SystemNotification};
 mod menu_role;
 pub use menu_role::MenuRole;
+mod folders;
+pub use folders::{AppFolder, UserFolder, app_folder, user_folder};
+mod system;
+pub use system::{AlertKind, AlertRequest, AppInfo, Awake, KeepAwake, PowerState};
 mod services;
 pub use services::{
     Attention, DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest,

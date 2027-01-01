@@ -25,7 +25,7 @@ use choscorui_core::{
     Animation, Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
     DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest, FontWeight, Insets,
     ItemAlign, Key, LayoutDirection, LayoutKind, LayoutStyle, Length, Locale, NodeId, Point,
-    RecipeSet, SemanticRole, ServiceError, Size, TextPreset, Tracking,
+    RecipeSet, Rect, SemanticRole, ServiceError, Size, TextPreset, Tracking,
 };
 use std::cell::{Cell, RefCell};
 use std::hash::Hash;
@@ -403,6 +403,7 @@ modifiers! {
     fn on_appear(action: impl Fn() + 'static) => Modifier::Attach(effects::appear(Rc::new(action)));
     fn on_disappear(action: impl Fn() + 'static) => Modifier::Attach(effects::disappear(Rc::new(action)));
     fn on_size(action: impl Fn(Size) + 'static) => Modifier::Attach(super::adapt::watch_size(action));
+    fn on_frame(action: impl Fn(Rect) + 'static) => Modifier::Attach(super::adapt::watch_frame(action));
     fn on_copy(text: impl Fn() -> Option<String> + 'static) => Modifier::Attach(effects::copies(EditCommand::Copy, text));
     fn on_cut(text: impl Fn() -> Option<String> + 'static) => Modifier::Attach(effects::copies(EditCommand::Cut, text));
     fn on_paste(action: impl Fn(String) + 'static) => Modifier::Attach(effects::pastes(action));

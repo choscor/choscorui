@@ -12,8 +12,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 pub(crate) struct SizeWatch {
-    seen: Cell<Option<Size>>,
-    tell: Rc<dyn Fn(Size)>,
+    seen: Cell<Option<Rect>>,
+    place: bool,
+    tell: Rc<dyn Fn(Rect)>,
 }
 
 impl Inner {
@@ -21,26 +22,40 @@ impl Inner {
         let changed: Vec<_> = self
             .sizes
             .iter()
+            .flat_map(|(node, watches)| watches.iter().map(move |watch| (node, watch)))
             .filter_map(|(node, watch)| {
-                let size = self.tree.bounds(*node)?.size;
-                let before = watch.seen.replace(Some(size));
-                (before != Some(size)).then(|| (watch.tell.clone(), size))
+                let frame = if watch.place {
+                    self.tree.window_bounds(*node)?
+                } else {
+                    Rect::new(Point::default(), self.tree.bounds(*node)?.size)
+                };
+                let before = watch.seen.replace(Some(frame));
+                (before != Some(frame)).then(|| (watch.tell.clone(), frame))
             })
             .collect();
-        for (tell, size) in &changed {
-            tell(*size);
+        for (tell, frame) in &changed {
+            tell(*frame);
         }
         !changed.is_empty()
     }
 }
 
 pub(super) fn watch_size(tell: impl Fn(Size) + 'static) -> Attach {
+    watch(false, move |frame| tell(frame.size))
+}
+
+pub(super) fn watch_frame(tell: impl Fn(Rect) + 'static) -> Attach {
+    watch(true, tell)
+}
+
+fn watch(place: bool, tell: impl Fn(Rect) + 'static) -> Attach {
     Box::new(move |cx, node| {
         let watch = SizeWatch {
             seen: Cell::new(None),
+            place,
             tell: Rc::new(tell),
         };
-        cx.inner.sizes.insert(node, watch);
+        cx.inner.sizes.entry(node).or_default().push(watch);
         cx.inner.needs_layout = true;
     })
 }

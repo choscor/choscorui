@@ -44,6 +44,7 @@ fn typed_payloads() {
     let items = vec![
         DragItem::Text("Xin chào".into()),
         DragItem::Url("https://example.com/a?b=c".into()),
+        DragItem::Html("<b>Xin chào</b>".into()),
         DragItem::Image(png.clone()),
         DragItem::Custom {
             format: "row-keys".into(),
@@ -56,6 +57,7 @@ fn typed_payloads() {
     for format in [
         DragFormat::Text,
         DragFormat::Url,
+        DragFormat::Html,
         DragFormat::Image,
         DragFormat::Custom("row-keys".into()),
         DragFormat::Files,

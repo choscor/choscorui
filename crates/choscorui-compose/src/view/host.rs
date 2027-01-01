@@ -268,7 +268,7 @@ pub(crate) struct Inner {
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
     pub inspector: super::inspector::Inspector,
-    pub sizes: BTreeMap<NodeId, super::adapt::SizeWatch>,
+    pub sizes: BTreeMap<NodeId, Vec<super::adapt::SizeWatch>>,
     pub natives: BTreeMap<NodeId, choscorui_core::NativeContent>,
     pub covers: BTreeMap<NodeId, super::native::Cover>,
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,

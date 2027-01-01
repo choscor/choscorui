@@ -40,7 +40,7 @@ pub use inspector::ViewInfo;
 mod layout;
 mod lazy;
 mod link;
-pub use link::Link;
+pub use link::{Link, ShareButton};
 mod limits;
 mod media;
 mod menus;

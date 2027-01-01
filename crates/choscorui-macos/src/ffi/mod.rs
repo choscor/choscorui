@@ -25,6 +25,7 @@ pub(crate) mod retained;
 pub(crate) mod runloop;
 mod runtime;
 pub(crate) mod sdk;
+pub(crate) mod system;
 pub(crate) mod text;
 mod thread;
 pub(crate) mod user_notifications;

@@ -18,6 +18,7 @@ const FILE_URL: &str = "public.file-url";
 const PNG: &str = "public.png";
 const TIFF: &str = "public.tiff";
 const URL: &str = "public.url";
+const HTML: &str = "public.html";
 const CUSTOM_PREFIX: &str = "com.choscorui.private.";
 
 fn valid_custom(name: &str) -> bool {
@@ -34,6 +35,7 @@ pub(crate) fn types_for(format: &DragFormat) -> Vec<String> {
         DragFormat::Files => vec![FILE_URL.into()],
         DragFormat::Image => vec![PNG.into(), TIFF.into()],
         DragFormat::Url => vec![URL.into()],
+        DragFormat::Html => vec![HTML.into()],
         DragFormat::Custom(name) if valid_custom(name) => vec![format!("{CUSTOM_PREFIX}{name}")],
         DragFormat::Custom(_) => Vec::new(),
     }
@@ -45,6 +47,7 @@ fn format_for(kind: &str) -> Option<DragFormat> {
         FILE_URL => DragFormat::Files,
         PNG | TIFF => DragFormat::Image,
         URL => DragFormat::Url,
+        HTML => DragFormat::Html,
         other => DragFormat::Custom(other.strip_prefix(CUSTOM_PREFIX)?.to_owned()),
     })
 }
@@ -88,6 +91,7 @@ pub(crate) fn pasteboard_items(
         match item {
             DragItem::Text(text) => set_string(&main, text, TEXT)?,
             DragItem::Url(url) => set_string(&main, url, URL)?,
+            DragItem::Html(html) => set_string(&main, html, HTML)?,
             DragItem::Image(png) => {
                 if !png.starts_with(b"\x89PNG") {
                     return Err(Error::UnsupportedFormat);
@@ -184,6 +188,7 @@ pub(crate) fn read_items(pasteboard: &Obj<NSPasteboard>, formats: &[DragFormat])
         let item = match format {
             DragFormat::Text => string_for(TEXT).map(DragItem::Text),
             DragFormat::Url => string_for(URL).map(DragItem::Url),
+            DragFormat::Html => string_for(HTML).map(DragItem::Html),
             DragFormat::Image => data_for(PNG)
                 .or_else(|| {
                     let tiff = data_for(TIFF)?;
