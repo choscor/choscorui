@@ -5,13 +5,14 @@ use super::modifier::Styled;
 use super::motion::{Motion, Movement};
 use super::native::Cover;
 use super::scope;
+use super::sheet_stops::{Release, SheetPanel, SheetStops};
 use super::state::{Binding, Live};
 use super::text::TextContent;
 use super::{AnyView, View};
 use crate::reactive::Runtime;
 use choscorui_controls::{
-    ControlContext, ControlEvent, ControlKind, ControlMessage, CustomControl, MeasureContext,
-    PaintContext, SheetSide, Slot, StyleQuery, Variant, paint_box,
+    ControlContext, ControlEvent, ControlKind, ControlMessage, ControlValue, CustomControl,
+    MeasureContext, PaintContext, SheetSide, Slot, StyleQuery, Variant, paint_box,
 };
 use choscorui_core::{
     Axis, Dirty, EventPhase, EventReply, Insets, ItemAlign, LayoutKind, LayoutStyle, Length,
@@ -189,13 +190,14 @@ struct Panel {
     name: Rc<RefCell<String>>,
     motion: Rc<Motion>,
     draggable: bool,
-    drag: Option<Point>,
+    drag: Option<(Point, f64)>,
+    stops: Rc<SheetStops>,
 }
 
 impl Panel {
     fn offset(&self, start: Point, position: Point) -> f64 {
         let (ux, uy) = self.motion.outward().unwrap_or((0.0, 1.0));
-        ((position.x - start.x) * ux + (position.y - start.y) * uy).max(0.0)
+        (position.x - start.x) * ux + (position.y - start.y) * uy
     }
 
     fn extent(&self) -> f64 {
@@ -218,7 +220,10 @@ impl CustomControl for Panel {
     }
 
     fn event(&mut self, cx: &mut ControlContext<'_>, event: &ControlEvent) -> EventReply {
-        if !self.draggable || !self.motion.is_open() || cx.phase() == EventPhase::Capture {
+        if !(self.draggable || !self.stops.is_empty())
+            || !self.motion.is_open()
+            || cx.phase() == EventPhase::Capture
+        {
             return EventReply::Continue;
         }
         let ControlEvent::Pointer(pointer) = event else {
@@ -232,17 +237,33 @@ impl CustomControl for Panel {
                 },
                 _,
             ) => {
-                self.drag = Some(position);
+                self.drag = Some((position, self.extent()));
                 cx.capture_pointer(true);
             }
-            (PointerEvent::Move { position }, Some(start)) => {
-                self.motion.set_drag(self.offset(start, position));
+            (PointerEvent::Move { position }, Some((start, length))) => {
+                let offset = self.offset(start, position);
+                if self.stops.is_empty() {
+                    self.motion.set_drag(offset.max(0.0));
+                } else {
+                    let (shown, pulled) = self.stops.shown(length - offset);
+                    self.motion.set_drag(pulled);
+                    cx.emit(ControlMessage::Changed(ControlValue::Number(shown)));
+                }
                 cx.request_paint();
             }
-            (PointerEvent::Up { position, .. }, Some(start)) => {
+            (PointerEvent::Up { position, .. }, Some((start, length))) => {
                 self.drag = None;
                 cx.capture_pointer(false);
-                if self.offset(start, position) > self.extent() * DRAG_DISMISS {
+                let offset = self.offset(start, position);
+                let release = if self.stops.is_empty() {
+                    (offset > self.extent() * DRAG_DISMISS).then_some(Release::Dismiss)
+                } else {
+                    Some(self.stops.release(length - offset))
+                };
+                if let Some(Release::Stay(stop)) = release {
+                    cx.emit(ControlMessage::Changed(ControlValue::Index(Some(stop))));
+                }
+                if release == Some(Release::Dismiss) {
                     cx.emit(ControlMessage::Dismissed);
                 } else {
                     self.motion.set_drag(0.0);
@@ -359,7 +380,9 @@ fn mount_layer(
     let env = cx.env.clone();
     let mut inside = cx.within(layer, env);
     let name: Rc<RefCell<String>> = Rc::default();
+    let stops: Rc<SheetStops> = Rc::default();
     let panel = inside.control(Box::new(Panel {
+        stops: stops.clone(),
         query,
         bounds: panel_bounds,
         role,
@@ -404,7 +427,15 @@ fn mount_layer(
         ..LayoutStyle::default()
     };
     inside.inner.set_style(panel, column);
-    let env = inside.env.clone();
+    let mut env = inside.env.clone();
+    if let Placement::Edge(side) = presentation.placement {
+        env.set_value(SheetPanel {
+            layer,
+            panel,
+            side,
+            stops,
+        });
+    }
     inside.within(panel, env).mount(content);
     if !presentation.modal {
         if let Err(error) = cx.inner.tree.set_hit_testable(layer, false) {

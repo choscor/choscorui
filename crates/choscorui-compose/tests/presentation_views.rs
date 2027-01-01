@@ -1,6 +1,6 @@
 use choscorui_compose::view::{
-    Button, Cx, Dynamic, Env, Form, FormRow, MenuChoice, State, Text, VStack, View, ViewError,
-    ViewExt, ViewHost,
+    Button, Cx, Dynamic, Env, Form, FormRow, MenuChoice, Searchable, SheetStop, SidePanel, State,
+    Text, VStack, View, ViewError, ViewExt, ViewHost,
 };
 use choscorui_compose::{Property, Runtime, t};
 use choscorui_controls::{EstimatedText, SheetSide, ShortcutModifiers, Toast, ToastPosition};
@@ -977,6 +977,145 @@ fn drawer_sits_at_its_side_and_a_drag_dismisses_it() {
     );
     assert!(shown(&mut host, "open false"), "a long drag dismisses");
     assert!(!shown(&mut host, "Filters"));
+    assert_eq!(host.take_errors(), Vec::new());
+}
+
+struct Library;
+
+impl View for Library {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        let (query, open) = (cx.state(String::new()), cx.state(false));
+        let rows = move || {
+            let names = ["apple", "pear", "peach"];
+            let wanted = query.get();
+            let found = names.iter().filter(|name| name.contains(&wanted));
+            found.copied().collect::<Vec<_>>().join(" ")
+        };
+        let page = VStack::new((
+            Text::new(rows),
+            Button::new("Details", move || open.update(|open| *open = !*open)),
+        ));
+        SidePanel::new(
+            Searchable::new("Find fruit", query.binding(), page),
+            open.binding(),
+            || Text::new("About it"),
+        )
+        .width(150.0)
+    }
+}
+
+fn click(host: &mut ViewHost, name: &str) {
+    let node = node(host, name);
+    assert!(host.perform(node, SemanticAction::Activate, None));
+    host.layout();
+}
+
+#[test]
+fn a_side_panel_takes_its_width_from_the_content() {
+    for (tag, left) in [("en", 450.0), ("ar", 0.0)] {
+        let mut host = host_in(Library, tag);
+        assert_eq!(bounds(&mut host, "Find fruit").size.width, 600.0);
+        click(&mut host, "Details");
+        let content = bounds(&mut host, "Find fruit").size.width;
+        assert!((448.0..450.0).contains(&content), "{content}");
+        let panel = bounds(&mut host, "About it");
+        assert!(
+            panel.min_x() >= left && panel.max_x() <= left + 150.0,
+            "{panel:?}"
+        );
+        click(&mut host, "Details");
+        assert_eq!(bounds(&mut host, "Find fruit").size.width, 600.0);
+        assert_eq!(host.take_errors(), Vec::new());
+    }
+}
+
+#[test]
+fn a_search_field_filters_its_content_and_escape_clears_it() {
+    let mut host = host(Library);
+    let command = ShortcutModifiers {
+        command: true,
+        ..ShortcutModifiers::default()
+    };
+    press_with(&mut host, Key::Character('f'), command);
+    assert!(
+        host.text("pea"),
+        "the shortcut moves the focus to the field"
+    );
+    host.layout();
+    assert!(shown(&mut host, "pear peach"));
+    assert!(press(&mut host, Key::Escape));
+    assert!(shown(&mut host, "apple pear peach"));
+    assert!(
+        !press(&mut host, Key::Escape),
+        "the next one is for the page"
+    );
+}
+
+struct Player(SheetSide);
+
+impl View for Player {
+    fn body(&self, cx: &mut Cx) -> impl View {
+        let (open, stop) = (cx.state(true), cx.state(0_usize));
+        let side = self.0;
+        VStack::new((
+            Button::new("Play", || {}),
+            Text::new(move || format!("open {} stop {}", open.get(), stop.get())),
+        ))
+        .drawer(open.binding(), side, "Player", move || {
+            let stops = [SheetStop::Points(120.0), SheetStop::HALF, SheetStop::FULL];
+            VStack::new((Text::new("Now playing"), Button::new("Pause", || {})))
+                .sheet_stops(&stops, stop.binding())
+        })
+    }
+}
+
+#[test]
+fn a_sheet_rests_at_its_stops_and_a_drag_picks_the_nearest() {
+    let mut host = host(Player(SheetSide::Bottom));
+    host.advance(1.0);
+    let height = |host: &mut ViewHost| {
+        host.layout();
+        bounds(host, "Player").size.height
+    };
+    assert_eq!(height(&mut host), 120.0);
+    let pull = |host: &mut ViewHost, by: f64| {
+        let start = bounds(host, "Now playing").center();
+        drag(host, start, Point::new(start.x, start.y - by));
+    };
+    pull(&mut host, 60.0);
+    assert!(shown(&mut host, "open true stop 1"));
+    assert_eq!(height(&mut host), 200.0);
+    pull(&mut host, 1_000.0);
+    assert_eq!(height(&mut host), 400.0);
+    host.resize(Size::new(600.0, 300.0));
+    assert_eq!(height(&mut host), 300.0, "a stop follows the window");
+    pull(&mut host, -150.0);
+    assert!(shown(&mut host, "open true stop 1"));
+    let start = bounds(&mut host, "Now playing").center();
+    pointer(
+        &mut host,
+        PointerEvent::Down {
+            position: start,
+            button: PointerButton::Primary,
+        },
+    );
+    let held = Point::new(start.x, start.y - 30.0);
+    pointer(&mut host, PointerEvent::Move { position: held });
+    assert_eq!(height(&mut host), 180.0, "the sheet follows the pointer");
+    let low = Point::new(start.x, start.y + 80.0);
+    pointer(&mut host, PointerEvent::Move { position: low });
+    assert_eq!(height(&mut host), 120.0, "it is never below its first stop");
+    pointer(
+        &mut host,
+        PointerEvent::Up {
+            position: low,
+            button: PointerButton::Primary,
+        },
+    );
+    assert!(
+        shown(&mut host, "open false stop 1"),
+        "a long pull dismisses"
+    );
     assert_eq!(host.take_errors(), Vec::new());
 }
 

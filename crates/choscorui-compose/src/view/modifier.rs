@@ -11,6 +11,7 @@ use super::host::{Cx, Flex, Handler, Inner, Layer, PressEntry, ShortcutEntry, Vi
 use super::layout::{Alignment, parent_tokens};
 use super::menus::{self, MenuChoice};
 use super::present::{Placement, Presentation, present};
+use super::sheet_stops::{self, SheetStop};
 use super::state::{Binding, IntoLive, Live};
 use super::text::TextContent;
 use super::toast::{self, MakeToast, ToasterSpec};
@@ -445,6 +446,7 @@ modifiers! {
     fn focused(focused: Binding<bool>) => Modifier::Focused(focused);
     fn focused_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Focus));
     fn window_value<T: FocusContent, M>(target: &FocusedValue<T>, value: impl IntoLive<T, M>) => Modifier::Attach(focused_value::offer(target.clone(), value.into_live(), Reach::Window));
+    fn sheet_stops(stops: &[SheetStop], stop: Binding<usize>) => Modifier::Attach(sheet_stops::sheet_stops(stops.to_vec(), stop));
     fn prevents_dismissal<M>(prevents: impl IntoLive<bool, M>) => Modifier::Attach(super::present::guard(prevents.into_live()));
     fn focusable(focusable: bool) => Modifier::Focusable(focusable);
     fn tooltip<M>(text: impl IntoLive<TextContent, M>) =>

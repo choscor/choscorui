@@ -112,6 +112,17 @@ The `onScroll`, `onNearEnd`, `snap`, `followEnd`, `indicators`, and `bounces` op
 
 `ui.NavigationStack(path, root, screen)` shows one screen above the other. The `path` state has the list of routes, and each route is text or a number. Add a route to open a screen. The `screen` function gets a route and returns a table with a `title`, a `content` function, and an optional `actions` function.
 
+`ui.SidePanel({ open = state, panel = content, ... })` shows a panel at the side of its views. `ui.Searchable({ label = "Find", query = state, ... })` puts a search field above its views. Command-F moves the keyboard focus to the field, and Escape clears it.
+
+| Modifier | Result |
+|---|---|
+| `:dialog(title, open, content)` | Show a dialog while the `open` state is true |
+| `:sheet(title, open, content, options)` | Show a sheet at a `side` of the window |
+| `:drawer(title, open, content, options)` | Show a sheet that the user can drag away |
+| `:popover(open, content)` | Show a small panel near the view |
+
+The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120, 0.5, 1 }`. A stop of not more than 1 is a part of the window. The user drags the sheet from one stop to the next, and the `stop` state has the number of the stop.
+
 ## Drawing and media
 
 | View | Result |

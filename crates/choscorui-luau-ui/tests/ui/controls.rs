@@ -1,4 +1,4 @@
-use crate::harness::run;
+use crate::harness::{Running, run};
 use choscorui::controls::ShortcutModifiers;
 use choscorui::core::{Key, SemanticAction, SemanticRole};
 
@@ -148,5 +148,59 @@ end, { width = 300, height = 400 })"#);
     assert_eq!(field.min_y(), 0.0);
     assert!(field.size.width > 200.0, "{field:?}");
     assert_eq!(button.max_x(), 300.0);
+    app.assert_clean();
+}
+
+const PLACES: &str = r#"
+return App(function()
+	local filters, tools, more, side = ui.state(false), ui.state(false), ui.state(false), ui.state(true)
+	local stop, query = ui.state(2), ui.state("")
+	return ui.SidePanel({
+		open = side,
+		width = 200,
+		panel = function() return Text("Details") end,
+		ui.Searchable({
+			label = "Find",
+			query = query,
+			Text(function() return `for {query.value} at {stop.value}` end),
+			Button("Filters", function() filters.value = true end),
+			Button("Tools", function() tools.value = true end),
+			Button("More", function() more.value = true end),
+		}),
+	})
+		:sheet("Filter rows", filters, function() return Button("Smaller", function() stop.value = 1 end) end,
+			{ stops = { 120, 0.5 }, stop = stop })
+		:drawer("Tool list", tools, function() return Text("Hammer") end, { side = "left" })
+		:popover(more, function() return Text("And more") end)
+end, { width = 800, height = 600 })"#;
+
+#[test]
+fn a_script_opens_sheets_drawers_popovers_and_a_side_panel() {
+    let mut app = run(PLACES);
+    app.assert_clean();
+    app.type_into("Find", "tea");
+    assert_eq!(app.texts(), ["for tea at 2", "Details"]);
+    app.press("Filters");
+    let size = |app: &mut Running, name: &str| {
+        app.host().advance(1.0);
+        app.host().layout();
+        let (snapshot, _) = app.host().semantics();
+        let entry = snapshot.iter().find(|entry| entry.node.name == name);
+        entry.expect("a node with this name").bounds.size
+    };
+    let tree = app.host().tree();
+    let window = tree.bounds(tree.root()).unwrap();
+    assert_eq!(
+        size(&mut app, "Filter rows").height,
+        window.size.height / 2.0
+    );
+    app.press("Smaller");
+    assert_eq!(size(&mut app, "Filter rows").height, 120.0);
+    app.key(Key::Escape, ShortcutModifiers::default());
+    app.press("Tools");
+    assert_eq!(size(&mut app, "Tool list").height, window.size.height);
+    app.key(Key::Escape, ShortcutModifiers::default());
+    app.press("More");
+    assert!(app.texts().contains(&"And more".to_owned()));
     app.assert_clean();
 }

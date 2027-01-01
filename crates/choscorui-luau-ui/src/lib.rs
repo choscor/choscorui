@@ -23,6 +23,7 @@ mod rows;
 mod screens;
 mod script;
 mod scrolling;
+mod sheets;
 mod system;
 mod theme;
 mod watch;

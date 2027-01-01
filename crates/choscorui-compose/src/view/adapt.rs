@@ -49,15 +49,21 @@ pub(super) fn watch_frame(tell: impl Fn(Rect) + 'static) -> Attach {
 }
 
 fn watch(place: bool, tell: impl Fn(Rect) + 'static) -> Attach {
-    Box::new(move |cx, node| {
-        let watch = SizeWatch {
-            seen: Cell::new(None),
-            place,
-            tell: Rc::new(tell),
-        };
-        cx.inner.sizes.entry(node).or_default().push(watch);
-        cx.inner.needs_layout = true;
-    })
+    Box::new(move |cx, node| add_watch(cx, node, place, tell))
+}
+
+pub(super) fn watch_node(cx: &mut Cx, node: NodeId, tell: impl Fn(Rect) + 'static) {
+    add_watch(cx, node, false, tell);
+}
+
+fn add_watch(cx: &mut Cx, node: NodeId, place: bool, tell: impl Fn(Rect) + 'static) {
+    let watch = SizeWatch {
+        seen: Cell::new(None),
+        place,
+        tell: Rc::new(tell),
+    };
+    cx.inner.sizes.entry(node).or_default().push(watch);
+    cx.inner.needs_layout = true;
 }
 
 pub struct SizeReader<F>(F);

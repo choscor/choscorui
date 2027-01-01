@@ -190,6 +190,12 @@ export type MenuEntry = "divider" | {
 
 export type Menu = { MenuEntry } | (() -> { MenuEntry })
 
+export type SheetOptions = {
+	side: ("left" | "right" | "top" | "bottom")?,
+	stops: { number }?,
+	stop: State<number>?,
+}
+
 export type View = {
 	padding: (self: View, insets: Insets) -> View,
 	frame: (self: View, frame: Frame) -> View,
@@ -212,6 +218,9 @@ export type View = {
 	onSubmit: (self: View, action: () -> ()) -> View,
 	shortcut: (self: View, keys: string, action: () -> ()) -> View,
 	dialog: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child) -> View,
+	sheet: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child, options: SheetOptions?) -> View,
+	drawer: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child, options: SheetOptions?) -> View,
+	popover: (self: View, open: State<boolean>, content: () -> Child) -> View,
 	accessibilityLabel: (self: View, label: Live<string>) -> View,
 	accessibilityHint: (self: View, hint: Live<string>) -> View,
 	accessibilityValue: (self: View, value: Live<string>) -> View,
@@ -633,6 +642,9 @@ for _, name in
 		"onSubmit",
 		"shortcut",
 		"dialog",
+		"sheet",
+		"drawer",
+		"popover",
 		"preventsDismissal",
 		"accessibilityLabel",
 		"accessibilityHint",
@@ -859,6 +871,14 @@ end
 
 local function FirstThatFits(content: { axis: Axis?, [number]: Child }): View
 	return node("FirstThatFits", content)
+end
+
+local function SidePanel(content: { open: State<boolean>, panel: () -> Child, width: number?, [number]: Child }): View
+	return node("SidePanel", content)
+end
+
+local function Searchable(content: { label: Live<string>, query: State<string>, [number]: Child }): View
+	return node("Searchable", content)
 end
 
 local function SizeReader(content: (size: State<Size>) -> Child): View
@@ -1182,6 +1202,8 @@ return {
 	Grid = Grid,
 	FirstThatFits = FirstThatFits,
 	SizeReader = SizeReader,
+	SidePanel = SidePanel,
+	Searchable = Searchable,
 	NavigationStack = NavigationStack,
 	Video = Video,
 	Audio = Audio,

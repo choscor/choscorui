@@ -59,6 +59,8 @@ pub(crate) fn known(kind: &str) -> &'static [&'static str] {
         "Grid" => &["columns", "spacing"],
         "FirstThatFits" => &["axis"],
         "SizeReader" => &["size", "content"],
+        "SidePanel" => &["open", "panel", "width"],
+        "Searchable" => &["label", "query"],
         "NavigationStack" => &["path", "root", "screen"],
         "Video" => &[
             "source",
