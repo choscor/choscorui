@@ -82,6 +82,7 @@ pub struct TextInputState {
     pub selected_utf16: Range<usize>,
     pub marked_utf16: Option<Range<usize>>,
     pub caret: Rect,
+    pub secure: bool,
     pub captures_keys: bool,
 }
 

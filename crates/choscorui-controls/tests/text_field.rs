@@ -1,7 +1,7 @@
 use choscorui_controls::{
-    ControlKind, EstimatedText, PaintContext, Recipe, ResolvedStyle, ShortcutModifiers, StyleQuery,
-    Styles, TextField, TextFieldChange, TextFieldInput, TextFieldSemanticAction, ValidationKind,
-    ValidationState,
+    ControlKind, CustomControl, EstimatedText, PaintContext, Recipe, ResolvedStyle,
+    ShortcutModifiers, StyleQuery, Styles, TextField, TextFieldChange, TextFieldInput,
+    TextFieldSemanticAction, ValidationKind, ValidationState,
 };
 use choscorui_core::{
     Color, ColorRole, DesignTokens, Dirty, DisplayCommand, DisplayList, Key, KeyEvent, Point,
@@ -787,4 +787,16 @@ fn keys_wait_while_an_input_method_composes() {
     );
     assert_eq!(field.value(), "ab", "the input method owns Backspace");
     assert_eq!(field.display_value(), "abか");
+}
+
+#[test]
+fn an_input_method_never_gets_the_text_of_a_password_field() {
+    let password = TextField::password("Password", "hunter2").text_input();
+    let password = password.expect("the field takes text");
+    assert!(password.secure);
+    assert_eq!(password.text, "");
+    let name = TextField::new("Name", "Ada").text_input();
+    let name = name.expect("the field takes text");
+    assert!(!name.secure);
+    assert_eq!(name.text, "Ada");
 }

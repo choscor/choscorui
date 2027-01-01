@@ -108,6 +108,7 @@ pub struct TextInputInfo {
     pub selected_utf16: Range<usize>,
     pub marked_utf16: Option<Range<usize>>,
     pub caret: Rect,
+    pub secure: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

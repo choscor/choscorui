@@ -827,6 +827,7 @@ impl TextEditor {
             selected_utf16: self.selection_utf16(),
             marked_utf16: self.marked_range_utf16(),
             caret: to_window(self.caret_rect(layout)?),
+            secure: false,
         })
     }
 }

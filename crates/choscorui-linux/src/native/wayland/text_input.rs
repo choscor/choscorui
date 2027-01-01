@@ -18,6 +18,12 @@ const COMMIT_STRING: u16 = 3;
 const DELETE_SURROUNDING_TEXT: u16 = 4;
 const DONE: u16 = 5;
 
+const HINT_NONE: u32 = 0;
+const HINT_HIDDEN_TEXT: u32 = 0x40;
+const HINT_SENSITIVE_DATA: u32 = 0x80;
+const PURPOSE_NORMAL: u32 = 0;
+const PURPOSE_PASSWORD: u32 = 8;
+
 const SURROUNDING_LIMIT: usize = 4000;
 
 #[derive(Default)]
@@ -128,14 +134,23 @@ impl Client {
             return;
         }
         if state.active {
-            if !input.enabled {
+            let other_kind = input
+                .sent
+                .as_ref()
+                .is_some_and(|sent| sent.secure != state.secure);
+            if !input.enabled || other_kind {
+                let (hint, purpose) = if state.secure {
+                    (HINT_HIDDEN_TEXT | HINT_SENSITIVE_DATA, PURPOSE_PASSWORD)
+                } else {
+                    (HINT_NONE, PURPOSE_NORMAL)
+                };
                 let _ = input.proxy.request(ENABLE, &[]);
                 let _ = input
                     .proxy
-                    .request(SET_CONTENT_TYPE, &[Arg::Uint(0), Arg::Uint(0)]);
+                    .request(SET_CONTENT_TYPE, &[Arg::Uint(hint), Arg::Uint(purpose)]);
                 input.enabled = true;
             }
-            if state.marked_utf16.is_none() {
+            if state.marked_utf16.is_none() && !state.secure {
                 let selection = byte_offset(&state.text, state.selected_utf16.start)
                     ..byte_offset(&state.text, state.selected_utf16.end);
                 let (text, selection) = surrounding(&state.text, selection);

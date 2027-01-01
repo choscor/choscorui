@@ -24,6 +24,8 @@ static uint32_t done_count;
 static FILE *log_file;
 static char surrounding[8192];
 static int surrounding_changed;
+static char content[64];
+static int content_changed;
 static struct xkb_state *key_state;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
@@ -89,14 +91,18 @@ static void im_content_type(void *data, struct zwp_input_method_v2 *im, uint32_t
                             uint32_t purpose) {
     (void)data;
     (void)im;
-    (void)hint;
-    (void)purpose;
+    snprintf(content, sizeof content, "content %u|%u", hint, purpose);
+    content_changed = 1;
 }
 
 static void im_done(void *data, struct zwp_input_method_v2 *im) {
     (void)data;
     (void)im;
     done_count++;
+    if (content_changed) {
+        log_line(content);
+        content_changed = 0;
+    }
     if (surrounding_changed) {
         log_line(surrounding);
         surrounding_changed = 0;

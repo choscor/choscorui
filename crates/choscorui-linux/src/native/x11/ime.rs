@@ -153,7 +153,7 @@ impl Client {
         let Some(ime) = slot.as_mut() else {
             return;
         };
-        if !state.active {
+        if !state.active || state.secure {
             let removed = ime.contexts.remove(&window.id);
             let unmark = ime.composition.end(window.id);
             drop(slot);

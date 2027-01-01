@@ -950,12 +950,17 @@ impl TextField {
             None => self.caret(),
         };
         Some(TextInputInfo {
-            text: self.value().to_owned(),
+            text: if self.secure {
+                String::new()
+            } else {
+                self.value().to_owned()
+            },
             selected_utf16: self
                 .semantics_for(false, Localizer::builtin())
                 .selection_utf16,
             marked_utf16: self.marked_range_utf16(),
             caret: self.pointer.stops.borrow().caret_rect(caret),
+            secure: self.secure,
         })
     }
 }

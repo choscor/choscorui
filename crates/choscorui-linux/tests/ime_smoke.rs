@@ -69,6 +69,7 @@ fn state(active: bool, text: &str, caret: usize) -> TextInputState {
         selected_utf16: caret..caret,
         marked_utf16: None,
         caret: Rect::new(Point::new(40.0, 10.0), Size::new(1.0, 16.0)),
+        secure: false,
         captures_keys: false,
     }
 }
@@ -131,12 +132,30 @@ fn an_input_method_marks_commits_and_deletes_text() {
     );
 
     let before = log().len();
+    window.set_text_input_state(TextInputState {
+        secure: true,
+        ..state(true, "hunter2", 7)
+    });
+    assert!(
+        pump_until(&application, || log()[before..]
+            .contains(&"content 192|8".to_owned())
+            .then_some(()))
+        .is_some(),
+        "{:?}",
+        log()
+    );
+
     window.set_text_input_state(state(false, "", 0));
     assert!(
         pump_until(&application, || log()[before..]
             .contains(&"deactivate".to_owned())
             .then_some(()))
         .is_some(),
+        "{:?}",
+        log()
+    );
+    assert!(
+        !log().iter().any(|line| line.contains("hunter2")),
         "{:?}",
         log()
     );

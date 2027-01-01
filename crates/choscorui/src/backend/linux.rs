@@ -386,6 +386,7 @@ impl NativeWindow {
             selected_utf16: input.selected_utf16,
             marked_utf16: input.marked_utf16,
             caret: input.caret,
+            secure: input.secure,
             captures_keys: host.captures_keys(),
         });
         (closing, focus)
