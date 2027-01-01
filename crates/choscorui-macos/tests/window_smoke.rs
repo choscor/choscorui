@@ -430,6 +430,7 @@ fn main() {
     assert_eq!(timer_fires.get(), 1);
     assert!(!timer.is_active());
     assert_eq!(app.timer_panic_count(), 0);
+    check_timer_due_while_the_thread_is_busy(&app);
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let failed_timer = app
@@ -576,6 +577,27 @@ fn pump_until(app: &Application, total: Duration, step: Duration, mut done: impl
         app.pump_once(step.min(deadline - now));
         turns.push(now.elapsed());
     }
+}
+
+#[cfg(target_os = "macos")]
+fn check_timer_due_while_the_thread_is_busy(app: &Application) {
+    let fires = Rc::new(Cell::new(0));
+    let count = Rc::clone(&fires);
+    let timer = app
+        .schedule_once(Duration::from_millis(10), move || {
+            count.set(count.get() + 1);
+        })
+        .unwrap();
+    let (total, step) = (Duration::from_millis(200), Duration::from_millis(20));
+    let mut busy = true;
+    pump_until(app, total, step, || {
+        if std::mem::take(&mut busy) {
+            std::thread::sleep(total + step);
+        }
+        fires.get() > 0
+    });
+    assert_eq!(fires.get(), 1, "a late timer fires once");
+    assert!(!timer.is_active());
 }
 
 #[cfg(target_os = "macos")]
