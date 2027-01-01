@@ -147,6 +147,18 @@ impl ScrollPosition {
         self.metrics.get()
     }
 
+    pub(super) fn offset(&self) -> f64 {
+        self.metrics
+            .get_untracked()
+            .map_or(0.0, |metrics| metrics.offset)
+    }
+
+    pub(super) fn viewport(&self) -> f64 {
+        self.metrics
+            .get_untracked()
+            .map_or(0.0, |metrics| metrics.viewport)
+    }
+
     pub fn scroll_to(&self, target: ScrollTarget) {
         self.request.update(|request| {
             let turn = request.map_or(0, |(turn, _)| turn + 1);
