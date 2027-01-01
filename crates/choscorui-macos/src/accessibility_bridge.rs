@@ -1,7 +1,3 @@
-//! The AppKit side of the accessibility bridge: one native
-//! `NSAccessibilityElement` per projected semantic node, the
-//! assistive-technology action callbacks, and the notifications.
-
 use super::*;
 use crate::ffi::Obj;
 use crate::ffi::appkit::{
@@ -37,7 +33,6 @@ use crate::ffi::foundation::{
 };
 use crate::ffi::retained::Retained;
 
-/// The native elements of one window and their projection.
 pub(crate) struct NativeAccessibilityState {
     pub(crate) projection: AccessibilityProjection,
     pub(crate) elements: HashMap<AccessibilityIdentity, Retained<ChoscoruiV2AccessibilityElement>>,
@@ -69,12 +64,10 @@ struct NativeAccessibilityBinding {
 static ACCESSIBILITY_BINDINGS: OnceLock<Mutex<HashMap<usize, NativeAccessibilityBinding>>> =
     OnceLock::new();
 
-/// The bindings of the live elements, keyed by element address.
 fn accessibility_bindings() -> &'static Mutex<HashMap<usize, NativeAccessibilityBinding>> {
     ACCESSIBILITY_BINDINGS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Forgets the binding of an element that the window releases.
 pub(crate) fn unbind(element: &Obj<ChoscoruiV2AccessibilityElement>) {
     accessibility_bindings()
         .lock()
@@ -82,7 +75,6 @@ pub(crate) fn unbind(element: &Obj<ChoscoruiV2AccessibilityElement>) {
         .remove(&element.addr());
 }
 
-/// The binding of a live element.
 fn binding(element: &Obj<ChoscoruiV2AccessibilityElement>) -> Option<NativeAccessibilityBinding> {
     accessibility_bindings()
         .lock()
@@ -211,8 +203,6 @@ pub(crate) fn is_editable(element: &Obj<ChoscoruiV2AccessibilityElement>) -> boo
     })
 }
 
-/// The UTF-16 length of the element's text. AppKit declares the count as
-/// `NSInteger`.
 pub(crate) fn character_count(element: &Obj<ChoscoruiV2AccessibilityElement>) -> isize {
     binding(element)
         .and_then(|binding| binding.text)
@@ -221,7 +211,6 @@ pub(crate) fn character_count(element: &Obj<ChoscoruiV2AccessibilityElement>) ->
         })
 }
 
-/// The accessibility attributes of `object`.
 fn accessibility(object: &Obj<NSObject>) -> Result<&Obj<NSAccessibility>, Error> {
     object
         .conforming::<NSAccessibility>()
@@ -229,8 +218,6 @@ fn accessibility(object: &Obj<NSObject>) -> Result<&Obj<NSAccessibility>, Error>
 }
 
 impl Window {
-    /// Reconciles the retained semantic snapshot into stable AppKit
-    /// accessibility elements and posts the corresponding OS notifications.
     pub fn set_accessibility(
         &self,
         snapshot: &[SemanticEntry],
@@ -399,8 +386,6 @@ impl Window {
     }
 }
 
-/// Sets the role, frame, state, text, value, and collection attributes of
-/// one element.
 fn apply_attributes(
     native: &Obj<NSAccessibility>,
     element: &AccessibilityElement,
@@ -450,8 +435,6 @@ fn apply_attributes(
         None
     };
     SET_ACCESSIBILITY_VALUE.send(native, (value.as_deref(),));
-    // A range node reports its bounds as numbers, so assistive technology
-    // reads the value as a part of the whole.
     let bounds = match semantic.state.range {
         Some(range) => (Some(number(range.minimum)?), Some(number(range.maximum)?)),
         None => (None, None),
@@ -467,8 +450,6 @@ fn apply_attributes(
             },),
         );
     }
-    // Virtualized collections report their full size; realized items
-    // report their absolute index.
     if let Some(collection) = element.collection {
         SET_ACCESSIBILITY_ROW_COUNT.send(
             native,
@@ -485,7 +466,6 @@ fn apply_attributes(
     Ok(())
 }
 
-/// An `NSNumber` of `value`, saturated to the native integer.
 fn number(value: f64) -> Result<Retained<NSObject>, Error> {
     Ok(NUMBER_WITH_DOUBLE
         .class_send((value,))?
@@ -535,7 +515,6 @@ fn native_accessibility_role(role: SemanticRole) -> &'static Obj<NSString> {
     }
 }
 
-/// `bounds` in the view, in screen coordinates.
 pub(crate) fn accessibility_screen_rect(
     view: &Obj<NSView>,
     window: &Obj<NSWindow>,

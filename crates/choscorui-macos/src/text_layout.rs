@@ -1,7 +1,3 @@
-//! Core Text implementation of the core text-layout contract. Shaping,
-//! fallback, bidi, and line breaking come from Core Text; the result is
-//! copied into owned glyph runs that both measurement and painting use.
-
 use super::*;
 use crate::ffi::cf::{
     CFType, CfRetained, cf_array, cf_attributed_string, cf_dictionary, cf_string, kCFBooleanTrue,
@@ -26,8 +22,6 @@ use choscorui_core::{
     grapheme_boundaries,
 };
 
-/// Grapheme boundary tables for one paragraph, so every position mapping
-/// is a lookup or binary search instead of a rescan.
 struct Boundaries {
     bytes: Vec<usize>,
     utf16: Vec<usize>,
@@ -48,7 +42,6 @@ impl Boundaries {
     fn count(&self) -> usize {
         self.bytes.len() - 1
     }
-    /// Grapheme that contains UTF-16 unit `unit`.
     fn grapheme_at_utf16(&self, unit: usize) -> usize {
         match self.utf16.binary_search(&unit) {
             Ok(index) => index.min(self.count().saturating_sub(1)),
@@ -57,8 +50,6 @@ impl Boundaries {
     }
 }
 
-/// Installed font family names, sorted by the system for display. Hidden
-/// system families (names starting with `.`) are omitted.
 pub fn available_font_families() -> Vec<String> {
     let Some(array) = CTFontManagerCopyAvailableFontFamilyNames() else {
         return Vec::new();
@@ -70,8 +61,6 @@ pub fn available_font_families() -> Vec<String> {
         .collect()
 }
 
-/// The CTFont for `style`: the face from [`fonts::create_font`], then the
-/// style's fallback cascade.
 fn create_font(style: &TextStyle) -> Result<CfRetained<CTFont>, TextLayoutError> {
     let unavailable = TextLayoutError::Unavailable;
     let font = fonts::create_font(&style.family, style.size, style.weight, style.slant)
@@ -96,8 +85,6 @@ fn create_font(style: &TextStyle) -> Result<CfRetained<CTFont>, TextLayoutError>
     CTFontCreateWithFontDescriptor(&descriptor, style.size, None).ok_or(unavailable)
 }
 
-/// Shapes text with Core Text. Stateless; pair it with
-/// [`choscorui_core::TextLayoutCache`] to reuse layouts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoreTextShaper;
 
@@ -256,9 +243,9 @@ fn build_line(
         _ => 0.0,
     };
     let mut carets = Vec::with_capacity(graphemes.len() + 1);
-    for g in graphemes.start..=graphemes.end {
+    for &utf16 in &local.utf16[graphemes.start..=graphemes.end] {
         let mut secondary = 0.0;
-        let primary = CTLineGetOffsetForStringIndex(line, local.utf16[g] as isize, &mut secondary);
+        let primary = CTLineGetOffsetForStringIndex(line, utf16 as isize, &mut secondary);
         carets.push(CaretStop { primary, secondary });
     }
     let mut extents: Vec<Option<(f64, f64)>> = vec![None; graphemes.len()];
@@ -313,8 +300,6 @@ fn build_line(
             ),
         }));
     }
-    // Graphemes without glyphs (for example a ligature tail) collapse
-    // to their caret position.
     let extents = extents
         .into_iter()
         .enumerate()
@@ -342,12 +327,10 @@ fn build_line(
 }
 
 thread_local! {
-    /// CTFont objects keyed by PostScript name and size bits, bounded.
     static FONTS: RefCell<HashMap<(String, u64), CfRetained<CTFont>>> = RefCell::new(HashMap::new());
 }
 const FONT_CACHE_LIMIT: usize = 64;
 
-/// Draws a pre-shaped run with its baseline origin at `origin`.
 pub(crate) fn draw_glyph_run(
     context: &CGContext,
     origin: Point,
@@ -360,8 +343,6 @@ pub(crate) fn draw_glyph_run(
     let Some(font) = run_font(&run.font, run.size) else {
         return false;
     };
-    // Positions are stored y-down; the context is flipped around the
-    // baseline so Core Text draws upright glyphs.
     let points: Vec<NSPoint> = run
         .positions
         .iter()
@@ -389,8 +370,6 @@ pub(crate) fn draw_glyph_run(
     true
 }
 
-/// The font of a pre-shaped glyph run, by PostScript name and size. Both
-/// painters use it, so they draw a run with the same font.
 pub(crate) fn run_font(name: &str, size: f64) -> Option<CfRetained<CTFont>> {
     FONTS.with(|fonts| {
         let mut fonts = fonts.borrow_mut();

@@ -1,7 +1,3 @@
-//! Every built-in hosted control that the main catalog does not hold,
-//! with sample content. A control that refers to other nodes, such as a
-//! scroll area, builds them in the tree that it is mounted in.
-
 use choscorui_controls::{
     AlertDialog, Button, ButtonGroup, Calendar, Checkbox, ColorPicker, ColumnBrowser, ComboItem,
     Combobox, CommandId, CommandLink, CustomControl, DateTimeEdit, DateTimeKind, DecimalSpinBox,
@@ -18,7 +14,6 @@ use choscorui_core::{
     Scene, SceneItem, ScrollViewport, SemanticRole, Size, StringListModel, Tree, TreeStore,
 };
 
-/// Builds a control and any nodes it refers to in `tree`.
 pub type TreeFactory = fn(&mut Tree) -> Box<dyn CustomControl>;
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -126,7 +121,6 @@ fn scroll_bar(_: &mut Tree) -> Box<dyn CustomControl> {
     Box::new(bar)
 }
 
-/// Every built-in hosted control outside the main catalog.
 pub fn builtins() -> Vec<(&'static str, TreeFactory)> {
     vec![
         ("button", |_| Box::new(Button::new("Save", CommandId(1)))),

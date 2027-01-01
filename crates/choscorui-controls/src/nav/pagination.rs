@@ -1,5 +1,3 @@
-//! Page links with previous and next buttons.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -10,7 +8,6 @@ use choscorui_core::{
     PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size,
 };
 
-/// The most page slots, ellipses included, before pages collapse.
 const MAX_SLOTS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +18,6 @@ enum Part {
     Next,
 }
 
-/// Widths read from the `Pagination` recipe.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Metrics {
     page: f64,
@@ -30,9 +26,6 @@ struct Metrics {
     gap: f64,
 }
 
-/// Pagination: a previous button, page links, and a next button. At most
-/// seven page slots show; ellipses stand for the pages between. Each
-/// enabled part is a tab stop inside the control.
 pub struct Pagination {
     name: String,
     previous: String,
@@ -43,15 +36,12 @@ pub struct Pagination {
     metrics: Metrics,
     bounds: Rect,
     focus: usize,
-    /// Hover and press of the page links and the arrows.
     tracked: Parts,
     enabled: bool,
     rtl: bool,
 }
 
 impl Pagination {
-    /// `pages` pages with page `current` (from 0) shown. `previous` and
-    /// `next` label the buttons.
     pub fn new(
         name: impl Into<String>,
         previous: impl Into<String>,
@@ -75,7 +65,6 @@ impl Pagination {
         }
     }
 
-    /// The shown page, from 0.
     pub fn current(&self) -> usize {
         self.current
     }
@@ -84,8 +73,6 @@ impl Pagination {
         StyleQuery::new(ControlKind::Pagination, slot).state(state)
     }
 
-    /// The page slots: every page when they fit, else the first and the
-    /// last page around the current page and its neighbors.
     fn slots(&self) -> Vec<Part> {
         let n = self.pages;
         if n <= MAX_SLOTS {
@@ -129,8 +116,6 @@ impl Pagination {
         }
     }
 
-    /// Places the parts in reading order inside the bounds. Without
-    /// pages, no part shows. When the slots change, no part is hovered.
     fn place(&mut self) {
         let mut sequence = Vec::new();
         if self.pages > 0 {
@@ -190,7 +175,6 @@ impl Pagination {
         }
     }
 
-    /// Shows `page`, keeping focus on the part that shows it.
     fn go(&mut self, cx: &mut ControlContext<'_>, page: usize, focus: Part) {
         if page >= self.pages || page == self.current {
             return;
@@ -351,7 +335,6 @@ impl CustomControl for Pagination {
                     };
                     let style = cx.style(Self::query(slot, state));
                     let label = self.label(*part);
-                    // The chevron points toward the page it opens.
                     let back = (*part == Part::Previous) != cx.rtl;
                     let icon = if back {
                         Icon::ChevronLeft
@@ -393,9 +376,6 @@ impl CustomControl for Pagination {
         node
     }
 
-    /// A `Button` part for each arrow, a `Link` part for each page, the
-    /// current page selected, and a `StaticText` part for each ellipsis.
-    /// The focused stop is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let focused = self.stops().get(self.focus).copied();
         for (index, (part, rect)) in self.parts.iter().enumerate() {
@@ -452,13 +432,10 @@ impl CustomControl for Pagination {
         self.enabled = enabled;
     }
 
-    /// Without pages, the control is empty and takes no focus.
     fn focusable(&self) -> bool {
         self.pages > 0
     }
 
-    /// Takes `Index`, the shown page. Rejects no page and a page past the
-    /// last.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Index(Some(page)) = *value else {
             return false;
@@ -495,7 +472,6 @@ impl Pagination {
                 + style.gap
                 + cx.text.width(label, &style.text)
         };
-        // A page slot grows to fit the widest page number.
         let number = cx.text.width(&self.pages.to_string(), &link.text) + link.padding.horizontal();
         self.metrics = Metrics {
             page: link.min_width.max(link.min_height).max(number),

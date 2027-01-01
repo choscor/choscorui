@@ -1,6 +1,3 @@
-//! Chat controls that mount through the control host: messages,
-//! attachments, markers, the message scroller, and questionnaires.
-
 mod attachment;
 mod marker;
 mod message;

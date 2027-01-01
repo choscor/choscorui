@@ -1,9 +1,3 @@
-//! Modifiers. A modified view is a [`Styled`] with a flat, ordered list of
-//! modifiers; chaining more modifiers appends to the list. Order matters
-//! as in SwiftUI: a layout modifier after a paint modifier wraps the view,
-//! so `padding` then `background` paints the padded box and `background`
-//! then `padding` paints only the content.
-
 use super::View;
 use super::env::{Corner, Elevation, Env, Fill, Metric};
 use super::file_dialog::{self, DialogResult};
@@ -32,8 +26,6 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// Padding on logical edges: `leading` is the start edge, which is the
-/// right edge in right-to-left layouts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edges {
     pub top: Metric,
@@ -43,7 +35,6 @@ pub struct Edges {
 }
 
 impl Edges {
-    /// Padding with a value for each edge.
     pub fn new(
         top: impl Into<Metric>,
         leading: impl Into<Metric>,
@@ -58,19 +49,16 @@ impl Edges {
         }
     }
 
-    /// The same padding on all four edges.
     pub fn all(value: impl Into<Metric>) -> Self {
         let value = value.into();
         Self::new(value, value, value, value)
     }
 
-    /// The leading and trailing edges.
     pub fn horizontal(value: impl Into<Metric>) -> Self {
         let value = value.into();
         Self::new(0.0, value, 0.0, value)
     }
 
-    /// The top and bottom edges.
     pub fn vertical(value: impl Into<Metric>) -> Self {
         let value = value.into();
         Self::new(value, 0.0, value, 0.0)
@@ -97,7 +85,6 @@ impl<T: Into<Metric>> From<T> for Edges {
     }
 }
 
-/// Size constraints and the alignment of the content in the frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     width: Option<f64>,
@@ -122,60 +109,50 @@ impl Default for Frame {
 }
 
 impl Frame {
-    /// A frame without constraints, with the content in the center.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A fixed size.
     pub fn size(width: f64, height: f64) -> Self {
         Self::new().width(width).height(height)
     }
 
-    /// The fixed width.
     #[must_use]
     pub fn width(mut self, width: f64) -> Self {
         self.width = Some(width);
         self
     }
 
-    /// The fixed height.
     #[must_use]
     pub fn height(mut self, height: f64) -> Self {
         self.height = Some(height);
         self
     }
 
-    /// The smallest width.
     #[must_use]
     pub fn min_width(mut self, width: f64) -> Self {
         self.min.width = width;
         self
     }
 
-    /// The smallest height.
     #[must_use]
     pub fn min_height(mut self, height: f64) -> Self {
         self.min.height = height;
         self
     }
 
-    /// The widest the frame grows; `f64::INFINITY` makes it take the
-    /// width its parent offers.
     #[must_use]
     pub fn max_width(mut self, width: f64) -> Self {
         self.max_width = Some(width);
         self
     }
 
-    /// The tallest the frame grows.
     #[must_use]
     pub fn max_height(mut self, height: f64) -> Self {
         self.max_height = Some(height);
         self
     }
 
-    /// The alignment of the content in the frame.
     #[must_use]
     pub fn alignment(mut self, alignment: Alignment) -> Self {
         self.alignment = alignment;
@@ -183,7 +160,6 @@ impl Frame {
     }
 }
 
-/// Which accessibility value a modifier replaces.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AccessField {
     Label,
@@ -191,25 +167,17 @@ pub(crate) enum AccessField {
     Value,
 }
 
-/// Mounts presented content for the node that a modifier applies to.
 pub(crate) type PresentFn = Rc<dyn Fn(&mut Cx, NodeId)>;
 
-/// Makes the control of a [`Trigger`].
 pub(crate) type MakeTrigger = Box<dyn FnOnce(&mut Inner) -> Box<dyn CustomControl>>;
 
-/// Finishes a [`Trigger`] with the wrapper node and the view's node.
 pub(crate) type MountTrigger = Box<dyn FnOnce(&mut Cx, NodeId, NodeId)>;
 
-/// A control that wraps the view to watch its input, such as the hover
-/// of a tooltip or the secondary click of a context menu.
 pub(crate) struct Trigger {
-    /// Makes the wrapping control.
     pub control: MakeTrigger,
-    /// Runs after the wrap, with the wrapper node and the view's node.
     pub mount: MountTrigger,
 }
 
-/// One modifier. The list keeps them in the order they were applied.
 pub(crate) enum Modifier {
     Padding(Edges),
     Frame(Live<Frame>),
@@ -281,26 +249,12 @@ impl Modifier {
     }
 }
 
-/// A view with an ordered list of modifiers.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::{ColorRole, Space};
-/// // `padding` makes a `Styled` view, and `background` adds to its list.
-/// let note: Styled<Text> = Text::new("Note")
-///     .padding(Space::S2)
-///     .background(ColorRole::Muted);
-/// ```
 pub struct Styled<V> {
     view: V,
     modifiers: Vec<Modifier>,
 }
 
 impl<V: View> Styled<V> {
-    /// The view without modifiers. The modifiers of [`ViewExt`] make
-    /// a `Styled` view, so an app seldom calls this.
     pub fn new(view: V) -> Self {
         Self {
             view,
@@ -316,24 +270,18 @@ impl<V: View> Styled<V> {
 
 macro_rules! modifiers {
     ($(
-        $(#[$doc:meta])*
         fn $name:ident $(<$($generic:ident $(: $bound:path)?),*>)? ($($arg:ident : $ty:ty),*) => $build:expr;
     )*
     present {$(
-        $(#[$pdoc:meta])*
         fn $pname:ident $(<$($pgeneric:ident),*>)? ($($parg:ident : $pty:ty),*) => $presentation:expr;
     )*}) => {
-        /// The modifiers of every view. Each returns a [`Styled`] view;
-        /// on a `Styled` view, it appends to the same list.
         pub trait ViewExt: View + Sized {
             $(
-                $(#[$doc])*
                 fn $name $(<$($generic $(: $bound)?),*>)? (self, $($arg: $ty),*) -> Styled<Self> {
                     Styled::new(self).push($build)
                 }
             )*
             $(
-                $(#[$pdoc])*
                 fn $pname<C: View $($(, $pgeneric)*)?>(self, presented: Binding<bool>, $($parg: $pty,)* content: impl Fn() -> C + 'static) -> Styled<Self> {
                     present(Styled::new(self), presented, $presentation, content)
                 }
@@ -344,13 +292,11 @@ macro_rules! modifiers {
 
         impl<V: View> Styled<V> {
             $(
-                $(#[$doc])*
                 pub fn $name $(<$($generic $(: $bound)?),*>)? (self, $($arg: $ty),*) -> Self {
                     self.push($build)
                 }
             )*
             $(
-                $(#[$pdoc])*
                 pub fn $pname<C: View $($(, $pgeneric)*)?>(self, presented: Binding<bool>, $($parg: $pty,)* content: impl Fn() -> C + 'static) -> Self {
                     present(self, presented, $presentation, content)
                 }
@@ -360,672 +306,65 @@ macro_rules! modifiers {
 }
 
 modifiers! {
-    /// Space around the view, on all or on logical edges.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Space;
-    /// let note = Text::new("Hello").padding(Space::S4);
-    /// let row = Text::new("Name").padding(Edges::horizontal(Space::S2));
-    /// ```
     fn padding(edges: impl Into<Edges>) => Modifier::Padding(edges.into());
-    /// Size constraints, with the content aligned in the frame. A live
-    /// frame, such as a closure, updates the layout when it changes.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let title = Text::new("Title")
-    ///     .frame(Frame::new().width(200.0).alignment(Alignment::LEADING));
-    /// ```
     fn frame<M>(frame: impl IntoLive<Frame, M>) => Modifier::Frame(frame.into_live());
-    /// A share of the leftover space along the parent stack.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let row = HStack::new((
-    ///     Text::new("A long file name").layout_priority(1.0),
-    ///     Text::new("12 KB"),
-    /// ));
-    /// ```
     fn layout_priority(priority: f64) => Modifier::Priority(priority.max(0.0));
-    /// Keeps the view at its measured size when the parent overflows.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let status = Text::new("Connected").fixed_size();
-    /// ```
     fn fixed_size() => Modifier::FixedSize;
-    /// Keeps width ÷ height at `ratio`, with the width the view gets.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let preview = Text::new("Preview").aspect_ratio(16.0 / 9.0);
-    /// ```
     fn aspect_ratio(ratio: f64) => Modifier::AspectRatio(ratio);
-    /// Moves the painted view without changing its layout.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Point;
-    /// let badge = Text::new("3").offset(Point::new(4.0, -4.0));
-    /// ```
     fn offset<M>(offset: impl IntoLive<Point, M>) => Modifier::Offset(offset.into_live());
-    /// Hides the view but keeps its space.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let saved = Text::new("Saved").hidden(true);
-    /// ```
     fn hidden<M>(hidden: impl IntoLive<bool, M>) => Modifier::Hidden(hidden.into_live());
-    /// Paints `fill` behind the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{ColorRole, Space};
-    /// let note = Text::new("Note")
-    ///     .padding(Space::S2)
-    ///     .background(ColorRole::Muted);
-    /// ```
     fn background<M>(fill: impl IntoLive<Fill, M>) => Modifier::Background(fill.into_live());
-    /// Strokes the view's edge inside its bounds.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{ColorRole, Space};
-    /// let card = Text::new("Card").padding(Space::S4).border(ColorRole::Border, 1.0);
-    /// ```
     fn border<M>(fill: impl IntoLive<Fill, M>, width: f64) => Modifier::Border(fill.into_live(), width);
-    /// Rounds the corners of the view's background, border, and clip.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{ColorRole, RadiusScale};
-    /// let chip = Text::new("Chip")
-    ///     .background(ColorRole::Secondary)
-    ///     .corner_radius(RadiusScale::Md);
-    /// ```
     fn corner_radius<M>(radius: impl IntoLive<Corner, M>) => Modifier::CornerRadius(radius.into_live());
-    /// Paints a shadow under the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{ColorRole, ShadowScale};
-    /// let card = Text::new("Card")
-    ///     .background(ColorRole::Card)
-    ///     .shadow(ShadowScale::Sm);
-    /// ```
     fn shadow<M>(shadow: impl IntoLive<Elevation, M>) => Modifier::Shadow(shadow.into_live());
-    /// Fades the view and its content.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let hint = Text::new("Optional").opacity(0.5);
-    /// ```
     fn opacity<M>(opacity: impl IntoLive<f64, M>) => Modifier::Opacity(opacity.into_live());
-    /// Clips the content to the view's bounds and corner radius.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::RadiusScale;
-    /// let image = Text::new("Photo").corner_radius(RadiusScale::Lg).clip_shape();
-    /// ```
     fn clip_shape() => Modifier::Clip;
-    /// Strokes an outline just outside the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::ColorRole;
-    /// let selected = Text::new("Selected").ring(ColorRole::Ring, 2.0);
-    /// ```
     fn ring<M>(fill: impl IntoLive<Fill, M>, width: f64) => Modifier::Ring(fill.into_live(), width);
-    /// The color of text in the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::ColorRole;
-    /// let caption = Text::new("Caption").foreground(ColorRole::MutedForeground);
-    /// ```
     fn foreground<M>(fill: impl IntoLive<Fill, M>) => Modifier::Foreground(fill.into_live());
-    /// The text preset of text in the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::TextPreset;
-    /// let heading = Text::new("Settings").text_style(TextPreset::H2);
-    /// ```
     fn text_style<M>(preset: impl IntoLive<TextPreset, M>) => Modifier::TextStyle(preset.into_live());
-    /// The font weight of text in the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::FontWeight;
-    /// let label = Text::new("Total").font_weight(FontWeight::BOLD);
-    /// ```
     fn font_weight<M>(weight: impl IntoLive<FontWeight, M>) => Modifier::Weight(weight.into_live());
-    /// The letter spacing of text in the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Tracking;
-    /// let caps = Text::new("NEW").tracking(Tracking::Wide);
-    /// ```
     fn tracking<M>(tracking: impl IntoLive<Tracking, M>) => Modifier::Tracking(tracking.into_live());
-    /// The accent color of controls in the view: the primary role.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Color;
-    /// let form = VStack::new((
-    ///     Button::new("Save", || {}),
-    ///     Button::new("Cancel", || {}),
-    /// ))
-    /// .tint(Color::rgb8(0x25, 0x63, 0xeb));
-    /// ```
     fn tint<M>(fill: impl IntoLive<Fill, M>) => Modifier::Token(ColorRole::Primary, fill.into_live());
-    /// The base color and scheme of the view and its descendants.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{BaseColor, ColorScheme};
-    /// let panel = Text::new("Dark panel").theme((BaseColor::Zinc, ColorScheme::Dark));
-    /// ```
     fn theme<M>(theme: impl IntoLive<(BaseColor, ColorScheme), M>) => Modifier::Theme(theme.into_live());
-    /// The color scheme of the view and its descendants.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::ColorScheme;
-    /// let panel = Text::new("Dark panel").color_scheme(ColorScheme::Dark);
-    /// ```
     fn color_scheme<M>(scheme: impl IntoLive<ColorScheme, M>) => Modifier::Scheme(scheme.into_live());
-    /// Replaces one color token in the view and its descendants.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::{Color, ColorRole};
-    /// let alert = Button::new("Delete", || {})
-    ///     .token(ColorRole::Destructive, Color::rgb8(0xb9, 0x1c, 0x1c));
-    /// ```
     fn token<M>(role: ColorRole, fill: impl IntoLive<Fill, M>) => Modifier::Token(role, fill.into_live());
-    /// Paints controls of `kind` in the view with `recipe`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::{ControlKind, DefaultRecipe};
-    /// # use std::rc::Rc;
-    /// let save = Button::new("Save", || {}).recipe(ControlKind::Button, Rc::new(DefaultRecipe));
-    /// ```
     fn recipe(kind: ControlKind, recipe: Rc<dyn Recipe>) => Modifier::Recipe(kind, recipe);
-    /// The variant of buttons in the view that have none of their own.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::ButtonVariant;
-    /// let toolbar = HStack::new((
-    ///     Button::new("Bold", || {}),
-    ///     Button::new("Italic", || {}),
-    /// ))
-    /// .button_variant(ButtonVariant::Outline);
-    /// ```
     fn button_variant<M>(variant: impl IntoLive<ButtonVariant, M>) => Modifier::Variant(variant.into_live());
-    /// The size of controls in the view that have none of their own.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::ControlSize;
-    /// let toolbar = HStack::new((
-    ///     Button::new("Cut", || {}),
-    ///     Button::new("Copy", || {}),
-    /// ))
-    /// .control_size(ControlSize::Sm);
-    /// ```
     fn control_size<M>(size: impl IntoLive<ControlSize, M>) => Modifier::Size(size.into_live());
-    /// Disables every control in the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let form = VStack::new((
-    ///     Button::new("Save", || {}),
-    ///     Button::new("Revert", || {}),
-    /// ))
-    /// .disabled(true);
-    /// ```
     fn disabled<M>(disabled: impl IntoLive<bool, M>) => Modifier::Disabled(disabled.into_live());
-    /// The locale of the view's text, and its layout direction.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Locale;
-    /// let locale = Locale::parse("vi").unwrap_or_else(|_| Locale::root());
-    /// let page = Text::new("Hello").locale(locale);
-    /// ```
     fn locale<M>(locale: impl IntoLive<Locale, M>) => Modifier::Locale(locale.into_live());
-    /// The layout direction of the view, instead of the locale's.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::LayoutDirection;
-    /// let row = HStack::new((Text::new("A"), Text::new("B")))
-    ///     .layout_direction(LayoutDirection::Rtl);
-    /// ```
     fn layout_direction<M>(direction: impl IntoLive<LayoutDirection, M>) => Modifier::Direction(direction.into_live());
-    /// Changes the environment of the view's descendants.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let page = Text::new("Hello").environment(|env| env.set_value(42_u32));
-    /// ```
     fn environment(change: impl Fn(&mut Env) + 'static) => Modifier::Environment(Rc::new(change));
-    /// The name that assistive technology reads.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let close = Button::new("X", || {}).accessibility_label("Close");
-    /// ```
     fn accessibility_label<M>(label: impl IntoLive<String, M>) => Modifier::Access(AccessField::Label, label.into_live());
-    /// What happens when the view is used, for assistive technology.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let send = Button::new("Send", || {}).accessibility_hint("Sends the message");
-    /// ```
     fn accessibility_hint<M>(hint: impl IntoLive<String, M>) => Modifier::Access(AccessField::Hint, hint.into_live());
-    /// The value that assistive technology reads.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let level = Text::new("80%").accessibility_value("80 percent");
-    /// ```
     fn accessibility_value<M>(value: impl IntoLive<String, M>) => Modifier::Access(AccessField::Value, value.into_live());
-    /// Hides the view and its descendants from assistive technology.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let divider = Text::new("|").accessibility_hidden(true);
-    /// ```
     fn accessibility_hidden<M>(hidden: impl IntoLive<bool, M>) => Modifier::AccessHidden(hidden.into_live());
-    /// The role that assistive technology reports for the view, for
-    /// example `TabPanel` for the content of the selected tab.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::SemanticRole;
-    /// let panel = Text::new("General settings").accessibility_role(SemanticRole::TabPanel);
-    /// ```
     fn accessibility_role(role: SemanticRole) => Modifier::AccessRole(role);
-    /// Marks the view as busy while its content loads, such as a region
-    /// of skeleton placeholders.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let feed = VStack::new((Skeleton::new("Loading posts", 0.0, 48.0),))
-    ///     .accessibility_label("Posts")
-    ///     .accessibility_busy(true);
-    /// ```
     fn accessibility_busy<M>(busy: impl IntoLive<bool, M>) => Modifier::AccessBusy(busy.into_live());
-    /// Runs `action` for `key` with `modifiers` while focus is in the
-    /// view, or anywhere when no closer view declares the same keys.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::ShortcutModifiers;
-    /// # use choscorui_core::Key;
-    /// let command = ShortcutModifiers { command: true, ..ShortcutModifiers::default() };
-    /// let editor = Text::new("Document")
-    ///     .keyboard_shortcut(Key::Character('s'), command, || println!("save"));
-    /// ```
     fn keyboard_shortcut(key: Key, modifiers: ShortcutModifiers, action: impl Fn() + 'static) => Modifier::Shortcut(key, modifiers, Rc::new(action));
-    /// Runs `action` for a press of `key` with no modifier keys while the
-    /// keyboard focus is in the view. The view takes the key before the
-    /// focused control, so the control does not get it. A view that the
-    /// focus is in more deeply wins. A control that records every key,
-    /// such as a recording `KeySequenceEdit`, still gets the key.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_core::Key;
-    /// struct Search;
-    ///
-    /// impl View for Search {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let query = cx.state(String::new());
-    ///         Input::new("Search", query.binding())
-    ///             .on_key_press(Key::Escape, move || query.set(String::new()))
-    ///     }
-    /// }
-    /// ```
     fn on_key_press(key: Key, action: impl Fn() + 'static) => Modifier::KeyPress(key, Rc::new(action));
-    /// Runs `action` with the position of each primary press on the
-    /// controls of the view, from the top-left corner of the view. It runs
-    /// before the control under the press handles the press, and does not
-    /// stop it.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let card = Text::new("Map").on_press(|point| println!("pressed at {point:?}"));
-    /// ```
     fn on_press(action: impl Fn(Point) + 'static) => Modifier::Press(Rc::new(action));
-    /// Runs `action` when the control commits its input, for example
-    /// Return in a text input.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let query = cx.state(String::new());
-    ///         Input::new("Search", query.binding())
-    ///             .on_submit(move || println!("search for {}", query.get()))
-    ///     }
-    /// }
-    /// ```
     fn on_submit(action: impl Fn() + 'static) => Modifier::OnMessage(Rc::new(move |message: &ControlMessage| {
         if *message == ControlMessage::Activated {
             action();
         }
     }));
-    /// Calls `handler` with each message of the view's control.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::ControlMessage;
-    /// let save = Button::new("Save", || {}).on_message(|message| {
-    ///     if *message == ControlMessage::Activated {
-    ///         println!("saved");
-    ///     }
-    /// });
-    /// ```
     fn on_message(handler: impl Fn(&ControlMessage) + 'static) => Modifier::OnMessage(Rc::new(handler));
-    /// Keeps `focused` true while the view has keyboard focus; setting it
-    /// moves focus to the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let editing = cx.state(false);
-    ///         VStack::new((
-    ///             Input::new("Name", cx.state(String::new()).binding()).focused(editing.binding()),
-    ///             Button::new("Edit", move || editing.set(true)),
-    ///         ))
-    ///     }
-    /// }
-    /// ```
     fn focused(focused: Binding<bool>) => Modifier::Focused(focused);
-    /// Whether keyboard focus can stop on the view.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let card = Text::new("Card").focusable(true);
-    /// ```
     fn focusable(focusable: bool) => Modifier::Focusable(focusable);
-    /// Shows `text` in a tooltip after the pointer rests on the view, or
-    /// after keyboard focus moves into it. The text also describes the
-    /// view for assistive technology.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let save = Button::new("Save", || {}).tooltip("Save the document");
-    /// ```
     fn tooltip<M>(text: impl IntoLive<TextContent, M>) =>
         tooltip::tooltip(text.into_live(), choscorui_controls::Placement::Above);
-    /// Shows `text` in a tooltip as [`tooltip`](Self::tooltip) does, on
-    /// `side` of the view. The bubble flips to the other side when it
-    /// does not fit.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::Placement;
-    /// let back = Button::new("Back", || {}).tooltip_on("Go back", Placement::Below);
-    /// ```
     fn tooltip_on<M>(text: impl IntoLive<TextContent, M>, side: choscorui_controls::Placement) =>
         tooltip::tooltip(text.into_live(), side);
-    /// Shows `content` in a hover card next to the view after the
-    /// pointer rests on the view, or after keyboard focus moves into it.
-    /// The card closes when the pointer leaves the view and the card, when
-    /// focus leaves the view, or on Escape. It takes no focus.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let name = Text::new("@ana").hover_card(|| Text::new("Ana, designer"));
-    /// ```
     fn hover_card<C: View>(content: impl Fn() -> C + 'static) => hover_card::hover_card(content);
-    /// Opens a menu of `items` at the pointer on a secondary click or a
-    /// Control-click on the view, or for the `ShowMenu` action.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// let file = Text::new("report.txt").context_menu(vec![
-    ///     MenuChoice::action("Rename", || {}),
-    ///     MenuChoice::separator(),
-    ///     MenuChoice::action("Delete", || {}).destructive(),
-    /// ]);
-    /// ```
     fn context_menu(items: impl Items<MenuChoice>) => menus::context_menu(items);
-    /// Shows a menu of `items` below the view while `presented` is true.
-    /// A chosen item or Escape sets `presented` to false.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let open = cx.state(false);
-    ///         Button::new("Options", move || open.set(true)).dropdown_menu(
-    ///             open.binding(),
-    ///             vec![MenuChoice::action("Copy", || {}), MenuChoice::action("Paste", || {})],
-    ///         )
-    ///     }
-    /// }
-    /// ```
     fn dropdown_menu(presented: Binding<bool>, items: impl Items<MenuChoice>) => menus::dropdown_menu(presented, items);
-    /// Shows the toasts that descendants post through
-    /// [`Env::toasts`], at `position` in the window. `name` names the
-    /// stack and `close` names the close buttons.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::ToastPosition;
-    /// let page = VStack::new((Text::new("Inbox"),))
-    ///     .toaster(ToastPosition::BottomEnd, "Notifications", "Close");
-    /// ```
     fn toaster<M, N>(position: ToastPosition, name: impl IntoLive<TextContent, M>, close: impl IntoLive<TextContent, N>) => Modifier::Toaster(ToasterSpec::new(position, name.into_live(), close.into_live()));
-    /// Posts the toast that `toast` makes when `presented` becomes true,
-    /// and sets `presented` back to false. A `toaster` above the view
-    /// shows it.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// # use choscorui_controls::Toast;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let saved = cx.state(false);
-    ///         Button::new("Save", move || saved.set(true))
-    ///             .toast(saved.binding(), |_| Toast::new("Saved"))
-    ///     }
-    /// }
-    /// ```
     fn toast(presented: Binding<bool>, toast: impl Fn(&Env) -> Toast + 'static) => Modifier::Toast(presented, Rc::new(toast));
-    /// Shows the backend's open dialog for one file with an extension
-    /// in `types` (all files when empty) while `presented` is true. It
-    /// sets `presented` back to false and calls `on_result` with the
-    /// chosen paths, empty when the user cancels. Without file dialogs,
-    /// `on_result` gets the service error.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let open = cx.state(false);
-    ///         Button::new("Open…", move || open.set(true)).file_importer(
-    ///             open.binding(),
-    ///             &["txt", "md"],
-    ///             |result| {
-    ///                 if let Ok(paths) = result {
-    ///                     println!("{paths:?}");
-    ///                 }
-    ///             },
-    ///         )
-    ///     }
-    /// }
-    /// ```
     fn file_importer(presented: Binding<bool>, types: &[&str], on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Open).allowed_types(types.iter().copied()), Rc::new(on_result));
-    /// Shows the backend's save dialog, which starts with the file name
-    /// `name`, while `presented` is true. It sets `presented` back to
-    /// false and calls `on_result` with the chosen path, `None` when the
-    /// user cancels. The application writes the file. Without file
-    /// dialogs, `on_result` gets the service error.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use choscorui_compose::view::*;
-    /// struct Example;
-    ///
-    /// impl View for Example {
-    ///     fn body(&self, cx: &mut Cx) -> impl View {
-    ///         let save = cx.state(false);
-    ///         Button::new("Export…", move || save.set(true)).file_exporter(
-    ///             save.binding(),
-    ///             "notes.txt",
-    ///             |result| {
-    ///                 if let Ok(Some(path)) = result {
-    ///                     let _ = std::fs::write(path, "notes");
-    ///                 }
-    ///             },
-    ///         )
-    ///     }
-    /// }
-    /// ```
     fn file_exporter(presented: Binding<bool>, name: &str, on_result: impl Fn(Result<Option<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Save).suggested_name(name), Rc::new(move |result: Result<Vec<PathBuf>, ServiceError>| on_result(result.map(|paths| paths.into_iter().next()))));
 
     present {
-        /// Shows `content` in a dialog while `presented` is true. Escape
-        /// or a press outside the dialog sets `presented` to false.
-        /// `title` names the dialog for assistive technology.
-        ///
-        /// # Examples
-        ///
-        /// ```
-        /// # use choscorui_compose::view::*;
-        /// struct Example;
-        ///
-        /// impl View for Example {
-        ///     fn body(&self, cx: &mut Cx) -> impl View {
-        ///         let open = cx.state(false);
-        ///         Button::new("Settings", move || open.set(true))
-        ///             .dialog(open.binding(), "Settings", || Text::new("Preferences"))
-        ///     }
-        /// }
-        /// ```
         fn dialog<M>(title: impl IntoLive<TextContent, M>) => (Presentation {
             kind: ControlKind::Dialog,
             variant: Variant::default(),
@@ -1033,24 +372,6 @@ modifiers! {
             surface: true,
             modal: true,
         }, Some(title.into_live()));
-        /// Shows `content` in an alert dialog, which asks the user to
-        /// confirm or cancel. `title` names it.
-        ///
-        /// # Examples
-        ///
-        /// ```
-        /// # use choscorui_compose::view::*;
-        /// struct Example;
-        ///
-        /// impl View for Example {
-        ///     fn body(&self, cx: &mut Cx) -> impl View {
-        ///         let open = cx.state(false);
-        ///         Button::new("Delete", move || open.set(true)).alert_dialog(open.binding(), "Delete file?", move || {
-        ///             Button::new("Cancel", move || open.set(false))
-        ///         })
-        ///     }
-        /// }
-        /// ```
         fn alert_dialog<M>(title: impl IntoLive<TextContent, M>) => (Presentation {
             kind: ControlKind::AlertDialog,
             variant: Variant::default(),
@@ -1058,28 +379,6 @@ modifiers! {
             surface: true,
             modal: true,
         }, Some(title.into_live()));
-        /// Shows `content` in a sheet along the `side` edge. `title`
-        /// names it.
-        ///
-        /// # Examples
-        ///
-        /// ```
-        /// # use choscorui_compose::view::*;
-        /// # use choscorui_controls::SheetSide;
-        /// struct Example;
-        ///
-        /// impl View for Example {
-        ///     fn body(&self, cx: &mut Cx) -> impl View {
-        ///         let open = cx.state(false);
-        ///         Button::new("Details", move || open.set(true)).sheet(
-        ///             open.binding(),
-        ///             SheetSide::Right,
-        ///             "Details",
-        ///             || Text::new("Size: 12 KB"),
-        ///         )
-        ///     }
-        /// }
-        /// ```
         fn sheet<M>(side: SheetSide, title: impl IntoLive<TextContent, M>) => (Presentation {
             kind: ControlKind::Sheet,
             variant: side.into(),
@@ -1087,29 +386,6 @@ modifiers! {
             surface: true,
             modal: true,
         }, Some(title.into_live()));
-        /// Shows `content` in a drawer along the `side` edge. A pointer
-        /// drag toward the edge past a quarter of its size sets
-        /// `presented` to false. `title` names it.
-        ///
-        /// # Examples
-        ///
-        /// ```
-        /// # use choscorui_compose::view::*;
-        /// # use choscorui_controls::SheetSide;
-        /// struct Example;
-        ///
-        /// impl View for Example {
-        ///     fn body(&self, cx: &mut Cx) -> impl View {
-        ///         let open = cx.state(false);
-        ///         Button::new("Filters", move || open.set(true)).drawer(
-        ///             open.binding(),
-        ///             SheetSide::Bottom,
-        ///             "Filters",
-        ///             || Text::new("Only unread"),
-        ///         )
-        ///     }
-        /// }
-        /// ```
         fn drawer<M>(side: SheetSide, title: impl IntoLive<TextContent, M>) => (Presentation {
             kind: ControlKind::Drawer,
             variant: side.into(),
@@ -1117,22 +393,6 @@ modifiers! {
             surface: true,
             modal: true,
         }, Some(title.into_live()));
-        /// Shows `content` in a popover next to the view.
-        ///
-        /// # Examples
-        ///
-        /// ```
-        /// # use choscorui_compose::view::*;
-        /// struct Example;
-        ///
-        /// impl View for Example {
-        ///     fn body(&self, cx: &mut Cx) -> impl View {
-        ///         let open = cx.state(false);
-        ///         Button::new("Info", move || open.set(true))
-        ///             .popover(open.binding(), || Text::new("Version 1.0"))
-        ///     }
-        /// }
-        /// ```
         fn popover() => (Presentation {
             kind: ControlKind::Popover,
             variant: Variant::default(),
@@ -1144,14 +404,11 @@ modifiers! {
 }
 
 impl<V: View> Styled<V> {
-    /// Adds a modifier that mounts extra content tied to this view, such
-    /// as a dialog.
     pub(crate) fn present(self, present: impl Fn(&mut Cx, NodeId) + 'static) -> Self {
         self.push(Modifier::Present(Rc::new(present)))
     }
 }
 
-/// Local style values for a control's root slot.
 #[derive(Clone, Debug, Default)]
 struct Patch {
     background: Option<Fill>,
@@ -1166,7 +423,6 @@ struct Patch {
 
 impl Patch {
     fn apply(&self, style: &mut ResolvedStyle, tokens: &DesignTokens) {
-        // Accessibility wins: high contrast keeps the recipe's colors.
         if tokens.contrast != Contrast::High {
             if let Some(fill) = self.background {
                 style.background = fill.resolve(tokens).into();
@@ -1201,8 +457,6 @@ impl Patch {
     }
 }
 
-/// A recipe that applies a control instance's local modifiers over the
-/// recipe the instance would otherwise use.
 struct PatchRecipe {
     patch: Rc<RefCell<Patch>>,
     base: Option<Rc<dyn Recipe>>,
@@ -1223,13 +477,9 @@ impl Recipe for PatchRecipe {
     }
 }
 
-/// The node that modifiers apply to, and what they have done to it.
 struct Target {
     node: NodeId,
-    /// Whether this Styled view made the node, so layout modifiers can
-    /// change it in place.
     wrapper: bool,
-    /// Whether a paint modifier already applied.
     painted: bool,
 }
 
@@ -1251,10 +501,6 @@ impl<V: View> View for Styled<V> {
     }
 }
 
-// The non-generic halves of `Styled::mount` stay out of line, so that
-// each styled view type adds only the call to its content.
-
-/// The environment and fragment for the content of a styled view.
 #[inline(never)]
 fn enter_styled(cx: &mut Cx, modifiers: &[Modifier]) -> (Env, FragmentId) {
     let env = child_env(&cx.env, modifiers);
@@ -1262,7 +508,6 @@ fn enter_styled(cx: &mut Cx, modifiers: &[Modifier]) -> (Env, FragmentId) {
     (env, fragment)
 }
 
-/// Applies `modifiers` to the content mounted in `fragment`.
 #[inline(never)]
 fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Modifier>) {
     let only_environment = modifiers.iter().all(Modifier::is_environment);
@@ -1272,9 +517,6 @@ fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Mo
     }
     let nodes = cx.inner.fragments.nodes(fragment);
     let single = nodes.len() == 1 && cx.inner.fragments.children(fragment).is_empty();
-    // The node of a nested styled view is the outer node of its wrappers.
-    // Layout and paint modifiers wrap that node. When a control is inside
-    // the wrappers, the other modifiers reach the control.
     let (outer_node, inner_node) = if single {
         let content = cx.inner.nodes.get(&nodes[0]).and_then(|data| data.content);
         (nodes[0], content.unwrap_or(nodes[0]))
@@ -1323,8 +565,6 @@ fn finish_styled(cx: &mut Cx, env: &Env, fragment: FragmentId, modifiers: Vec<Mo
     cx.inner.fragments.dissolve(fragment);
 }
 
-/// The environment for the view's content: the parent's with this list's
-/// environment modifiers.
 fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
     let mut env = parent.clone();
     for modifier in modifiers {
@@ -1354,8 +594,6 @@ fn child_env(parent: &Env, modifiers: &[Modifier]) -> Env {
     env
 }
 
-/// Puts the fragment's nodes in one new column node at their place, and
-/// returns it.
 fn gather(cx: &mut Cx, fragment: FragmentId) -> NodeId {
     let column = LayoutStyle {
         kind: LayoutKind::Stack {
@@ -1403,9 +641,6 @@ fn gather(cx: &mut Cx, fragment: FragmentId) -> NodeId {
     wrapper
 }
 
-/// Wraps `node` in a new overlay node at its place and returns the new
-/// node. The wrapper takes over how `node` sat in its parent. With
-/// `control`, the wrapper is a node of that control.
 fn wrap(inner: &mut Inner, node: NodeId, control: Option<Box<dyn CustomControl>>) -> NodeId {
     let Some(parent) = inner.tree.parent(node) else {
         return node;
@@ -1463,8 +698,6 @@ fn wrap(inner: &mut Inner, node: NodeId, control: Option<Box<dyn CustomControl>>
     wrapper
 }
 
-/// A node whose layout this list may change: the current target when it
-/// is a wrapper without paint, or a new wrapper.
 fn layout_node(inner: &mut Inner, target: &mut Target) -> NodeId {
     if !target.wrapper || target.painted {
         target.node = wrap(inner, target.node, None);
@@ -1483,7 +716,6 @@ pub(super) fn update_style(inner: &mut Inner, node: NodeId, change: impl FnOnce(
     inner.touch(node, Dirty::LAYOUT);
 }
 
-/// The axis of the stack that lays out `node`, if any.
 fn parent_axis(inner: &Inner, node: NodeId) -> Option<Axis> {
     let parent = inner.tree.parent(node)?;
     match inner.engine.style(parent).map(|style| &style.kind) {
@@ -1492,7 +724,6 @@ fn parent_axis(inner: &Inner, node: NodeId) -> Option<Axis> {
     }
 }
 
-/// Adds a paint layer to the target and keeps it live.
 fn add_layer<T: Clone + 'static>(
     cx: &mut Cx,
     target: &mut Target,
@@ -1520,7 +751,6 @@ fn add_layer<T: Clone + 'static>(
     });
 }
 
-/// Changes the control's local patch and keeps it live.
 fn patch_value<T: Clone + 'static>(
     cx: &mut Cx,
     node: NodeId,
@@ -1550,8 +780,6 @@ fn apply(
     patch: &Rc<RefCell<Patch>>,
     patched: &mut bool,
 ) {
-    // Paint modifiers on a control that nothing wraps yet change the
-    // control's own style.
     let on_control = control && target.node == inner_node;
     match modifier {
         Modifier::Padding(edges) => {
@@ -1570,7 +798,6 @@ fn apply(
         Modifier::Frame(frame) => {
             let node = layout_node(cx.inner, target);
             let axis = parent_axis(cx.inner, node);
-            // A live frame updates the layout when it changes.
             cx.bind(frame, move |inner, frame| {
                 let (vertical, horizontal) = frame.alignment.items();
                 inner.data(node).child_align = Some((vertical, horizontal));
@@ -1596,8 +823,6 @@ fn apply(
                             .height
                             .min(frame.max_height.unwrap_or(f64::INFINITY)),
                     );
-                    // A fixed size along an axis ends the flexibility of the
-                    // content along it.
                     match axis {
                         Some(Axis::Horizontal) => {
                             if frame.width.is_some() {
@@ -1635,8 +860,6 @@ fn apply(
                 let data = inner.data(node);
                 data.flex.wide &= frame.width.is_none();
                 data.flex.tall &= frame.height.is_none();
-                // A frame with an infinite maximum takes the space that its
-                // parent offers along that axis.
                 let infinite = |max: Option<f64>| max.is_some_and(f64::is_infinite);
                 let flex = Flex {
                     wide: frame.width.is_none() && infinite(frame.max_width),
@@ -1829,8 +1052,6 @@ fn apply(
             let control = (trigger.control)(cx.inner);
             let wrapper = wrap(cx.inner, target.node, Some(control));
             cx.inner.data(wrapper).silent = true;
-            // Later layout modifiers wrap the trigger, so that it keeps
-            // the bounds of the view.
             target.node = wrapper;
             target.wrapper = true;
             target.painted = true;
@@ -1841,16 +1062,11 @@ fn apply(
         Modifier::FileDialog(presented, request, done) => {
             file_dialog::mount(cx, env, presented, request, done);
         }
-        // Environment modifiers already reached the content, and theme
-        // modifiers apply after the list.
         _ => {}
     }
 }
 
-/// Registers the control's local patch as a recipe set of its own.
 fn install_patch(cx: &mut Cx, node: NodeId, patch: Rc<RefCell<Patch>>) {
-    // The patch of a nested styled view is the base, so that the later
-    // modifiers win, as in one list.
     let own = cx.inner.nodes.get(&node).and_then(|data| data.instance);
     let inherited = own.unwrap_or_else(|| parent_tokens(cx).recipes);
     let set = cx.inner.new_recipe_set();
@@ -1871,7 +1087,6 @@ fn install_patch(cx: &mut Cx, node: NodeId, patch: Rc<RefCell<Patch>>) {
             }),
         );
     }
-    // The new set holds the recipes of the nested patch.
     if let Some(own) = own {
         cx.inner.styles.remove_set(own);
     }
@@ -1879,7 +1094,6 @@ fn install_patch(cx: &mut Cx, node: NodeId, patch: Rc<RefCell<Patch>>) {
     cx.inner.sync_theme(node);
 }
 
-/// Applies theme modifiers to `node` as a theme scope.
 fn apply_theme(cx: &mut Cx, node: NodeId, modifiers: Vec<Modifier>) {
     cx.inner.data(node).themed = true;
     let mut recipes: Option<RecipeSet> = None;

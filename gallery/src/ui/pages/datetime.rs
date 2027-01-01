@@ -1,5 +1,3 @@
-//! Dates and times: the month calendar and sectioned date/time editors.
-
 use crate::ui::page::{Build, PageCx, caption, column, section};
 use choscorui::compose::t;
 use choscorui::compose::view::{
@@ -20,15 +18,10 @@ pub(crate) fn date_time(day: CivilDate, hour: u8, minute: u8) -> CivilDateTime {
     }
 }
 
-/// The day the demo treats as today.
 pub(crate) fn today() -> CivilDate {
     date(2026, 10, 12)
 }
 
-/// A month calendar limited to 2026, with previous and next month
-/// buttons. A click, or Return on the selected day, chooses a day. Below
-/// it, calendars choose several days, choose a range, and pick the month
-/// and year from dropdowns.
 struct CalendarPage;
 
 impl View for CalendarPage {
@@ -73,7 +66,6 @@ impl View for CalendarPage {
             section(
                 t!("calendar.dropdown"),
                 Calendar::new(birthday.binding()).with_env(|mut calendar, env| {
-                    // The month buttons stop at the years of the dropdown.
                     calendar.set_range(Some(date(1926, 1, 1)), Some(date(2026, 12, 31)));
                     calendar
                         .with_name(env.text("calendar.birthday", &[]))
@@ -94,13 +86,10 @@ impl View for CalendarPage {
     }
 }
 
-/// The October 2026 `days`.
 fn days(days: &[u8]) -> Vec<CivilDate> {
     days.iter().map(|day| date(2026, 10, *day)).collect()
 }
 
-/// A calendar named by the catalog string `name` that chooses `chosen`
-/// days as `mode` says.
 fn chooser(name: &'static str, mode: CalendarMode, chosen: Binding<Vec<CivilDate>>) -> impl View {
     Calendar::dates(today(), mode, chosen)
         .with_env(move |calendar, env| calendar.with_name(env.text(name, &[])).with_today(today()))
@@ -110,17 +99,12 @@ pub fn calendar(_: &PageCx) -> AnyView {
     CalendarPage.into_any()
 }
 
-/// The English label of the range-limited editor, `date-time-edit.limited`
-/// in the catalogs; scripted checks find it by this name.
 pub(crate) const LIMITED: &str = "Meeting (12 Oct 2026, 09:00 – 17:00)";
 
-/// The office hours that the limited editor allows.
 fn limits() -> (CivilDateTime, CivilDateTime) {
     (date_time(today(), 9, 0), date_time(today(), 17, 0))
 }
 
-/// The value in the ISO 8601 text that a date and time editor reports,
-/// `YYYY-MM-DDTHH:MM:SS`.
 fn parse_iso(text: &str) -> Option<CivilDateTime> {
     let (day, time) = text.split_once('T')?;
     Some(CivilDateTime {
@@ -129,8 +113,6 @@ fn parse_iso(text: &str) -> Option<CivilDateTime> {
     })
 }
 
-/// One editor of `kind`, named by the catalog string `key`, that edits
-/// `value`.
 fn editor(key: &'static str, kind: DateTimeKind, value: Binding<CivilDateTime>) -> DateTimeEdit {
     DateTimeEdit::new(t!(key), kind, value).with(move |mut edit| {
         if kind == DateTimeKind::DateTime {
@@ -141,23 +123,17 @@ fn editor(key: &'static str, kind: DateTimeKind, value: Binding<CivilDateTime>) 
     })
 }
 
-/// An editor under its caption. The editor has the same name, so the
-/// caption stays out of the accessibility tree.
 fn labeled(key: &'static str, content: impl View) -> impl View {
     VStack::new((caption(t!(key)).accessibility_hidden(true), content))
         .alignment(HorizontalAlignment::Leading)
         .spacing(Space::S2)
 }
 
-/// Date, time, and date-time editors; the last is limited to office hours
-/// on the demo day and reports out-of-range values until Return clamps
-/// them.
 struct DateTimeEditPage;
 
 impl View for DateTimeEditPage {
     fn body(&self, cx: &mut Cx) -> impl View {
         let outside = cx.state(false);
-        // Each editor starts at 09:30 on the demo day.
         let mut start = || cx.state(date_time(today(), 9, 30)).binding();
         let (day, time, meeting) = (start(), start(), start());
         let width = || Frame::new().width(260.0);
@@ -198,7 +174,6 @@ pub fn date_time_edit(_: &PageCx) -> AnyView {
     DateTimeEditPage.into_any()
 }
 
-/// The view of page `id`, when this module has it.
 pub fn page(id: &str) -> Option<Build> {
     Some(match id {
         "calendar" => calendar,
@@ -221,7 +196,6 @@ mod tests {
         page.host.layout();
     }
 
-    /// What the limited editor reads at `hour`:00 on the demo day.
     fn reads(hour: u8) -> Option<String> {
         let locale = Locale::parse("en").unwrap();
         let at = date_time(today(), hour, 0);
@@ -239,11 +213,9 @@ mod tests {
     fn the_dropdown_calendar_stops_at_the_last_year_of_its_list() {
         let mut page = Harness::new("calendar");
         assert!(page.act("Birthday", SemanticAction::Focus));
-        // Tab passes the previous-month button; Enter pages to December.
         press(&mut page, Key::Tab);
         press(&mut page, Key::Enter);
         press(&mut page, Key::Enter);
-        // The next-month button is now disabled, and Enter goes to the grid.
         press(&mut page, Key::Enter);
         let node = page.node("Birthday");
         let description = page.host.semantic(node).unwrap().description.clone();
@@ -264,14 +236,12 @@ mod tests {
             }
             press(&mut page, Key::ArrowRight);
         }
-        // Stepping stops at the start of office hours.
         press(&mut page, Key::ArrowDown);
         press(&mut page, Key::ArrowDown);
         assert_eq!(page.value(LIMITED), reads(9));
         assert!(!invalid(&mut page));
         assert!(page.act(LIMITED, SemanticAction::Decrement));
         assert_eq!(page.value(LIMITED), reads(9));
-        // A typed hour outside the range is invalid until Return clamps it.
         assert!(page.host.text("8"));
         page.host.layout();
         assert!(invalid(&mut page));
@@ -286,7 +256,6 @@ mod tests {
     fn choosing_a_day_shows_it() {
         let mut page = Harness::new("calendar");
         assert!(page.act("Calendar", SemanticAction::Focus));
-        // Tab passes the month buttons to the grid.
         press(&mut page, Key::Tab);
         press(&mut page, Key::Tab);
         press(&mut page, Key::ArrowRight);

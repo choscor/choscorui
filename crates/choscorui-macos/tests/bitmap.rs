@@ -122,8 +122,7 @@ fn png_encode_decode_round_trips_straight_alpha_pixels() {
     use choscorui_macos::{decode_image, encode_png};
 
     let pixels = vec![
-        255, 0, 0, 255, 0, 255, 0, 128, //
-        0, 0, 255, 0, 10, 20, 30, 255,
+        255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 10, 20, 30, 255,
     ];
     let image = Image::from_rgba8(2, 2, pixels).unwrap();
     let png = encode_png(&image).unwrap();
@@ -148,7 +147,6 @@ fn png_encode_decode_round_trips_straight_alpha_pixels() {
     assert_eq!(exported.pixels()[..4], [255, 255, 255, 255]);
 }
 
-/// A line of "IIII" in Helvetica with `slant`, black on white.
 #[cfg(target_os = "macos")]
 fn slanted(slant: choscorui_core::FontSlant) -> Vec<u8> {
     use choscorui_core::{FontWeight, TextRun};

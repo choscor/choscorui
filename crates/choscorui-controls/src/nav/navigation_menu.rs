@@ -1,5 +1,3 @@
-//! A row of site links whose triggers open panels of described links.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
 use crate::hosted::{self, Parts, Reveal};
@@ -11,21 +9,14 @@ use choscorui_core::{
     Size,
 };
 
-/// How long the pointer rests on a trigger before its panel opens, in
-/// seconds. Moving to another trigger while a panel is open switches at
-/// once.
 pub const NAVIGATION_OPEN_DELAY: f64 = 0.2;
 
-/// How long a panel stays after the pointer leaves the menu, in seconds.
 pub const NAVIGATION_CLOSE_DELAY: f64 = 0.3;
 
-/// The width of one link column in a panel, in spacing units.
 const COLUMN_UNITS: f64 = 60.0;
 
-/// The gap between a trigger and its panel, in spacing units.
 const OFFSET_UNITS: f64 = 1.5;
 
-/// A link in a navigation menu panel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavigationLink {
     pub title: String,
@@ -47,44 +38,30 @@ enum Focus {
     Link(usize),
 }
 
-/// A navigation menu: a row of triggers. A trigger with links opens a
-/// panel of titled links below the row; a trigger without links is a
-/// link itself.
 pub struct NavigationMenu {
     name: String,
     items: Vec<(String, Vec<NavigationLink>)>,
     triggers: Vec<Rect>,
     focus: Focus,
     open: Option<usize>,
-    /// The panel that shows, also while it fades out.
     shown: usize,
     panel: Rect,
     links: Vec<Rect>,
     reveal: Reveal,
     motion_ms: u32,
-    /// Hover and press of the triggers and the links.
     tracked: Parts<Focus>,
-    /// The trigger the pointer rests on, and when its panel opens.
     pending: Option<(usize, f64)>,
     close_at: Option<f64>,
     enabled: bool,
     rtl: bool,
-    /// The area that the panel fits in.
     room: Rect,
-    /// How far the links scroll up in a panel that the window limits.
     scroll: f64,
-    /// Link heights and the panel padding, read from the recipe.
     link_heights: Vec<Vec<f64>>,
     padding: crate::style::Edges,
     gap: f64,
-    /// The link column width and the panel offset, from the spacing.
     column: f64,
     offset: f64,
-    /// The trigger that the pointer rested on when a click or a key
-    /// closed its panel. Hover does not open it again until the pointer
-    /// leaves it.
     quiet: Option<usize>,
-    /// The item of the current page.
     current: Option<usize>,
 }
 
@@ -118,14 +95,12 @@ impl NavigationMenu {
         }
     }
 
-    /// Marks `item` as the current page: its trigger shows selected.
     #[must_use]
     pub fn with_current(mut self, item: usize) -> Self {
         self.current = (item < self.items.len()).then_some(item);
         self
     }
 
-    /// The trigger whose panel is open.
     pub fn open_item(&self) -> Option<usize> {
         self.open
     }
@@ -140,8 +115,6 @@ impl NavigationMenu {
             .is_some_and(|(_, links)| !links.is_empty())
     }
 
-    /// The index that `ItemActivated` reports: links count in order, and
-    /// a trigger without links counts as one link.
     fn flat_index(&self, item: usize, link: Option<usize>) -> usize {
         let before: usize = self.items[..item]
             .iter()
@@ -154,8 +127,6 @@ impl NavigationMenu {
         if count > 3 { 2 } else { 1 }
     }
 
-    /// Places the panel of `item` below its trigger and its links in
-    /// columns.
     fn place_panel(&mut self, item: usize) {
         let Some(trigger) = self.triggers.get(item).copied() else {
             return;
@@ -183,8 +154,6 @@ impl NavigationMenu {
             LayoutDirection::Ltr
         };
         let size = Size::new(width, height);
-        // A window that is too short limits the panel, and the links
-        // scroll in it.
         self.panel = place_popup(
             gap_anchor(trigger, self.offset, None),
             size,
@@ -217,8 +186,6 @@ impl NavigationMenu {
         self.links = links;
     }
 
-    /// Shows the panel of `item` at `time` and cancels the hover delays.
-    /// Returns false when the item has no links.
     fn show(&mut self, item: usize, time: f64) -> bool {
         self.pending = None;
         self.close_at = None;
@@ -229,7 +196,6 @@ impl NavigationMenu {
             return true;
         }
         let was_open = self.open.is_some();
-        // A link of another panel loses the focus to the trigger.
         if let Focus::Link(_) = self.focus {
             self.focus = Focus::Trigger(item);
         }
@@ -243,8 +209,6 @@ impl NavigationMenu {
         true
     }
 
-    /// Closes the open panel at `time` and cancels the hover delays.
-    /// Returns true when a panel was open.
     fn hide(&mut self, time: f64) -> bool {
         self.pending = None;
         self.close_at = None;
@@ -258,8 +222,6 @@ impl NavigationMenu {
         true
     }
 
-    /// The item that `Expand` opens: the focused trigger, or the open
-    /// panel's trigger while a link has focus.
     fn expand_target(&self) -> usize {
         match self.focus {
             Focus::Trigger(item) => item,
@@ -279,9 +241,6 @@ impl NavigationMenu {
         cx.request_semantics();
     }
 
-    /// Closes the open panel. Returns true when a panel was open. Hover
-    /// does not open the panel again while the pointer stays on its
-    /// trigger.
     fn close(&mut self, cx: &mut ControlContext<'_>) -> bool {
         self.quiet = match self.tracked.hovered {
             Some(Focus::Trigger(item)) => Some(item),
@@ -296,8 +255,6 @@ impl NavigationMenu {
         closed
     }
 
-    /// Closes the open panel without a choice (Escape, an outside press,
-    /// focus loss, or disabling), and reports `Dismissed`.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let closed = self.close(cx);
         hosted::dismissed(cx, closed)
@@ -342,7 +299,6 @@ impl NavigationMenu {
         if let (Focus::Link(link), Some(item)) = (focus, self.open)
             && let Some(rect) = self.links.get(link).copied()
         {
-            // The focused link scrolls into view.
             let panel = self.panel;
             let shift = if rect.origin.y < panel.origin.y {
                 rect.origin.y - panel.origin.y - self.padding.block_start
@@ -360,8 +316,6 @@ impl NavigationMenu {
         cx.request_semantics();
     }
 
-    /// Scrolls the open panel under a wheel event. Returns true when the
-    /// panel takes the event.
     fn wheel(&mut self, event: &ControlEvent) -> bool {
         let ControlEvent::Pointer(PointerEvent::Wheel {
             position, delta, ..
@@ -389,9 +343,6 @@ impl NavigationMenu {
                 self.open_at(cx, item);
                 self.set_focus(cx, Focus::Link(0));
             }
-            // The links sit in a grid in reading order: ArrowDown and
-            // ArrowUp move by a row, and ArrowLeft and ArrowRight in the
-            // row.
             (Key::ArrowDown, Focus::Link(link)) => {
                 let below = link + Self::columns(links);
                 self.set_focus(cx, Focus::Link(if below < links { below } else { link }));
@@ -425,7 +376,6 @@ impl NavigationMenu {
                 self.set_focus(cx, Focus::Trigger(next));
             }
             (Key::Tab, focus) => {
-                // Tab stops: each trigger, then the links of its open panel.
                 let back = cx.modifiers().shift;
                 let next = match (focus, back) {
                     (Focus::Trigger(item), false) if self.open == Some(item) && links > 0 => {
@@ -512,8 +462,6 @@ impl NavigationMenu {
         }
     }
 
-    /// The state of the trigger or link `focus`: hovered, pressed, and
-    /// focused on its own, and disabled with the host.
     fn part_state(&self, focus: Focus, host: VisualState) -> VisualState {
         let focused = self.focus == focus;
         self.tracked
@@ -618,7 +566,6 @@ impl CustomControl for NavigationMenu {
                 Rect::from_xywh(left, bounds.origin.y, width, bounds.size.height)
             })
             .collect();
-        // A link is its title, 4 pt, and its description, wrapped.
         let inner = self.column - link.padding.horizontal();
         self.link_heights = self
             .items
@@ -777,10 +724,6 @@ impl CustomControl for NavigationMenu {
         node
     }
 
-    /// A `PopUpButton` part for each trigger with links, expanded while its
-    /// panel is open, or a `Link` part for a trigger without links. The
-    /// open panel adds a `Link` part for each link under its trigger. The
-    /// focused trigger or link is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         for (item, ((label, links), rect)) in self.items.iter().zip(&self.triggers).enumerate() {
             let role = if links.is_empty() {
@@ -847,7 +790,6 @@ impl CustomControl for NavigationMenu {
         }
     }
 
-    /// Opens the panel of the focused trigger, as `Expand` does.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if !open {
             self.hide(time);

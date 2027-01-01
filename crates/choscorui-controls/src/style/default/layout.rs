@@ -1,6 +1,3 @@
-//! Layout: separators, resizable panels, scroll areas, collapsibles,
-//! accordions, item rows, typography, and the repainted editors.
-
 use super::{Cx, disabled, focus, muted_text, text, text_selection};
 use crate::style::{
     ControlKind, ControlSize, Corners, Cursor, Edges, ItemVariant, ResolvedStyle, Sides, Slot,
@@ -22,7 +19,6 @@ pub(super) fn resolve(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The selection outline (`Indicator`) and the rubber band (`Range`).
 fn canvas(cx: &Cx) -> ResolvedStyle {
     let mut style = cx.base();
     match cx.q.slot {
@@ -40,7 +36,6 @@ fn canvas(cx: &Cx) -> ResolvedStyle {
     style
 }
 
-/// The placeholder box behind an aspect-ratio image.
 fn aspect_ratio(cx: &Cx) -> ResolvedStyle {
     let mut style = cx.base();
     style.background = cx.c(ColorRole::Muted).into();
@@ -60,7 +55,6 @@ fn resizable(cx: &Cx) -> ResolvedStyle {
     let s = cx.s();
     match cx.q.slot {
         Slot::Icon | Slot::Thumb => {
-            // The grip on a handle.
             let mut style = cx.base();
             style.background = cx.c(ColorRole::Border).into();
             style.radius = Corners::all(cx.r(RadiusScale::Lg));
@@ -74,7 +68,6 @@ fn resizable(cx: &Cx) -> ResolvedStyle {
             style.background = cx.c(ColorRole::Border).into();
             style.min_width = 1.0;
             style.min_height = 1.0;
-            // The hit area is 4 pt wide around the 1 pt line.
             style.padding = Edges::axes(cx.sp(1.0) / 2.0, 0.0);
             style.cursor = Cursor::ResizeHorizontal;
             if s.focus_visible() {
@@ -88,7 +81,6 @@ fn resizable(cx: &Cx) -> ResolvedStyle {
             style.min_width = cx.sp(4.0);
             style.min_height = cx.sp(4.0);
             if cx.q.kind == ControlKind::SizeGrip {
-                // The grip sits at the bottom end corner of the window.
                 style.cursor = Cursor::ResizeDiagonalEnd;
             }
             style
@@ -227,7 +219,6 @@ fn item(cx: &Cx) -> ResolvedStyle {
             style.gap = cx.sp(2.0);
             style
         }
-        // One line of text each, one row gap from the main row.
         Slot::Header | Slot::Footer => cx.base(),
         _ => {
             let mut style = text(cx, ColorRole::Foreground, TextSize::Sm, FontWeight::NORMAL);
@@ -246,7 +237,6 @@ fn item(cx: &Cx) -> ResolvedStyle {
             style.gap = cx.sp(gap);
             style.padding = Edges::axes(cx.sp(inline), cx.sp(block));
             if s.highlighted() {
-                // A link row or a command link.
                 style.cursor = Cursor::Pointer;
                 if s.interactive_hover() || s.pressed() && !s.disabled() {
                     style.background = cx.c(ColorRole::Muted).into();
@@ -295,12 +285,10 @@ fn typography(cx: &Cx) -> ResolvedStyle {
     style
 }
 
-/// The text editor and code areas: the textarea look.
 fn editor(cx: &Cx) -> ResolvedStyle {
     match cx.q.slot {
         Slot::Placeholder => muted_text(cx, TextSize::Sm),
         Slot::Indicator => {
-            // The caret.
             let mut style = cx.base();
             style.background = cx.c(ColorRole::Foreground).into();
             style.min_width = 1.0;

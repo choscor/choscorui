@@ -1,10 +1,3 @@
-//! Turns a display list into the instances, coverage edges, and passes of
-//! one frame. The layouts here match the structs of `ui.metal`.
-//!
-//! One state stack follows the pushes and pops of the list, as the Core
-//! Graphics painter does. Each push saves the state, and each pop
-//! restores the most recent save.
-
 use super::Gpu;
 use super::coverage::{
     ATLAS_SIZE, PixelBox, Region, Shelves, append_edges, intersect, max_side, pixel_bounds,
@@ -23,11 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The 32-bit words of one `Instance`.
 pub(super) const INSTANCE_WORDS: usize = 52;
-/// The 32-bit words of one `Stop`.
 pub(super) const STOP_WORDS: usize = 8;
-/// The 32-bit words of one `Clip`.
 pub(super) const CLIP_WORDS: usize = 16;
 
 const KIND_FILL: u32 = 0;
@@ -49,43 +39,27 @@ const PAINT_RADIAL: u32 = 2;
 
 const CLIP_COVERAGE: u32 = 1;
 
-/// The flattening tolerance of paths, in device pixels.
 const TOLERANCE: f64 = 0.05;
-/// The cached image textures. A full cache drops the image that a frame
-/// used least recently.
 const IMAGE_LIMIT: usize = 256;
-/// The most coverage atlas textures that a frame uses. A frame that
-/// needs more atlases uses the texture slots again in order.
 pub(super) const ATLAS_LIMIT: u32 = 4;
-/// A clip box that clips nothing, for instances that the scissor clips.
 const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 
-/// The texture that a pass draws into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Frame,
-    /// The texture of the opacity group at this depth, from 1.
     Group(u32),
 }
 
-/// The texture that the instances of a draw read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Source {
     None,
-    /// An index into [`Plan::textures`].
     Texture(u32),
-    /// The texture of the opacity group at this depth.
     Group(u32),
-    /// The result of a blur, by index into [`Plan::blurs`].
     Blur(u32),
 }
 
-/// One step of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Op {
-    /// Draws `count` instances from `first`. `coverage` is the coverage
-    /// atlas that they read. `scissor` is the pixel box outside which
-    /// the GPU draws no pixel.
     Draw {
         target: Target,
         source: Source,
@@ -94,44 +68,30 @@ pub(super) enum Op {
         first: u32,
         count: u32,
     },
-    /// Adds the edges of an atlas into its texture slot, which is the
-    /// atlas modulo [`ATLAS_LIMIT`]. The draws before it read the
-    /// earlier atlas of that slot.
     Coverage(u32),
-    /// The next pass into the group at this depth clears it first.
     ClearGroup(u32),
-    /// Blurs a region of the frame, by index into [`Plan::blurs`].
     Blur(u32),
 }
 
-/// A region of the frame to blur.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BlurPass {
     pub(super) origin: (usize, usize),
     pub(super) size: (usize, usize),
-    /// The box radii of each direction, or `None` to copy unblurred.
     pub(super) radii: Option<[usize; 3]>,
 }
 
-/// Everything that the encoder needs to draw one frame.
 pub(super) struct Plan {
     pub(super) width: usize,
     pub(super) height: usize,
     pub(super) instances: Vec<u32>,
     pub(super) stops: Vec<u32>,
     pub(super) clips: Vec<u32>,
-    /// The edges of each coverage atlas.
     pub(super) edges: Vec<Vec<f32>>,
     pub(super) ops: Vec<Op>,
     pub(super) textures: Vec<Retained<MTLTexture>>,
     pub(super) blurs: Vec<BlurPass>,
-    /// The deepest opacity group.
     pub(super) groups: u32,
-    /// True when a blur reads the frame, so the frame is a texture of its
-    /// own and not the drawable.
     pub(super) reads_frame: bool,
-    /// The color that the frame clears to: transparent, or the color of
-    /// an opaque fill of the whole frame that draws first.
     pub(super) clear: [f32; 4],
 }
 
@@ -153,8 +113,6 @@ struct Instance {
 }
 
 impl Instance {
-    /// An instance of `kind` whose local space maps to device pixels with
-    /// `device`.
     fn local(kind: u32, device: Transform) -> Self {
         Self {
             xform: [device.a, device.b, device.c, device.d].map(|v| v as f32),
@@ -165,7 +123,6 @@ impl Instance {
         }
     }
 
-    /// An instance of `kind` in device pixels.
     fn device(kind: u32) -> Self {
         Self::local(kind, Transform::IDENTITY)
     }
@@ -190,7 +147,6 @@ impl Instance {
         }
         words[44..48].copy_from_slice(&self.info);
         words[48..52].copy_from_slice(&self.paint);
-        // One copy of the whole instance, not one growth check per field.
         out.extend_from_slice(&words);
     }
 }
@@ -203,36 +159,27 @@ fn color_words(color: Color) -> [f32; 4] {
     [color.red, color.green, color.blue, color.alpha].map(|v| f32::from(v) / 255.0)
 }
 
-/// How far glyphs reach above and below the baseline, in font sizes.
-/// The values hold the tall marks of Vietnamese and of decorative fonts.
 const LINE_REACH: [f64; 2] = [3.0, 2.0];
 
-/// A rectangle far from every pixel, for a stroke without an inside.
 const NOWHERE: [f32; 4] = [1.0e9, 1.0e9, 1.0e9 + 1.0, 1.0e9 + 1.0];
 
-/// One clip of the state, in addition to the axis-aligned clip box.
 #[derive(Clone)]
 enum ClipShape {
-    /// A rounded rectangle in a local space, which `inverse` and `offset`
-    /// map from device pixels.
     Shape {
         rect: [f32; 4],
         radii: [f32; 4],
         inverse: [f32; 4],
         offset: [f32; 2],
     },
-    /// A path in device pixels, whose winding numbers go into an atlas.
     Path {
         id: usize,
         polygons: Rc<Vec<Vec<Point>>>,
         bounds: PixelBox,
-        /// The coverage samples per pixel side of each region of it.
         samples: u32,
     },
 }
 
 impl ClipShape {
-    /// True for a path clip wider or taller than one atlas holds.
     fn oversized(&self) -> bool {
         match self {
             Self::Shape { .. } => false,
@@ -246,8 +193,6 @@ impl ClipShape {
     }
 }
 
-/// The clips of an instance in [`Plan::clips`], and the coverage atlas
-/// that they read.
 #[derive(Clone, Copy)]
 struct ClipList {
     atlas: Option<u32>,
@@ -255,8 +200,6 @@ struct ClipList {
     count: u32,
 }
 
-/// An instance to record, with the clip box, the device bounds, and the
-/// pixels of the whole instance.
 struct Draw {
     instance: Instance,
     source: Source,
@@ -265,9 +208,6 @@ struct Draw {
     whole: PixelBox,
 }
 
-/// One part of an instance: the pixels that it covers, the coverage
-/// region of its path when it fills one, the atlas of that region, and
-/// its clips.
 #[derive(Clone, Copy)]
 struct Part {
     pixels: PixelBox,
@@ -276,56 +216,37 @@ struct Part {
     list: ClipList,
 }
 
-/// The result of an attempt to give a part its regions in one atlas.
 enum Placed {
     Part(Part),
-    /// The clips hide the whole part.
     Hidden,
-    /// The regions of the part do not fit in one atlas together.
     NoRoom,
 }
 
-/// The result of an attempt to list the clips of the state.
 enum Listed {
     List(ClipList),
-    /// The cut leaves nothing of a path clip.
     Hidden,
-    /// A clip region did not fit, and the next region goes in a new
-    /// atlas.
     Moved,
 }
 
 #[derive(Clone)]
 struct State {
-    /// Local space to logical points.
     transform: Transform,
-    /// Local space to device pixels.
     device: Transform,
-    /// The axis-aligned clip box in device pixels: left, top, right,
-    /// bottom.
     clip: [f64; 4],
     clips: Rc<Vec<ClipShape>>,
-    /// The last clip list of `clips`, with the pixel box that cuts its
-    /// path clips.
     clip_list: Cell<Option<(Option<PixelBox>, ClipList)>>,
     target: Target,
 }
 
 struct Saved {
     state: State,
-    /// The opacity of the group that the push opened.
     group: Option<f64>,
 }
 
-/// The process-wide texture caches. Only the main thread uses them.
 struct Caches {
-    /// Image textures by image id, with the plan that used each last.
     images: HashMap<u64, (Retained<MTLTexture>, u64)>,
-    /// The number of plans so far.
     plans: u64,
     text: Text,
-    /// The emptied vectors of the last plan, so the next plan does not
-    /// grow its vectors again.
     spare: Option<Plan>,
 }
 
@@ -333,8 +254,6 @@ thread_local! {
     static CACHES: RefCell<Option<Caches>> = const { RefCell::new(None) };
 }
 
-/// Drops the image textures, as the Core Graphics painter drops its
-/// images.
 pub(super) fn clear_caches() {
     CACHES.with(|caches| {
         if let Some(caches) = caches.borrow_mut().as_mut() {
@@ -343,8 +262,6 @@ pub(super) fn clear_caches() {
     });
 }
 
-/// The plan of `list` for a frame of `width × height` pixels at `scale`
-/// pixels per point.
 pub(super) fn build(
     gpu: &Gpu,
     list: &DisplayList,
@@ -377,8 +294,6 @@ pub(super) fn build(
     })
 }
 
-/// Keeps the vectors of `plan`, after its frame is encoded, for the next
-/// plan.
 pub(super) fn recycle(mut plan: Plan) {
     plan.instances.clear();
     plan.stops.clear();
@@ -408,13 +323,9 @@ struct Builder<'a> {
     texture_ids: HashMap<usize, u32>,
     shelves: Shelves,
     atlas: u32,
-    /// The atlases that have an [`Op::Coverage`] so far.
     announced: u32,
-    /// Path clip regions by clip, atlas, and the pixel box that cuts
-    /// the clip.
     clip_regions: HashMap<(usize, u32, Option<PixelBox>), Region>,
     next_clip: usize,
-    /// The device bounds of what each open group holds.
     group_bounds: Vec<Option<[f64; 4]>>,
 }
 
@@ -621,7 +532,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Draws the group at `depth` into the current target.
     fn composite(&mut self, depth: u32, opacity: f64, bounds: [f64; 4]) {
         let mut instance = Instance::device(KIND_GROUP);
         let words = bounds.map(|v| v as f32);
@@ -637,13 +547,10 @@ impl<'a> Builder<'a> {
         self.push_instance(instance, Source::Group(depth), None, list, viewport, bounds);
     }
 
-    /// The scale of local lengths in device pixels.
     fn local_scale(&self) -> f64 {
         self.state.device.determinant().abs().sqrt().max(1e-9)
     }
 
-    /// The device bounds of the local rectangle `rect` inside the clip,
-    /// or `None` when nothing of it is visible.
     fn visible(&self, rect: Rect) -> Option<[f64; 4]> {
         let device = self.state.device.apply_rect(rect);
         let clip = self.state.clip;
@@ -656,19 +563,12 @@ impl<'a> Builder<'a> {
         (bounds[0] < bounds[2] && bounds[1] < bounds[3]).then_some(bounds)
     }
 
-    /// False when no glyph of a line with its baseline at `baseline` and
-    /// a font of `size` points can be in the clip. Lines out of view then
-    /// need no shaping and no glyph lookups.
     fn line_visible(&self, baseline: Point, size: f64) -> bool {
-        // Glyphs reach at most this many font sizes above and below the
-        // baseline. The line can be of any width.
         let (above, below) = (LINE_REACH[0] * size, LINE_REACH[1] * size);
         let band = Rect::from_xywh(-1.0e7, baseline.y - above, 2.0e7, above + below);
         self.visible(band).is_some()
     }
 
-    /// Records an instance with the current clips. Path clips can cut
-    /// the instance into parts, each with its clip regions in one atlas.
     fn add(&mut self, instance: Instance, source: Source, bounds: [f64; 4]) {
         let clip = self.state.clip;
         let Some(pixels) = intersect(round_out(bounds), round_out(clip)) else {
@@ -697,8 +597,6 @@ impl<'a> Builder<'a> {
         let Some(scissor) = intersect(round_out(clip), viewport) else {
             return;
         };
-        // The scissor clips to whole pixels. The shader clips only the
-        // part of a pixel that a fractional edge leaves.
         instance.clip = if clip.iter().all(|edge| edge.fract() == 0.0) {
             NO_CLIP
         } else {
@@ -770,8 +668,6 @@ impl<'a> Builder<'a> {
         })
     }
 
-    /// Sets the paint of `instance`. `to_paint` maps its local space to
-    /// the space of the paint.
     fn set_paint(&mut self, instance: &mut Instance, paint: &Paint, to_paint: Transform) {
         instance.paint_xform = [to_paint.a, to_paint.b, to_paint.c, to_paint.d].map(|v| v as f32);
         instance.origin[2] = to_paint.tx as f32;
@@ -829,7 +725,6 @@ impl<'a> Builder<'a> {
         self.fill_polygons(polygons, paint, rule);
     }
 
-    /// Fills a rounded rectangle with an SDF instance.
     fn fill_shape(&mut self, rect: Rect, radii: [f64; 4], paint: &Paint) {
         if paint.is_transparent() || rect.size.width <= 0.0 || rect.size.height <= 0.0 {
             return;
@@ -850,9 +745,6 @@ impl<'a> Builder<'a> {
         self.add(instance, Source::None, bounds);
     }
 
-    /// Takes a fill of `rect` as the clear color of the frame when it is
-    /// opaque, covers the whole frame, and nothing draws before it. A
-    /// fill of the window background then shades no pixel.
     fn clears_frame(&mut self, rect: Rect, radii: [f64; 4], paint: &Paint) -> bool {
         let device = self.state.device;
         let Paint::Solid(color) = paint else {
@@ -907,9 +799,6 @@ impl<'a> Builder<'a> {
         self.fill_polygons(polygons, paint, FillRule::NonZero);
     }
 
-    /// Strokes the outline of a rounded rectangle without dashes. Returns
-    /// `false`, and draws nothing, for bevel joins at square corners,
-    /// which need the path stroke.
     fn stroke_rounded(
         &mut self,
         rect: Rect,
@@ -917,7 +806,6 @@ impl<'a> Builder<'a> {
         paint: &Paint,
         style: &StrokeStyle,
     ) -> bool {
-        // Joins only show at square corners.
         let square_corner = radii.iter().any(|radius| *radius <= 0.0);
         if square_corner && style.join == LineJoin::Bevel {
             return false;
@@ -938,8 +826,6 @@ impl<'a> Builder<'a> {
         true
     }
 
-    /// Strokes a rounded rectangle: the area between its outline grown
-    /// and shrunk by `half`.
     fn stroke_shape(
         &mut self,
         rect: Rect,
@@ -969,7 +855,6 @@ impl<'a> Builder<'a> {
         self.add(instance, Source::None, bounds);
     }
 
-    /// Fills closed polygons in device pixels through coverage atlases.
     fn fill_polygons(&mut self, polygons: Vec<Vec<Point>>, paint: &Paint, rule: FillRule) {
         let Some(to_paint) = self.state.device.invert() else {
             return;
@@ -1001,16 +886,11 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Records `draw` for `pixels`, in parts whose coverage regions fit
-    /// in one atlas. With `fill`, each part also gets a region with the
-    /// edges of the polygons at the given samples per pixel side.
     fn place(&mut self, pixels: PixelBox, fill: Option<(&[Vec<Point>], u32)>, draw: &Draw) {
         if !self.state.clips.iter().any(ClipShape::oversized) {
             self.place_part(pixels, None, fill, draw);
             return;
         }
-        // Clips wider than an atlas get one region in each cell of a grid
-        // of atlas-sized cells, which instances of all sizes share.
         for cell in grid_cells(pixels, ATLAS_SIZE as i32) {
             if let Some(part) = intersect(pixels, cell) {
                 self.place_part(part, Some(cell), fill, draw);
@@ -1018,9 +898,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Records `draw` for `pixels`, with path clips cut to `cut`. When
-    /// the regions do not fit in one atlas, each quarter of `pixels`
-    /// goes on its own, so no part of the draw is lost.
     fn place_part(
         &mut self,
         pixels: PixelBox,
@@ -1031,8 +908,6 @@ impl<'a> Builder<'a> {
         match self.try_place(pixels, cut, fill) {
             Placed::Part(part) => self.draw_part(part, draw),
             Placed::Hidden => {}
-            // The regions of one pixel are at most 4 × 4 samples each, so
-            // an atlas holds them for all but absurd clip depths.
             Placed::NoRoom if pixels[2] - pixels[0] <= 1 && pixels[3] - pixels[1] <= 1 => {}
             Placed::NoRoom => {
                 for quarter in quarters(pixels) {
@@ -1042,15 +917,12 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The clip list and the fill region of `pixels` in one atlas.
     fn try_place(
         &mut self,
         pixels: PixelBox,
         cut: Option<PixelBox>,
         fill: Option<(&[Vec<Point>], u32)>,
     ) -> Placed {
-        // A failed attempt moves to a new atlas, so the second attempt
-        // starts with an atlas that holds almost nothing.
         for _ in 0..2 {
             let list = match self.clip_list(cut) {
                 Listed::List(list) => list,
@@ -1104,9 +976,6 @@ impl<'a> Builder<'a> {
         );
     }
 
-    /// A region of the current atlas for `pixels`, with the edges of
-    /// `polygons` in it. A full atlas moves to the next one. `None`
-    /// means that the region is larger than an atlas.
     fn allocate(
         &mut self,
         pixels: PixelBox,
@@ -1125,7 +994,6 @@ impl<'a> Builder<'a> {
             }
         };
         if self.announced <= self.atlas {
-            // The draws before this op read the earlier atlas of the slot.
             self.plan.ops.push(Op::Coverage(self.atlas));
             self.announced = self.atlas + 1;
         }
@@ -1138,8 +1006,6 @@ impl<'a> Builder<'a> {
         Some(region)
     }
 
-    /// The clips of the state in [`Plan::clips`], with path clips cut to
-    /// `cut`. Path clips get regions in the current atlas.
     fn clip_list(&mut self, cut: Option<PixelBox>) -> Listed {
         if let Some((key, list)) = self.state.clip_list.get()
             && key == cut
@@ -1211,7 +1077,6 @@ impl<'a> Builder<'a> {
         Listed::List(list)
     }
 
-    /// Clips to `rect` with corner `radii` in the local space.
     fn clip_rect(&mut self, rect: Rect, radii: [f64; 4]) {
         let device = self.state.device;
         let bounds = device.apply_rect(rect);
@@ -1300,7 +1165,6 @@ impl<'a> Builder<'a> {
         self.add(instance, source, bounds);
     }
 
-    /// The texture of `image`, with premultiplied alpha.
     fn image_texture(&mut self, image: &Image) -> Option<Retained<MTLTexture>> {
         let plan = self.caches.plans;
         if let Some((texture, used)) = self.caches.images.get_mut(&image.id()) {
@@ -1335,7 +1199,6 @@ impl<'a> Builder<'a> {
                 .min_by_key(|(_, (_, used))| *used)
                 .map(|(id, _)| *id)
         {
-            // A plan that drew the image keeps its own reference.
             self.caches.images.remove(&oldest);
         }
         self.caches
@@ -1389,8 +1252,6 @@ impl<'a> Builder<'a> {
         self.add(instance, Source::None, bounds);
     }
 
-    /// Blurs the frame under `rect` and draws it inside the rounded
-    /// rectangle, with the regions and the sigma of `choscorui-render`.
     fn backdrop(&mut self, rect: Rect, radii: [f64; 4], blur: f64) {
         let transform = self.state.transform;
         let scale = self.scale;
@@ -1429,7 +1290,6 @@ impl<'a> Builder<'a> {
         self.add(instance, Source::Blur(index), bounds);
     }
 
-    /// Draws one glyph whose origin is at `pen` in the local space.
     fn glyph(&mut self, font: FontId, glyph: u16, pen: Point, color: Color) {
         let device = self.state.device;
         let luma = 0.2126 * f64::from(color.red)
@@ -1509,13 +1369,10 @@ impl<'a> Builder<'a> {
     }
 }
 
-/// True when an ellipse with the bounds `rect` is a circle, which the
-/// rounded rectangle shader draws.
 fn is_circle(rect: &Rect) -> bool {
     (rect.size.width - rect.size.height).abs() <= 1e-9 * rect.size.width.abs().max(1.0)
 }
 
-/// The radius of [`Path::rounded_rect`] for `rect` and `radius`.
 fn clamp_radius(rect: Rect, radius: f64) -> f64 {
     radius
         .min(rect.size.width / 2.0)
@@ -1523,8 +1380,6 @@ fn clamp_radius(rect: Rect, radius: f64) -> f64 {
         .max(0.0)
 }
 
-/// Splits a device coordinate into a whole pixel and the nearest of
-/// `steps` glyph offsets in that pixel.
 fn split_pixel(value: f64, steps: u8) -> (f64, u8) {
     let whole = value.floor();
     let part = ((value - whole) * f64::from(steps)).round();
@@ -1535,8 +1390,6 @@ fn split_pixel(value: f64, steps: u8) -> (f64, u8) {
     }
 }
 
-/// The whole pixels that a device box touches.
-/// `bounds` cut to the pixel box `pixels`.
 fn cut(bounds: [f64; 4], pixels: PixelBox) -> [f64; 4] {
     [
         bounds[0].max(f64::from(pixels[0])),
@@ -1546,8 +1399,6 @@ fn cut(bounds: [f64; 4], pixels: PixelBox) -> [f64; 4] {
     ]
 }
 
-/// The cells of a grid of `side` pixels from the device origin that
-/// `pixels` touches.
 fn grid_cells(pixels: PixelBox, side: i32) -> Vec<PixelBox> {
     let first = [pixels[0].div_euclid(side), pixels[1].div_euclid(side)];
     let last = [
@@ -1564,8 +1415,6 @@ fn grid_cells(pixels: PixelBox, side: i32) -> Vec<PixelBox> {
     cells
 }
 
-/// The four quarters of `pixels`, without the empty ones of a box one
-/// pixel wide or tall.
 fn quarters(pixels: PixelBox) -> Vec<PixelBox> {
     let x = pixels[0] + (pixels[2] - pixels[0]) / 2;
     let y = pixels[1] + (pixels[3] - pixels[1]) / 2;

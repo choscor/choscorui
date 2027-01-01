@@ -1,17 +1,3 @@
-//! Design tokens and their resolution.
-//!
-//! Resolution order, lowest to highest precedence:
-//! 1. the application theme ([`ThemeResolver::set_application`]);
-//! 2. scoped overrides on each ancestor, applied root first
-//!    ([`ThemeResolver::set_scope`]);
-//! 3. the node's own instance override ([`ThemeResolver::set_instance`]);
-//! 4. user accessibility preferences (text scale, high contrast, reduced
-//!    motion), which always win.
-//!
-//! Light and dark are color schemes of a base palette. Metric changes (text
-//! scale, fonts, spacing, radius, border and ring width) invalidate layout;
-//! color, shadow, and motion changes invalidate paint only.
-
 mod contrast;
 mod palette;
 mod scale;
@@ -31,8 +17,6 @@ pub enum Contrast {
     High,
 }
 
-/// User accessibility settings applied after application, scope, and instance
-/// theme values. A scale of `1.0` preserves the authored type size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessibilityPreferences {
     pub high_contrast: bool,
@@ -67,39 +51,26 @@ impl Default for MotionTokens {
     }
 }
 
-/// Resolved design values. Geometry-affecting values are explicit so a theme
-/// update can distinguish layout from paint work.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DesignTokens {
     pub base: BaseColor,
     pub scheme: ColorScheme,
     pub palette: Palette,
-    /// Base corner radius; [`RadiusScale`] steps are multiples of it.
     pub radius: f64,
-    /// Spacing unit; `space(n)` is `n` units.
     pub spacing: f64,
     pub border_width: f64,
-    /// Width of the outset focus ring.
     pub ring_width: f64,
-    /// Alpha of the focus ring color.
     pub ring_alpha: f64,
-    /// Multiplies every step of the type scale.
     pub text_scale: f64,
-    /// Font size and line height of each [`TextSize`] step.
     pub type_scale: TypeScale,
-    /// The layers of each [`ShadowScale`] step.
     pub shadows: ShadowTable,
     pub font_sans: FontFamily,
     pub font_mono: FontFamily,
     pub motion: MotionTokens,
     pub contrast: Contrast,
-    /// The recipe set that paints controls. Controls map it to their
-    /// registered recipes; [`RecipeSet::DEFAULT`] is the built-in look.
     pub recipes: RecipeSet,
 }
 
-/// Names a set of control recipes, so that one scope can paint with
-/// replaced recipes. The set itself lives with the controls.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RecipeSet(pub u32);
 
@@ -108,7 +79,6 @@ impl RecipeSet {
 }
 
 impl DesignTokens {
-    /// The built-in theme of `base` in `scheme`.
     pub fn new(base: BaseColor, scheme: ColorScheme) -> Self {
         Self {
             base,
@@ -130,22 +100,18 @@ impl DesignTokens {
         }
     }
 
-    /// The neutral base in the dark scheme.
     pub fn dark() -> Self {
         Self::new(BaseColor::Neutral, ColorScheme::Dark)
     }
 
-    /// The neutral base in the light scheme.
     pub fn light() -> Self {
         Self::new(BaseColor::Neutral, ColorScheme::Light)
     }
 
-    /// The color of `role` in these tokens.
     pub const fn color(&self, role: ColorRole) -> Color {
         self.palette.get(role)
     }
 
-    /// The radius of `step` for a box of `bounds`, clamped to a pill.
     pub fn radius_for(&self, step: RadiusScale, bounds: Rect) -> f64 {
         let half = bounds.size.width.min(bounds.size.height).max(0.0) / 2.0;
         match step.factor() {
@@ -154,24 +120,19 @@ impl DesignTokens {
         }
     }
 
-    /// The unclamped radius of `step`; [`RadiusScale::Full`] is
-    /// [`FULL_RADIUS`].
     pub fn radius(&self, step: RadiusScale) -> f64 {
         step.factor()
             .map_or(FULL_RADIUS, |factor| self.radius * factor)
     }
 
-    /// `units` steps of the spacing unit.
     pub fn space(&self, units: f64) -> f64 {
         self.spacing * units
     }
 
-    /// The length of a step of the spacing scale.
     pub fn gap(&self, step: Space) -> f64 {
         self.space(step.units())
     }
 
-    /// The sans text spec of `size` at `weight`, scaled by the text scale.
     pub fn text(&self, size: TextSize, weight: FontWeight) -> TypeSpec {
         let (font_size, line_height) = self.type_scale.metrics(size);
         TypeSpec {
@@ -184,7 +145,6 @@ impl DesignTokens {
         }
     }
 
-    /// The monospace text spec of `size` at `weight`.
     pub fn mono(&self, size: TextSize, weight: FontWeight) -> TypeSpec {
         TypeSpec {
             family: self.font_mono,
@@ -192,7 +152,6 @@ impl DesignTokens {
         }
     }
 
-    /// A named typography preset.
     pub fn preset(&self, preset: TextPreset) -> TypeSpec {
         let rule = preset.rule();
         let mut spec = if rule.mono {
@@ -208,13 +167,10 @@ impl DesignTokens {
         spec
     }
 
-    /// The layers of `step` in the theme's shadow table.
     pub fn shadow(&self, step: ShadowScale) -> ShadowLayers {
         self.shadows.get(step)
     }
 
-    /// The body text of `typeset`, scaled by the text scale: the sans face
-    /// at the typeset size and leading.
     pub fn typeset(&self, typeset: Typeset) -> TypeSpec {
         TypeSpec {
             family: self.font_sans,
@@ -226,12 +182,10 @@ impl DesignTokens {
         }
     }
 
-    /// The focus ring color: `color` at the ring alpha.
     pub fn ring_color(&self, color: Color) -> Color {
         color.with_alpha(self.ring_alpha)
     }
 
-    /// A fingerprint of every token, for caches keyed by theme.
     pub fn fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -260,14 +214,11 @@ impl DesignTokens {
         hasher.finish()
     }
 
-    /// The duration of a standard transition, zero with reduced motion.
     pub fn duration(&self) -> std::time::Duration {
         std::time::Duration::from_millis(u64::from(self.motion.duration_ms))
     }
 }
 
-/// Optional replacements for each token. A base or scheme rebuilds the
-/// palette first; then a whole palette, then single roles, apply.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ThemeOverride {
     pub base: Option<BaseColor>,
@@ -290,14 +241,12 @@ pub struct ThemeOverride {
 }
 
 impl ThemeOverride {
-    /// An override of one color role.
     pub fn role(role: ColorRole, color: Color) -> Self {
         let mut overrides = Self::default();
         overrides.roles.set(role, color);
         overrides
     }
 
-    /// An override that switches the base and the scheme.
     pub fn theme(base: BaseColor, scheme: ColorScheme) -> Self {
         Self {
             base: Some(base),
@@ -307,7 +256,6 @@ impl ThemeOverride {
     }
 }
 
-/// Per-role color overrides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RoleOverrides([Option<Color>; ColorRole::COUNT]);
 
@@ -366,8 +314,6 @@ impl ThemeResolver {
         }
     }
 
-    /// The application tokens with accessibility preferences applied,
-    /// without scope overrides.
     pub fn application(&self) -> DesignTokens {
         apply_accessibility(self.application, self.accessibility)
     }
@@ -462,26 +408,18 @@ impl ThemeResolver {
         self.set_scope(tree, id, overrides)
     }
 
-    /// Drops the scopes of nodes that are no longer in `tree`.
     pub fn prune(&mut self, tree: &Tree) {
         self.scopes.retain(|node, _| tree.contains(*node));
     }
 
-    /// Whether `id` has scope overrides.
     pub fn has_scope(&self, id: NodeId) -> bool {
         self.scopes.contains_key(&id)
     }
 
-    /// The application tokens before accessibility preferences, where a
-    /// tree walk with [`ThemeResolver::scoped`] starts.
     pub fn base(&self) -> DesignTokens {
         self.application
     }
 
-    /// `parent`'s tokens with `id`'s own overrides, if any, still before
-    /// accessibility. A tree walk carries these from parent to child and
-    /// calls [`ThemeResolver::finish`] for each node it paints, so it
-    /// resolves each node once.
     pub fn scoped(&self, parent: &DesignTokens, id: NodeId) -> DesignTokens {
         match self.scopes.get(&id) {
             Some(overrides) => apply(*parent, *overrides),
@@ -489,8 +427,6 @@ impl ThemeResolver {
         }
     }
 
-    /// Tokens from [`ThemeResolver::scoped`] with the accessibility
-    /// preferences applied, as [`ThemeResolver::resolve`] returns them.
     pub fn finish(&self, tokens: DesignTokens) -> DesignTokens {
         apply_accessibility(tokens, self.accessibility)
     }

@@ -1,5 +1,3 @@
-//! Loading placeholders: a spinning indicator and pulsing skeletons.
-
 use crate::custom::{ControlContext, ControlEvent, CustomControl, MeasureContext};
 use crate::hosted;
 use crate::style::{
@@ -11,9 +9,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::f64::consts::TAU;
 
-/// The rotation, in radians, of a spinner `time` seconds into a turn of
-/// `turn_ms` milliseconds. A zero turn, as with reduced motion, does not
-/// rotate.
 pub(crate) fn spin(time: f64, turn_ms: u32) -> f64 {
     if turn_ms == 0 {
         return 0.0;
@@ -22,9 +17,6 @@ pub(crate) fn spin(time: f64, turn_ms: u32) -> f64 {
     (time / turn).fract() * TAU
 }
 
-/// Paints the loader icon in `rect` with the colors of `style`, turned
-/// for the spinner motion of `turn_ms` milliseconds a turn at the context
-/// time. Spinners, attachments, and loading buttons share it.
 pub(crate) fn paint_loader(
     cx: &mut PaintContext<'_>,
     rect: Rect,
@@ -42,9 +34,6 @@ pub(crate) fn paint_loader(
     }
 }
 
-/// The opacity of a skeleton `time` seconds into a pulse of `pulse_ms`
-/// milliseconds: 1 at the ends of the cycle and 0.5 halfway. A zero
-/// pulse, as with reduced motion, stays at 1.
 fn pulse(time: f64, pulse_ms: u32) -> f64 {
     if pulse_ms == 0 {
         return 1.0;
@@ -53,15 +42,10 @@ fn pulse(time: f64, pulse_ms: u32) -> f64 {
     1.0 - 0.5 * (1.0 - (phase * TAU).cos()) / 2.0
 }
 
-/// A spinning loader icon. It takes no focus; its accessible name says
-/// what is loading. With reduced motion, it does not spin.
 pub struct Spinner {
     label: String,
     size: ControlSize,
-    /// The icon color in place of the recipe foreground.
     color: Option<ColorRole>,
-    /// The turn time that the last paint read from the recipe, in
-    /// milliseconds.
     turn_ms: Cell<u32>,
 }
 
@@ -75,15 +59,12 @@ impl Spinner {
         }
     }
 
-    /// The spinner with the icon of `size`: `Xs`, `Sm`, `Default`, or `Lg`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
 
-    /// Paints the icon in `role`, for example the text color of the
-    /// button or the row that holds the spinner, as `currentColor` does.
     #[must_use]
     pub fn with_color(mut self, role: ColorRole) -> Self {
         self.color = Some(role);
@@ -117,8 +98,6 @@ impl CustomControl for Spinner {
         if let Some(role) = self.color {
             style.foreground = cx.tokens.color(role);
         }
-        // The motion comes from the paint, so a reduced-motion change
-        // stops the turn without a new arrange.
         self.turn_ms.set(style.motion_ms);
         paint_loader(cx, cx.bounds, &style, style.motion_ms);
     }
@@ -136,9 +115,6 @@ impl CustomControl for Spinner {
     }
 }
 
-/// A placeholder block that pulses while content loads. It takes no
-/// focus, and assistive technology skips it: mark the container busy
-/// while it loads. With reduced motion, it does not pulse.
 pub struct Skeleton {
     label: String,
     size: Size,
@@ -147,8 +123,6 @@ pub struct Skeleton {
 }
 
 impl Skeleton {
-    /// A block of `width` by `height` points. A width of zero fills the
-    /// width it is given, and is 64 pt without a bounded width.
     pub fn new(label: impl Into<String>, width: f64, height: f64) -> Self {
         Self {
             label: label.into(),
@@ -158,7 +132,6 @@ impl Skeleton {
         }
     }
 
-    /// A circle, such as an avatar placeholder.
     #[must_use]
     pub fn circle(mut self) -> Self {
         self.circle = true;
@@ -206,7 +179,6 @@ impl CustomControl for Skeleton {
     }
 
     fn semantics(&self) -> SemanticNode {
-        // A placeholder is decoration: the busy container speaks for it.
         let mut node = hosted::node(SemanticRole::ProgressIndicator, &self.label, Vec::new());
         node.state.hidden = true;
         node

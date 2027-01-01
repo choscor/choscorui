@@ -1,7 +1,3 @@
-//! Custom drawing: [`Canvas`] draws with display-list commands on a node.
-//! It is built on `CanvasView`, which gives the zoom, the pan, and the
-//! transform from canvas coordinates to the window.
-
 use super::View;
 use super::host::Cx;
 use choscorui_controls::{
@@ -16,39 +12,27 @@ use choscorui_core::{
 use std::borrow::Cow;
 use std::rc::Rc;
 
-/// Points that one wheel line pans, as in a hosted canvas.
 const WHEEL_LINE: f64 = 20.0;
 
-/// What a [`Canvas`] draws with. The display list draws in canvas
-/// coordinates: the point (0, 0) is the top-left corner of the node at
-/// zoom 1 and with no pan.
 pub struct CanvasContext<'a> {
     pub list: &'a mut DisplayList,
-    /// The part of the canvas in view, in canvas coordinates. Draw only
-    /// what touches it.
     pub bounds: Rect,
     pub tokens: &'a DesignTokens,
     pub rtl: bool,
-    /// The scale from canvas coordinates to points. It is 1 unless the
-    /// canvas is zoomable and the user zoomed.
     pub zoom: f64,
 }
 
 type Draw = Rc<dyn Fn(&mut CanvasContext<'_>, Size)>;
 
-/// The control of a [`Canvas`]: a `CanvasView` that has no scene items.
 struct CanvasLeaf {
     draw: Draw,
     view: CanvasView,
-    /// An empty scene, because `CanvasView::handle` takes one.
     scene: Scene,
     zoomable: bool,
-    /// The last pointer position of a pan drag.
     drag: Option<Point>,
 }
 
 impl CanvasLeaf {
-    /// Stops a pan drag.
     fn end_drag(&mut self, cx: &mut ControlContext<'_>) {
         if self.drag.take().is_some() {
             cx.capture_pointer(false);
@@ -96,7 +80,6 @@ impl CustomControl for CanvasLeaf {
                 let Some(last) = self.drag.replace(*position) else {
                     return EventReply::Continue;
                 };
-                // The content follows the pointer.
                 if self.view.pan(last.x - position.x, last.y - position.y) {
                     cx.request_paint();
                 }
@@ -132,7 +115,6 @@ impl CustomControl for CanvasLeaf {
             }
             _ => return EventReply::Continue,
         };
-        // With no scene items, the input can only pan or zoom.
         if self.view.handle(&mut self.scene, input).repaint {
             cx.request_paint();
             EventReply::Stop
@@ -149,8 +131,6 @@ impl CustomControl for CanvasLeaf {
             view.set_viewport(cx.bounds);
             Cow::Owned(view)
         };
-        // Paint has no error channel. The push fails only for a transform
-        // that is not finite, and then the canvas draws nothing.
         if cx.list.push_transform(view.transform()).is_err() {
             return;
         }
@@ -207,29 +187,6 @@ impl CustomControl for CanvasLeaf {
     }
 }
 
-/// Custom drawing: `Canvas::new(|ctx, size| …)` draws with display-list
-/// commands in the space the canvas gets. It fills the space it is
-/// offered; give it a size with `.frame(...)`.
-///
-/// The canvas wraps a `CanvasView`. The closure draws in canvas
-/// coordinates, which start at the top-left corner of the node, and
-/// `size` is the size of the node in points.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::{Color, Rect};
-/// let bars = Canvas::new(|ctx, size| {
-///     for (index, value) in [0.4, 0.9, 0.6].into_iter().enumerate() {
-///         let height = size.height * value;
-///         let x = index as f64 * 24.0;
-///         let bar = Rect::from_xywh(x, size.height - height, 16.0, height);
-///         ctx.list.fill_rect(bar, Color::rgb8(0x25, 0x63, 0xeb));
-///     }
-/// })
-/// .label("Sales by month");
-/// ```
 pub struct Canvas {
     draw: Draw,
     label: String,
@@ -237,7 +194,6 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    /// A canvas that `draw` paints, again after each change that it read.
     pub fn new(draw: impl Fn(&mut CanvasContext<'_>, Size) + 'static) -> Self {
         Self {
             draw: Rc::new(draw),
@@ -246,20 +202,12 @@ impl Canvas {
         }
     }
 
-    /// The name that assistive technology reads for the drawing.
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
-    /// Lets the user pan and zoom the drawing, as `CanvasView` does:
-    ///
-    /// - A drag or the wheel pans. Command with the wheel zooms about the
-    ///   pointer.
-    /// - The arrow keys pan. `+`, `-`, and `0` zoom about the center.
-    ///
-    /// A zoomable canvas takes focus. The default is `false`.
     #[must_use]
     pub fn zoomable(mut self, zoomable: bool) -> Self {
         self.zoomable = zoomable;

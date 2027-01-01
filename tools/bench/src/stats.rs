@@ -1,5 +1,3 @@
-//! Sample summaries and release-budget checks. Platform independent.
-
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,7 +10,6 @@ pub struct Summary {
     pub mean: f64,
 }
 
-/// Nearest-rank percentile (`0.0 < q <= 1.0`) of sorted samples.
 pub fn percentile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {
         return f64::NAN;
@@ -37,7 +34,6 @@ pub fn summarize(samples: &[f64]) -> Option<Summary> {
     })
 }
 
-/// Named metrics plus raw samples for one run.
 #[derive(Default)]
 pub struct Results {
     pub metrics: BTreeMap<String, f64>,
@@ -50,7 +46,6 @@ impl Results {
         self.metrics.insert(name.into(), value);
     }
 
-    /// Stores raw samples and `<name>.{median,p95,max,mean,n}` metrics.
     pub fn samples(&mut self, name: &str, samples: Vec<f64>) {
         if let Some(summary) = summarize(&samples) {
             self.metric(format!("{name}.median"), summary.median);
@@ -80,11 +75,9 @@ pub struct Budget {
 pub enum BudgetOutcome {
     Pass(f64),
     Fail(f64),
-    /// The run did not produce the metric (scenario skipped or broken).
     Missing,
 }
 
-/// Parses `metric <= limit` / `metric >= limit` lines; `#` starts a comment.
 pub fn parse_budgets(text: &str) -> Result<Vec<Budget>, String> {
     let mut budgets = Vec::new();
     for (number, raw) in text.lines().enumerate() {

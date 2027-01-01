@@ -1,6 +1,3 @@
-//! Resolved-style checks over every kind, the style cache, and custom
-//! recipes. The per-control reference tables are in `styles_*.rs`.
-
 use choscorui_controls::{
     ButtonVariant, ControlKind, ControlSize, Corners, Recipe, ResolvedStyle, Slot, StyleQuery,
     Styles, VisualState,
@@ -17,9 +14,6 @@ fn button(variant: ButtonVariant, size: ControlSize, state: VisualState) -> Styl
 
 #[test]
 fn every_kind_has_a_reference_table() {
-    // Each kind has a `<kind>_matches_its_reference_table` test in a
-    // `styles_<group>.rs` file. A new kind needs a table in
-    // `docs/controls.md` and a test before this count changes.
     assert_eq!(ControlKind::ALL.len(), 71);
 }
 
@@ -62,13 +56,11 @@ fn the_cache_resolves_each_query_once() {
     let styles = Styles::new();
     let tokens = DesignTokens::light();
     let query = button(ButtonVariant::Outline, ControlSize::Sm, VisualState::NONE);
-    // A thousand nodes in the same state cost one computation.
     for _ in 0..1000 {
         styles.resolve(&tokens, query);
     }
     let stats = styles.stats();
     assert_eq!((stats.misses, stats.hits, stats.entries), (1, 999, 1));
-    // A theme change is a new key.
     styles.resolve(&DesignTokens::dark(), query);
     assert_eq!(styles.stats().misses, 2);
 }
@@ -115,7 +107,6 @@ fn custom_recipes_replace_some_slots_in_one_recipe_set() {
         ..tokens
     };
     assert_eq!(styles.resolve(&scoped, query).radius, Corners::ZERO);
-    // Slots the recipe declines fall back to the default.
     let label = query.slot(Slot::Label);
     assert_eq!(
         styles.resolve(&scoped, label),

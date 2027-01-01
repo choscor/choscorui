@@ -1,21 +1,14 @@
-//! Line layout from measured advances, for hosted controls that wrap text
-//! without a shaper.
-
 use crate::style::{
     PaintContext, ResolvedStyle, TextAlign, TextLine, TextMeasure, TextOverflow, draw_text,
 };
 use choscorui_core::{CaretStop, LayoutLine, Rect, TextLayout, TypeSpec, grapheme_boundaries};
 
-/// Lays out `text` in lines no wider than `width`, breaking after spaces
-/// and at line breaks, with advances from `measure`. Each line is one
-/// `spec` line height tall.
 pub(crate) fn measured_layout(
     text: &str,
     spec: &TypeSpec,
     width: f64,
     measure: &dyn TextMeasure,
 ) -> TextLayout {
-    // The boundaries run from 0 through `text.len()`.
     let boundaries = grapheme_boundaries(text);
     let graphemes: Vec<&str> = boundaries
         .windows(2)
@@ -84,7 +77,6 @@ pub(crate) fn measured_layout(
             continue;
         }
         if x + advances[index] > width && index > start {
-            // Break after the last space, or before this grapheme.
             let end = last_space.map_or(index, |space| space + 1);
             push(&mut lines, start, end);
             start = end;
@@ -104,8 +96,6 @@ pub(crate) fn measured_layout(
         .expect("measured lines cover the text in order")
 }
 
-/// The height of `text` wrapped in `width` with `spec`: zero for empty
-/// text, else the line count times the line height.
 pub fn wrapped_height(text: &str, spec: &TypeSpec, width: f64, measure: &dyn TextMeasure) -> f64 {
     if text.is_empty() {
         return 0.0;
@@ -117,9 +107,6 @@ pub fn wrapped_height(text: &str, spec: &TypeSpec, width: f64, measure: &dyn Tex
     lines as f64 * spec.line_height
 }
 
-/// Paints `text` wrapped in `rect`, one label per line. The layout fits
-/// each line, so a line never truncates: a single word wider than `rect`
-/// clips at its edges.
 pub fn paint_wrapped(
     cx: &mut PaintContext<'_>,
     rect: Rect,

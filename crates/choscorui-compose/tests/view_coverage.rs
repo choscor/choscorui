@@ -1,9 +1,3 @@
-//! Every public hosted control has a view. The control catalog that the
-//! controls contract tests share is the list of hosted controls. `VIEWS`
-//! names the view of each catalog entry, and the compiler checks that
-//! each named view exists. A new catalog entry without a view, or a view
-//! entry without a catalog entry, fails the test.
-
 #[path = "../../choscorui-controls/tests/catalog/mod.rs"]
 mod catalog;
 
@@ -22,12 +16,8 @@ use choscorui_compose::view::{
 use std::any::type_name;
 use std::collections::BTreeSet;
 
-/// Gives the type name of a view.
 type ViewName = fn() -> &'static str;
 
-/// The catalog name of each hosted control, and the type name of its
-/// view. One view can cover more than one entry through its
-/// constructors, for example `Select::native` and `Popover::hover_card`.
 const VIEWS: &[(&str, ViewName)] = &[
     ("accordion", type_name::<Accordion>),
     ("alert", type_name::<Alert>),

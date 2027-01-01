@@ -1,12 +1,3 @@
-//! Resizable panel groups as views. The node holds the controls' hosted
-//! panel group. With two panes, the group node paints the handle and
-//! takes the drag, the keys, and the actions. With three or more, each
-//! handle is a child node of the group, before the panes, that forwards
-//! to the same group, so each handle is its own focus stop and slider.
-//! The node lowers onto a core custom layout that puts each pane view
-//! and each handle node in its rectangle of that same control, so the
-//! panes follow each handle at the next layout.
-
 use super::View;
 use super::control::ControlView;
 use super::host::{Cx, Flex, Inner, ViewError};
@@ -27,35 +18,8 @@ use choscorui_core::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The panel group that the control on the node and the pane layout
-/// share.
 type Model = Rc<RefCell<HostedResizable>>;
 
-/// Panes with a handle between each two neighbors. Each top-level view of
-/// `panes` is one pane, in order. `sizes` holds the size of each pane but
-/// the last, which takes the rest, along the split. A drag or a key moves
-/// one handle, changes only the two panes beside it, and writes `sizes`.
-/// The keys, the actions, the semantics, and the look are those of the
-/// hosted [`Resizable`](choscorui_controls::Resizable) panel group. With
-/// three or more panes, each handle is its own node and focus stop, with
-/// its own slider semantics, in a group node. A horizontal group mirrors
-/// in right-to-left layouts. The group takes the space it is offered.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_controls::SplitOrientation;
-/// struct Split;
-///
-/// impl View for Split {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let sizes = cx.state(vec![240.0]);
-///         let panes = (Text::new("Sidebar"), Text::new("Content"));
-///         Resizable::new("Panes", SplitOrientation::Horizontal, panes, sizes.binding())
-///     }
-/// }
-/// ```
 pub struct Resizable<P> {
     name: Label,
     orientation: SplitOrientation,
@@ -66,8 +30,6 @@ pub struct Resizable<P> {
 }
 
 impl<P: View> Resizable<P> {
-    /// A group named `name` for assistive technology, which splits along
-    /// `orientation`. Each pane has no minimum size.
     pub fn new<M>(
         name: impl IntoLive<TextContent, M>,
         orientation: SplitOrientation,
@@ -84,14 +46,12 @@ impl<P: View> Resizable<P> {
         }
     }
 
-    /// The smallest size of each pane, one for each pane.
     #[must_use]
     pub fn minimums(mut self, minimums: Vec<f64>) -> Self {
         self.minimums = Some(minimums);
         self
     }
 
-    /// Shows a grip on each handle.
     #[must_use]
     pub fn grip(mut self, grip: bool) -> Self {
         self.grip = grip;
@@ -119,10 +79,6 @@ impl<P: View> View for Resizable<P> {
     }
 }
 
-/// Mounts one node for each handle of a group with handle nodes, as the
-/// first children of the group node, and returns them. Each node writes
-/// `sizes` when its handle moves, and refreshes the semantics of every
-/// handle, as a move changes the range of its neighbors.
 fn handle_nodes(cx: &mut Cx, model: &Model, sizes: Binding<Vec<f64>>) -> Rc<[NodeId]> {
     let count = {
         let group = model.borrow();
@@ -155,8 +111,6 @@ fn handle_nodes(cx: &mut Cx, model: &Model, sizes: Binding<Vec<f64>>) -> Rc<[Nod
     handles
 }
 
-/// The handle extent along the split, from the `Resizable` recipe: the
-/// hit area around the line, and the grip.
 fn handle_extent(cx: &Cx, grip: bool) -> f64 {
     let tokens = parent_tokens(cx);
     let style = |slot| {
@@ -173,9 +127,6 @@ fn handle_extent(cx: &Cx, grip: bool) -> f64 {
     }
 }
 
-/// Mounts the control node of the group with its pane layout, and returns
-/// the node and the shared group. A group that cannot be built reports
-/// [`ViewError::Control`] and mounts nothing.
 #[inline(never)]
 fn group_node(
     cx: &mut Cx,
@@ -188,7 +139,6 @@ fn group_node(
     let initial = sizes.get();
     let minimums = minimums.unwrap_or_else(|| vec![0.0; initial.len() + 1]);
     let handle = handle_extent(cx, grip);
-    // Two panes keep the single slider; more get a node for each handle.
     let handle_nodes = minimums.len() > 2;
     let build = {
         let minimums = minimums.clone();
@@ -205,7 +155,6 @@ fn group_node(
         }
     };
     let shared = model.clone();
-    // A new build, for example after a locale change, keeps the sizes.
     let control = ControlView::try_build(move |env| {
         let group = build(text(&name, env), stored(&shared.borrow()))?;
         *shared.borrow_mut() = group;
@@ -244,7 +193,6 @@ fn group_node(
     Some((node, model))
 }
 
-/// Writes the sizes of the group to `sizes` when they differ.
 fn write(model: &Model, sizes: Binding<Vec<f64>>) {
     let next = stored(&model.borrow());
     if sizes.try_get().ok().as_ref() != Some(&next) {
@@ -252,8 +200,6 @@ fn write(model: &Model, sizes: Binding<Vec<f64>>) {
     }
 }
 
-/// Gives the group the sizes of `sizes` whenever they change, and
-/// refreshes the semantics of the group and of each handle node.
 fn follow(
     cx: &mut Cx,
     node: NodeId,
@@ -279,15 +225,12 @@ fn follow(
     });
 }
 
-/// The size of each pane but the last, as the group lays them out.
 fn stored(group: &HostedResizable) -> Vec<f64> {
     let mut sizes = group.sizes();
     sizes.pop();
     sizes
 }
 
-/// Places each pane view in its pane rectangle of the group, and each
-/// handle node, which come first, in its handle rectangle.
 struct PaneLayout {
     model: Model,
     orientation: SplitOrientation,
@@ -324,7 +267,6 @@ impl CustomLayout for PaneLayout {
         let cross = if cross_max.is_finite() {
             cross_max
         } else {
-            // The panes are as tall (or as wide) as the largest pane.
             let natural = Constraints::UNBOUNDED;
             (first_pane..children.len())
                 .map(|index| {
@@ -347,8 +289,6 @@ impl CustomLayout for PaneLayout {
     }
 }
 
-/// The control on a handle node: one handle of the shared hosted panel
-/// group.
 struct HandleControl {
     model: Model,
     index: usize,
@@ -387,7 +327,6 @@ impl CustomControl for HandleControl {
     }
 }
 
-/// The control on the group's node: the shared hosted panel group.
 struct PaneControl(Model);
 
 impl CustomControl for PaneControl {

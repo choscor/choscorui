@@ -1,5 +1,3 @@
-//! Switch, Toggle, ToggleGroup, and Kbd through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -30,12 +28,10 @@ fn switch_flips_on_click_keys_and_actions_and_slides_its_thumb() {
         "a click on the label flips it"
     );
     let primary = tokens.color(ColorRole::Primary);
-    // The track color and the thumb ease over the transition duration.
     h.paint();
     h.set_time(1.0);
     let list = h.paint();
     assert!(fills(&list, primary), "an on track fills primary");
-    // The thumb (16 pt, background) sits at the end of the 32 pt track.
     let thumb = rounded_fills(&list, tokens.color(ColorRole::Background));
     assert_eq!(thumb.last().unwrap().max_x(), bounds.origin.x + 32.0 - 1.2);
 
@@ -66,7 +62,6 @@ fn small_switch_and_rtl_put_the_track_at_the_start() {
     let bounds = h.bounds();
     let tokens = DesignTokens::light();
     let list = h.paint();
-    // Checked in RTL: the 12 pt thumb sits at the left end.
     let thumb = rounded_fills(&list, tokens.color(ColorRole::Background));
     assert_eq!(thumb.last().unwrap().origin.x, bounds.origin.x + 1.0);
 }
@@ -112,7 +107,6 @@ fn alignment() -> ToggleGroup {
 fn single_toggle_group_keeps_one_item_and_roves_over_enabled_items() {
     let mut h = Harness::new(alignment());
     let bounds = h.bounds();
-    // Items share the bar: click the first and the last.
     h.click(Point::new(bounds.origin.x + 4.0, bounds.center().y));
     h.click(Point::new(bounds.max_x() - 4.0, bounds.center().y));
     assert_eq!(
@@ -125,7 +119,6 @@ fn single_toggle_group_keeps_one_item_and_roves_over_enabled_items() {
     assert_eq!(h.semantics().value.as_deref(), Some("Right"));
     assert_eq!(h.semantics().role, SemanticRole::RadioGroup);
 
-    // Focus roves from Right past the disabled Center to Left, and wraps.
     h.focus();
     h.key(Key::ArrowRight);
     assert_eq!(h.semantics().description, "Left");
@@ -156,7 +149,6 @@ fn multiple_toggle_group_flips_items_independently_and_mirrors() {
     .with_spacing(4.0);
     let mut h = Harness::with_direction(group, LayoutDirection::Rtl);
     let bounds = h.bounds();
-    // In RTL the first item is at the right edge.
     h.click(Point::new(bounds.max_x() - 4.0, bounds.center().y));
     h.click(Point::new(bounds.origin.x + 4.0, bounds.center().y));
     assert_eq!(
@@ -168,8 +160,6 @@ fn multiple_toggle_group_flips_items_independently_and_mirrors() {
     );
     assert_eq!(h.semantics().role, SemanticRole::Group);
     h.focus();
-    // Focus follows the last flip (U); ArrowLeft moves forward in RTL and
-    // wraps.
     h.key(Key::ArrowLeft);
     assert_eq!(h.semantics().description, "B");
     h.key(Key::ArrowLeft);
@@ -187,11 +177,9 @@ fn kbd_paints_one_cap_per_key_and_takes_no_focus() {
     let muted = DesignTokens::light().color(ColorRole::Muted);
     assert_eq!(rounded_fills(&h.paint(), muted).len(), 2);
     assert_eq!(h.host.focus_next(&mut h.tree, false), None);
-    // Assistive technology reads a key symbol by its name.
     assert_eq!(h.semantics().name, "Command K");
     let one = Harness::new(Kbd::new("⌘⇧P"));
     assert_eq!(one.semantics().name, "Command Shift P");
-    // The baseline is the baseline of the painted text.
     let baseline = h.baseline().expect("a baseline");
     let top = h.bounds().origin.y;
     let drawn = h

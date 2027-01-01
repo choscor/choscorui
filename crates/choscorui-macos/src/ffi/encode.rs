@@ -1,16 +1,7 @@
-//! Objective-C type encodings of the FFI types.
-//!
-//! Every type that crosses the boundary implements [`Encode`]. The runtime
-//! check compares the encodings with the Objective-C runtime. All
-//! functions here are pure.
-
-/// The Objective-C type encoding of one FFI type.
 pub(crate) trait Encode {
-    /// Appends the Objective-C type encoding, for example `@` or `q`.
     fn encode(out: &mut String);
 }
 
-/// Implements [`Encode`] for a type with a fixed encoding and spelling.
 macro_rules! encode_as {
     ($ty:ty, $encoding:literal) => {
         impl $crate::ffi::encode::Encode for $ty {
@@ -35,8 +26,6 @@ encode_as!(f32, "f");
 encode_as!(f64, "d");
 encode_as!(std::ffi::c_void, "v");
 
-/// Objective-C `BOOL`: `bool` on arm64 and `signed char` on x86-64. Rust
-/// reads it as one byte, so a value other than 0 or 1 is still defined.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Bool(i8);
@@ -60,10 +49,6 @@ impl Encode for Bool {
     }
 }
 
-/// Removes the stack offsets and the method qualifiers `r n N o O R V`
-/// from a method type encoding, so that `v24@0:8@16` becomes `v@:@` and
-/// `r*16@0:8` becomes `*@:`. Text inside structs, arrays, and unions stays
-/// unchanged, because there a digit is an array count or a bit-field width.
 #[cfg(test)]
 pub(crate) fn normalize(types: &str) -> String {
     let mut out = String::with_capacity(types.len());
@@ -81,16 +66,11 @@ pub(crate) fn normalize(types: &str) -> String {
     out
 }
 
-/// Compares a derived encoding with a runtime encoding after normalizing
-/// both sides.
 #[cfg(test)]
 pub(crate) fn same_encoding(derived: &str, runtime: &str) -> bool {
     normalize(derived) == normalize(runtime)
 }
 
-/// The Cocoa ownership family of a selector, after leading underscores:
-/// `alloc`, `new`, `copy`, `mutableCopy`, or `init`, followed by the end,
-/// a colon, or an uppercase letter.
 #[cfg(test)]
 pub(crate) fn selector_family(selector: &str) -> Option<&'static str> {
     let name = selector.trim_start_matches('_');
@@ -105,16 +85,11 @@ pub(crate) fn selector_family(selector: &str) -> Option<&'static str> {
         })
 }
 
-/// True when a C function name follows a create rule, so the caller owns
-/// the result: the Core Foundation rule (the name contains `Create` or
-/// `Copy`) or the libdispatch rule (the name ends in `_create`).
 #[cfg(test)]
 pub(crate) fn follows_create_rule(function: &str) -> bool {
     function.contains("Create") || function.contains("Copy") || function.ends_with("_create")
 }
 
-/// True when a method type encoding returns an object, the only kind of
-/// result that the Cocoa ownership families describe.
 #[cfg(test)]
 pub(crate) fn returns_object(encoding: &str) -> bool {
     encoding.starts_with('@')

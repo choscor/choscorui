@@ -1,7 +1,3 @@
-//! Opens view-based windows through `App` and drives them: a counter,
-//! the command menus, and window restore. It opens AppKit windows, so it
-//! runs only with `CHOSCORUI_RUN_MACOS_SMOKE=1`.
-
 #[cfg(target_os = "macos")]
 fn main() {
     if std::env::var_os("CHOSCORUI_RUN_MACOS_SMOKE").is_none() {
@@ -42,7 +38,6 @@ mod smoke {
         }
     }
 
-    /// A window counts clicks, and its title follows state.
     pub fn counter(settings: &Path) {
         let app = App::new().settings_path(settings);
         let clicks = app.runtime().property(0_u32);
@@ -69,9 +64,6 @@ mod smoke {
         assert!(!running.pump());
     }
 
-    /// A declared command menu installs; choosing an item runs its
-    /// closure; live labels and check marks update the menu; a shortcut
-    /// runs its item; a panicking action is counted and stays usable.
     pub fn commands(settings: &Path) {
         let app = App::new().settings_path(settings);
         let runtime = app.runtime().clone();
@@ -206,11 +198,8 @@ mod smoke {
             && (a.size.height - b.size.height).abs() < 1.0
     }
 
-    /// An error and the window that reported it.
     type Reported = (Option<WindowId>, ViewError);
 
-    /// A corrupt settings file is moved aside and reported through
-    /// `on_error` without a window; the services reach AppKit.
     pub fn recovery_and_services(settings: &Path) {
         std::fs::write(settings, "not a settings file\n").unwrap();
         let errors: Rc<RefCell<Vec<Reported>>> = Rc::default();
@@ -264,8 +253,6 @@ mod smoke {
         assert!(!running.pump());
     }
 
-    /// A window with `restore_geometry` reopens at its saved frame, and a
-    /// frame off every screen moves onto one.
     pub fn restore(settings: &Path) {
         let screens = choscorui::platform::screen_visible_frames().unwrap();
         let main = screens[0];

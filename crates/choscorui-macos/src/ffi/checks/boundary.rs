@@ -1,13 +1,5 @@
-//! The boundary scan: stringly-typed FFI stays inside `src/ffi`.
-//!
-//! The `unsafe_code` lint keeps `unsafe` inside `ffi`. This scan finds the
-//! patterns that the lint cannot see: selector literals, raw message
-//! sends, transmutes, C ABI declarations, and methods added to a class
-//! outside `define_classes!`.
-
 use std::path::{Path, PathBuf};
 
-/// The text that no file outside `src/ffi` contains.
 const OUTSIDE_FFI: &[&str] = &[
     "objc_msgSend",
     "transmute",
@@ -15,7 +7,6 @@ const OUTSIDE_FFI: &[&str] = &[
     "class_addMethod",
 ];
 
-/// True when `line` holds a selector literal: a C string that ends in `:`.
 fn has_selector_literal(line: &str) -> bool {
     let mut rest = line;
     while let Some(start) = rest.find("c\"") {
@@ -31,7 +22,6 @@ fn has_selector_literal(line: &str) -> bool {
     false
 }
 
-/// Reports each line of a file outside `ffi` that crosses the boundary.
 fn scan_outside(path: &str, source: &str, failures: &mut Vec<String>) {
     for (number, line) in source.lines().enumerate() {
         let number = number + 1;
@@ -46,10 +36,6 @@ fn scan_outside(path: &str, source: &str, failures: &mut Vec<String>) {
     }
 }
 
-/// Reports each line of a file in `ffi` that adds a method to a class
-/// without `define_classes!`. Only the runtime wrapper calls
-/// `class_addMethod`, and only `callback.rs`, which holds the macro, calls
-/// the wrapper.
 fn scan_inside(path: &str, source: &str, failures: &mut Vec<String>) {
     let file = Path::new(path).file_name().and_then(|name| name.to_str());
     for (number, line) in source.lines().enumerate() {
@@ -67,14 +53,11 @@ fn scan_inside(path: &str, source: &str, failures: &mut Vec<String>) {
     }
 }
 
-/// Checks the sources: each entry is a path relative to the crate root
-/// and the file text.
 pub(crate) fn check_sources<'a>(
     sources: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
     for (path, source) in sources {
-        // The checks quote the patterns that they look for.
         if path.starts_with("src/ffi/checks/") {
             continue;
         }
@@ -95,7 +78,6 @@ pub(crate) fn check_sources<'a>(
     }
 }
 
-/// Every `.rs` file under `directory`, sorted.
 fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
         let path = entry?.path();
@@ -109,7 +91,6 @@ fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The path and text of each source file of the crate.
 pub(crate) fn crate_sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();

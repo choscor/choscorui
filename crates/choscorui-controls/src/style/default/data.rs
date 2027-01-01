@@ -1,6 +1,3 @@
-//! Data display: tables, cards, badges, avatars, charts, calendars,
-//! carousels, and the repainted item views and gauges.
-
 use super::{Cx, disabled, focus, muted_text, text};
 use crate::style::{
     BadgeVariant, ButtonVariant, CalendarDay, ControlKind, ControlSize, Corners, Edges,
@@ -89,7 +86,6 @@ fn table(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Group => {
-            // The frame around a data table.
             let mut style = cx.base();
             style.border = cx.c(ColorRole::Border);
             style.border_width = cx.t.border_width;
@@ -154,7 +150,6 @@ fn card(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The badge look; avatars and sidebars reuse it.
 pub(crate) fn badge(cx: &Cx, variant: BadgeVariant) -> ResolvedStyle {
     let s = cx.s();
     let hover = s.interactive_hover();
@@ -308,8 +303,6 @@ fn chart(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Item => {
-            // A series mark: line width, bar corners, and the fill
-            // opacity of areas and radar shapes.
             let mut style = cx.base();
             style.border_width = 2.0;
             style.radius = Corners::all(cx.r(RadiusScale::Sm));
@@ -373,7 +366,6 @@ fn calendar(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Range => {
-            // The muted band behind a range endpoint.
             let mut style = cx.base();
             style.background = cx.c(ColorRole::Muted).into();
             style.radius = Corners::all(cell_radius);
@@ -412,7 +404,6 @@ fn calendar(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Icon => {
-            // The chevron of a caption dropdown.
             let mut style = cx.base();
             style.foreground = cx.c(ColorRole::MutedForeground);
             style.icon_size = cx.sp(3.5);
@@ -457,9 +448,6 @@ fn carousel(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// The dial, numeric display, and color picker, which have no reference
-/// counterpart: they use the input box, muted tracks, and the primary
-/// color.
 fn gauge(cx: &Cx) -> ResolvedStyle {
     let s = cx.s();
     match cx.q.slot {
@@ -509,7 +497,6 @@ fn gauge(cx: &Cx) -> ResolvedStyle {
                 style.radius = Corners::all(cx.r(RadiusScale::Lg));
                 style.padding = Edges::all(cx.sp(3.0));
             }
-            // A display and a dial have no invalid state.
             focus(&mut style, cx);
             disabled(&mut style, cx);
             style

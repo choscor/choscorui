@@ -1,6 +1,3 @@
-//! A sidebar of grouped navigation items that collapses to icons or off
-//! the canvas, and becomes a sheet in a narrow window.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -15,11 +12,8 @@ use choscorui_core::{
     PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts, SemanticRole, Size, Transform,
 };
 
-/// Below this window width the sidebar becomes a sheet, in points.
 pub const SIDEBAR_MOBILE_BREAKPOINT: f64 = 768.0;
 
-/// Command+B, which opens and collapses the sidebar from anywhere in
-/// its window.
 const TOGGLE_SHORTCUT: [Shortcut; 1] = [Shortcut {
     key: Key::Character('b'),
     modifiers: ShortcutModifiers {
@@ -30,32 +24,22 @@ const TOGGLE_SHORTCUT: [Shortcut; 1] = [Shortcut {
     },
 }];
 
-/// The width of the sheet in a narrow window, in points.
 const MOBILE_WIDTH: f64 = 288.0;
 
-/// How a sidebar collapses.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SidebarCollapse {
-    /// The sidebar slides off; only its toggle stays.
     #[default]
     Offcanvas,
-    /// The sidebar narrows to its item icons.
     Icon,
-    /// The sidebar does not collapse and has no toggle.
     None,
 }
 
-/// One navigation item of a [`Sidebar`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct SidebarItem {
     pub label: String,
     pub icon: Icon,
-    /// Short text at the end of the row, such as a count.
     pub badge: Option<String>,
-    /// The look of the row.
     pub variant: SidebarItemVariant,
-    /// The items of the sub-menu under the row. The children of a
-    /// sub-item do not show.
     pub children: Vec<SidebarItem>,
 }
 
@@ -82,7 +66,6 @@ impl SidebarItem {
         self
     }
 
-    /// Gives the row a sub-menu with `children`.
     #[must_use]
     pub fn with_children(mut self, children: Vec<SidebarItem>) -> Self {
         self.children = children;
@@ -90,16 +73,13 @@ impl SidebarItem {
     }
 }
 
-/// An item or a sub-item, in the order that items count.
 #[derive(Clone, Copy)]
 struct Entry<'a> {
     item: &'a SidebarItem,
-    /// The index of the item whose sub-menu holds this sub-item.
     parent: Option<usize>,
 }
 
 impl Entry<'_> {
-    /// True for an item with a sub-menu.
     fn has_menu(self) -> bool {
         self.parent.is_none() && !self.item.children.is_empty()
     }
@@ -109,9 +89,7 @@ impl Entry<'_> {
 enum Part {
     Toggle,
     Label(usize),
-    /// An item or a sub-item by its index across all groups.
     Item(usize),
-    /// The sub-menu box of the item with this index.
     Menu(usize),
 }
 
@@ -121,11 +99,6 @@ impl Part {
     }
 }
 
-/// A sidebar: a toggle and groups of items with icons. The selected item
-/// takes the accent look. An item with children opens a sub-menu. Command+B, the toggle, `Expand`, and `Collapse`
-/// open or collapse it. In a window narrower than
-/// [`SIDEBAR_MOBILE_BREAKPOINT`], only the toggle shows, and opening the
-/// sidebar shows it as a modal sheet.
 pub struct Sidebar {
     name: String,
     toggle: String,
@@ -135,12 +108,9 @@ pub struct Sidebar {
     side: SheetSide,
     expanded: bool,
     menu_size: ControlSize,
-    /// The items whose sub-menus are open.
     open: Vec<usize>,
     selected: Option<usize>,
-    /// The focused part, as an index into the active parts.
     focus: usize,
-    /// Hover and press of the rows and the toggle.
     tracked: Parts,
     mobile: bool,
     parts: Vec<(Part, Rect)>,
@@ -149,19 +119,14 @@ pub struct Sidebar {
     sheet: Rect,
     reveal: Reveal,
     motion_ms: u32,
-    /// The part that takes focus after the next arrange.
     keep: Option<Part>,
-    /// The hovered item on the icon rail, the time its label shows, and
-    /// whether it shows.
     tip: Option<(usize, f64, bool)>,
-    /// The label bubble of each rail item, by part index.
     tips: Vec<Rect>,
     rtl: bool,
     enabled: bool,
 }
 
 impl Sidebar {
-    /// An expanded sidebar. `toggle` names the toggle button.
     pub fn new(
         name: impl Into<String>,
         toggle: impl Into<String>,
@@ -207,7 +172,6 @@ impl Sidebar {
         self
     }
 
-    /// The window edge the sidebar sits at: `Left` or `Right`.
     #[must_use]
     pub fn with_side(mut self, side: SheetSide) -> Self {
         self.side = if side == SheetSide::Right {
@@ -218,8 +182,6 @@ impl Sidebar {
         self
     }
 
-    /// The size of the item rows: `Sm`, `Default`, or `Lg`. Other sizes
-    /// take `Default`.
     #[must_use]
     pub fn with_menu_size(mut self, size: ControlSize) -> Self {
         self.menu_size = match size {
@@ -229,8 +191,6 @@ impl Sidebar {
         self
     }
 
-    /// Selects `item` and opens the sub-menu that holds it. An index past
-    /// the items, or of an item with a sub-menu, selects nothing.
     #[must_use]
     pub fn with_selected(mut self, item: usize) -> Self {
         let fits = self
@@ -268,7 +228,6 @@ impl Sidebar {
         }
     }
 
-    /// The size of the sub-item rows.
     fn link_size(&self) -> ControlSize {
         if self.menu_size == ControlSize::Sm {
             ControlSize::Sm
@@ -277,13 +236,10 @@ impl Sidebar {
         }
     }
 
-    /// A query of a panel slot, which takes the sidebar variant.
     fn query(&self, slot: Slot, size: ControlSize, state: VisualState) -> StyleQuery {
         Self::item_query(slot, self.variant.into(), size, state)
     }
 
-    /// A query of a row slot. Rows take the variant of their item, not
-    /// the sidebar variant.
     fn item_query(
         slot: Slot,
         variant: Variant,
@@ -303,7 +259,6 @@ impl Sidebar {
             .state(state)
     }
 
-    /// The items, each followed by its sub-items.
     fn entries(&self) -> Vec<Entry<'_>> {
         let mut entries = Vec::new();
         for item in self.groups.iter().flat_map(|(_, items)| items) {
@@ -321,7 +276,6 @@ impl Sidebar {
         self.entries().get(index).map(|entry| entry.item)
     }
 
-    /// Opens the sub-menu that holds `item`, if any.
     fn open_parent(&mut self, item: usize) {
         let parent = self.entries().get(item).and_then(|entry| entry.parent);
         if let Some(parent) = parent.filter(|parent| !self.open.contains(parent)) {
@@ -329,7 +283,6 @@ impl Sidebar {
         }
     }
 
-    /// The focused part.
     fn focused(&self) -> Option<Part> {
         let stops = self.stops();
         stops.get(self.focus).map(|stop| self.active()[*stop].0)
@@ -343,8 +296,6 @@ impl Sidebar {
         }
     }
 
-    /// The focused item with a sub-menu, while the item labels show.
-    /// `Expand` and `Collapse` act on its sub-menu.
     fn menu_target(&self) -> Option<usize> {
         let Some(Part::Item(index)) = self.focused() else {
             return None;
@@ -354,7 +305,6 @@ impl Sidebar {
         (self.is_expanded() && has_menu).then_some(index)
     }
 
-    /// The parts that input and paint use now.
     fn active(&self) -> &[(Part, Rect)] {
         if self.mobile && self.reveal.open {
             &self.sheet_parts
@@ -378,16 +328,12 @@ impl Sidebar {
             .position(|(part, rect)| part.focusable() && rect.contains(point))
     }
 
-    /// Lays out the toggle, the group labels, and the items in `panel`.
-    /// A compact layout shows the toggle and, when collapsing to icons,
-    /// the item icons.
     fn layout(&self, cx: &MeasureContext<'_>, panel: Rect, compact: bool) -> Vec<(Part, Rect)> {
         let size = self.size(compact);
         let root = cx.style(self.query(Slot::Root, size, VisualState::NONE));
         let header = cx.style(self.query(Slot::Header, size, VisualState::NONE));
         let group = cx.style(self.query(Slot::Group, size, VisualState::NONE));
         let label = cx.style(self.query(Slot::GroupLabel, size, VisualState::NONE));
-        // Row sizes do not depend on the item variant.
         let row = |slot, size| Self::item_query(slot, Variant::default(), size, VisualState::NONE);
         let item = cx.style(row(Slot::Item, size));
         let menu = cx.style(self.query(Slot::Row, self.link_size(), VisualState::NONE));
@@ -433,7 +379,6 @@ impl Sidebar {
                 y += label.min_height;
             }
             for entry in entries {
-                // The icon rail centers its rows.
                 let (row_x, row_width) = if compact {
                     (panel.center().x - item.min_width / 2.0, item.min_width)
                 } else {
@@ -450,8 +395,6 @@ impl Sidebar {
                     index += entry.children.len();
                     continue;
                 }
-                // The sub-menu box: inset by the row's minimum width at
-                // the start, with a border on that edge.
                 let margin = menu.min_width;
                 let box_x = if cx.rtl() { x } else { x + margin };
                 let box_width = (width - margin).max(0.0);
@@ -476,21 +419,16 @@ impl Sidebar {
                 parts[slot].1 = Rect::from_xywh(box_x, top, box_width, y - top);
                 y += group.gap;
             }
-            // The last item has no gap after it.
             let trailing = if entries.is_empty() { 0.0 } else { group.gap };
             y += group.padding.block_end - trailing;
         }
         parts
     }
 
-    /// True when the sidebar can open and collapse: in a narrow window,
-    /// or with a collapse style.
     fn collapsible(&self) -> bool {
         self.mobile || self.collapse != SidebarCollapse::None
     }
 
-    /// Opens or collapses the sidebar at `time`. Returns true when it
-    /// changed.
     fn apply_expanded(&mut self, expanded: bool, time: f64) -> bool {
         if self.mobile {
             if self.reveal.open == expanded {
@@ -530,8 +468,6 @@ impl Sidebar {
                     let open = !self.open.contains(&index);
                     self.set_menu_open(cx, index, open);
                 } else {
-                    // On the icon rail: expand the sidebar with the
-                    // sub-menu open, and keep focus on the item.
                     if !self.open.contains(&index) {
                         self.open.push(index);
                     }
@@ -554,7 +490,6 @@ impl Sidebar {
         }
     }
 
-    /// Opens or closes the sub-menu of `item`.
     fn set_menu_open(&mut self, cx: &mut ControlContext<'_>, item: usize, open: bool) {
         if self.open.contains(&item) == open {
             return;
@@ -569,9 +504,6 @@ impl Sidebar {
         cx.request_semantics();
     }
 
-    /// ArrowRight, or ArrowLeft right to left, with `forward`: opens the
-    /// focused sub-menu, or goes into it. The other arrow closes it, or
-    /// goes from a sub-item to its item.
     fn menu_key(&mut self, cx: &mut ControlContext<'_>, forward: bool) -> EventReply {
         let Some(Part::Item(index)) = self.focused() else {
             return EventReply::Continue;
@@ -617,7 +549,6 @@ impl Sidebar {
                 return self.menu_key(cx, forward);
             }
             Key::Tab if self.mobile && self.reveal.open && !stops.is_empty() => {
-                // Focus stays in the sheet.
                 let count = stops.len();
                 self.focus = if modifiers.shift {
                     (self.focus + count - 1) % count
@@ -779,8 +710,6 @@ impl Sidebar {
         }
     }
 
-    /// True when the row of `item` takes the selected look: the selected
-    /// item, or the item whose hidden sub-menu holds it.
     fn marked(&self, item: usize, compact: bool) -> bool {
         let Some(selected) = self.selected else {
             return false;
@@ -789,12 +718,10 @@ impl Sidebar {
         selected == item || (parent == Some(item) && (compact || !self.open.contains(&item)))
     }
 
-    /// True while the sidebar shows as an icon rail.
     fn rail(&self) -> bool {
         !self.mobile && !self.is_expanded() && self.collapse == SidebarCollapse::Icon
     }
 
-    /// The label bubble beside each item on the icon rail, by part index.
     fn tip_rects(&self, cx: &MeasureContext<'_>) -> Vec<Rect> {
         if !self.rail() {
             return Vec::new();
@@ -804,7 +731,6 @@ impl Sidebar {
             .style(StyleQuery::new(ControlKind::Tooltip, Slot::Indicator))
             .min_height;
         let entries = self.entries();
-        // The bubble sits toward the content, away from the window edge.
         let before = (self.side == SheetSide::Right) != self.rtl;
         self.parts
             .iter()
@@ -827,8 +753,6 @@ impl Sidebar {
             .collect()
     }
 
-    /// Follows the hovered rail item: its label shows after the tooltip
-    /// delay, and hides when the pointer leaves it.
     fn follow_tip(&mut self, cx: &mut ControlContext<'_>) {
         let hovered = self.tracked.hovered.filter(|part| {
             self.rail() && matches!(self.parts.get(*part), Some((Part::Item(_), _)))
@@ -847,7 +771,6 @@ impl Sidebar {
         }
     }
 
-    /// The shown label bubble and its text.
     fn shown_tip(&self) -> Option<(Rect, &str)> {
         let (part, _, true) = self.tip? else {
             return None;
@@ -859,11 +782,8 @@ impl Sidebar {
         Some((*self.tips.get(part)?, label.as_str()))
     }
 
-    /// Paints the sidebar box with its border on the inner edge.
     fn paint_root(&self, cx: &mut PaintContext<'_>, rect: Rect, compact: bool) {
         let style = cx.style(self.query(Slot::Root, self.size(compact), VisualState::NONE));
-        // The recipe puts the border at the inline end, which is the
-        // inner edge of a left sidebar. A right sidebar mirrors it.
         cx.edge_panel(rect, &style, self.side == SheetSide::Right);
     }
 }
@@ -879,7 +799,6 @@ impl CustomControl for Sidebar {
         {
             toggle.min_width + header.padding.horizontal()
         } else if compact {
-            // A floating or inset rail keeps room for its padding.
             root.min_width + root.padding.horizontal()
         } else {
             root.min_width
@@ -942,8 +861,6 @@ impl CustomControl for Sidebar {
             ControlEvent::Pointer(PointerEvent::Down { .. }) | ControlEvent::Key(_)
                 if self.tip.is_some_and(|(_, _, shown)| shown) =>
             {
-                // A press or a key hides the label until the pointer
-                // moves to another item.
                 self.tip = self.tip.map(|(part, _, _)| (part, f64::INFINITY, false));
                 cx.request_paint();
                 match event {
@@ -1060,14 +977,9 @@ impl CustomControl for Sidebar {
         node
     }
 
-    /// A `Button` part for the toggle, a `StaticText` part for each group
-    /// label, and a `Link` part for each item, the selected one selected.
-    /// An item with a sub-menu is a `Button`, expanded while open, with
-    /// its sub-items under it. The focused row is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let entries = self.entries();
         let focused = self.focused();
-        // The part position of each item, for its sub-items.
         let mut positions = vec![None; entries.len()];
         for (part, rect) in self.active() {
             let (role, name, parent) = match *part {
@@ -1148,9 +1060,6 @@ impl CustomControl for Sidebar {
         }
     }
 
-    /// Takes `Index`, the selected item, or no item, and opens the
-    /// sub-menu that holds the item. Rejects an index past the items or
-    /// of an item with a sub-menu.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Index(index) = *value else {
             return false;
@@ -1167,7 +1076,6 @@ impl CustomControl for Sidebar {
         fits
     }
 
-    /// Opens or collapses the sidebar, or the sheet in a narrow window.
     fn set_open(&mut self, open: bool, time: f64) -> bool {
         if !self.collapsible() || (open && self.mobile && !self.enabled) {
             return false;

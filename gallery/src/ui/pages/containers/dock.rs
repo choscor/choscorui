@@ -1,6 +1,3 @@
-//! The dock page: four dockable panels around an editor, with an
-//! arrangement that the page store keeps across restarts.
-
 use crate::ui::page::{PageCx, column, section, stateful};
 use choscorui::compose::view::{
     AnyView, Binding, Button, Dock, Dynamic, Env, Frame, HStack, Text, ViewExt,
@@ -16,15 +13,10 @@ const OUTLINE: PanelId = PanelId(2);
 const INSPECTOR: PanelId = PanelId(3);
 const CONSOLE: PanelId = PanelId(4);
 
-/// The default arrangement. Panels are titled with their persistence
-/// keys, which the saved text holds; [`titled_dock`] titles them for
-/// display.
 pub(crate) fn default_dock() -> DockLayout {
     arranged(|key| DockPanel::new(key, key))
 }
 
-/// The default arrangement with its panels titled in `env`, the editor
-/// caption in the center, and a caption in each panel.
 fn titled_dock(env: &Env) -> DockLayout {
     arranged(|key| {
         let title = env.text(&format!("dock.{key}"), &[]);
@@ -34,8 +26,6 @@ fn titled_dock(env: &Env) -> DockLayout {
     .with_center_text(env.text("dock.editor", &[]))
 }
 
-/// The default arrangement, with `panel(key)` as the panel stored under
-/// `key`.
 fn arranged(panel: impl Fn(&str) -> DockPanel) -> DockLayout {
     let mut dock = DockLayout::new(24.0);
     let tab = |area| DockTarget::Tab { area, group: 0 };
@@ -53,18 +43,12 @@ fn arranged(panel: impl Fn(&str) -> DockPanel) -> DockLayout {
     dock
 }
 
-/// Why the page could not use all of a saved arrangement.
 #[derive(Clone, Debug, PartialEq)]
 enum Note {
-    /// The saved text named these unknown panels.
     Skipped(String),
-    /// The saved text did not restore, for this reason.
     Ignored(String),
 }
 
-/// `dock`, the default arrangement, rearranged as `saved` describes, with
-/// a note when the page could not use all of it. Empty text, or text that
-/// does not restore, keeps the default arrangement.
 fn restored(saved: &str, mut dock: DockLayout) -> (DockLayout, Option<Note>) {
     if saved.is_empty() {
         return (dock, None);
@@ -75,12 +59,10 @@ fn restored(saved: &str, mut dock: DockLayout) -> (DockLayout, Option<Note>) {
             (dock, Some(note))
         }
         Ok(_) => (dock, None),
-        // A failed restore leaves the layout unchanged.
         Err(error) => (dock, Some(Note::Ignored(error.to_string()))),
     }
 }
 
-/// Moves the console between the bottom and right areas.
 pub(crate) fn move_console(dock: &mut DockLayout) -> bool {
     let to_right = matches!(
         dock.location(CONSOLE),
@@ -99,7 +81,6 @@ pub(crate) fn move_console(dock: &mut DockLayout) -> bool {
         .is_ok()
 }
 
-/// Closes the outline panel, or shows it again.
 fn toggle_outline(dock: &mut DockLayout) -> bool {
     if dock.is_visible(OUTLINE) {
         dock.close(OUTLINE).is_ok()
@@ -108,7 +89,6 @@ fn toggle_outline(dock: &mut DockLayout) -> bool {
     }
 }
 
-/// Changes the saved arrangement with `change` and saves the result.
 fn edit(saved: &Property<String>, change: fn(&mut DockLayout) -> bool) {
     let (mut dock, _) = restored(&saved.get_untracked(), default_dock());
     if change(&mut dock) {
@@ -116,9 +96,6 @@ fn edit(saved: &Property<String>, change: fn(&mut DockLayout) -> bool) {
     }
 }
 
-/// Four dockable panels around an editor. Tabs activate; the buttons move
-/// and close panels; splitters resize areas from the keyboard. The
-/// arrangement persists in the page store.
 pub fn dock(cx: &PageCx) -> AnyView {
     let saved = cx.store.dock.clone();
     stateful(move |cx| {
@@ -138,7 +115,6 @@ pub fn dock(cx: &PageCx) -> AnyView {
                 saved.set(default_dock().save());
             })
         };
-        // Empty saved text is the default arrangement.
         let (value, written) = (saved.clone(), saved.clone());
         let arrangement = Binding::new(
             move || {
@@ -173,7 +149,6 @@ pub fn dock(cx: &PageCx) -> AnyView {
                         .foreground(ColorRole::MutedForeground)
                 })
             }),
-            // A locked arrangement: it shows its panels and takes no input.
             section(
                 t!("dock.disabled"),
                 Dock::new(titled_dock)
@@ -199,8 +174,6 @@ mod tests {
     };
     use std::rc::Rc;
 
-    /// The dock page mounted like `Harness::new`, with `saved` as the
-    /// stored arrangement, and the page store it writes to.
     fn dock_page(saved: &str) -> (Harness, PageStore) {
         let runtime = Runtime::new();
         let state = PageState {
@@ -247,7 +220,6 @@ mod tests {
         assert_eq!(console_area(&store.dock.get()), Some(DockArea::Bottom));
     }
 
-    /// The dock's node: it publishes its tabs as parts.
     fn dock_node(page: &mut Harness) -> Option<NodeId> {
         let (snapshot, _) = page.host.semantics();
         snapshot
@@ -256,7 +228,6 @@ mod tests {
             .map(|entry| entry.id)
     }
 
-    /// The name of the focused part of the dock.
     fn focused_part(page: &mut Harness) -> String {
         let (snapshot, _) = page.host.semantics();
         snapshot
@@ -284,7 +255,6 @@ mod tests {
         let (mut page, store) = dock_page("");
         let dock = dock_node(&mut page).expect("the dock publishes its tabs");
         page.host.focus(Some(dock));
-        // Tab moves between the dock's groups and splitters.
         for _ in 0..8 {
             if focused_part(&mut page) == "Outline" {
                 break;

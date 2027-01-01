@@ -88,7 +88,6 @@ fn typed_payloads() {
             },
         ]
     );
-    // Text-only writes replace the typed contents.
     clipboard.write_text("plain").unwrap();
     assert_eq!(clipboard.formats().unwrap(), vec![DragFormat::Text]);
     assert!(matches!(

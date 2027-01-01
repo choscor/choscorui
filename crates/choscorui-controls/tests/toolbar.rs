@@ -1,6 +1,3 @@
-//! The hosted toolbar and status bar: the chevron stop, embedded
-//! controls, Tab stops, recipe geometry, icons, and actions.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -28,7 +25,6 @@ fn items(search: Option<NodeId>) -> Vec<ToolbarItem> {
     items
 }
 
-/// A hosted toolbar with an embedded control, and the control's node.
 fn with_search() -> (Harness, NodeId) {
     let node = Cell::new(None);
     let h = Harness::mount_with(
@@ -44,8 +40,6 @@ fn with_search() -> (Harness, NodeId) {
     (h, node.get().unwrap())
 }
 
-/// Places `h` 20 pt narrower than its natural width, so that the last
-/// items overflow.
 fn narrow(h: &mut Harness) {
     let bounds = h.bounds();
     h.place(rect(
@@ -61,8 +55,6 @@ fn the_overflow_chevron_is_the_last_roving_stop_and_keys_open_it() {
     let mut h = Harness::new(Toolbar::new("Edit", items(None)).hosted());
     narrow(&mut h);
     h.focus();
-    // End goes to the chevron; Enter opens the menu with its first row
-    // highlighted, and Enter runs it.
     h.key(Key::End);
     h.key(Key::Enter);
     assert_eq!(h.messages(), vec![ControlMessage::OpenChanged(true)]);
@@ -72,7 +64,6 @@ fn the_overflow_chevron_is_the_last_roving_stop_and_keys_open_it() {
         matches!(messages[0], ControlMessage::Command(_)),
         "{messages:?}"
     );
-    // ArrowDown opens it too, and the chevron wraps to the first command.
     h.key(Key::ArrowDown);
     assert_eq!(h.messages(), vec![ControlMessage::OpenChanged(true)]);
     h.key(Key::Escape);
@@ -149,8 +140,6 @@ fn focus_returns_to_a_last_focused_embedded_control() {
     h.host.move_focus(&mut h.tree, None);
     h.focus();
     assert_eq!(h.tree.focus(), Some(search), "the control gets focus again");
-    // Focus that comes from the control, such as Shift+Tab out of it,
-    // stays on the toolbar, so that it can leave.
     let node = h.node;
     h.host.move_focus(&mut h.tree, Some(node));
     assert_eq!(h.tree.focus(), Some(node));
@@ -162,7 +151,6 @@ fn focus_returns_to_a_last_focused_embedded_control() {
 fn the_bar_takes_its_geometry_from_the_recipe_and_shows_icons() {
     let items = vec![ToolbarItem::command("copy", "Copy", COPY).with_icon(Icon::Copy)];
     let mut h = Harness::new(Toolbar::new("Edit", items).hosted());
-    // The bar is 40 pt thick; a button is 32 pt with 4 pt spacing.
     assert_eq!(h.measure().height, 40.0);
     assert_eq!(h.measure().width, 40.0);
     assert!(

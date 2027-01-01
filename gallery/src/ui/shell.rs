@@ -1,6 +1,3 @@
-//! One gallery window as a view: the state bar, the filterable sidebar,
-//! and the selected page.
-
 use crate::catalog::PAGES;
 use crate::page::Category;
 use crate::strings::{LANGUAGE_NAMES, LANGUAGES};
@@ -21,13 +18,10 @@ use std::rc::Rc;
 
 const SIDEBAR_WIDTH: f64 = 248.0;
 
-/// The application-wide appearance.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Theme {
     Dark,
     Light,
-    /// The brand theme carried over from the notes sample: light, with a
-    /// teal accent and rounder corners.
     Brand,
 }
 
@@ -46,7 +40,6 @@ impl Theme {
         Self::ALL.into_iter().find(|theme| theme.id() == id)
     }
 
-    /// The tokens of this theme over `base`.
     pub fn tokens(self, base: BaseColor) -> DesignTokens {
         match self {
             Self::Dark => DesignTokens::new(base, ColorScheme::Dark),
@@ -65,45 +58,32 @@ impl Theme {
     }
 }
 
-/// What a window asks the application to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Request {
-    /// Open the page with this catalog index in a new window.
     NewWindow(usize),
-    /// Open the page of the active window in a new window.
     NewActiveWindow,
-    /// Close the active window.
     CloseWindow,
-    /// Show the next page (`true`) or the previous page of the active
-    /// window, in sidebar order.
     StepPage(bool),
-    /// Perform an Edit menu command on the focused control of the active
-    /// window.
     Edit(EditCommand),
-    /// Quit the application.
     Quit,
 }
 
-/// State that every window shares.
 #[derive(Clone)]
 pub struct Shared {
     pub theme: Property<Theme>,
     pub base: Property<BaseColor>,
     pub language: Property<&'static str>,
     pub catalog: Rc<Catalog>,
-    /// What windows asked for since the application last looked.
     pub requests: Rc<RefCell<Vec<Request>>>,
 }
 
 impl Shared {
-    /// The locale of the current language.
     pub fn locale(&self) -> Locale {
         crate::strings::language(self.language.get())
             .or_else(|| crate::strings::language(crate::strings::REFERENCE))
             .unwrap_or_else(Locale::root)
     }
 
-    /// A translated string, or `fallback` when the catalog lacks it.
     pub fn text_or(&self, id: &str, args: &[(&str, &str)], fallback: &str) -> String {
         self.catalog
             .text(&self.locale(), id, args)
@@ -119,7 +99,6 @@ impl Shared {
         self.text_or(&format!("page.{}", page.id), &[], page.title)
     }
 
-    /// The title of a window that shows page `index`.
     pub fn window_title(&self, index: usize) -> String {
         self.text_or(
             "window.title",
@@ -129,20 +108,15 @@ impl Shared {
     }
 }
 
-/// The state of one window.
 #[derive(Clone)]
 pub struct WindowState {
-    /// The catalog index of the page shown.
     pub page: Property<usize>,
     pub filter: Property<String>,
     pub enabled: Property<bool>,
-    /// What the state bar says about the focused control.
     pub readout: Property<String>,
     pub store: PageStore,
 }
 
-/// Catalog indices of pages whose translated title or id contains `query`,
-/// ignoring case and Latin diacritics, in sidebar order.
 pub fn matching_pages(query: &str, shared: &Shared) -> Vec<usize> {
     let query = fold_for_search(query.trim());
     let mut order: Vec<usize> = (0..PAGES.len()).collect();
@@ -158,7 +132,6 @@ pub fn matching_pages(query: &str, shared: &Shared) -> Vec<usize> {
         .collect()
 }
 
-/// A row of the sidebar list.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Row {
     Header(Category),
@@ -184,7 +157,6 @@ pub fn binding<T: Clone + PartialEq + 'static>(property: &Property<T>) -> Bindin
     Binding::new(move || get.get(), move |value| set.set(value))
 }
 
-/// One gallery window.
 pub struct GalleryRoot {
     pub shared: Shared,
     pub window: WindowState,
@@ -209,7 +181,6 @@ impl View for GalleryRoot {
     }
 }
 
-/// The filter field, the page count, and the grouped page list.
 fn sidebar(shared: &Shared, window: &WindowState) -> impl View {
     let filter = window.filter.clone();
     let counted = (shared.clone(), filter.clone());
@@ -269,8 +240,6 @@ fn sidebar(shared: &Shared, window: &WindowState) -> impl View {
     )
 }
 
-/// Theme, base color, and language selectors, the Enabled toggle, the new
-/// window button, and the focus readout.
 fn state_bar(shared: &Shared, window: &WindowState) -> impl View {
     let themes = ForEach::new(Theme::ALL.to_vec(), |theme| *theme, {
         let theme = shared.theme.clone();
@@ -345,8 +314,6 @@ fn state_bar(shared: &Shared, window: &WindowState) -> impl View {
     .padding(Space::S3)
 }
 
-/// A frame that takes all the space it is offered and stretches its
-/// content to it.
 fn fill() -> Frame {
     Frame::new()
         .max_width(f64::INFINITY)
@@ -362,7 +329,6 @@ fn selected(on: bool) -> ButtonVariant {
     }
 }
 
-/// The page title and the selected page, dimmed while not enabled.
 fn page_area(shared: &Shared, window: &WindowState) -> impl View {
     let shown = window.page.clone();
     let enabled = window.enabled.clone();
@@ -373,8 +339,6 @@ fn page_area(shared: &Shared, window: &WindowState) -> impl View {
     let titles = shared.clone();
     VStack::new((Dynamic::new(move || {
         let index = shown.get();
-        // Pages read some sample strings while they build, so a new
-        // language builds the page again.
         language.get();
         let title = Text::new(Localized::new(format!("page.{}", PAGES[index].id)))
             .text_style(TextPreset::H3);

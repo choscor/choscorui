@@ -1,6 +1,3 @@
-//! Proleptic Gregorian civil dates and wall-clock times with locale-aware
-//! short formats. Time zones are an application concern.
-
 use crate::{DateOrder, Locale, LocaleError};
 use std::fmt;
 
@@ -24,7 +21,6 @@ pub struct CivilDateTime {
     pub time: CivilTime,
 }
 
-/// Day of week, Sunday = 0.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Weekday(pub u8);
 
@@ -50,9 +46,6 @@ impl CivilDate {
         Ok(Self { year, month, day })
     }
 
-    /// The nearest valid date: the year clamps to `1..=9999`, the month
-    /// to `1..=12`, and the day to the days of that month. Use it for
-    /// fixed dates in code; [`CivilDate::new`] reports invalid input.
     pub fn clamped(year: i32, month: u8, day: u8) -> Self {
         let year = year.clamp(1, 9999);
         let month = month.clamp(1, 12);
@@ -70,7 +63,6 @@ impl CivilDate {
         self.day
     }
 
-    /// Days since 1970-01-01 (Howard Hinnant's civil algorithm).
     pub fn days_since_epoch(self) -> i64 {
         let year = i64::from(self.year) - i64::from(self.month <= 2);
         let era = year.div_euclid(400);
@@ -98,7 +90,6 @@ impl CivilDate {
     }
 
     pub fn weekday(self) -> Weekday {
-        // 1970-01-01 was a Thursday.
         Weekday((self.days_since_epoch() + 4).rem_euclid(7) as u8)
     }
 
@@ -106,7 +97,6 @@ impl CivilDate {
         Self::from_days_since_epoch(self.days_since_epoch() + days)
     }
 
-    /// Adds months, clamping the day to the target month's length.
     pub fn add_months(self, months: i32) -> Result<Self, LocaleError> {
         let index = self.year * 12 + i32::from(self.month) - 1 + months;
         let year = index.div_euclid(12);
@@ -132,7 +122,6 @@ impl CivilDate {
         Self::new(number(year)?, number(month)?, number(day)?)
     }
 
-    /// Numeric short date in the locale's field order and separator.
     pub fn format_short(self, locale: &Locale) -> String {
         let data = locale.data();
         let separator = data.date_separator;
@@ -149,8 +138,6 @@ impl CivilDate {
         fields.join(&separator.to_string())
     }
 
-    /// Parses a short date. Accepts the locale separator, `/`, `.`, or `-`,
-    /// and one- or two-digit day and month fields. Years need four digits.
     pub fn parse_short(text: &str, locale: &Locale) -> Result<Self, LocaleError> {
         let fields: Vec<&str> = text
             .trim()
@@ -170,7 +157,6 @@ impl CivilDate {
         Self::new(number(year)?, number(month)?, number(day)?)
     }
 
-    /// Long format with a localized month name where the toolkit has data.
     pub fn format_long(self, locale: &Locale) -> String {
         let month = month_name(locale, self.month);
         match locale.language() {
@@ -258,7 +244,6 @@ pub fn month_name(locale: &Locale, month: u8) -> String {
     }
 }
 
-/// Short weekday label for calendar headers.
 pub fn weekday_short_name(locale: &Locale, weekday: Weekday) -> &'static str {
     const EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const VI: [&str; 7] = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
@@ -287,8 +272,6 @@ impl CivilTime {
         })
     }
 
-    /// The nearest valid time: the hour clamps to 23, and the minute and
-    /// the second to 59. [`CivilTime::new`] reports invalid input.
     pub fn clamped(hour: u8, minute: u8, second: u8) -> Self {
         Self {
             hour: hour.min(23),
@@ -310,7 +293,6 @@ impl CivilTime {
         u32::from(self.hour) * 3600 + u32::from(self.minute) * 60 + u32::from(self.second)
     }
 
-    /// Wraps around midnight.
     pub fn add_seconds(self, seconds: i64) -> Self {
         let total = (i64::from(self.seconds_since_midnight()) + seconds).rem_euclid(86_400);
         Self {
@@ -320,7 +302,6 @@ impl CivilTime {
         }
     }
 
-    /// `HH:MM` in 24-hour locales, `h:MM AM` otherwise.
     pub fn format_short(self, locale: &Locale) -> String {
         if locale.data().hour_cycle_24 {
             format!("{:02}:{:02}", self.hour, self.minute)
@@ -334,7 +315,6 @@ impl CivilTime {
         }
     }
 
-    /// Parses `H:MM`, `H:MM:SS`, and optional `AM`/`PM` in any locale.
     pub fn parse(text: &str) -> Result<Self, LocaleError> {
         let text = text.trim();
         let upper = text.to_ascii_uppercase();
@@ -369,8 +349,6 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, LocaleError> {
     text.parse().map_err(|_| LocaleError::InvalidDate)
 }
 
-/// Six-week grid of dates for a month view, starting on the locale's first
-/// weekday. Days outside `month` are included for a stable layout.
 pub fn month_grid(year: i32, month: u8, locale: &Locale) -> Result<[CivilDate; 42], LocaleError> {
     let first = CivilDate::new(year, month, 1)?;
     let offset =

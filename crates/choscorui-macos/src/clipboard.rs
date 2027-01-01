@@ -7,8 +7,6 @@ use crate::ffi::foundation::{TextError, ns_string, string};
 use crate::ffi::msg::{Autoreleased, Msg};
 use crate::ffi::retained::Retained;
 
-/// Main-thread access to a native pasteboard. Temporary boards are released
-/// globally on Drop; the general board is never released globally.
 pub struct Clipboard {
     pasteboard: Retained<NSPasteboard>,
     temporary: bool,
@@ -22,7 +20,6 @@ impl Clipboard {
         Self::open(&GENERAL_PASTEBOARD, false)
     }
 
-    /// Private named board for drag data or isolated tests.
     pub fn temporary() -> Result<Self, Error> {
         Self::open(&PASTEBOARD_WITH_UNIQUE_NAME, true)
     }
@@ -32,8 +29,6 @@ impl Clipboard {
             return Err(Error::WrongThread);
         }
         let _pool = Pool::new()?;
-        // The class methods return an autoreleased board; the send retains
-        // it for this handle until Drop.
         let pasteboard = message.class_send(())?.ok_or(Error::AppKitUnavailable)?;
         Ok(Self {
             pasteboard,
@@ -54,21 +49,16 @@ impl Clipboard {
         Ok(())
     }
 
-    /// Replaces the contents with typed items (text, files, PNG image,
-    /// URL, private data). Other applications see the standard types.
     pub fn write(&self, items: &[choscorui_core::DragItem]) -> Result<(), Error> {
         let _pool = Pool::new()?;
         pasteboard::write_items(&self.pasteboard, items)
     }
 
-    /// Formats the clipboard currently offers.
     pub fn formats(&self) -> Result<Vec<choscorui_core::DragFormat>, Error> {
         let _pool = Pool::new()?;
         Ok(pasteboard::available_formats(&self.pasteboard))
     }
 
-    /// Reads whichever of `formats` are present, in that order. TIFF images
-    /// from other applications are converted to PNG.
     pub fn read(
         &self,
         formats: &[choscorui_core::DragFormat],
@@ -92,7 +82,6 @@ impl Clipboard {
 
 impl Drop for Clipboard {
     fn drop(&mut self) {
-        // The field drop then releases the handle's reference.
         if self.temporary {
             RELEASE_GLOBALLY.send(&self.pasteboard, ());
         }

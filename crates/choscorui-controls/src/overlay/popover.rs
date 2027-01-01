@@ -1,6 +1,3 @@
-//! A trigger with a floating panel: a popover that opens on a press, or
-//! a hover card that opens while the pointer rests on a link.
-
 use super::panel::PanelText;
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Press, PressOutcome, Reveal};
@@ -13,16 +10,10 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// How long the pointer rests on a hover card's link before it opens, in
-/// seconds.
 pub const HOVER_CARD_OPEN_DELAY: f64 = 0.7;
 
-/// How long a hover card stays after the pointer leaves, in seconds.
 pub const HOVER_CARD_CLOSE_DELAY: f64 = 0.3;
 
-/// A popover: an outline button that opens a panel with a title and a
-/// description below it. `Popover::hover_card` makes a link that shows
-/// the panel while the pointer rests on the link or the panel.
 pub struct Popover {
     trigger: String,
     text: PanelText,
@@ -30,13 +21,10 @@ pub struct Popover {
     size: ControlSize,
     reveal: Reveal,
     frame: Rect,
-    /// True when the panel opens above the trigger.
     above: bool,
     motion_ms: u32,
     press: Press,
-    /// True while the pointer is on the trigger or the panel.
     hovered: bool,
-    /// True while a hover card's link has keyboard focus.
     focused: bool,
     deadline: Option<f64>,
     enabled: bool,
@@ -65,9 +53,6 @@ impl Popover {
         }
     }
 
-    /// A link that opens the panel after the pointer rests on it for
-    /// [`HOVER_CARD_OPEN_DELAY`]. Enter or Space on the link emits
-    /// `Activated`.
     pub fn hover_card(
         trigger: impl Into<String>,
         title: impl Into<String>,
@@ -79,7 +64,6 @@ impl Popover {
         }
     }
 
-    /// The size of the trigger button: `Xs`, `Sm`, `Default`, or `Lg`.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -110,8 +94,6 @@ impl Popover {
             .state(state)
     }
 
-    /// Opens or closes the panel at `time` and cancels a hover delay.
-    /// Returns true when it changed.
     fn apply_open(&mut self, open: bool, time: f64) -> bool {
         self.deadline = None;
         if self.reveal.open == open {
@@ -121,8 +103,6 @@ impl Popover {
         true
     }
 
-    /// Opens or closes the panel and reports it. Returns true when it
-    /// changed.
     fn change_open(&mut self, cx: &mut ControlContext<'_>, open: bool) -> bool {
         let changed = self.apply_open(open, cx.time());
         if changed {
@@ -133,15 +113,11 @@ impl Popover {
         changed
     }
 
-    /// Closes the panel without a choice. A popover reports `Dismissed`;
-    /// a hover card closes quietly and lets the press through.
     fn dismiss(&mut self, cx: &mut ControlContext<'_>) -> EventReply {
         let closed = self.change_open(cx, false);
         hosted::dismissed(cx, closed && !self.hover_card)
     }
 
-    /// Starts the open or close delay of a hover card. The card wants to
-    /// show while the pointer rests on it or its link has keyboard focus.
     fn schedule(&mut self, cx: &mut ControlContext<'_>) {
         self.deadline = match (self.hovered || self.focused, self.reveal.open) {
             (true, false) => Some(cx.time() + HOVER_CARD_OPEN_DELAY),
@@ -166,11 +142,9 @@ impl CustomControl for Popover {
         let panel = cx.style(query);
         self.motion_ms = panel.motion_ms;
         let room = cx.popup_bounds();
-        // The panel width, limited to the window.
         let width = panel.min_width.min(room.size.width);
         let inner = width - panel.padding.horizontal();
         let height = self.text.height(cx, query, inner) + panel.padding.vertical();
-        // Centered on the trigger, kept in the window.
         let anchor = gap_anchor(bounds, cx.tokens.spacing, Some(width));
         let placed = place_popup(
             anchor,
@@ -193,8 +167,6 @@ impl CustomControl for Popover {
             {
                 return EventReply::Stop;
             }
-            // A disabled card ignores the pointer, so that no deadline
-            // stays that the host never delivers.
             ControlEvent::Hover(hovered) if self.hover_card && self.enabled => {
                 self.hovered = *hovered;
                 self.schedule(cx);
@@ -204,7 +176,6 @@ impl CustomControl for Popover {
                 self.focused = cx.input_modality() == InputModality::Keyboard;
                 self.schedule(cx);
             }
-            // The card stays while the pointer is still on it.
             ControlEvent::FocusChanged(false) if self.hover_card && self.hovered => {
                 self.focused = false;
                 self.schedule(cx);

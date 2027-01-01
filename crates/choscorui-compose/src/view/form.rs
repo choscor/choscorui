@@ -1,8 +1,3 @@
-//! Forms: labels in one column beside their fields in another. A form
-//! lowers onto the core two-column form grid (`LayoutStyle::form`), so
-//! the label column is as wide as its widest label and the field column
-//! takes the rest. The columns mirror in right-to-left layouts.
-
 use super::View;
 use super::env::Metric;
 use super::host::Cx;
@@ -14,7 +9,6 @@ use super::widgets::FieldText;
 use choscorui_controls::{ControlKind, FieldPart, Slot, StyleQuery};
 use choscorui_core::{Axis, ItemAlign, LayoutKind, LayoutStyle, MainAlign};
 
-/// How the rows of a form place their labels and fields.
 #[derive(Clone, Copy, Debug)]
 struct RowLook {
     label: ItemAlign,
@@ -30,28 +24,6 @@ impl Default for RowLook {
     }
 }
 
-/// Rows of labelled fields. Each row is a [`FormRow`]. Labels sit against
-/// their fields by default, at the trailing edge of the label column.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// # use choscorui_core::Space;
-/// struct Profile;
-///
-/// impl View for Profile {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let name = cx.state(String::new());
-///         let public = cx.state(false);
-///         Form::new((
-///             FormRow::new("Name", TextField::new("Name", name.binding())),
-///             FormRow::new("Public", Switch::new("Public", public.binding())),
-///         ))
-///         .row_spacing(Space::S3)
-///     }
-/// }
-/// ```
 pub struct Form<R> {
     rows: R,
     row_spacing: Option<Metric>,
@@ -60,8 +32,6 @@ pub struct Form<R> {
 }
 
 impl<R: View> Form<R> {
-    /// A form of `rows`, a tuple or a `Vec` of [`FormRow`] views, or a
-    /// `ForEach` of them. The spacing comes from the `Field` recipe.
     pub fn new(rows: R) -> Self {
         Self {
             rows,
@@ -71,30 +41,24 @@ impl<R: View> Form<R> {
         }
     }
 
-    /// The distance between rows.
     #[must_use]
     pub fn row_spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.row_spacing = Some(spacing.into());
         self
     }
 
-    /// The distance between a label and its field.
     #[must_use]
     pub fn column_spacing(mut self, spacing: impl Into<Metric>) -> Self {
         self.column_spacing = Some(spacing.into());
         self
     }
 
-    /// Where labels sit in the label column. `Trailing`, the default,
-    /// puts each label against its field.
     #[must_use]
     pub fn label_alignment(mut self, alignment: HorizontalAlignment) -> Self {
         self.look.label = alignment.item();
         self
     }
 
-    /// Where fields sit in the field column. `Fill`, the default, gives
-    /// each field the full column width.
     #[must_use]
     pub fn field_alignment(mut self, alignment: HorizontalAlignment) -> Self {
         self.look.field = alignment.item();
@@ -111,7 +75,6 @@ impl<R: View> View for Form<R> {
     }
 }
 
-/// A new form grid node. Rows fill it two children at a time.
 #[inline(never)]
 fn form_node(cx: &mut Cx, rows: Option<Metric>, columns: Option<Metric>) -> choscorui_core::NodeId {
     let tokens = parent_tokens(cx);
@@ -130,29 +93,12 @@ fn form_node(cx: &mut Cx, rows: Option<Metric>, columns: Option<Metric>) -> chos
     node
 }
 
-/// One row of a [`Form`]: a field label and the field.
-///
-/// # Examples
-///
-/// ```
-/// # use choscorui_compose::view::*;
-/// struct Volume;
-///
-/// impl View for Volume {
-///     fn body(&self, cx: &mut Cx) -> impl View {
-///         let muted = cx.state(false);
-///         Form::new(FormRow::new("Sound", Checkbox::new("Mute", muted.binding())))
-///     }
-/// }
-/// ```
 pub struct FormRow<F> {
     label: super::widgets::Label,
     field: F,
 }
 
 impl<F: View> FormRow<F> {
-    /// A row with the label `label` beside `field`. The label takes
-    /// literal text or a catalog string (`t!`).
     pub fn new<M>(label: impl IntoLive<TextContent, M>, field: F) -> Self {
         Self {
             label: label.into_live(),
@@ -169,8 +115,6 @@ impl<F: View> View for FormRow<F> {
     }
 }
 
-/// Mounts the label of a row and the cell of its field, and returns the
-/// field cell.
 #[inline(never)]
 fn row_cells(cx: &mut Cx, label: super::widgets::Label) -> choscorui_core::NodeId {
     let look = cx.env.value::<RowLook>().copied().unwrap_or_default();

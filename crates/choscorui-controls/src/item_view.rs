@@ -1,11 +1,3 @@
-//! Virtualized list, tree, table, and grid views over an [`ItemModel`].
-//!
-//! Only rows inside the viewport (plus a small overscan) own retained-tree
-//! nodes; scrolling recycles them, so node count is bounded by the
-//! viewport, not the dataset. Selection, current item, and expansion are
-//! keyed by [`ItemKey`] and survive sorting, filtering, and incremental
-//! model updates.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -25,15 +17,11 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::Duration;
 
-/// How long typed characters accumulate into one type-ahead search.
 pub const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(1000);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ViewLayout {
-    /// One item per row (list, tree, or table).
     List,
-    /// Icon view: items flow in reading order in cells of `item_width` by
-    /// the row height.
     Grid { item_width: f64 },
 }
 
@@ -49,20 +37,17 @@ pub enum ItemViewInput {
         key: Key,
         modifiers: ItemModifiers,
     },
-    /// Primary-button press; `clicks` is the native click count.
     Press {
         position: Point,
         modifiers: ItemModifiers,
         clicks: u32,
     },
-    /// Secondary-button press or the context-menu key.
     ContextMenu {
         position: Point,
     },
     Wheel {
         delta_y: f64,
     },
-    /// Printable character for type-ahead at monotonic time `at`.
     Type {
         character: char,
         at: Duration,
@@ -73,7 +58,6 @@ pub enum ItemViewInput {
     },
 }
 
-/// What happened while handling one input.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ItemViewResponse {
     pub selection_changed: bool,
@@ -82,14 +66,12 @@ pub struct ItemViewResponse {
     pub context_menu: Option<ItemKey>,
     pub expansion_changed: bool,
     pub scrolled: bool,
-    /// Parents whose children should be fetched (`EditableModel::fetch_more`).
     pub fetch: Vec<Option<ItemKey>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RealizedItem {
     pub key: ItemKey,
-    /// Position in the flattened visible order.
     pub index: usize,
     pub depth: usize,
     pub node: NodeId,
@@ -101,19 +83,14 @@ pub struct ItemState {
     pub selected: bool,
     pub current: bool,
     pub focused: bool,
-    /// The view has keyboard focus: the current item shows the ring.
     pub focus_visible: bool,
     pub depth: usize,
-    /// The indent of one tree level, from [`ItemView::set_indent`].
     pub indent: f64,
     pub has_children: bool,
     pub expanded: bool,
-    /// The hover and press of the row, and the disabled flag of the view.
     pub pointer: VisualState,
 }
 
-/// Paints one item or cell in the context's bounds. Implementations never
-/// mutate the view.
 pub trait ItemDelegate {
     fn paint_cell(
         &self,
@@ -144,30 +121,17 @@ pub struct ItemView {
     dirty: bool,
     realized: Vec<RealizedItem>,
     type_ahead: crate::hosted::TypeAhead,
-    /// True when no row has children, so rows reserve no disclosure gap.
     flat: bool,
-    /// Scroll the current item into view at the next arrange, after a
-    /// change of the rows or the layout.
     reveal: bool,
-    /// The model, delegate, and column widths of a hosted view.
     source: Option<ItemSource>,
-    /// Whether a hosted view takes its row height from the `ListView` row
-    /// recipe in each arrange.
     styled_rows: bool,
-    /// The text under a hosted table, after its footer rows.
     caption: String,
-    /// The cells of each footer row of a hosted table, one per column.
     footer: Vec<Vec<String>>,
-    /// The overlay scroll bar of a hosted view.
     bar: crate::OverlayScrollBar,
-    /// Whether rows and grid cells start at the right.
     rtl: bool,
-    /// Hover and press of the rows in the viewport of a hosted view.
     tracked: Parts<ItemKey>,
 }
 
-/// The height of a `ListView` row: the minimum height of the row recipe,
-/// or its text line and vertical padding when they are taller.
 pub(crate) fn list_row_height(cx: &MeasureContext<'_>) -> f64 {
     let row = cx.style(StyleQuery::new(ControlKind::ListView, Slot::Row));
     row.min_height
@@ -175,7 +139,6 @@ pub(crate) fn list_row_height(cx: &MeasureContext<'_>) -> f64 {
         .max(1.0)
 }
 
-/// What a view mounted in a [`crate::ControlHost`] reads its rows from.
 struct ItemSource {
     model: Box<dyn ItemModel>,
     delegate: Box<dyn ItemDelegate>,
@@ -215,14 +178,10 @@ impl ItemView {
         }
     }
 
-    /// Runs grid cells and tree indents from the right in a right-to-left
-    /// layout, and swaps ArrowLeft and ArrowRight. A hosted view takes the
-    /// direction from `arrange`.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
 
-    /// The distance of `x` from the start edge of the viewport.
     fn inset(&self, x: f64) -> f64 {
         if self.rtl {
             self.viewport.max_x() - x
@@ -231,37 +190,24 @@ impl ItemView {
         }
     }
 
-    /// Adds a caption that a hosted view paints under its rows and its
-    /// footer, with the `Caption` slot of the delegate's recipe. The
-    /// caption describes the view for assistive technology.
     #[must_use]
     pub fn with_caption(mut self, caption: impl Into<String>) -> Self {
         self.caption = caption.into();
         self
     }
 
-    /// Adds footer rows, for example totals, that a hosted view paints
-    /// under its rows with the `Footer` slot of the `Table` recipe. Each
-    /// row has one cell for each column. The footer rows do not scroll and
-    /// take no selection.
     #[must_use]
     pub fn with_footer(mut self, rows: Vec<Vec<String>>) -> Self {
         self.footer = rows;
         self
     }
 
-    /// Makes a hosted view take its row height from the `ListView` row
-    /// recipe when it measures and arranges, in place of the height given
-    /// to [`new`](Self::new).
     #[must_use]
     pub fn with_styled_rows(mut self) -> Self {
         self.styled_rows = true;
         self
     }
 
-    /// Gives the view its own `model` and `delegate`, so it can mount in a
-    /// [`crate::ControlHost`] as a single node. A hosted view realizes no
-    /// child nodes: it paints the rows in the viewport itself.
     #[must_use]
     pub fn with_model(
         mut self,
@@ -277,13 +223,10 @@ impl ItemView {
         self
     }
 
-    /// The model given to [`with_model`](Self::with_model).
     pub fn model(&self) -> Option<&dyn ItemModel> {
         self.source.as_ref().map(|source| source.model.as_ref())
     }
 
-    /// Sets the table column widths that a hosted view paints; empty
-    /// means one column across the row. Returns false without a model.
     pub fn set_column_widths(&mut self, widths: Vec<f64>) -> bool {
         match &mut self.source {
             Some(source) => {
@@ -294,8 +237,6 @@ impl ItemView {
         }
     }
 
-    /// Sets the list or grid layout. The view keeps its scroll offset and
-    /// shows the current item at the next arrange.
     pub fn set_layout(&mut self, layout: ViewLayout) {
         if self.layout != layout {
             self.layout = layout;
@@ -339,10 +280,6 @@ impl ItemView {
         self.row_height
     }
 
-    /// Rebuilds the visible order when the model's revision changed. Keys
-    /// that disappeared are dropped from selection and expansion. The view
-    /// keeps its scroll offset, and when the rows change it shows the
-    /// current item at the next arrange.
     pub fn sync(&mut self, model: &dyn ItemModel) -> bool {
         let revision = model.revision();
         if !self.dirty && self.revision == Some(revision) {
@@ -405,12 +342,10 @@ impl ItemView {
         self.offset = self.offset.clamp(0.0, self.max_offset());
     }
 
-    /// Rows that fit in the viewport.
     pub fn page_lines(&self) -> usize {
         ((self.viewport.size.height / self.row_height).floor() as usize).max(1)
     }
 
-    /// Rectangle of `index` in tree coordinates.
     pub fn item_rect(&self, index: usize) -> Rect {
         let columns = self.columns_per_row();
         let line = index / columns;
@@ -461,8 +396,6 @@ impl ItemView {
         self.index_of.get(&key).copied()
     }
 
-    /// Lays the view out in `viewport` (tree coordinates) and realizes the
-    /// visible rows as children of `id`.
     pub fn arrange(
         &mut self,
         tree: &mut Tree,
@@ -478,8 +411,6 @@ impl ItemView {
         self.realize(tree, id)
     }
 
-    /// Scrolls the current item into view after a change of the rows or
-    /// the layout.
     fn reveal_current(&mut self) {
         if std::mem::take(&mut self.reveal)
             && let Some(index) = self.current().and_then(|key| self.index_of(key))
@@ -488,8 +419,6 @@ impl ItemView {
         }
     }
 
-    /// Makes the first row in view current when no item is current, so a
-    /// view that gets focus shows where the keys start.
     fn show_current(&mut self) -> bool {
         if self.current().is_some() || self.order.is_empty() {
             return false;
@@ -502,7 +431,6 @@ impl ItemView {
         true
     }
 
-    /// The indices of the rows in the viewport, plus the overscan.
     fn visible_range(&self) -> Range<usize> {
         let columns = self.columns_per_row();
         let first_line = (self.offset / self.row_height).floor() as usize;
@@ -559,7 +487,6 @@ impl ItemView {
         Ok(())
     }
 
-    /// Scrolls so `index` is fully visible. Returns true when it moved.
     pub fn scroll_to_index(&mut self, index: usize) -> bool {
         let line = index / self.columns_per_row();
         let top = line as f64 * self.row_height;
@@ -597,14 +524,11 @@ impl ItemView {
         changed
     }
 
-    /// Restores expansion (for example from saved view state).
     pub fn restore_expanded(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
         self.expanded = keys.into_iter().collect();
         self.dirty = true;
     }
 
-    /// Handles one input. Call [`arrange`](Self::arrange) afterwards when
-    /// `scrolled` or `expansion_changed` is set.
     pub fn handle(
         &mut self,
         tree: &mut Tree,
@@ -628,7 +552,6 @@ impl ItemView {
             } => {
                 tree.set_focus(Some(id))?;
                 if self.index_at(position).is_none() && !self.selection.is_empty() {
-                    // A click on empty space clears the selection.
                     self.selection.clear();
                     response.selection_changed = true;
                 }
@@ -781,7 +704,6 @@ impl ItemView {
                     return;
                 }
                 if expand && expandable {
-                    // Already expanded: move to the first child.
                     Some((index + 1).min(last))
                 } else if !expand {
                     model.parent(item).and_then(|parent| self.index_of(parent))
@@ -794,8 +716,6 @@ impl ItemView {
                 Key::ArrowUp | Key::ArrowLeft | Key::End | Key::PageUp => Some(last),
                 _ => None,
             },
-            // With no selection, the first vertical arrow selects the
-            // current item that focus showed.
             (Key::ArrowDown | Key::ArrowUp, Some(index)) if self.selection.is_empty() => {
                 Some(index)
             }
@@ -855,10 +775,7 @@ impl ItemView {
         }
     }
 
-    /// Semantic node for the view container.
     pub fn semantics(&self) -> SemanticNode {
-        // The footer rows are not items, so the description reads them
-        // after the caption.
         let footer = self.footer.iter().map(|row| {
             row.iter()
                 .filter(|cell| !cell.is_empty())
@@ -866,7 +783,6 @@ impl ItemView {
                 .collect::<Vec<_>>()
                 .join(", ")
         });
-        // Each part ends as a sentence, unless it already has a full stop.
         let mut description = String::new();
         for part in std::iter::once(self.caption.clone())
             .chain(footer)
@@ -895,12 +811,10 @@ impl ItemView {
         }
     }
 
-    /// Semantic node for one realized item.
     pub fn item_semantics(&self, model: &dyn ItemModel, item: &RealizedItem) -> SemanticNode {
         self.key_semantics(model, item.key)
     }
 
-    /// Semantic node for the item with `key`.
     fn key_semantics(&self, model: &dyn ItemModel, key: ItemKey) -> SemanticNode {
         let has_children = model.has_children(key) || model.can_fetch_more(Some(key));
         let role = match self.role {
@@ -944,8 +858,6 @@ impl ItemView {
         }
     }
 
-    /// Publishes the container and its realized items into `semantics`,
-    /// declaring the full item count and each realized item's index.
     pub fn sync_semantics(
         &self,
         semantics: &mut SemanticTree,
@@ -970,9 +882,6 @@ impl ItemView {
         Ok(changes)
     }
 
-    /// Paints realized items clipped to the viewport. `columns` are table
-    /// column widths; empty means one column spanning the item. `state`
-    /// carries the view's focus flags.
     pub fn paint(
         &self,
         cx: &mut PaintContext<'_>,
@@ -988,7 +897,6 @@ impl ItemView {
         self.paint_rows(cx, model, delegate, columns, state, rows);
     }
 
-    /// Paints `rows` (key, depth, and bounds) clipped to the viewport.
     fn paint_rows(
         &self,
         cx: &mut PaintContext<'_>,
@@ -1006,7 +914,6 @@ impl ItemView {
                 focused: state.focused(),
                 focus_visible: state.focus_visible(),
                 depth,
-                // Rows of a flat model reserve no disclosure gap.
                 indent: if self.flat { 0.0 } else { self.indent },
                 has_children: model.has_children(key),
                 expanded: self.expanded.contains(&key),
@@ -1030,12 +937,8 @@ impl ItemView {
     }
 }
 
-/// Default text delegate with the list or table look: the row fill for
-/// hover and selection, the focus ring on the current item, a tree
-/// disclosure chevron, and single-line text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextItemDelegate {
-    /// `ListView` for lists and trees, `Table` for table rows.
     pub kind: ControlKind,
 }
 
@@ -1048,7 +951,6 @@ impl Default for TextItemDelegate {
 }
 
 impl TextItemDelegate {
-    /// The delegate with the table row look.
     pub fn table() -> Self {
         Self {
             kind: ControlKind::Table,
@@ -1119,7 +1021,6 @@ impl ItemDelegate for TextItemDelegate {
     }
 }
 
-/// The keys a focused hosted view consumes.
 fn view_key(key: Key, modifiers: ItemModifiers) -> bool {
     match key {
         Key::ArrowUp
@@ -1138,8 +1039,6 @@ fn view_key(key: Key, modifiers: ItemModifiers) -> bool {
 }
 
 impl ItemView {
-    /// Runs `input` against the hosted model and reports the response as
-    /// messages. Returns the response, or `None` without a model.
     fn hosted_input(
         &mut self,
         cx: &mut ControlContext<'_>,
@@ -1165,7 +1064,6 @@ impl ItemView {
         Some(response)
     }
 
-    /// Rebuilds the visible order from the hosted model.
     fn sync_source(&mut self) {
         if let Some(source) = self.source.take() {
             self.sync(source.model.as_ref());
@@ -1173,7 +1071,6 @@ impl ItemView {
         }
     }
 
-    /// The selected items' positions in the visible order, ascending.
     fn selected_indices(&self) -> Vec<usize> {
         let mut indices: Vec<usize> = self
             .selection
@@ -1186,8 +1083,6 @@ impl ItemView {
 }
 
 impl ItemView {
-    /// The `Caption` style of the delegate's recipe: `Table` for a table,
-    /// `ListView` otherwise.
     fn caption_query(&self) -> StyleQuery {
         let kind = if self.role == SemanticRole::Table {
             ControlKind::Table
@@ -1201,8 +1096,6 @@ impl ItemView {
         self.footer.len() as f64 * self.row_height
     }
 
-    /// The caption line and the space above and below it, or zero without
-    /// a caption.
     fn caption_height(&self, cx: &MeasureContext<'_>) -> f64 {
         if self.caption.is_empty() {
             return 0.0;
@@ -1211,8 +1104,6 @@ impl ItemView {
         style.text.line_height + style.padding.vertical()
     }
 
-    /// Paints the footer rows right under the last row, or at the bottom
-    /// of the viewport when the rows fill it, then the caption.
     fn paint_footer(&self, cx: &mut PaintContext<'_>, columns: &[f64]) {
         let view = self.viewport;
         let mut top = view.origin.y + self.content_height().min(view.size.height);
@@ -1250,8 +1141,6 @@ impl ItemView {
 }
 
 impl CustomControl for ItemView {
-    /// A view takes the offered size; unbounded, it is as wide as a medium
-    /// container and ten rows high.
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         if self.styled_rows {
             self.row_height = list_row_height(cx);
@@ -1270,7 +1159,6 @@ impl CustomControl for ItemView {
         Measured::new(Size::new(width, height))
     }
 
-    /// The rows take the bounds above the footer rows and the caption.
     fn arrange(&mut self, cx: &MeasureContext<'_>, bounds: Rect) {
         if self.styled_rows {
             self.row_height = list_row_height(cx);
@@ -1295,7 +1183,6 @@ impl CustomControl for ItemView {
             shift: shortcut.shift,
             command: shortcut.command,
         };
-        // The scroll bar takes the pointer before the rows under it.
         if let ControlEvent::Pointer(pointer) = event {
             self.bar.set_scroll(self.content_height(), self.offset);
             if let Some(scrolled) = self.bar.hosted_pointer(cx, pointer) {
@@ -1338,7 +1225,6 @@ impl CustomControl for ItemView {
                 };
                 match self.hosted_input(cx, input) {
                     Some(response) if response.scrolled => {
-                        // Other rows move under the pointer.
                         self.tracked.hovered = None;
                         EventReply::Stop
                     }
@@ -1377,14 +1263,11 @@ impl CustomControl for ItemView {
         }
     }
 
-    /// Paints only the rows in the viewport, plus the overscan, and the
-    /// overlay scroll bar above them.
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let Some(source) = &self.source else {
             return;
         };
         if self.order.is_empty() {
-            // An empty view says that no row matches.
             let style = cx.style(self.caption_query());
             let text = cx.strings.message("choscorui.list.no_results", &[]);
             cx.label(self.viewport, &text, &style, TextAlign::Center);
@@ -1413,8 +1296,6 @@ impl CustomControl for ItemView {
         ItemView::semantics(self)
     }
 
-    /// A part for each row in view, with its absolute index, and the row
-    /// count as the collection. The current row is the focused part.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let Some(source) = &self.source else {
             return;
@@ -1449,7 +1330,6 @@ impl CustomControl for ItemView {
         true
     }
 
-    /// Takes `Indices`: the selected positions in the visible order.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(indices) = value else {
             return false;
@@ -1463,8 +1343,6 @@ impl CustomControl for ItemView {
         if !fits || indices.iter().any(|index| *index >= self.order.len()) {
             return false;
         }
-        // The same selection again, as a host pushes it with each new
-        // configuration, keeps the current row.
         let keys: std::collections::BTreeSet<ItemKey> =
             indices.iter().map(|index| self.order[*index]).collect();
         if keys.len() == self.selection.len()

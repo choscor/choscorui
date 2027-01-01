@@ -1,9 +1,3 @@
-//! The stress workload measured by the startup, resize, and scroll
-//! scenarios: a 100,000-record searchable list, a 20,000-item canvas,
-//! dockable panels, a toolbar, a status bar, and structured inputs. It
-//! began as the retired stress example's window and is now private to the
-//! bench.
-
 use choscorui_controls::{
     CanvasInput, CanvasView, CommandId, DockArea, DockLayout, DockPanel, DockTarget, EstimatedText,
     InputDialog, InputKind, ItemView, ItemViewInput, PaintContext, PanelId, StatusBar, Styles,

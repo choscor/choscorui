@@ -1,9 +1,3 @@
-//! Packaged assets: icons, images, fonts, translations, and other data.
-//!
-//! Names are slash-separated relative paths such as `icons/save.svg`.
-//! Raster images may have scale variants named `icons/save@2x.png`; lookup
-//! picks the closest variant at or above the requested scale.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -36,11 +30,9 @@ impl ResourceKind {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ResourceError {
-    /// No resource with this name (or any scale variant) is bundled.
     Missing {
         name: String,
     },
-    /// Names must be relative, non-empty, and contain no `..` segments.
     InvalidName {
         name: String,
     },
@@ -81,7 +73,6 @@ impl fmt::Display for ResourceError {
 
 impl std::error::Error for ResourceError {}
 
-/// A resolved resource and the scale it was authored for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResourceRef<'a> {
     pub name: &'a str,
@@ -90,7 +81,6 @@ pub struct ResourceRef<'a> {
     pub bytes: &'a [u8],
 }
 
-/// Immutable name → bytes map built at startup.
 #[derive(Clone, Debug, Default)]
 pub struct ResourceBundle {
     entries: BTreeMap<String, Vec<u8>>,
@@ -112,7 +102,6 @@ fn validate_name(name: &str) -> Result<(), ResourceError> {
     }
 }
 
-/// Splits `icons/save@2x.png` into (`icons/save.png`, 2).
 fn split_scale(name: &str) -> (String, u8) {
     let (stem, extension) = match name.rsplit_once('.') {
         Some((stem, ext)) if !ext.contains('/') => (stem, Some(ext)),
@@ -136,14 +125,12 @@ impl ResourceBundle {
         Self::default()
     }
 
-    /// Adds or replaces an entry, typically from `include_bytes!`.
     pub fn insert(&mut self, name: &str, bytes: impl Into<Vec<u8>>) -> Result<(), ResourceError> {
         validate_name(name)?;
         self.entries.insert(name.to_owned(), bytes.into());
         Ok(())
     }
 
-    /// Loads every regular file below `root`. Hidden files are skipped.
     pub fn load_dir(root: &Path) -> Result<Self, ResourceError> {
         let mut bundle = Self::new();
         let mut pending = vec![root.to_path_buf()];
@@ -194,7 +181,6 @@ impl ResourceBundle {
         self.entries.is_empty()
     }
 
-    /// Exact lookup without scale variants.
     pub fn bytes(&self, name: &str) -> Result<&[u8], ResourceError> {
         validate_name(name)?;
         self.entries
@@ -211,8 +197,6 @@ impl ResourceBundle {
         })
     }
 
-    /// Picks the smallest variant whose scale is at least `scale`, else the
-    /// largest available. Vector resources ignore scale.
     pub fn lookup(&self, name: &str, scale: u8) -> Result<ResourceRef<'_>, ResourceError> {
         validate_name(name)?;
         let (base, _) = split_scale(name);

@@ -1,8 +1,3 @@
-//! Renderer-neutral text layout. A platform shaper turns text and a
-//! [`TextStyle`] into a [`TextLayout`]: positioned glyph runs plus caret and
-//! grapheme geometry. Measurement, hit testing, selection, and drawing all
-//! read that one object, so what is measured is exactly what is painted.
-
 use crate::{Color, DisplayList, DisplayListError, Point, Rect, Size};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -10,24 +5,16 @@ use std::ops::Range;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// CSS-style numeric weight, 1..=1000.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FontWeight(pub u16);
 
 impl FontWeight {
-    /// Weight 300.
     pub const LIGHT: Self = Self(300);
-    /// Weight 400, the default.
     pub const REGULAR: Self = Self(400);
-    /// The CSS name of [`FontWeight::REGULAR`].
     pub const NORMAL: Self = Self(400);
-    /// Weight 500.
     pub const MEDIUM: Self = Self(500);
-    /// Weight 600.
     pub const SEMIBOLD: Self = Self(600);
-    /// Weight 700.
     pub const BOLD: Self = Self(700);
-    /// Weight 800.
     pub const EXTRABOLD: Self = Self(800);
 }
 
@@ -44,8 +31,6 @@ pub enum FontSlant {
     Italic,
 }
 
-/// Base direction of each paragraph. `Auto` uses the first strong character
-/// (Unicode rule P2) and falls back to left-to-right.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum TextDirection {
     #[default]
@@ -55,7 +40,6 @@ pub enum TextDirection {
 }
 
 impl TextDirection {
-    /// Resolves `Auto` against `paragraph`; returns true for right-to-left.
     pub fn is_rtl_for(self, paragraph: &str) -> bool {
         match self {
             Self::LeftToRight => false,
@@ -65,7 +49,6 @@ impl TextDirection {
     }
 }
 
-/// Direction of the first strong character, if any.
 pub fn first_strong_is_rtl(text: &str) -> Option<bool> {
     text.chars().find_map(|ch| {
         let code = ch as u32;
@@ -81,23 +64,16 @@ pub fn first_strong_is_rtl(text: &str) -> Option<bool> {
     })
 }
 
-/// Font and paragraph attributes for one block of uniformly styled text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     pub family: String,
     pub size: f64,
     pub weight: FontWeight,
     pub slant: FontSlant,
-    /// Families tried in order, before the system cascade, when the primary
-    /// font lacks a glyph.
     pub fallback: Vec<String>,
     pub direction: TextDirection,
-    /// BCP 47 tag selecting locale-specific glyph forms (for example Han
-    /// variants) and line-breaking rules.
     pub locale: Option<String>,
-    /// Multiple of the font's natural line height; 1.0 keeps it unchanged.
     pub line_height: f64,
-    /// Extra space after each character, in points.
     pub tracking: f64,
 }
 
@@ -162,7 +138,6 @@ impl TextStyle {
     }
 }
 
-// Validated styles never hold NaN, so bitwise equality is total.
 impl Eq for TextStyle {}
 impl Hash for TextStyle {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -182,9 +157,7 @@ impl Hash for TextStyle {
 pub enum TextLayoutError {
     InvalidStyle,
     InvalidWidth,
-    /// A shaper produced inconsistent geometry.
     InvalidLayout,
-    /// The platform text system failed.
     Unavailable,
 }
 
@@ -203,19 +176,14 @@ impl std::fmt::Display for TextLayoutError {
 
 impl std::error::Error for TextLayoutError {}
 
-/// Glyphs from one resolved font, in visual order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlyphRun {
-    /// Font actually used after fallback (PostScript name).
     pub font: String,
     pub size: f64,
     pub glyphs: Vec<u16>,
-    /// Glyph origins relative to the line's baseline origin, y down.
     pub positions: Vec<Point>,
-    /// Source byte range this run covers.
     pub text: Range<usize>,
     pub right_to_left: bool,
-    /// Typographic box relative to the baseline origin.
     pub bounds: Rect,
 }
 
@@ -230,35 +198,25 @@ impl GlyphRun {
     }
 }
 
-/// Caret x offsets at one grapheme boundary. `secondary` differs from
-/// `primary` only where the boundary joins runs of opposite direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaretStop {
     pub primary: f64,
     pub secondary: f64,
 }
 
-/// One visual line. Horizontal values are relative to `offset_x`, which
-/// aligns the line within the layout width (right for RTL paragraphs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutLine {
-    /// Source byte range, excluding a terminating line break.
     pub bytes: Range<usize>,
-    /// Source grapheme range, excluding a terminating line break.
     pub graphemes: Range<usize>,
-    /// Baseline distance from the layout's top edge.
     pub baseline: f64,
     pub ascent: f64,
     pub descent: f64,
     pub leading: f64,
-    /// Advance width without trailing whitespace.
     pub width: f64,
     pub offset_x: f64,
     pub right_to_left: bool,
     pub runs: Vec<Arc<GlyphRun>>,
-    /// One stop per boundary from `graphemes.start` through `graphemes.end`.
     pub carets: Vec<CaretStop>,
-    /// Visual horizontal extent of each grapheme on this line.
     pub extents: Vec<(f64, f64)>,
 }
 
@@ -276,7 +234,6 @@ impl LayoutLine {
     }
 }
 
-/// Shaped, positioned text. Construct through a [`TextShaper`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLayout {
     text: String,
@@ -288,8 +245,6 @@ pub struct TextLayout {
 }
 
 impl TextLayout {
-    /// Validates shaper output. Lines must be in source order, inside the
-    /// text, and carry one caret per boundary and one extent per grapheme.
     pub fn from_lines(
         text: &str,
         style: TextStyle,
@@ -354,18 +309,15 @@ impl TextLayout {
     pub fn lines(&self) -> &[LayoutLine] {
         &self.lines
     }
-    /// Bounding size of all lines, for layout measurement.
     pub fn size(&self) -> Size {
         self.size
     }
     pub fn grapheme_count(&self) -> usize {
         self.graphemes
     }
-    /// Baseline of the first line, for baseline alignment.
     pub fn first_baseline(&self) -> f64 {
         self.lines.first().map_or(0.0, |line| line.baseline)
     }
-    /// Every resolved font, in first-use order (shows fallback decisions).
     pub fn fonts(&self) -> Vec<&str> {
         let mut fonts: Vec<&str> = Vec::new();
         for run in self.lines.iter().flat_map(|line| &line.runs) {
@@ -376,8 +328,6 @@ impl TextLayout {
         fonts
     }
 
-    /// Line that shows `caret`. A boundary shared by a soft wrap belongs to
-    /// the later line, matching where typing would insert text.
     pub fn line_for_caret(&self, caret: usize) -> Option<usize> {
         if caret > self.graphemes || self.lines.is_empty() {
             return None;
@@ -406,7 +356,6 @@ impl TextLayout {
         ))
     }
 
-    /// Nearest caret to a point relative to the layout origin.
     pub fn hit_test(&self, point: Point) -> usize {
         if !point.is_finite() || self.lines.is_empty() {
             return 0;
@@ -429,8 +378,6 @@ impl TextLayout {
         best
     }
 
-    /// Visual rectangles covering `selection` (grapheme indices). Mixed
-    /// direction text yields one rectangle per contiguous visual span.
     pub fn selection_rects(&self, selection: Range<usize>) -> Vec<Rect> {
         let mut rects = Vec::new();
         if selection.start >= selection.end {
@@ -442,7 +389,6 @@ impl TextLayout {
             let mut spans: Vec<(f64, f64)> = (start..end)
                 .filter_map(|g| line.extents.get(g - line.graphemes.start).copied())
                 .collect();
-            // A selection that continues past a line end covers the break.
             if selection.end > line.graphemes.end && selection.start <= line.graphemes.end {
                 let edge = if line.right_to_left {
                     -line.offset_x
@@ -470,7 +416,6 @@ impl TextLayout {
         rects
     }
 
-    /// Moves one line up (`-1`) or down (`1`), keeping a preferred x.
     pub fn move_vertical(
         &self,
         caret: usize,
@@ -491,8 +436,6 @@ impl TextLayout {
         Some((self.hit_test(Point::new(x, line.baseline)), x))
     }
 
-    /// Appends one glyph command per run, with `origin` at the layout's
-    /// top-left corner.
     pub fn draw(
         &self,
         list: &mut DisplayList,
@@ -508,7 +451,6 @@ impl TextLayout {
         Ok(())
     }
 
-    /// Approximate heap footprint, used by the cache budget.
     pub fn estimated_bytes(&self) -> usize {
         let runs: usize = self
             .lines
@@ -525,10 +467,7 @@ impl TextLayout {
     }
 }
 
-/// Platform text system entry point.
 pub trait TextShaper {
-    /// Shapes `text`. With `max_width`, lines wrap at break opportunities;
-    /// a single grapheme wider than the width gets its own line.
     fn shape(
         &self,
         text: &str,
@@ -559,9 +498,6 @@ struct CacheEntry {
     bytes: usize,
 }
 
-/// Least-recently-used layout cache bounded by entry count and bytes.
-/// Invalidate it when installed fonts, display scale, or the theme's font
-/// metrics change; style and locale are part of each key.
 pub struct TextLayoutCache {
     max_entries: usize,
     max_bytes: usize,
@@ -637,16 +573,6 @@ impl TextLayoutCache {
         Ok(layout)
     }
 
-    /// Lays out `text` one `\n`-separated paragraph at a time, reusing the
-    /// cached layout of every unchanged paragraph, and joins them into one
-    /// layout. Editing a long document then reshapes only the edited
-    /// paragraph.
-    ///
-    /// The result equals `shaper.shape(text, ..)` for shapers that lay out
-    /// paragraphs independently and stack lines by `height × line_height`,
-    /// as [`TextShaper`] implementations in this workspace do. Size the cache
-    /// for the document's paragraph count, or paragraphs are reshaped as
-    /// they are evicted. The joined layout itself is not cached.
     pub fn layout_paragraphs(
         &mut self,
         shaper: &dyn TextShaper,
@@ -680,7 +606,6 @@ impl TextLayoutCache {
                 line.baseline += top;
                 lines.push(line);
             }
-            // A trailing `\r` joins the `\n` into one grapheme.
             let own = raw.strip_suffix('\r').unwrap_or(raw);
             grapheme_offset += own.graphemes(true).count() + 1;
             byte_offset += raw.len() + 1;
@@ -693,7 +618,6 @@ impl TextLayoutCache {
         TextLayout::from_lines(text, style.clone(), max_width, lines).map(Arc::new)
     }
 
-    /// Drops every layout using `family` as primary or fallback font.
     pub fn invalidate_family(&mut self, family: &str) {
         self.retain(|key| {
             key.style.family != family && !key.style.fallback.iter().any(|f| f == family)
@@ -704,8 +628,6 @@ impl TextLayoutCache {
         self.retain(|_| false);
     }
 
-    /// Records the display scale; a change drops every layout because
-    /// hinting and optical sizes may differ.
     pub fn set_scale(&mut self, scale: f64) {
         if scale.is_finite() && scale > 0.0 && scale != self.scale {
             self.scale = scale;

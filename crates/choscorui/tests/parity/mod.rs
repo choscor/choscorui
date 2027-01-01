@@ -1,6 +1,3 @@
-//! The vector fixtures that every painter must draw like the software
-//! renderer, at `WIDTH × HEIGHT` points.
-
 use choscorui::controls::{Corners, ResolvedStyle, Ring, paint_box};
 use choscorui_core::{
     Color, DesignTokens, DisplayList, FillRule, GradientStop, Image, ImageSampling, LineCap, Paint,
@@ -197,8 +194,6 @@ pub fn fixtures() -> Vec<(&'static str, DisplayList)> {
     out
 }
 
-/// Shadows, blur, a ring, and a gradient on shapes with a radius per
-/// corner.
 fn corner_fixtures(stripes: DisplayList) -> Vec<(&'static str, DisplayList)> {
     let mut out = Vec::new();
     let card = Rect::from_xywh(14.0, 10.0, 36.0, 24.0);

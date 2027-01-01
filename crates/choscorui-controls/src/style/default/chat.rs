@@ -1,6 +1,3 @@
-//! Chat: messages, bubbles, attachments, markers, the message scroller,
-//! and questionnaires.
-
 use super::{Cx, choice_invalid, disabled, field_box, field_states, focus, muted_text, text};
 use crate::style::{
     AttachmentState, BubbleVariant, ControlKind, ControlSize, Corners, Edges, MarkerVariant,
@@ -49,7 +46,6 @@ fn message(cx: &Cx) -> ResolvedStyle {
     }
 }
 
-/// `primary` at a new OKLCH lightness and a fraction of its chroma.
 fn tint(primary: Color, lightness: f64, chroma: f64) -> Color {
     let (_, a, b) = primary.to_oklab();
     let c = (a * a + b * b).sqrt() * chroma;
@@ -138,7 +134,6 @@ fn bubble(cx: &Cx) -> ResolvedStyle {
             style
         }
         Slot::Badge => {
-            // The reactions pill.
             let mut style = text(cx, ColorRole::Foreground, TextSize::Sm, FontWeight::NORMAL);
             style.background = cx.c(ColorRole::Muted).into();
             style.radius = Corners::all(cx.r(RadiusScale::Full));
@@ -256,7 +251,6 @@ fn attachment(cx: &Cx) -> ResolvedStyle {
             };
             style.gap = cx.sp(gap);
             style.padding = Edges::axes(cx.sp(pad.0), cx.sp(pad.1));
-            // Focus goes to the remove button, which shows the one ring.
             style.min_width = if vertical { cx.sp(24.0) } else { cx.sp(40.0) };
             if AttachmentState::from_variant(cx.q.variant) == AttachmentState::Error {
                 style.border = cx.c(ColorRole::Destructive);

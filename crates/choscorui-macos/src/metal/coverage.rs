@@ -1,26 +1,13 @@
-//! Path coverage: the regions of a winding atlas and the edges that the
-//! GPU adds into them.
-//!
-//! The atlas holds one winding number for each coverage sample. A region
-//! covers an integer rectangle of device pixels with `samples × samples`
-//! samples in each pixel, at the sample positions of `choscorui-render`.
-
 use choscorui_core::Point;
 
-/// The width and the height of a coverage atlas, in samples.
 pub(super) const ATLAS_SIZE: u32 = 2048;
 
-/// The words of one edge in the edge buffer: the line and the quad of
-/// samples that it can change, both in atlas samples.
 pub(super) const EDGE_WORDS: usize = 8;
 
-/// A rectangle of whole device pixels: left, top, right, bottom.
 pub(super) type PixelBox = [i32; 4];
 
-/// Shelf packing of rectangles into a square atlas.
 pub(super) struct Shelves {
     size: u32,
-    /// The top, the height, and the used width of each shelf.
     shelves: Vec<(u32, u32, u32)>,
     next_top: u32,
 }
@@ -34,8 +21,6 @@ impl Shelves {
         }
     }
 
-    /// The top-left corner of a free `width × height` rectangle, or
-    /// `None` when the atlas is full.
     pub(super) fn allocate(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         if width == 0 || height == 0 || width > self.size || height > self.size {
             return None;
@@ -62,8 +47,6 @@ impl Shelves {
     }
 }
 
-/// The coverage samples per pixel side for a region of `width × height`
-/// pixels, so that the region fits in one atlas.
 pub(super) fn samples_for(width: u32, height: u32) -> u32 {
     let side = width.max(height);
     if side <= 512 && width * height <= 256 * 512 {
@@ -75,13 +58,10 @@ pub(super) fn samples_for(width: u32, height: u32) -> u32 {
     }
 }
 
-/// The largest side of a region in pixels at `samples` per pixel side.
 pub(super) fn max_side(samples: u32) -> u32 {
     ATLAS_SIZE / samples
 }
 
-/// A region of an atlas: its pixels, its first sample in the atlas, and
-/// its samples per pixel side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Region {
     pub(super) pixels: PixelBox,
@@ -89,11 +69,6 @@ pub(super) struct Region {
     pub(super) samples: u32,
 }
 
-/// Appends the edges of `polygons`, closed rings in device pixels, that
-/// can change the winding numbers of `region` to `out`. A ray from each
-/// sample runs to the right, as in `Path::contains`, so edge parts on the
-/// left of the region are left out and parts on its right become
-/// vertical lines at its right side.
 pub(super) fn append_edges(polygons: &[Vec<Point>], region: &Region, out: &mut Vec<f32>) {
     let samples = f64::from(region.samples);
     let [left, top, right, bottom] = region.pixels;
@@ -126,7 +101,6 @@ fn append_edge(a: Point, b: Point, bounds: [f64; 4], out: &mut Vec<f32>) {
     if a.y == b.y || !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
         return;
     }
-    // Clip to the rows of the region, keeping the direction.
     let at_y = |y: f64| {
         let t = (y - a.y) / (b.y - a.y);
         Point::new(a.x + (b.x - a.x) * t, y)
@@ -145,7 +119,6 @@ fn append_edge(a: Point, b: Point, bounds: [f64; 4], out: &mut Vec<f32>) {
     } else {
         b
     };
-    // Split where the edge crosses the left and the right side.
     let mut cuts = vec![0.0, 1.0];
     for x in [x_min, x_max] {
         if (a.x - x) * (b.x - x) < 0.0 {
@@ -183,8 +156,6 @@ fn append_edge(a: Point, b: Point, bounds: [f64; 4], out: &mut Vec<f32>) {
     }
 }
 
-/// The whole pixels that the points of `polygons` touch, or `None`
-/// without points.
 pub(super) fn pixel_bounds(polygons: &[Vec<Point>]) -> Option<PixelBox> {
     let mut bounds: Option<[f64; 4]> = None;
     for point in polygons.iter().flatten() {
@@ -204,7 +175,6 @@ pub(super) fn pixel_bounds(polygons: &[Vec<Point>]) -> Option<PixelBox> {
     ])
 }
 
-/// The intersection of two pixel boxes, or `None` when it is empty.
 pub(super) fn intersect(a: PixelBox, b: PixelBox) -> Option<PixelBox> {
     let result = [
         a[0].max(b[0]),
@@ -215,7 +185,6 @@ pub(super) fn intersect(a: PixelBox, b: PixelBox) -> Option<PixelBox> {
     (result[0] < result[2] && result[1] < result[3]).then_some(result)
 }
 
-/// `bounds` cut into tiles of at most `side` pixels each way.
 pub(super) fn tiles(bounds: PixelBox, side: u32) -> Vec<PixelBox> {
     let side = side.max(1) as i32;
     let mut out = Vec::new();
@@ -237,8 +206,6 @@ pub(super) fn tiles(bounds: PixelBox, side: u32) -> Vec<PixelBox> {
 mod tests {
     use super::*;
 
-    /// The winding number that the edges in `edges` give the sample at
-    /// `p`, with the rule of the edge shader.
     fn winding(edges: &[f32], p: Point) -> i32 {
         let mut total = 0;
         for edge in edges.chunks(EDGE_WORDS) {
@@ -278,7 +245,6 @@ mod tests {
             samples: 2,
         };
         let mut edges = Vec::new();
-        // A square that leaves the region on the right and the bottom.
         append_edges(&[square(12.0, 12.0, 40.0, 40.0)], &region, &mut edges);
         let sample = |x: f64, y: f64| {
             let mapped = Point::new((x - 10.0) * 2.0 + 100.0, (y - 10.0) * 2.0 + 200.0);

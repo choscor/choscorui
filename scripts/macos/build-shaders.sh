@@ -1,12 +1,4 @@
 #!/bin/sh
-# Compiles crates/choscorui-macos/src/shaders/ui.metal into ui.metallib
-# and writes ui.metallib.stamp with the SHA-256 of both files. The
-# `shader_library_matches_source` test of choscorui-macos reads the stamp.
-#
-# Needs the Metal toolchain. Since Xcode 26 it is a separate download:
-#   xcodebuild -downloadComponent MetalToolchain
-# The library targets macOS 15 and Metal 3.2, so one library serves Apple
-# silicon and Intel.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)

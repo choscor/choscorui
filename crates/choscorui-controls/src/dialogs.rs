@@ -1,12 +1,3 @@
-//! Custom-drawn dialog contracts: platform button ordering, modal and
-//! modeless dialog stacking with focus restoration, and the color, font,
-//! single-value input, and alert dialog models.
-//!
-//! Native dialogs (open/save/directory panels and alerts) live in the
-//! macOS backend (`choscorui_macos::{FileDialogSpec, AlertSpec}`); the
-//! dialogs here are drawn by the toolkit and use the same ordering and
-//! keyboard rules so both kinds behave alike.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -29,16 +20,11 @@ use choscorui_core::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DialogButtonRole {
-    /// Confirms (Return); the default button.
     Accept,
-    /// Dismisses without changes (Escape; `DialogKeys::route` also maps ⌘.).
     Reject,
-    /// Confirms a destructive action (for example "Delete").
     Destructive,
-    /// Leaves without saving ("Don't Save").
     Discard,
     Help,
-    /// Any other action ("Apply", "Reset").
     Other,
 }
 
@@ -57,11 +43,6 @@ impl DialogButton {
     }
 }
 
-/// Orders buttons left to right following the macOS Human Interface
-/// Guidelines: Help at the far left, then Discard ("Don't Save"), a
-/// flexible gap, other actions, Reject (Cancel), and the default button at
-/// the far right. Right-to-left layouts mirror the whole row.
-/// Returns indexes into `buttons` and the position of the gap.
 pub fn order_dialog_buttons(buttons: &[DialogButton], rtl: bool) -> (Vec<usize>, usize) {
     let rank = |role: DialogButtonRole| match role {
         DialogButtonRole::Help => 0,
@@ -84,10 +65,8 @@ pub fn order_dialog_buttons(buttons: &[DialogButton], rtl: bool) -> (Vec<usize>,
     }
 }
 
-/// Which button the keyboard triggers.
 pub fn dialog_key_button(buttons: &[DialogButton], key: Key) -> Option<usize> {
     let role = match key {
-        // A destructive button is never triggered by Return.
         Key::Enter => DialogButtonRole::Accept,
         Key::Escape => DialogButtonRole::Reject,
         _ => return None,
@@ -97,9 +76,7 @@ pub fn dialog_key_button(buttons: &[DialogButton], key: Key) -> Option<usize> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Modality {
-    /// Blocks input to the rest of the window until closed.
     Modal,
-    /// Floats while the rest of the window stays usable.
     Modeless,
 }
 
@@ -114,8 +91,6 @@ struct OpenDialog {
     restore_focus: Option<NodeId>,
 }
 
-/// Open dialogs in a window. Modal dialogs confine input routing to their
-/// subtree; closing a dialog restores the focus it saved.
 #[derive(Default)]
 pub struct DialogStack {
     open: Vec<OpenDialog>,
@@ -127,11 +102,6 @@ impl DialogStack {
         Self::default()
     }
 
-    /// Registers a dialog whose content is the subtree at `root`, moving
-    /// focus to `initial` (for example the first field or default button),
-    /// or to the first focusable node of `root` when `initial` is `None`.
-    /// Returns `TreeError::MissingNode` when `root` is not in `tree` or
-    /// `initial` is not in the subtree of `root`.
     pub fn open(
         &mut self,
         tree: &mut Tree,
@@ -160,10 +130,6 @@ impl DialogStack {
         Ok(id)
     }
 
-    /// Closes a dialog. Only the top dialog gives focus back, and only
-    /// while the focus is still inside it. A dialog above the closed one
-    /// that saved a focus inside it saves the focus of the closed dialog in
-    /// its place.
     pub fn close(&mut self, tree: &mut Tree, id: DialogId) -> bool {
         let Some(index) = self.open.iter().position(|dialog| dialog.id == id) else {
             return false;
@@ -192,7 +158,6 @@ impl DialogStack {
         true
     }
 
-    /// The modal dialog that currently owns input, if any.
     pub fn active_modal(&self) -> Option<DialogId> {
         self.open
             .iter()
@@ -201,8 +166,6 @@ impl DialogStack {
             .map(|dialog| dialog.id)
     }
 
-    /// Whether pointer or keyboard input may reach `node`: anything when
-    /// no modal is open, otherwise only the top modal's subtree.
     pub fn accepts_input(&self, tree: &Tree, node: NodeId) -> bool {
         match self
             .open
@@ -215,7 +178,6 @@ impl DialogStack {
         }
     }
 
-    /// Tab-cycles focus within the top modal dialog.
     pub fn focus_next(&self, tree: &mut Tree, reverse: bool) -> Option<NodeId> {
         let modal = self
             .open
@@ -225,8 +187,6 @@ impl DialogStack {
         tree.focus_next_within(modal.root, reverse)
     }
 
-    /// The semantics of dialog `id`, with the description in the
-    /// language of `strings`.
     pub fn semantics(
         &self,
         id: DialogId,
@@ -250,7 +210,6 @@ impl DialogStack {
     }
 }
 
-/// One channel a [`ColorPicker`] edits as a fraction from 0 to 1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColorChannel {
     Hue,
@@ -263,9 +222,6 @@ impl ColorChannel {
     pub const ALL: [Self; 4] = [Self::Hue, Self::Saturation, Self::Value, Self::Alpha];
 }
 
-/// Color chooser model: HSV editing with RGB and hex text, alpha, and
-/// recent colors. All channels are kept in floating point so repeated
-/// edits do not drift.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorPicker {
     hue: f64,
@@ -273,10 +229,7 @@ pub struct ColorPicker {
     value: f64,
     alpha: f64,
     recent: Vec<Color>,
-    /// The accessible name in a control host.
     name: String,
-    /// The hosted parts: the focused channel, the channel under a drag,
-    /// and the geometry of the last arrangement.
     focus: ColorChannel,
     drag: Option<ColorChannel>,
     swatch: Rect,
@@ -303,7 +256,6 @@ impl ColorPicker {
         picker
     }
 
-    /// Sets the accessible name that the picker has in a control host.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
@@ -323,8 +275,6 @@ impl ColorPicker {
             channel(color.green),
             channel(color.blue),
         );
-        // Keep the previous hue for grays so dragging saturation back up
-        // does not jump to red.
         if s > 0.0 {
             self.hue = h;
         }
@@ -345,7 +295,6 @@ impl ColorPicker {
         self.alpha = alpha.clamp(0.0, 1.0);
     }
 
-    /// `channel` as a fraction of its range.
     pub fn channel(&self, channel: ColorChannel) -> f64 {
         match channel {
             ColorChannel::Hue => self.hue / 360.0,
@@ -355,11 +304,9 @@ impl ColorPicker {
         }
     }
 
-    /// Sets `channel` from a fraction of its range, clamped to 0..=1.
     pub fn set_channel(&mut self, channel: ColorChannel, fraction: f64) {
         let fraction = fraction.clamp(0.0, 1.0);
         match channel {
-            // A full turn would wrap back to red, so the hue stops short.
             ColorChannel::Hue => self.hue = fraction * 359.99,
             ColorChannel::Saturation => self.saturation = fraction,
             ColorChannel::Value => self.value = fraction,
@@ -367,11 +314,6 @@ impl ColorPicker {
         }
     }
 
-    /// Paints `channel` in the context's bounds: a stepped gradient of the
-    /// channel inside an `Input` border, and the `Slider` thumb at the
-    /// current value. `state` carries focus flags for the thumb. The hue,
-    /// saturation, and value strips are opaque. The alpha strip shows a
-    /// checkerboard through the color.
     pub fn paint_channel(
         &self,
         cx: &mut PaintContext<'_>,
@@ -419,9 +361,6 @@ impl ColorPicker {
         cx.slot(rect, &thumb, |_, _| {});
     }
 
-    /// Paints a swatch of the current color in the context's bounds,
-    /// framed like an `Input`, over a checkerboard that shows through a
-    /// color that is not opaque.
     pub fn paint_swatch(&self, cx: &mut PaintContext<'_>) {
         let frame = cx.style(StyleQuery::new(ControlKind::Input, Slot::Root));
         let mut swatch = frame;
@@ -436,7 +375,6 @@ impl ColorPicker {
         cx.slot(bounds, &swatch, |_, _| {});
     }
 
-    /// `#RRGGBB`, or `#RRGGBBAA` when not opaque.
     pub fn hex(&self) -> String {
         let color = self.color();
         if color.alpha == 255 {
@@ -449,10 +387,6 @@ impl ColorPicker {
         }
     }
 
-    /// Accepts `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA`. The one `#` is
-    /// optional, and the other characters must be hex digits. A color
-    /// that equals the current color keeps the channels, so a hue on a
-    /// gray does not change.
     pub fn set_hex(&mut self, text: &str) -> ValidationState {
         let text = text.trim();
         let digits = text.strip_prefix('#').unwrap_or(text);
@@ -477,7 +411,6 @@ impl ColorPicker {
         ValidationState::Valid
     }
 
-    /// Records the accepted color at the front of the recent list.
     pub fn accept(&mut self) -> Color {
         let color = self.color();
         self.recent.retain(|recent| *recent != color);
@@ -489,8 +422,6 @@ impl ColorPicker {
         &self.recent
     }
 
-    /// Accessible description such as "Red 30, Green 144, Blue 255,
-    /// Opacity 100%", in the language of `strings`.
     pub fn semantics(&self, name: &str, strings: &Localizer) -> SemanticNode {
         let color = self.color();
         let opacity = (self.alpha * 100.0).round().to_string();
@@ -515,13 +446,10 @@ impl ColorPicker {
     }
 }
 
-/// The keyboard step of a channel, and the step of PageUp and PageDown.
 const CHANNEL_STEP: f64 = 0.01;
 const CHANNEL_PAGE: f64 = 0.1;
 
 impl ColorPicker {
-    /// The hosted row heights: the swatch, one channel strip, and the gap
-    /// between rows.
     fn rows(styles: &Styles, tokens: &DesignTokens) -> (f64, f64, f64) {
         let input = styles.resolve(tokens, StyleQuery::new(ControlKind::Input, Slot::Root));
         let thumb = styles.resolve(tokens, StyleQuery::new(ControlKind::Slider, Slot::Thumb));
@@ -535,7 +463,6 @@ impl ColorPicker {
             .unwrap_or(0)
     }
 
-    /// The channel strip that `point` is on, across the full row height.
     fn strip_at(&self, point: Point) -> Option<ColorChannel> {
         ColorChannel::ALL.into_iter().find(|channel| {
             let strip = self.strips[Self::channel_index(*channel)];
@@ -549,7 +476,6 @@ impl ColorPicker {
         })
     }
 
-    /// Sets `channel` from a pointer at `x`, in reading order.
     fn drag_to(&mut self, cx: &mut ControlContext<'_>, channel: ColorChannel, x: f64) {
         let strip = self.strips[Self::channel_index(channel)];
         let along = ((x - strip.origin.x) / strip.size.width.max(1.0)).clamp(0.0, 1.0);
@@ -557,7 +483,6 @@ impl ColorPicker {
         self.change(cx, channel, fraction);
     }
 
-    /// Sets `channel` to `fraction` and reports the color when it moved.
     fn change(&mut self, cx: &mut ControlContext<'_>, channel: ColorChannel, fraction: f64) {
         let before = self.channel(channel);
         self.set_channel(channel, fraction);
@@ -568,9 +493,6 @@ impl ColorPicker {
         }
     }
 
-    /// Reports the color: first its hex text, then its channels. The
-    /// channels show a change that the hex text does not, such as a new
-    /// hue of a gray.
     fn report(&self, cx: &mut ControlContext<'_>) {
         cx.emit(ControlMessage::Changed(ControlValue::Text(self.hex())));
         let channels = ColorChannel::ALL.map(|channel| self.channel(channel));
@@ -618,7 +540,6 @@ impl CustomControl for ColorPicker {
             .style(StyleQuery::new(ControlKind::ColorPicker, Slot::Root))
             .padding;
         let height = swatch + 4.0 * (strip + gap) - gap + padding.vertical();
-        // A strip is 60 spacing units wide, so each 1% step moves visibly.
         let width = cx.tokens.spacing * 60.0 + padding.horizontal();
         Measured::new(cx.constraints.constrain(Size::new(width, height)))
     }
@@ -630,7 +551,6 @@ impl CustomControl for ColorPicker {
         let root = cx.style(StyleQuery::new(ControlKind::ColorPicker, Slot::Root));
         let bounds = content_rect(bounds, &root, self.rtl);
         self.swatch = Rect::from_xywh(bounds.origin.x, bounds.origin.y, bounds.size.width, swatch);
-        // The strips leave room for half a thumb at each end.
         let inset = thumb.min_width / 2.0;
         let mut y = bounds.origin.y + swatch + gap;
         for rect in &mut self.strips {
@@ -692,8 +612,6 @@ impl CustomControl for ColorPicker {
 
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let host = cx.state;
-        // The picker box rings the whole control just inside its bounds,
-        // which clip it.
         let mut root = cx.style(StyleQuery::new(ControlKind::ColorPicker, Slot::Root).state(host));
         let ring = root.ring.take();
         cx.slot(cx.bounds, &root, |cx, _| {
@@ -722,8 +640,6 @@ impl CustomControl for ColorPicker {
         node
     }
 
-    /// A `Slider` part for each channel, in percent with its range. The
-    /// focused channel is the focused part.
     fn semantic_parts(&self, strings: &Localizer, parts: &mut SemanticParts) {
         let ids = [
             "choscorui.color.hue",
@@ -797,8 +713,6 @@ impl CustomControl for ColorPicker {
     }
 }
 
-/// Fills `rect` with squares of two spacing units in the `background` and
-/// `muted` colors, which show through a color that is not opaque.
 fn checkerboard(cx: &mut PaintContext<'_>, rect: Rect) {
     let side = cx.tokens.spacing * 2.0;
     if side <= 0.0 {
@@ -856,8 +770,6 @@ fn rgb_to_hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     (hue, saturation, max)
 }
 
-/// Font dialog model: family (with missing-font fallback), size, weight,
-/// slant, and a preview style.
 pub struct FontDialog {
     family: FontChooser,
     size: f64,
@@ -880,7 +792,6 @@ impl FontDialog {
     pub fn chooser(&self) -> &FontChooser {
         &self.family
     }
-    /// The family chooser, to mount it in a control host.
     pub fn into_chooser(self) -> FontChooser {
         self.family
     }
@@ -901,7 +812,6 @@ impl FontDialog {
     pub fn set_slant(&mut self, slant: FontSlant) {
         self.slant = slant;
     }
-    /// The chosen style (missing families resolve to the fallback).
     pub fn style(&self) -> TextStyle {
         TextStyle::new(self.family.resolved_family(), self.size)
             .with_weight(self.weight)
@@ -934,8 +844,6 @@ pub enum InputValue {
     Choice(usize),
 }
 
-/// Single-value input dialog ("Rename", "Go to line"). Return accepts only
-/// a valid value; the accept button's enabled state follows validation.
 #[derive(Clone, Debug)]
 pub struct InputDialog {
     pub title: String,
@@ -967,8 +875,6 @@ impl InputDialog {
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.text = text.into();
     }
-    /// The number rule of an Integer or Decimal dialog. Both use the same
-    /// rule, so they reject the same text with the same messages.
     pub fn number(&self) -> Option<NumberInput> {
         let (minimum, maximum, fraction_digits) = match &self.kind {
             InputKind::Integer { minimum, maximum } => (*minimum as f64, *maximum as f64, 0),
@@ -985,21 +891,15 @@ impl InputDialog {
         )
     }
 
-    /// The filter of the text field: the number rule for an Integer or
-    /// Decimal dialog.
     pub fn filter(&self) -> InputFilter {
         self.number()
             .map_or_else(InputFilter::new, |number| number.filter())
     }
 
-    /// The validation while the user types, and the value when valid. A
-    /// number below the minimum is Intermediate.
     pub fn validate(&self) -> (ValidationState, Option<InputValue>) {
         self.check(false)
     }
 
-    /// The validation when the user accepts the text, and the value when
-    /// valid. A number outside the range is Invalid.
     pub fn commit(&self) -> (ValidationState, Option<InputValue>) {
         self.check(true)
     }
@@ -1039,7 +939,6 @@ impl InputDialog {
     pub fn can_accept(&self) -> bool {
         self.validate().0 == ValidationState::Valid
     }
-    /// Return: the value when valid; Escape: `Err(())` (cancelled).
     pub fn handle_key(&self, key: Key) -> Option<Result<InputValue, ()>> {
         match key {
             Key::Enter => self.commit().1.map(Ok),
@@ -1049,20 +948,16 @@ impl InputDialog {
     }
 }
 
-/// Custom-drawn alert dialog with ordered buttons and keyboard rules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertDialog {
     pub title: String,
     pub message: String,
     pub detail: Option<String>,
     pub buttons: Vec<DialogButton>,
-    /// `Sm` makes the panel at most 320 pt wide.
     pub size: ControlSize,
-    /// An icon in a muted box above the title.
     pub media: Option<Icon>,
 }
 
-/// Deprecated name of [`AlertDialog`].
 #[deprecated(since = "0.1.0", note = "renamed to `AlertDialog`")]
 pub type MessageDialog = AlertDialog;
 
@@ -1082,14 +977,12 @@ impl AlertDialog {
         }
     }
 
-    /// The alert at `size`: `Sm` is narrower.
     #[must_use]
     pub fn with_size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
 
-    /// The alert with `icon` in a muted box above the title.
     #[must_use]
     pub fn with_media(mut self, icon: Icon) -> Self {
         self.media = Some(icon);
@@ -1100,7 +993,6 @@ impl AlertDialog {
         StyleQuery::new(ControlKind::AlertDialog, slot).size(self.size)
     }
 
-    /// The height of the media box and the gap under it.
     fn media_height(&self, styles: &Styles, tokens: &DesignTokens) -> f64 {
         self.media.map_or(0.0, |_| {
             let media = styles.resolve(tokens, self.query(Slot::Media));
@@ -1108,8 +1000,6 @@ impl AlertDialog {
         })
     }
 
-    /// The button sizes in display order, the gap index, and whether the
-    /// row fits `inner`. A row that does not fit stacks.
     fn button_row(
         &self,
         inner: f64,
@@ -1129,7 +1019,6 @@ impl AlertDialog {
         (order, sizes, gap, width <= inner)
     }
 
-    /// Buttons in display order with the gap index.
     pub fn layout(&self, rtl: bool) -> (Vec<&DialogButton>, usize) {
         let (order, gap) = order_dialog_buttons(&self.buttons, rtl);
         (
@@ -1144,8 +1033,6 @@ impl AlertDialog {
         dialog_key_button(&self.buttons, key)
     }
 
-    /// The button look of a role: the default button for Accept, the
-    /// destructive button for Destructive, and outline for the rest.
     pub fn button_variant(role: DialogButtonRole) -> ButtonVariant {
         match role {
             DialogButtonRole::Accept => ButtonVariant::Default,
@@ -1180,9 +1067,6 @@ impl AlertDialog {
         Content::label(&button.title).size(&styles.resolve(tokens, query), text)
     }
 
-    /// The panel size inside `available`: the padding, the title, the
-    /// message and the detail wrapped in the panel width, and the button
-    /// row.
     pub fn measure(
         &self,
         available: Size,
@@ -1204,7 +1088,6 @@ impl AlertDialog {
             .collect();
         let gaps = lines.len().saturating_sub(1) as f64 * header.gap;
         let tallest = sizes.iter().map(|size| size.height).fold(0.0, f64::max);
-        // A row that does not fit stacks the buttons.
         let row = if fits || sizes.is_empty() {
             tallest
         } else {
@@ -1220,10 +1103,6 @@ impl AlertDialog {
         Size::new(width, height.min(available.height))
     }
 
-    /// The rect of each button in a panel at `panel`, by index into
-    /// `buttons`. Help and Discard sit at the start of the row, and the
-    /// rest at the end, in platform order. When the row does not fit, the
-    /// buttons stack at the full width, the default button at the top.
     pub fn button_rects(
         &self,
         panel: Rect,
@@ -1242,8 +1121,6 @@ impl AlertDialog {
         let row_height = sizes.iter().map(|size| size.height).fold(0.0, f64::max);
         let bottom = panel.max_y() - root.padding.block_end;
         if !fits {
-            // The last button in display order is the default one, so
-            // the stack lists the order from the end.
             let count = order.len() as f64;
             let top = bottom - count * (row_height + footer.gap) + footer.gap;
             return order
@@ -1273,17 +1150,12 @@ impl AlertDialog {
         rects
     }
 
-    /// Paints the scrim of a modal alert over the context's bounds. Paint
-    /// it before the panel.
     pub fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
         let style = cx.style(self.query(Slot::Overlay));
         let bounds = cx.bounds;
         cx.slot(bounds, &style, |_, _| {});
     }
 
-    /// Paints the panel, and the title, the message, and the detail
-    /// wrapped in the panel width, in the context's bounds. The host paints the buttons at [`AlertDialog::button_rects`]
-    /// with [`AlertDialog::button_variant`].
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         let query = |slot| self.query(slot);
         let (panel, header) = (cx.style(query(Slot::Root)), cx.style(query(Slot::Header)));
@@ -1316,8 +1188,6 @@ impl AlertDialog {
         });
     }
 
-    /// The alert as a modal control for a [`crate::ControlHost`]. It
-    /// starts closed; open it with [`crate::ControlHost::set_open`].
     pub fn hosted(self) -> HostedAlertDialog {
         HostedAlertDialog {
             alert: self,
@@ -1348,28 +1218,13 @@ impl AlertDialog {
     }
 }
 
-/// An [`AlertDialog`] mounted in a [`crate::ControlHost`]: a modal panel
-/// centered in the window over a scrim. The node itself takes no space.
-/// Make it with [`AlertDialog::hosted`].
-///
-/// - Tab and Shift+Tab move focus between the buttons in logical order.
-///   Space activates the focused button.
-/// - Enter activates the `Accept` button. Without one, it activates the
-///   focused button unless that button is `Destructive`. Escape and
-///   Command+period activate the `Reject` button, or dismiss.
-/// - A button reports `ItemActivated(index into buttons)` and closes the
-///   alert. A dismissal reports `Dismissed`. Each close also reports
-///   `OpenChanged(false)`. A press outside the panel does nothing.
 pub struct HostedAlertDialog {
     alert: AlertDialog,
     reveal: Reveal,
     viewport: Rect,
     panel: Rect,
-    /// The button rectangles in display order, by index into `buttons`.
     buttons: Vec<(usize, Rect)>,
-    /// The focused button, by index into `buttons`.
     focus: usize,
-    /// The hovered and pressed buttons.
     parts: Parts,
     motion_ms: u32,
 }
@@ -1379,7 +1234,6 @@ impl HostedAlertDialog {
         &self.alert
     }
 
-    /// The alert with `detail` as its informative text under the message.
     #[must_use]
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.alert.detail = Some(detail.into());
@@ -1390,8 +1244,6 @@ impl HostedAlertDialog {
         self.reveal.open
     }
 
-    /// The default button: `Accept`, else the first button in display
-    /// order.
     fn default_focus(&self) -> usize {
         self.alert
             .buttons
@@ -1419,8 +1271,6 @@ impl HostedAlertDialog {
         cx.request_semantics();
     }
 
-    /// Reports the button. Each button closes the alert, but Help keeps
-    /// it open.
     fn activate(&mut self, cx: &mut ControlContext<'_>, index: usize) {
         let Some(button) = self.alert.buttons.get(index) else {
             return;
@@ -1447,8 +1297,6 @@ impl HostedAlertDialog {
         let command = cx.modifiers().command;
         match key {
             Key::Tab if !self.buttons.is_empty() => {
-                // Tab follows the logical order, also in right-to-left
-                // layouts, where the row mirrors.
                 let (order, _) = order_dialog_buttons(&self.alert.buttons, false);
                 let count = order.len();
                 let current = order
@@ -1464,7 +1312,6 @@ impl HostedAlertDialog {
                 cx.request_paint();
             }
             Key::Space => self.activate(cx, self.focus),
-            // Return never runs a destructive button.
             Key::Enter => {
                 let focused = Some(self.focus).filter(|index| {
                     self.alert
@@ -1506,8 +1353,6 @@ impl HostedAlertDialog {
         }
     }
 
-    /// Paints the buttons. `host` carries the node's focus flags, which
-    /// the focused button shows.
     fn paint_buttons(&self, cx: &mut PaintContext<'_>, host: VisualState) {
         for (index, rect) in &self.buttons {
             let button = &self.alert.buttons[*index];
@@ -1539,7 +1384,6 @@ impl CustomControl for HostedAlertDialog {
         self.viewport = cx.viewport;
         let root = cx.style(self.alert.query(Slot::Root));
         self.motion_ms = root.motion_ms;
-        // The panel keeps a margin of 4 spacing units from the window edges.
         let margin = cx.tokens.spacing * 4.0;
         let available = Size::new(
             (self.viewport.size.width - 2.0 * margin).max(0.0),
@@ -1570,16 +1414,13 @@ impl CustomControl for HostedAlertDialog {
             }
             ControlEvent::Key(KeyEvent::Down { key, repeat: false }) => self.key(cx, *key),
             ControlEvent::Key(_) => {}
-            // The host sends `Dismiss` to an open alert that it disables.
             ControlEvent::Dismiss => self.dismiss(cx),
             _ => return EventReply::Continue,
         }
         EventReply::Stop
     }
 
-    fn paint(&self, _cx: &mut PaintContext<'_>) {
-        // The node takes no space; the panel paints above every control.
-    }
+    fn paint(&self, _cx: &mut PaintContext<'_>) {}
 
     fn overlay(&self) -> Option<Rect> {
         self.reveal.open.then_some(self.viewport)
@@ -1618,8 +1459,6 @@ impl CustomControl for HostedAlertDialog {
         node
     }
 
-    /// While open, each button is a `Button` part, and the focused one has
-    /// the focus.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         if !self.reveal.open {
             return;

@@ -1,7 +1,3 @@
-//! The software renderer and the Core Graphics painter must agree on every
-//! vector fixture at 1x and 2x. Antialiasing differs slightly between the two
-//! rasterizers, so a small share of edge pixels may differ by more than the
-//! per-channel tolerance; interiors must match.
 #![cfg(target_os = "macos")]
 
 mod parity;
@@ -45,10 +41,8 @@ fn backdrop_blur_softens_what_is_beneath() {
         .unwrap();
     let software = Raster::render(&list, WIDTH as u32, HEIGHT as u32, 1.0).unwrap();
     for pixels in [native.pixels(), software.pixels()] {
-        // At the black and white edge, the blur leaves a middle gray.
         let at = (24 * WIDTH as usize + 32) * 4;
         assert!((64..192).contains(&pixels[at]), "{}", pixels[at]);
-        // Outside the blurred rectangle, the edge stays sharp.
         let outside = (4 * WIDTH as usize + 32) * 4;
         assert_eq!(pixels[outside], 255);
     }

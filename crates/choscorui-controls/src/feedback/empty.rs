@@ -1,6 +1,3 @@
-//! An empty state: media, a title, a description, and action buttons,
-//! centered.
-
 use crate::Avatar;
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
@@ -14,22 +11,17 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// What the empty state shows above its title.
 enum Media {
     Icon(Icon),
     Avatar(Avatar),
 }
 
-/// An empty state. The media, the title, the description, and the
-/// buttons sit centered in a column. The buttons are tab stops, and
-/// activating one emits `ItemActivated(index)`.
 pub struct Empty {
     title: String,
     description: String,
     media: Option<Media>,
     buttons: Buttons,
     stops: ButtonStops,
-    /// The media, title, and description rectangles.
     parts: [Rect; 3],
     enabled: bool,
 }
@@ -47,21 +39,18 @@ impl Empty {
         }
     }
 
-    /// Shows `icon` in a muted box above the title.
     #[must_use]
     pub fn with_icon(mut self, icon: Icon) -> Self {
         self.media = Some(Media::Icon(icon));
         self
     }
 
-    /// Shows `avatar` above the title.
     #[must_use]
     pub fn with_avatar(mut self, avatar: Avatar) -> Self {
         self.media = Some(Media::Avatar(avatar));
         self
     }
 
-    /// Adds a button after the others.
     #[must_use]
     pub fn with_action(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         self.buttons.buttons.push(PanelButton {
@@ -83,7 +72,6 @@ impl Empty {
         Self::query(Slot::Media).variant(variant)
     }
 
-    /// The media size without its bottom padding.
     fn media_size(&self, cx: &MeasureContext<'_>) -> Size {
         let media = cx.style(self.media_query());
         match &self.media {
@@ -96,8 +84,6 @@ impl Empty {
         }
     }
 
-    /// The heights of the media with its padding, the title, the
-    /// description, and the buttons, in a column of text width `width`.
     fn heights(&self, cx: &MeasureContext<'_>, width: f64) -> [f64; 4] {
         let media = cx.style(self.media_query());
         let title = cx.style(Self::query(Slot::Title));
@@ -116,7 +102,6 @@ impl Empty {
         ]
     }
 
-    /// The text width inside a root of `width`.
     fn text_width(cx: &MeasureContext<'_>, width: f64) -> f64 {
         let root = cx.style(Self::query(Slot::Root));
         let header = cx.style(Self::query(Slot::Header));
@@ -180,7 +165,6 @@ impl CustomControl for Empty {
         }
         self.parts[2] = Rect::from_xywh(x, y, width, heights[2]);
         y += heights[2] + content.gap;
-        // The buttons wrap inside the text width, each row centered.
         let row = Rect::from_xywh(x, y, width, heights[3]);
         self.buttons.rects = self.buttons.wrap(cx, row, cx.tokens.spacing * 2.0, true);
     }

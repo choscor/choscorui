@@ -1,8 +1,3 @@
-//! Font creation shared by line shaping, text layout, and painting. The
-//! generic family names `system-ui` and `ui-monospace` select the system
-//! faces (SF Pro and SF Mono) at the requested weight; any other name is a
-//! family that Core Text looks up.
-
 use crate::ffi::appkit::{MONOSPACED_SYSTEM_FONT_OF_SIZE_WEIGHT, SYSTEM_FONT_OF_SIZE_WEIGHT};
 use crate::ffi::cf::{CFNumber, CFString, CfRetained, cf_number, cf_string};
 use crate::ffi::text::{
@@ -11,12 +6,9 @@ use crate::ffi::text::{
 };
 use choscorui_core::{FontSlant, FontWeight};
 
-/// The generic family that selects the system user-interface face.
 pub(crate) const SYSTEM_UI: &str = "system-ui";
-/// The generic family that selects the system monospaced face.
 pub(crate) const SYSTEM_MONO: &str = "ui-monospace";
 
-/// The AppKit `NSFontWeight` value nearest to a CSS weight.
 fn appkit_weight(weight: FontWeight) -> f64 {
     match weight.0 {
         0..=149 => -0.8,
@@ -31,8 +23,6 @@ fn appkit_weight(weight: FontWeight) -> f64 {
     }
 }
 
-/// A CTFont for `family` at `size`, `weight`, and `slant`. A family
-/// without the requested face keeps its regular face.
 pub(crate) fn create_font(
     family: &str,
     size: f64,
@@ -67,7 +57,6 @@ pub(crate) fn create_font(
     Some(font)
 }
 
-/// Adds the bold and italic symbolic traits when the family has them.
 fn apply_traits(font: CfRetained<CTFont>, bold: bool, italic: bool) -> CfRetained<CTFont> {
     let mut traits = 0;
     if bold {
@@ -82,8 +71,6 @@ fn apply_traits(font: CfRetained<CTFont>, bold: bool, italic: bool) -> CfRetaine
     CTFontCreateCopyWithSymbolicTraits(&font, 0.0, None, traits, traits).unwrap_or(font)
 }
 
-/// The kern attribute key and a CFNumber for `tracking` points, or `None`
-/// when the tracking is zero.
 pub(crate) fn kern_attribute(tracking: f64) -> Option<(&'static CFString, CfRetained<CFNumber>)> {
     if tracking == 0.0 || !tracking.is_finite() {
         return None;

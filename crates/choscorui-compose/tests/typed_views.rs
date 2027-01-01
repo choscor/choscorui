@@ -1,7 +1,3 @@
-//! Headless tests of the typed control views: each mounts, binds its
-//! value in both directions where it edits one, runs its action where it
-//! fires one, and takes its text from the catalog.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     AnyView, ColorPicker, ColumnBrowser, Combobox, Configured, Cx, DateTimeEdit, DecimalSpinBox,
@@ -22,7 +18,6 @@ use choscorui_core::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// A component whose body `build` makes.
 struct Screen<F>(F);
 
 impl<F: Fn(&mut Cx) -> AnyView + 'static> View for Screen<F> {
@@ -57,14 +52,12 @@ fn host(build: impl Fn(&mut Cx) -> AnyView + 'static) -> ViewHost {
     )
 }
 
-/// A slot that hands a component's state to the test.
 type Slot<T> = Rc<Cell<Option<State<T>>>>;
 
 fn slot<T>() -> Slot<T> {
     Rc::new(Cell::new(None))
 }
 
-/// The state in `slot`.
 fn take<T>(slot: &Slot<T>) -> State<T> {
     slot.get().expect("the screen mounted")
 }
@@ -80,7 +73,6 @@ fn value(host: &mut ViewHost, node: NodeId) -> Option<String> {
     host.semantic(node).unwrap().value
 }
 
-/// The name of the focused part of `node`, or an empty string.
 fn focused_part(host: &mut ViewHost, node: NodeId) -> String {
     let (snapshot, _) = host.semantics();
     snapshot
@@ -163,7 +155,6 @@ fn a_masked_input_keeps_typed_characters_and_shows_literals() {
     host.flush();
     assert_eq!(take(&raw).get(), "(090) 5", "the value keeps the literals");
     assert_eq!(value(&mut host, node).as_deref(), Some("(090) 5"));
-    // Deleting the shown literal removes the typed digit before it.
     assert!(host.perform(node, SemanticAction::SetValue, Some("(090) ")));
     host.flush();
     assert_eq!(take(&raw).get(), "(090) ");
@@ -230,7 +221,6 @@ fn a_key_sequence_edit_binds_both_ways() {
     host.focus(Some(node));
     assert!(!host.captures_keys());
     host.perform(node, SemanticAction::Activate, None);
-    // While it records, the window gives it the menu key equivalents.
     assert!(host.captures_keys());
     let command = ShortcutModifiers {
         command: true,
@@ -366,7 +356,6 @@ fn a_header_binds_its_sort_and_reports_resizes() {
     assert_eq!(take(&sorted).get(), Some((0, SortOrder::Descending)));
     take(&sorted).set(Some((0, SortOrder::Ascending)));
     host.flush();
-    // The column is a part of the header node.
     let (snapshot, _) = host.semantics();
     let column = snapshot
         .into_iter()
@@ -471,7 +460,6 @@ fn a_questionnaire_binds_its_question_and_runs_submit() {
     let node = host.find("Survey").unwrap();
     assert_eq!(value(&mut host, node).as_deref(), Some("Color"));
     host.focus(Some(node));
-    // Tab moves from the answer to the buttons; Next shows question 2.
     for _ in 0..4 {
         if focused_part(&mut host, node) == "Next" {
             break;
@@ -560,7 +548,6 @@ fn a_dock_mounts_its_layout_and_reports_a_closed_panel() {
     assert!(closed.get());
 }
 
-/// A dock with Files on the left and Console at the bottom.
 fn two_panels() -> DockLayout {
     let mut dock = DockLayout::new(24.0);
     let tab = |area| DockTarget::Tab { area, group: 0 };
@@ -589,21 +576,18 @@ fn a_dock_keeps_its_arrangement_in_a_binding() {
             .into_any()
     });
     let arrangement = take(&saved);
-    // A closed panel writes the new arrangement.
     let files = host.find("Files").unwrap();
     host.perform(files, SemanticAction::Dismiss, None);
     host.layout();
     let mut closed = two_panels();
     let _ = closed.close(PanelId(1));
     assert_eq!(arrangement.get(), closed.save());
-    // New text restores its arrangement in the dock.
     arrangement.set(two_panels().save());
     host.flush();
     assert!(host.find("Files").is_some());
     assert_eq!(host.take_errors(), Vec::new());
 }
 
-/// The leaf nodes under `node`.
 fn leaves(host: &ViewHost, node: NodeId, found: &mut Vec<NodeId>) {
     match host.tree().children(node) {
         Some(children) if !children.is_empty() => {
@@ -675,7 +659,6 @@ fn bind_connects_a_custom_configured_control_both_ways() {
     assert_eq!(host.semantic(node).unwrap().state.checked, Some(false));
 }
 
-/// Whether the painted frame of `host` shows `text`.
 fn shows(host: &mut ViewHost, text: &str) -> bool {
     host.layout();
     host.paint().commands().iter().any(|command| {
@@ -764,7 +747,6 @@ fn a_questionnaire_keeps_its_answers_when_it_builds_again() {
         shared.set(Some(rebuild));
         let ran = ran.clone();
         let questions = move |_: &Env| {
-            // Reading the state builds the control again when it changes.
             rebuild.get();
             vec![
                 Question::choice("Color", vec!["Red".into(), "Blue".into()]).required(),
@@ -787,7 +769,6 @@ fn a_questionnaire_keeps_its_answers_when_it_builds_again() {
     take(&tick).set(1);
     host.flush();
     assert_eq!(value(&mut host, node).as_deref(), Some("Size"));
-    // Back to the first question, whose answer also stays.
     let run = |host: &mut ViewHost, button: &str| {
         host.focus(Some(node));
         for _ in 0..4 {

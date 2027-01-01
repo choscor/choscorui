@@ -1,7 +1,3 @@
-//! Headless tests of the field filters and the built-in messages: a
-//! refused edit changes nothing and beeps, and the controls speak the
-//! language of the window.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, Cx, Env, Input, State, Toggle, View, ViewHost};
 use choscorui_controls::{CharClass, EstimatedText, InputMask, NumberError, ValidationState};
@@ -9,7 +5,6 @@ use choscorui_core::{Catalog, DesignTokens, Feedback, Locale, NodeId, SemanticAc
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// A feedback backend that counts the beeps.
 #[derive(Default)]
 struct Beeps(Cell<usize>);
 
@@ -19,7 +14,6 @@ impl Feedback for Beeps {
     }
 }
 
-/// A component whose body `build` makes.
 struct Screen<F>(F);
 
 impl<F: Fn(&mut Cx) -> AnyView + 'static> View for Screen<F> {
@@ -48,7 +42,6 @@ fn host_with(env: Env, build: impl Fn(&mut Cx) -> AnyView + 'static) -> (ViewHos
     (host, beeps)
 }
 
-/// A slot that hands a component's state to the test.
 fn slot<T: 'static>() -> Rc<Cell<Option<State<T>>>> {
     Rc::new(Cell::new(None))
 }
@@ -86,7 +79,6 @@ fn a_filtered_input_refuses_other_characters_and_beeps() {
     host.flush();
     assert_eq!(take(&text).get(), "12");
     assert_eq!(beeps.0.get(), 1, "the refused key beeps once");
-    // A paste with one character that the filter refuses is refused whole.
     host.text("3a4");
     host.flush();
     assert_eq!(value(&mut host, node).as_deref(), Some("12"));
@@ -133,8 +125,6 @@ fn a_refused_masked_key_leaves_the_shown_text_unchanged() {
     host.flush();
     let before = take(&text).get();
     assert_eq!(value(&mut host, node), Some(before.clone()));
-    // A letter fits no slot: the bound value stays equal, and the field
-    // must not show the letter.
     host.text("a");
     host.flush();
     assert_eq!(take(&text).get(), before);
@@ -170,7 +160,6 @@ fn the_controls_speak_the_language_of_the_window() {
     assert!(description(&mut english, "Amount").contains("Must be at least 10"));
     assert!(description(&mut vietnamese, "Amount").contains("Phải từ 10 trở lên"));
 
-    // An application message replaces the built-in one with the same id.
     let mut catalog = Catalog::new();
     catalog.insert(
         &Locale::parse("en").unwrap(),

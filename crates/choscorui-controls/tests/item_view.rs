@@ -146,8 +146,6 @@ fn selection_survives_filter_and_sort_and_type_ahead_folds_diacritics() {
     assert_eq!(view.order().len(), 3);
     let hue = store.key(None, 2).unwrap();
     assert_eq!(view.current(), Some(hue), "Shift-Up moved to Huế");
-    // After a pause the search restarts from the item after Huế; a stale
-    // "hoih" buffer would match nothing and leave Huế current.
     view.handle(
         &mut tree,
         id,
@@ -208,7 +206,6 @@ fn tree_keys_expand_collapse_and_request_lazy_fetch() {
     assert_eq!(snapshot[1].item_index, Some(0));
     assert!(snapshot[1].node.actions.contains(&SemanticAction::Expand));
 
-    // Assistive expand goes through the same path.
     let response = view
         .handle(
             &mut tree,
@@ -222,7 +219,6 @@ fn tree_keys_expand_collapse_and_request_lazy_fetch() {
         .unwrap();
     assert!(response.expansion_changed);
 
-    // Removing the expanded parent drops it from expansion and selection.
     store.remove(&[fruits]).unwrap();
     view.sync(&store);
     assert!(!view.is_expanded(fruits));
@@ -358,7 +354,6 @@ fn header_paints_cells_sort_icon_and_ring_from_the_table_recipe() {
         })
         .collect();
     assert_eq!(texts, ["Name", "Size"]);
-    // The sort chevron is a muted path in the sorted column.
     let muted = tokens.color(ColorRole::MutedForeground);
     assert!(plain.commands().iter().any(|command| matches!(
         command,
@@ -499,7 +494,6 @@ fn mapper_formats_numbers_marks_one_field_and_keeps_errors_with_their_text() {
         "1.200",
         "locale group separator"
     );
-    // Text equal to the model value is not pending.
     mapper.edit(&store, 1, " 1.200 ");
     assert!(!mapper.is_pending(1));
     mapper.edit(&store, 1, "x");
@@ -509,12 +503,10 @@ fn mapper_formats_numbers_marks_one_field_and_keeps_errors_with_their_text() {
     );
     assert!(mapper.submit(&mut store, parse).is_err());
     assert!(mapper.error(1).is_some());
-    // The error stays with its text on another row and back.
     mapper.set_current(Some(second));
     assert!(mapper.error(1).is_none());
     mapper.set_current(Some(first));
     assert!(mapper.error(1).is_some());
-    // An edit keeps the error until a check finds the text valid.
     mapper.edit(&store, 1, "7");
     assert!(mapper.error(1).is_some());
     mapper.check(1, parse);
@@ -522,7 +514,6 @@ fn mapper_formats_numbers_marks_one_field_and_keeps_errors_with_their_text() {
     mapper.submit(&mut store, parse).unwrap();
     assert_eq!(store.data(first, 1, Role::Edit), Value::Int(7));
 
-    // A cell editor with a minimum of 0 refuses a minus sign.
     let edit = CellEdit::begin(&store, &DefaultEditorFactory, second, 1, vi)
         .unwrap()
         .with_range(Some(0.0), None);

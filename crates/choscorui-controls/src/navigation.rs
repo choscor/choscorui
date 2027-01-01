@@ -1,5 +1,3 @@
-//! Scroll container, mnemonics, and dialog default/cancel keys.
-
 use super::{CommandId, CommandRegistry, ShortcutModifiers};
 use crate::style::{
     ControlKind, PaintContext, Slot, StyleQuery, VisualState, content_rect, fill_shape,
@@ -10,7 +8,6 @@ use choscorui_core::{
 };
 use std::ops::Range;
 
-/// Keyboard and assistive-technology scroll requests.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScrollAction {
     LineUp,
@@ -28,7 +25,6 @@ pub enum ScrollAreaInput {
     Pointer(PointerEvent),
     Key(KeyEvent),
     Action(ScrollAction),
-    /// Accessibility increment/decrement map to page down/up.
     Semantic(SemanticAction),
     Cancel,
 }
@@ -48,22 +44,16 @@ enum Bar {
 #[derive(Clone, Copy, Debug)]
 struct ThumbDrag {
     bar: Bar,
-    /// Pointer position minus thumb origin along the bar's axis.
     grab: f64,
 }
 
-/// Scroll container behavior over a core [`ScrollViewport`]: overlay
-/// scrollbars, wheel input, keyboard paging, and thumb dragging that keeps
-/// pointer capture outside the viewport.
 pub struct ScrollArea {
     viewport: ScrollViewport,
     thickness: f64,
     enabled: bool,
     drag: Option<ThumbDrag>,
     thumb_hovered: bool,
-    /// The accessible name in a control host.
     name: String,
-    /// The bounds from the last host arrange.
     bounds: Rect,
 }
 
@@ -82,7 +72,6 @@ impl ScrollArea {
         }
     }
 
-    /// Sets the accessible name that the area reports in a control host.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
@@ -114,8 +103,6 @@ impl ScrollArea {
         self.geometry_in(tree.bounds(self.node())?, bar)
     }
 
-    /// Whether `bar` shows in `bounds`: the content is longer than the
-    /// viewport along it by more than 0.5 pt.
     fn needs(&self, bounds: Rect, bar: Bar) -> bool {
         let content = self.viewport.content_size();
         let (visible, total) = match bar {
@@ -136,8 +123,6 @@ impl ScrollArea {
             Bar::Horizontal => (bounds.size.width, content.width, offset.x),
         };
         let t = self.thickness;
-        // With both bars, each track stops before the corner square, so
-        // the thumbs never overlap.
         let corner = if self.needs(bounds, Bar::Vertical) && self.needs(bounds, Bar::Horizontal) {
             t
         } else {
@@ -191,13 +176,10 @@ impl ScrollArea {
         false
     }
 
-    /// Handles one input; returns whether the scroll offset changed.
     pub fn handle(&mut self, tree: &mut Tree, input: ScrollAreaInput) -> Result<bool, LayoutError> {
         self.handle_for(tree, self.node(), input)
     }
 
-    /// Handles one input for `owner`, the node that takes focus and
-    /// pointer capture: the viewport node, or the control host's node.
     fn handle_for(
         &mut self,
         tree: &mut Tree,
@@ -256,7 +238,6 @@ impl ScrollArea {
         let step = self.viewport.line_step();
         let offset = self.viewport.offset();
         let content = self.viewport.content_size();
-        // A page keeps one line of context visible.
         let page = (bounds.size.height - step.height).max(step.height);
         let target = match action {
             ScrollAction::LineUp => Point::new(offset.x, offset.y - step.height),
@@ -393,8 +374,6 @@ impl ScrollArea {
             .map_err(|_| LayoutError::MissingNode)
     }
 
-    /// The flags the scroll area recipe reads. Hover and press apply to
-    /// the thumb.
     pub fn visual_state(&self, tree: &Tree) -> VisualState {
         VisualState::NONE
             .set(VisualState::DISABLED, !self.enabled)
@@ -404,7 +383,6 @@ impl ScrollArea {
             .set(VisualState::PRESSED, self.drag.is_some())
     }
 
-    /// Scroll area semantics; the value is the vertical position in percent.
     pub fn semantics(&self, tree: &Tree, name: impl Into<String>) -> SemanticNode {
         self.semantics_in(tree.bounds(self.node()).unwrap_or_default(), name.into())
     }
@@ -439,8 +417,6 @@ impl ScrollArea {
         }
     }
 
-    /// Paints the overlay scrollbars above the content, and the focus
-    /// ring around the area. Paint it after the content.
     pub fn paint(&self, cx: &mut PaintContext<'_>, tree: &Tree) {
         if let Some(bounds) = tree.bounds(self.node()) {
             self.paint_in(cx, bounds, self.visual_state(tree));
@@ -470,14 +446,8 @@ impl ScrollArea {
     }
 }
 
-/// In a control host the area's node holds focus and pointer capture.
-/// Before each input it keeps the viewport node on its own bounds, so the
-/// view layer places the content node inside the viewport node and the
-/// area scrolls it there.
 impl crate::CustomControl for ScrollArea {
     fn measure(&mut self, cx: &crate::MeasureContext<'_>) -> choscorui_core::Measured {
-        // A scroll area takes the offered size, and its content size when
-        // unbounded.
         let max = cx.constraints.max;
         let content = self.viewport.content_size();
         let size = Size::new(
@@ -505,7 +475,6 @@ impl crate::CustomControl for ScrollArea {
         event: &crate::ControlEvent,
     ) -> choscorui_core::EventReply {
         use choscorui_core::{EventPhase, EventReply};
-        // The wheel also scrolls while the pointer is over the content.
         let input = match (cx.phase(), event) {
             (
                 EventPhase::Target | EventPhase::Bubble,
@@ -616,21 +585,13 @@ impl crate::CustomControl for ScrollArea {
     }
 }
 
-/// A label with its `&` markers removed.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MnemonicLabel {
-    /// The display text.
     pub text: String,
-    /// The mnemonic, in lowercase.
     pub key: Option<char>,
-    /// The byte range in `text` of the character to underline.
     pub underline: Option<Range<usize>>,
 }
 
-/// Splits `&Save` into the display label `Save` and mnemonic `s`, and
-/// marks the `S` to underline. `&&` is a literal ampersand. A single `&`
-/// before a character that is not a letter or a digit, or at the end,
-/// stays in the text.
 pub fn parse_mnemonic(label: &str) -> MnemonicLabel {
     let mut parsed = MnemonicLabel {
         text: String::with_capacity(label.len()),
@@ -662,20 +623,12 @@ pub fn parse_mnemonic(label: &str) -> MnemonicLabel {
     parsed
 }
 
-/// Result of pressing a mnemonic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MnemonicHit<K = NodeId> {
     pub node: K,
-    /// A unique mnemonic activates; a shared one only moves focus so the
-    /// user can press it again to reach the next control.
     pub activate: bool,
 }
 
-/// Mnemonics within one window or dialog. On macOS, AppKit has no
-/// mnemonic convention; applications opt in and choose the chord (the
-/// gallery uses Control+Option+letter) so it never shadows Option text
-/// input or Command shortcuts. A key `K` other than [`NodeId`], such as
-/// an index, serves a view that has no node ids.
 pub struct MnemonicTable<K = NodeId> {
     entries: Vec<(char, K)>,
 }
@@ -693,8 +646,6 @@ impl<K: Copy + Eq> MnemonicTable<K> {
         Self::default()
     }
 
-    /// Registers a label's mnemonic for `node` and returns the parsed
-    /// label.
     pub fn register(&mut self, label: &str, node: K) -> MnemonicLabel {
         let parsed = parse_mnemonic(label);
         self.entries.retain(|(_, existing)| *existing != node);
@@ -708,7 +659,6 @@ impl<K: Copy + Eq> MnemonicTable<K> {
         self.entries.retain(|(_, existing)| *existing != node);
     }
 
-    /// Nodes sharing `ch`, in registration order.
     pub fn conflicts(&self, ch: char) -> Vec<K> {
         let ch = ch.to_lowercase().next().unwrap_or(ch);
         self.entries
@@ -718,8 +668,6 @@ impl<K: Copy + Eq> MnemonicTable<K> {
             .collect()
     }
 
-    /// Resolves a mnemonic press. Hidden, disabled, or detached nodes are
-    /// skipped through `available`; shared mnemonics cycle after `focus`.
     pub fn resolve(
         &self,
         ch: char,
@@ -750,30 +698,20 @@ impl<K: Copy + Eq> MnemonicTable<K> {
     }
 }
 
-/// Default (Return) and cancel (Escape, Command-period) commands for a
-/// window or dialog.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DialogKeys {
     pub default: Option<CommandId>,
     pub cancel: Option<CommandId>,
 }
 
-/// What [`DialogKeys::route`] does with a key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DialogKeyRoute {
-    /// The key runs this enabled command.
     Run(CommandId),
-    /// The key belongs to this disabled command. It is consumed and runs
-    /// nothing.
     Disabled(CommandId),
-    /// The key is not a default or cancel key here.
     Ignored,
 }
 
 impl DialogKeys {
-    /// Routes a key not consumed by the focused control. Pass
-    /// `focus_uses_enter` for multiline editors and other controls that
-    /// treat Return as input. Disabled commands consume the key.
     pub fn route(
         &self,
         event: KeyEvent,

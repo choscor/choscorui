@@ -1,6 +1,3 @@
-//! The built-in controls through the control host: pointer, keys,
-//! assistive actions, values from the application, and semantics.
-
 mod hosted;
 
 use choscorui_controls::{Button, Checkbox, CommandId, ControlMessage, ControlValue};

@@ -1,17 +1,3 @@
-//! Benchmark driver for the reference scenarios in docs/BENCHMARKS.md.
-//!
-//! ```sh
-//! cargo build --release -p choscorui-gallery -p choscorui-bench
-//! target/release/choscorui-bench [--quick] [--only startup,scroll] \
-//!     [--screen 1] [--out results.txt] [--check bench/budgets.txt]
-//! ```
-//!
-//! Startup launches the gallery and a stress-workload child process and
-//! times their first presented frame. The other scenarios drive real
-//! windows in this process. Results carry a machine manifest. With
-//! `--check`, the process exits 1 when a release budget fails or a
-//! budgeted metric is missing.
-
 mod stats;
 
 #[cfg(target_os = "macos")]
@@ -25,7 +11,6 @@ mod views;
 #[cfg(target_os = "macos")]
 mod workspace;
 
-/// Counts Rust heap allocations so frames can report allocation churn.
 #[cfg(target_os = "macos")]
 #[global_allocator]
 static ALLOCATOR: choscorui_macos::CountingAllocator = choscorui_macos::CountingAllocator;
@@ -127,8 +112,6 @@ fn main() {
     let mut workspace = Workspace::new(size);
     window.set_display_list(workspace.paint());
     if let Some(screen) = screen {
-        // The window keeps its size and moves to the top-left corner of
-        // the visible frame of that screen.
         let frames = choscorui_macos::screen_visible_frames().expect("screen frames");
         let Some(visible) = frames.get(screen) else {
             eprintln!("no screen {screen}; {} screens are connected", frames.len());
@@ -246,9 +229,6 @@ fn main() {
     }
 }
 
-/// Launches each startup target `runs + 1` times (the first is a discarded
-/// warm-up) and records the child's first-frame time and the driver's
-/// spawn-to-report time.
 #[cfg(target_os = "macos")]
 fn startup(
     bin_dir: &std::path::Path,

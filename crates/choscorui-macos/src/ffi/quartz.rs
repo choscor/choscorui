@@ -1,6 +1,3 @@
-//! Core Animation classes and messages: the Metal layer of a window, its
-//! drawables, and the display link that paces frames.
-
 use super::appkit::NSView;
 use super::class::{Obj, Sel, objc_class, objc_protocol};
 use super::encode::encode_as;
@@ -18,7 +15,6 @@ objc_class!(CADisplayLink: NSObject);
 objc_protocol!(CAMetalDrawable);
 
 ffi_struct! {
-    /// `CAFrameRateRange`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub(crate) struct CAFrameRateRange = CAFrameRateRange {
         pub(crate) minimum: f32,
@@ -72,21 +68,16 @@ c_functions! {
         pub(crate) safe static kCAGravityBottomLeft: &'static Obj<NSString>;
     }
     functions {
-        // The current host time in seconds, the clock of `presentedTime`.
         pub(crate) safe fn CACurrentMediaTime() -> f64;
     }
 }
 
 impl Obj<CAMetalDrawable> {
-    /// The drawable as an `MTLDrawable`, which `CAMetalDrawable`
-    /// incorporates.
     pub(crate) fn as_drawable(&self) -> &Obj<MTLDrawable> {
         self.cast()
     }
 }
 
-/// A paused-state display link of `view` that sends
-/// `choscoruiDisplayLinkFired:` to the view, which `classes.rs` defines.
 pub(crate) fn view_display_link(view: &Obj<NSView>) -> Option<Retained<CADisplayLink>> {
     VIEW_DISPLAY_LINK.send(
         view,

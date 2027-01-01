@@ -14,10 +14,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "choscorui-api-docs"
-version = "0.1.0"
-
-[[package]]
 name = "choscorui-bench"
 version = "0.1.0"
 dependencies = [
@@ -73,6 +69,10 @@ version = "0.1.0"
 dependencies = [
  "choscorui-core",
 ]
+
+[[package]]
+name = "choscorui-tidy"
+version = "0.1.0"
 
 [[package]]
 name = "choscorui-windows"

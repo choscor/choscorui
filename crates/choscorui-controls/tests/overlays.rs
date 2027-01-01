@@ -1,5 +1,3 @@
-//! Popover, HoverCard, Dialog, Sheet, and Drawer through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -37,7 +35,6 @@ fn a_popover_opens_below_its_trigger_and_closes_on_escape() {
         h.semantics().description,
         "Dimensions\nSet the dimensions for the layer."
     );
-    // A press inside the panel keeps it open.
     h.click(frame.center());
     assert!(overlay(&h).is_some());
     h.key(Key::Escape);
@@ -119,7 +116,6 @@ fn a_hover_card_opens_after_the_delay_and_closes_after_leaving() {
     assert!(h.host.advance(&mut h.tree, 0.7));
     let frame = overlay(&h).expect("open after the delay");
     assert_eq!(frame.size.width, 256.0);
-    // The pointer moves onto the card: it stays open.
     h.hover(frame.center());
     assert_eq!(h.host.next_deadline(&h.tree), None);
     h.hover(Point::new(790.0, 590.0));
@@ -150,7 +146,6 @@ fn a_hover_card_opens_on_keyboard_focus_and_closes_on_blur() {
     assert!(overlay(&h).is_some(), "open after the delay");
     h.host.move_focus(&mut h.tree, None);
     assert!(overlay(&h).is_none(), "blur closes the card");
-    // A pointer focus does not open the card.
     h.click(h.bounds().center());
     h.hover(Point::new(790.0, 590.0));
     h.host.advance(&mut h.tree, 2.0);
@@ -246,7 +241,6 @@ fn return_runs_the_default_button_and_command_period_cancels() {
     h.focus();
     h.key(Key::Enter);
     h.messages();
-    // Focus moves to Cancel, but Return still runs the default button.
     assert!(tab(&mut h));
     assert!(tab(&mut h));
     assert_eq!(h.focused_part(), "Cancel");
@@ -331,7 +325,6 @@ fn a_sheet_fills_its_edge_and_the_close_button_mirrors() {
     };
     let mut h = Harness::new(sheet());
     h.click(h.bounds().center());
-    // The close button is 32 pt, 16 pt inside the top-end corner.
     let close = Point::new(800.0 - 16.0 - 16.0, 16.0 + 16.0);
     h.messages();
     h.click(close);
@@ -345,8 +338,6 @@ fn a_sheet_fills_its_edge_and_the_close_button_mirrors() {
     let mut rtl = Harness::with_direction(sheet(), LayoutDirection::Rtl);
     rtl.click(rtl.bounds().center());
     rtl.messages();
-    // Right to left, the top-end corner is the panel's left edge, which
-    // is 384 pt from the right of the window.
     rtl.click(Point::new(800.0 - 384.0 + 32.0, 32.0));
     assert_eq!(
         rtl.messages(),
@@ -370,11 +361,9 @@ fn a_drawer_dismisses_after_a_long_enough_drag() {
     let mut h = Harness::new(drawer);
     h.click(h.bounds().center());
     h.set_time(1.0);
-    // A drawer has no close button: Submit is the only part.
     h.focus();
     assert!(tab(&mut h));
     assert_eq!(h.focused_part(), "Submit");
-    // Drag the handle area down a little: it snaps back.
     let top = Point::new(400.0, 600.0 - 150.0);
     let drag = |h: &mut Harness, distance: f64| {
         h.host.dispatch_pointer(
@@ -426,7 +415,6 @@ fn pointer(h: &mut Harness, event: PointerEvent) {
     h.host.dispatch_pointer(&mut h.tree, event);
 }
 
-/// The vertical offset of the panel: the last transform of the overlay.
 fn panel_offset(h: &mut Harness) -> f64 {
     h.paint()
         .commands()
@@ -439,7 +427,6 @@ fn panel_offset(h: &mut Harness) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// A press at `start`, a move by `distance` at `time`, and a release.
 fn drag_down(h: &mut Harness, start: Point, distance: f64, time: f64) {
     let primary = PointerButton::Primary;
     pointer(
@@ -467,7 +454,6 @@ fn a_dragged_drawer_closes_from_the_dragged_offset() {
     let start = Point::new(400.0, 600.0 - 150.0);
     drag_down(&mut h, start, 120.0, 1.0);
     assert!(!h.semantics().state.modal, "closed");
-    // The close motion starts where the drag left the panel.
     assert!((panel_offset(&mut h) - 120.0).abs() < 0.5);
     h.set_time(1.1);
     assert!(panel_offset(&mut h) > 120.0);
@@ -487,7 +473,6 @@ fn a_short_drawer_drag_springs_back_and_a_flick_closes_it() {
     assert!(h.host.animating(&h.tree, 1.05));
     h.set_time(2.0);
     assert!(panel_offset(&mut h).abs() < 0.01, "back in place");
-    // A fast short drag flicks the drawer closed.
     drag_down(&mut h, start, 20.0, 2.01);
     assert_eq!(
         h.messages(),

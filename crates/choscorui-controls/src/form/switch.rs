@@ -1,5 +1,3 @@
-//! A two-state switch with an optional label.
-
 use crate::custom::{
     ControlContext, ControlEvent, ControlMessage, ControlValue, CustomControl, MeasureContext,
 };
@@ -11,7 +9,6 @@ use choscorui_core::{
     EventReply, Measured, Point, Rect, SemanticAction, SemanticNode, SemanticRole, Size,
 };
 
-/// The sizes of a [`Switch`]. A switch has no larger size.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SwitchSize {
     #[default]
@@ -19,8 +16,6 @@ pub enum SwitchSize {
     Sm,
 }
 
-/// A switch: a pill track with a sliding thumb, and a label after it. A
-/// click anywhere on the control, Space, or Enter flips it.
 #[derive(Clone, Debug)]
 pub struct Switch {
     label: String,
@@ -28,9 +23,7 @@ pub struct Switch {
     size: ControlSize,
     enabled: bool,
     press: Press,
-    /// The thumb slide: `open` is the checked state.
     slide: Reveal,
-    /// The track's transition duration, from the last arrange.
     motion_ms: u32,
 }
 
@@ -50,7 +43,6 @@ impl Switch {
         }
     }
 
-    /// The size of the track and the thumb.
     #[must_use]
     pub fn with_size(mut self, size: SwitchSize) -> Self {
         self.size = match size {
@@ -64,7 +56,6 @@ impl Switch {
         self.checked
     }
 
-    /// Sets the state without a slide.
     pub fn set_checked(&mut self, checked: bool) {
         self.checked = checked;
         self.slide = Reveal {
@@ -73,8 +64,6 @@ impl Switch {
         };
     }
 
-    /// The flags the recipe reads: `host` with checked and pressed. A
-    /// switch has no invalid state; a `Field` shows its error message.
     pub fn visual_state(&self, host: VisualState) -> VisualState {
         host.set(VisualState::CHECKED, self.checked)
             .set(VisualState::PRESSED, self.press.pressed)
@@ -141,9 +130,6 @@ impl CustomControl for Switch {
         };
         let rail = Rect::from_xywh(x, y, track.min_width, track.min_height);
         cx.slot(rail, &track, |_, _| {});
-        // The thumb rests inside the track's border at the start, and at
-        // the end while checked. It slides between them over the track's
-        // transition duration.
         let inset = (track.min_height - thumb.min_height) / 2.0;
         let (start, end) = (
             rail.origin.x + inset,
@@ -213,7 +199,6 @@ impl CustomControl for Switch {
         self.slide.animating(self.motion_ms, time)
     }
 
-    /// Takes `Bool`, without a slide.
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Bool(checked) = value else {
             return false;

@@ -1,11 +1,3 @@
-//! Checks of every FFI descriptor and callback against the Objective-C
-//! runtime.
-//!
-//! Each check collects all mismatches and then fails one time, so one run
-//! shows the whole scope of an SDK change. A missing class or selector is
-//! a failure. A protocol that no loaded image uses has no runtime record,
-//! so the SDK header check covers its messages and callbacks.
-
 mod boundary;
 mod sdk;
 
@@ -17,12 +9,9 @@ use super::runtime;
 use super::sdk::CItem;
 use std::ffi::CStr;
 
-/// The data of one message descriptor.
 pub(crate) struct MsgInfo {
     pub(crate) receiver: &'static CStr,
     pub(crate) receiver_kind: ReceiverKind,
-    /// The private subclass that implements the instance methods of a
-    /// class cluster.
     pub(crate) implementation: Option<&'static CStr>,
     pub(crate) kind: Kind,
     pub(crate) selector: &'static CStr,
@@ -31,7 +20,6 @@ pub(crate) struct MsgInfo {
     pub(crate) signature: fn() -> super::header::Signature,
 }
 
-/// Every registered message descriptor.
 fn all_messages() -> Vec<&'static MsgInfo> {
     [
         super::foundation::MESSAGES,
@@ -45,7 +33,6 @@ fn all_messages() -> Vec<&'static MsgInfo> {
     .collect()
 }
 
-/// Every C function and static.
 fn all_c_items() -> Vec<CItem> {
     [
         super::appkit::c_items(),
@@ -67,9 +54,6 @@ fn all_c_items() -> Vec<CItem> {
     .collect()
 }
 
-/// Registers every class that this crate defines, so the checks find
-/// them, and returns their definitions. A class that fails to register is
-/// reported as missing.
 fn crate_classes() -> Vec<ClassDef> {
     super::classes::CLASSES
         .iter()
@@ -80,8 +64,6 @@ fn crate_classes() -> Vec<ClassDef> {
         .collect()
 }
 
-/// The implementation subclass `name` of the class cluster `class`. It
-/// must be a direct subclass, so a renamed or moved implementation fails.
 fn implementation_class(
     class: &'static AnyClass,
     name: &'static CStr,
@@ -98,9 +80,6 @@ fn implementation_class(
     }
 }
 
-/// The type encoding that the runtime has for `message`, or `None` for a
-/// protocol that no loaded image uses. AppKit on macOS 15 does not load
-/// every delegate protocol; the SDK header check covers those messages.
 fn runtime_encoding(message: &MsgInfo) -> Result<Option<String>, String> {
     let selector = Sel::register(message.selector);
     let instance = message.kind == Kind::Instance;
@@ -133,7 +112,6 @@ fn runtime_encoding(message: &MsgInfo) -> Result<Option<String>, String> {
     })
 }
 
-/// Compares each message with the runtime and reports every mismatch.
 pub(crate) fn check_messages<'a>(
     messages: impl IntoIterator<Item = &'a MsgInfo>,
 ) -> Result<(), String> {
@@ -160,11 +138,6 @@ pub(crate) fn check_messages<'a>(
     }
 }
 
-/// Checks that a message returns a +1 object exactly when its selector is
-/// in the `alloc`, `new`, `copy`, `mutableCopy`, or `init` family. The
-/// families describe object results only, so a message that returns no
-/// object, such as `-[MTLBlitCommandEncoder copyFromTexture:...]`, has
-/// no family.
 pub(crate) fn check_message_ownership<'a>(
     messages: impl IntoIterator<Item = &'a MsgInfo>,
 ) -> Result<(), String> {
@@ -195,8 +168,6 @@ pub(crate) fn check_message_ownership<'a>(
     }
 }
 
-/// Checks that a C function returns an owned reference exactly when its
-/// name follows a create rule (see [`follows_create_rule`]).
 pub(crate) fn check_function_ownership<'a>(
     items: impl IntoIterator<Item = &'a CItem>,
 ) -> Result<(), String> {
@@ -224,9 +195,6 @@ pub(crate) fn check_function_ownership<'a>(
     }
 }
 
-/// The type encoding of `selector` in its origin, or why there is none.
-/// `None` stands for a protocol that no loaded image uses; the SDK header
-/// check covers its methods.
 fn origin_encoding(origin: Origin, selector: Sel) -> Result<Option<String>, String> {
     match origin {
         Origin::Super(name) => {
@@ -247,8 +215,6 @@ fn origin_encoding(origin: Origin, selector: Sel) -> Result<Option<String>, Stri
     }
 }
 
-/// Where the superclass or an adopted protocol of `class` already
-/// declares `selector`.
 fn own_collisions(class: &ClassDef, selector: Sel) -> Vec<String> {
     let mut found = Vec::new();
     match lookup_class(class.superclass) {
@@ -275,8 +241,6 @@ fn own_collisions(class: &ClassDef, selector: Sel) -> Vec<String> {
     found
 }
 
-/// Compares each callback with the superclass method or the protocol
-/// method that it implements, and checks that each own selector is new.
 pub(crate) fn check_callbacks<'a>(
     classes: impl IntoIterator<Item = &'a ClassDef>,
 ) -> Result<(), String> {
@@ -468,8 +432,6 @@ mod tests {
         let wrong = protocol(c"NSDraggingInfo", || "q@:".to_owned());
         let report = check_messages([&wrong]).unwrap_err();
         assert!(report.contains("expected q@:"), "{report}");
-        // The runtime has no record of a protocol that no image uses, so
-        // the SDK header check, not this one, rejects an unknown name.
         let unloaded = protocol(c"ChoscoruiNoSuchProtocol", || "Q@:".to_owned());
         assert!(check_messages([&unloaded]).is_ok());
     }
@@ -547,8 +509,6 @@ mod tests {
             ],
         );
         let report = check_callbacks([&colliding]).unwrap_err();
-        // NSDraggingInfo incorporates the NSObject protocol, which also
-        // declares `description`.
         assert!(report.starts_with("3 callbacks"), "{report}");
         assert!(report.contains("\"description\""), "{report}");
         assert!(

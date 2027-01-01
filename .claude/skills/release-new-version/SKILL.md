@@ -6,10 +6,9 @@ description: Release ChoscorUI from one verified tag by publishing the crates to
 
 # Release ChoscorUI
 
-Work from the repository root. Read [the release procedure](../../../docs/releasing.md),
-[the versioning policy](../../../docs/versioning.md), and
-[the contribution checks](../../../CONTRIBUTING.md). Follow the procedure's order;
-this skill adds the decisions and safeguards around it.
+Work from the repository root and follow the sections in order. Use one source
+commit for the tag and the notes. Read
+[the contribution checks](../../../CONTRIBUTING.md) first.
 
 ## Scope and local configuration
 
@@ -29,8 +28,11 @@ environment, outside Git; never read or print it.
 
 ## Prepare the version
 
-Require `X.Y.Z` with no leading zeros, following versioning.md: before 1.0 a
-breaking change bumps `Y`. If no version was given and none is unambiguous, ask.
+Require `X.Y.Z` with no leading zeros. Before 1.0 a breaking change or an MSRV
+increase bumps `Y`, and a `Z` release is compatible. From 1.0 a breaking change
+needs a major release. The stable surface is the `choscorui` facade without
+`choscorui::platform`. Keep a deprecated item for at least one minor release
+before 1.0, and until the next major release after it. If no version was given and none is unambiguous, ask.
 Inspect Git status and the remote branch; fetch and check for divergence before
 release mutations. Do not reset, stash, discard, or commit unrelated work.
 
@@ -58,9 +60,7 @@ diff, with related changes merged. Then add, only when substantiated:
   `git diff <previous-tag> -- crates/choscorui/tests/golden`.
 - `## Deprecated`: deprecated items and their replacements.
 - `## Security`: verified security fixes ([SECURITY.md](../../../SECURITY.md)).
-- `## Known limitations`: current limits and workarounds, consistent with
-  [platform-macos.md](../../../docs/platform-macos.md) and
-  [controls.md](../../../docs/controls.md).
+- `## Known limitations`: current limits and workarounds, verified against the code.
 - `## Upgrading`: migrations, raised MSRV, or required user actions.
 
 Then paste the generated change list. Finish with `## Install`: the
@@ -70,12 +70,17 @@ draft to the user while the checks run and incorporate their edits.
 
 ## Verify
 
-Run every check in the "Automated checks" section of releasing.md on the release machine,
-including the native smoke tests one at a time, the publish dry run, and the
-bench budget check on the reference machine. Resolve failures before publishing;
+Run every check in CONTRIBUTING.md on the release machine, including the native
+smoke tests one at a time, the publish dry run, and the bench budget check on
+the reference machine. Require green CI on `main` for both macOS runners. Resolve failures before publishing;
 do not weaken checks, add retries, or raise timeouts as the only fix. For an
 authorized full release, commit the version bump as `chore(release): X.Y.Z` and
 run the dry run again on that clean commit.
+
+Audit the licenses. `cargo tree --workspace -e normal --prefix none | sort -u`
+must show only workspace crates and `unicode-segmentation`, and
+`otool -L target/release/choscorui-gallery` only system libraries. The Lucide
+and Feather notices stay in `crates/choscorui-core/THIRD-PARTY-NOTICES.txt`.
 
 Inspect `cargo package --workspace --list` and the notes for credentials,
 personal paths, and copied maintainer configuration; if one is found, fix the

@@ -1,6 +1,3 @@
-//! A callout with an icon, a title, a description, and optional action
-//! buttons.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::form::measured::{paint_wrapped, wrapped_height};
 use crate::hosted;
@@ -13,10 +10,6 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// An alert. The icon sits at the start, and the title and the
-/// description wrap beside it. Action buttons sit at the top end; they
-/// are tab stops, and activating one emits `ItemActivated(index)`. An
-/// alert without actions takes no focus.
 pub struct Alert {
     title: String,
     description: String,
@@ -24,7 +17,6 @@ pub struct Alert {
     variant: AlertVariant,
     buttons: Buttons,
     stops: ButtonStops,
-    /// The icon and the text rectangles.
     icon_rect: Rect,
     text: Rect,
     enabled: bool,
@@ -57,7 +49,6 @@ impl Alert {
         self
     }
 
-    /// Adds an action button after the others.
     #[must_use]
     pub fn with_action(mut self, label: impl Into<String>, variant: ButtonVariant) -> Self {
         self.buttons.buttons.push(PanelButton {
@@ -71,17 +62,14 @@ impl Alert {
         StyleQuery::new(ControlKind::Alert, slot).variant(self.variant)
     }
 
-    /// The width the icon column takes, with its gap.
     fn icon_width(&self, cx: &MeasureContext<'_>) -> f64 {
         if self.icon.is_none() {
             return 0.0;
         }
         let icon = cx.style(self.query(Slot::Icon));
-        // The icon column is 12 pt from the text.
         icon.icon_size + cx.tokens.spacing * 3.0
     }
 
-    /// The width the action buttons take at the end, with their inset.
     fn actions_width(&self, cx: &MeasureContext<'_>) -> f64 {
         if self.buttons.buttons.is_empty() {
             return 0.0;
@@ -117,7 +105,6 @@ impl CustomControl for Alert {
     fn measure(&mut self, cx: &MeasureContext<'_>) -> Measured {
         let root = cx.style(self.query(Slot::Root));
         let max = cx.constraints.max.width;
-        // An unbounded alert takes the width of a medium container.
         let width = if max.is_finite() {
             max
         } else {
@@ -238,7 +225,6 @@ impl CustomControl for Alert {
         self.semantics_in(Localizer::builtin())
     }
 
-    /// A destructive alert says so in its description.
     fn semantics_in(&self, strings: &Localizer) -> SemanticNode {
         let actions = if self.enabled && !self.buttons.buttons.is_empty() {
             vec![SemanticAction::Activate, SemanticAction::Focus]

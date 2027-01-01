@@ -53,7 +53,6 @@ fn locale_sort_filter_and_selection_survive_source_edits() {
     let mut proxy = SortFilterProxy::new();
     proxy.set_sort(Some((0, SortOrder::Ascending)));
     assert!(proxy.sync(&store));
-    // Collation ignores case and Vietnamese diacritics at the primary level.
     assert_eq!(
         names(&proxy.view(&store)),
         ["Cần Thơ", "Đà Nẵng", "Hà Nội", "hải phòng", "Huế"]
@@ -74,13 +73,11 @@ fn locale_sort_filter_and_selection_survive_source_edits() {
         &order(&proxy, &store),
     );
 
-    // Diacritic-insensitive filter keeps the selected key reachable.
     proxy.set_filter(Some(TextFilter::contains("hue")));
     proxy.sync(&store);
     assert_eq!(names(&proxy.view(&store)), ["Huế"]);
     assert_eq!(proxy.view(&store).row(hue), Some(0));
 
-    // A source insertion that matches arrives as a keyed insert.
     let before = proxy.view(&store).revision();
     store
         .push(
@@ -100,7 +97,6 @@ fn locale_sort_filter_and_selection_survive_source_edits() {
     assert!(selection.is_selected(hue));
     assert_eq!(proxy.view(&store).row(hue), Some(0));
 
-    // Data changes outside the sort/filter roles skip the rebuild.
     let quiet = proxy.view(&store).revision();
     store.update(hue, vec![Role::ToolTip], |_| {}).unwrap();
     proxy.sync(&store);
@@ -155,7 +151,6 @@ fn mapped_concat_and_slice_adapters_keep_reversible_keys() {
     assert_eq!(concat.row(vinh), Some(5));
     assert_eq!(names(&concat)[6], "Quy Nhơn");
 
-    // Composition: sort the concatenation.
     let mut proxy = SortFilterProxy::new();
     proxy.set_sort(Some((0, SortOrder::Ascending)));
     proxy.sync(&concat);

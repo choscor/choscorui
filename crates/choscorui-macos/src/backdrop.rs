@@ -1,6 +1,3 @@
-//! Backdrop blur: reads the pixels of a bitmap context, blurs them with
-//! the shared core blur, and draws them back inside a rounded rectangle.
-
 use super::*;
 use crate::ffi::graphics::{
     CGAffineTransformInvert, CGContext, CGContextClip, CGContextConcatCTM, CGContextDrawImage,
@@ -10,8 +7,6 @@ use crate::ffi::graphics::{
 };
 use choscorui_core::{Path, blur_pixels};
 
-/// The device pixels that the blur reads, as a column and row range in
-/// bitmap memory, where row 0 is the top.
 struct Region {
     x0: usize,
     x1: usize,
@@ -19,8 +14,6 @@ struct Region {
     r1: usize,
 }
 
-/// The pixels under `rect` and three standard deviations around it.
-/// `device` maps user space to device space, whose y axis points up.
 fn region(
     device: CGAffineTransform,
     rect: Rect,
@@ -57,9 +50,6 @@ fn region(
     }
 }
 
-/// Blurs the bitmap under `rect`, rounded with `radii` clockwise from the
-/// top left, with a Gaussian of standard deviation `blur` points. A context
-/// that is not a 32-bit bitmap context paints nothing.
 pub(crate) fn backdrop_blur(context: &CGContext, rect: Rect, radii: [f64; 4], blur: f64) {
     let Some(bitmap) = context.bitmap_layout() else {
         return;
@@ -100,8 +90,6 @@ pub(crate) fn backdrop_blur(context: &CGContext, rect: Rect, radii: [f64; 4], bl
     CGContextSaveGState(context);
     paint::add_path(context, &Path::rounded_rect_corners(rect, radii));
     CGContextClip(context);
-    // Draw in device space so that each blurred pixel lands where it was
-    // read.
     CGContextConcatCTM(context, CGAffineTransformInvert(device));
     CGContextSetInterpolationQuality(context, Interpolation::None);
     let target = NSRect {

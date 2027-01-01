@@ -1,12 +1,6 @@
-//! OKLCH to sRGB conversion for palette tables.
-
 use crate::Color;
 
 impl Color {
-    /// Converts an OKLCH color to straight-alpha sRGB. `lightness` and
-    /// `alpha` are in `0..=1`, `chroma` is unbounded, and `hue` is in
-    /// degrees. Channels outside the sRGB gamut are clipped, as browsers
-    /// display them.
     pub fn from_oklch(lightness: f64, chroma: f64, hue: f64, alpha: f64) -> Self {
         let (a, b) = {
             let radians = hue.to_radians();
@@ -23,7 +17,6 @@ impl Color {
 }
 
 impl Color {
-    /// The OKLab coordinates (lightness, a, b) of the opaque color.
     pub fn to_oklab(self) -> (f64, f64, f64) {
         let linear = |channel: u8| {
             let c = f64::from(channel) / 255.0;
@@ -44,9 +37,6 @@ impl Color {
         )
     }
 
-    /// CSS `color-mix(in oklab, self, other t)`: `t` of `other` mixed into
-    /// `self` in OKLab, with alpha mixed linearly. For the near-gray roles
-    /// of the palettes this matches a mix in OKLCH.
     pub fn mix(self, other: Color, t: f64) -> Color {
         let t = if t.is_finite() {
             t.clamp(0.0, 1.0)
@@ -63,7 +53,6 @@ impl Color {
         Color::from_oklch(l, chroma, hue, alpha)
     }
 
-    /// `self` drawn over the opaque `background`.
     pub fn over(self, background: Color) -> Color {
         let alpha = f64::from(self.alpha) / 255.0;
         let blend = |top: u8, bottom: u8| {
@@ -77,7 +66,6 @@ impl Color {
     }
 }
 
-/// Linear light to an eight-bit sRGB channel.
 fn encode(linear: f64) -> u8 {
     let linear = if linear.is_finite() {
         linear.clamp(0.0, 1.0)
@@ -109,7 +97,6 @@ mod tests {
     fn known_values_convert() {
         assert_eq!(Color::from_oklch(1.0, 0.0, 0.0, 1.0), Color::WHITE);
         assert_eq!(Color::from_oklch(0.0, 0.0, 0.0, 1.0), Color::BLACK);
-        // Published sRGB equivalents of the neutral ramp.
         assert_eq!(
             Color::from_oklch(0.145, 0.0, 0.0, 1.0),
             Color::rgb8(10, 10, 10)
@@ -127,7 +114,6 @@ mod tests {
 
     #[test]
     fn red_destructive_is_close_to_reference_hex() {
-        // oklch(0.577 0.245 27.325) is published as #e7000b.
         let color = Color::from_oklch(0.577, 0.245, 27.325, 1.0);
         let near = |x: u8, y: u8| x.abs_diff(y) <= 1;
         assert!(near(color.red, 0xe7) && near(color.green, 0x00) && near(color.blue, 0x0b));

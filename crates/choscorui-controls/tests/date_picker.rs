@@ -1,5 +1,3 @@
-//! DatePicker through the control host, and the calendar's choice modes.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -39,9 +37,6 @@ fn a_click_on_a_day_chooses_it_and_closes() {
     h.click(bounds.center());
     let frame = frame(&h);
     assert_eq!(frame.origin.y, bounds.max_y() + 4.0);
-    // October 2026 starts on a Thursday; weeks start on Sunday in "en".
-    // Row 2 is the first week: Oct 1 is the fifth cell. The grid starts
-    // 12 pt inside the frame, after the caption and weekday rows.
     let cell = 32.0;
     let first = choscorui_core::Point::new(
         frame.origin.x + 12.0 + 4.0 * cell + cell / 2.0,
@@ -56,7 +51,6 @@ fn a_click_on_a_day_chooses_it_and_closes() {
             ControlMessage::OpenChanged(false),
         ]
     );
-    // The calendar fades out over its motion time.
     assert!(texts(&h.paint()).contains(&"October 2026".to_string()));
     h.set_time(1.0);
     assert_eq!(texts(&h.paint()), ["October 1, 2026"]);
@@ -239,12 +233,8 @@ fn month_buttons_respect_the_range_and_page_the_cursor() {
     assert!(!calendar.can_show_month(1), "November is past the range");
     let mut h = Harness::new(calendar);
     h.focus();
-    // The previous-month button is the first stop. The disabled
-    // next-month button is no stop.
     h.key(Key::Enter);
     assert_eq!(h.semantics().description, "September 2026");
-    // The cursor moved into September. The previous-month button is now
-    // disabled, so focus moved to the grid, where Enter chooses.
     h.key(Key::Enter);
     let september = CivilDate::new(2026, 9, 15).unwrap();
     assert_eq!(

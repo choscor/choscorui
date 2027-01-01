@@ -1,5 +1,3 @@
-//! RangeSlider through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -22,7 +20,6 @@ fn keys_move_the_active_thumb_and_tab_moves_between_thumbs() {
         h.messages(),
         [ControlMessage::Changed(ControlValue::Range(30.0, 75.0))]
     );
-    // Tab stays inside the slider to reach the high thumb.
     assert!(h.host.dispatch_key(
         &mut h.tree,
         KeyEvent::Down {
@@ -33,7 +30,6 @@ fn keys_move_the_active_thumb_and_tab_moves_between_thumbs() {
     h.key(Key::PageUp);
     h.key(Key::End);
     assert_eq!(h.semantics().value.as_deref(), Some("30 – 100"));
-    // Tab from the high thumb leaves the slider.
     assert!(!h.host.dispatch_key(
         &mut h.tree,
         KeyEvent::Down {
@@ -65,7 +61,6 @@ fn keys_move_the_active_thumb_and_tab_moves_between_thumbs() {
 fn a_press_moves_the_nearer_thumb_and_drags_it() {
     let mut h = Harness::new(price());
     let bounds = h.bounds();
-    // A point on the thumb travel, half a 16 pt thumb inside each end.
     let at = |fraction: f64| {
         Point::new(
             bounds.origin.x + 8.0 + (bounds.size.width - 16.0) * fraction,

@@ -1,7 +1,3 @@
-//! The combobox, font chooser, text editor, and basic widgets through the
-//! control host: input, assistive actions, values from the application,
-//! the disabled state, semantics, and the combobox popup.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -57,7 +53,6 @@ fn fruits(editable: bool) -> Combobox {
     combo
 }
 
-/// The center of suggestion `row` in the open popup.
 fn suggestion(h: &Harness, row: f64) -> Point {
     let popup = h.host.get(h.node).unwrap().overlay().unwrap();
     let inset = popup.origin.y + 4.0;
@@ -73,7 +68,6 @@ fn a_hosted_combobox_opens_chooses_and_closes_its_popup() {
     h.click(center);
     assert_eq!(h.messages(), vec![ControlMessage::OpenChanged(true)]);
     assert_eq!(h.semantics().state.expanded, Some(true));
-    // The popup fades in, then paints above the trigger.
     assert!(texts(&h.paint()).is_empty());
     h.set_time(1.0);
     assert_eq!(texts(&h.paint()), vec!["Apple", "Banana", "Cherry"]);
@@ -250,7 +244,6 @@ fn a_hosted_scroll_bar_pages_drags_and_steps() {
     assert_eq!(h.semantics().role, SemanticRole::ScrollBar);
     let bounds = h.bounds();
     h.click(Point::new(bounds.center().x, bounds.origin.y + 150.0));
-    // The thumb is now at 20..40 along the 200 pt track.
     let x = bounds.center().x;
     press(&mut h, Point::new(x, bounds.origin.y + 30.0));
     h.hover(Point::new(x + 300.0, bounds.origin.y + 48.0));
@@ -316,7 +309,6 @@ fn a_hosted_dial_points_steps_and_takes_its_value() {
     assert_eq!(semantics.role, SemanticRole::Slider);
     assert_eq!(semantics.name, "Volume");
     let bounds = h.bounds();
-    // Straight up is the middle of a dial that does not wrap.
     h.click(Point::new(bounds.center().x, bounds.origin.y + 2.0));
     h.focus();
     h.key(Key::ArrowUp);
@@ -376,7 +368,6 @@ fn a_hosted_tool_button_runs_toggles_and_opens_its_menu() {
     h.click(arrow);
     assert_eq!(h.semantics().state.expanded, Some(true));
     h.focus();
-    // The open menu takes the keys: ArrowDown highlights its first row.
     h.key(Key::ArrowDown);
     h.key(Key::Enter);
     assert_eq!(h.semantics().state.expanded, Some(false));
@@ -399,7 +390,6 @@ fn a_hosted_tool_button_runs_toggles_and_opens_its_menu() {
     assert!(h.messages().is_empty());
     assert!(!set_value(&mut h, ControlValue::Bool(true)));
     assert!(h.host.set_open(&mut h.tree, h.node, false));
-    // A disabled command never opens its menu.
     h.set_enabled(false);
     h.click(arrow);
     assert!(!h.host.set_open(&mut h.tree, h.node, true));
@@ -480,8 +470,6 @@ fn a_split_tool_button_paints_the_pressed_and_the_open_segment() {
     let mut h = split_paste();
     let bounds = h.bounds();
     let muted = DesignTokens::light().color(ColorRole::Muted);
-    // Each segment fill has square corners on its inner side, so it is a
-    // path.
     let segments = |h: &Harness| -> Vec<Rect> {
         h.paint()
             .commands()
@@ -516,7 +504,6 @@ fn a_split_tool_button_paints_the_pressed_and_the_open_segment() {
             button: PointerButton::Primary,
         },
     );
-    // Move away so that no hover fill shows.
     h.hover(Point::new(bounds.max_x() + 300.0, bounds.max_y() + 300.0));
     h.messages();
     let arrow = Point::new(bounds.max_x() - 4.0, bounds.center().y);
@@ -551,7 +538,6 @@ fn alignment(exclusive: bool) -> ButtonGroup {
     ButtonGroup::new(vec![CommandId(1), CommandId(2), CommandId(3)], exclusive)
 }
 
-/// The node of the focused member.
 fn member_node(h: &Harness) -> choscorui_core::SemanticNode {
     h.focused_node().expect("a focused member")
 }
@@ -560,7 +546,6 @@ fn labels() -> Vec<String> {
     ["Left", "Center", "Right"].map(String::from).to_vec()
 }
 
-/// The center of member `index` of a row of three.
 fn member(h: &Harness, index: usize) -> Point {
     let bounds = h.bounds();
     let width = bounds.size.width / 3.0;
@@ -602,7 +587,6 @@ fn a_hosted_button_group_mirrors_and_toggles_members() {
         alignment(false).hosted("Alignment", labels()),
         LayoutDirection::Rtl,
     );
-    // The first member sits at the right of a right-to-left row.
     let right = member(&h, 2);
     h.click(right);
     assert_eq!(member_node(&h).name, "Left");
@@ -627,8 +611,6 @@ fn a_hosted_button_group_skips_a_disabled_member() {
             .with_enabled(1, false),
     );
     assert!(set_value(&mut h, ControlValue::Indices(vec![0])));
-    // A press on the disabled member focuses the group at its checked
-    // member and does not reach the disabled one.
     h.click(member(&h, 1));
     assert_eq!(member_node(&h).name, "Left");
     assert!(!member_node(&h).state.disabled);
@@ -695,8 +677,6 @@ fn a_button_group_size_sets_the_member_height() {
     assert_eq!(large.bounds().size.height, 40.0);
 }
 
-/// A zoom group: a text part, two outline buttons with a separator
-/// between them, and a toggle.
 fn zoom() -> ButtonGroup {
     use ButtonGroupMember::{Button, Separator, Text, Toggle};
     ButtonGroup::from_members(
@@ -722,7 +702,6 @@ fn a_hosted_button_group_runs_buttons_and_skips_parts() {
     assert_eq!(semantics.state.checked, None);
     assert_eq!(h.semantics().name, "Zoom", "the group name");
     assert_eq!(h.parts().parts()[0].node.name, "Zoom", "the text part");
-    // Arrow keys and Tab skip the separator and the text part.
     h.key(Key::ArrowRight);
     assert_eq!(member_node(&h).name, "In");
     h.key(Key::Enter);
@@ -742,7 +721,6 @@ fn a_hosted_button_group_runs_buttons_and_skips_parts() {
             ControlMessage::ItemActivated(1),
         ]
     );
-    // A click on the text part does nothing.
     let bounds = h.bounds();
     h.click(Point::new(bounds.origin.x + 2.0, bounds.center().y));
     assert!(h.messages().is_empty());
@@ -755,7 +733,6 @@ fn a_hosted_button_group_runs_buttons_and_skips_parts() {
     assert!(fills(&list, tokens.color(choscorui_core::ColorRole::Muted)));
 }
 
-/// The baseline origin of each text run of `h`, by text.
 fn baselines(h: &Harness) -> Vec<(String, Point)> {
     h.paint()
         .commands()
@@ -777,13 +754,9 @@ fn a_hosted_button_group_keeps_parts_at_their_natural_width() {
     let natural = h.bounds();
     h.place(hosted::rect(10.0, 10.0, natural.size.width + 90.0, 36.0));
     let after = baselines(&h);
-    // The text part keeps its place, and the three command members share
-    // the extra 90 pt: 30 pt each, so the centered label of the last
-    // member moves 75 pt.
     assert_eq!(before[0], after[0]);
     assert!(after[1].1.x > before[1].1.x);
     assert!((after[3].1.x - before[3].1.x - 75.0).abs() < 0.5);
-    // The disabled button takes no click and no focus.
     h.click(after[1].1);
     assert!(h.messages().is_empty());
     assert_eq!(member_node(&h).name, "In");
@@ -807,11 +780,8 @@ fn a_hosted_command_link_activates_like_a_button() {
         texts(&h.paint()),
         vec!["Install", "Add the app to the dock"]
     );
-    // The pressed look comes from the button: Space held down fills the
-    // row. Each paint is after the 100 ms fill motion.
     let mut time = 0.0;
     let mut settled = |h: &mut Harness| {
-        // The first paint starts the motion, and the second ends it.
         for _ in 0..2 {
             time += 1.0;
             h.set_time(time);
@@ -950,7 +920,6 @@ fn a_hosted_key_sequence_edit_records_a_sequence() {
     assert!(!h.perform(SemanticAction::Activate, None));
 }
 
-/// Counts the beeps of a host.
 #[derive(Default)]
 struct Beeps(Cell<usize>);
 
@@ -967,9 +936,7 @@ fn a_recording_needs_a_modifier_first_and_commits_on_return_or_a_pause() {
     h.host.set_feedback(beeps.clone());
     h.focus();
     h.key(Key::Enter);
-    // A prompt shows until the first chord.
     assert_eq!(texts(&h.paint()), vec!["Type a shortcut"]);
-    // A plain key, a shifted key, and Return cannot start a chord.
     h.key(Key::Character('a'));
     h.chord(
         ShortcutModifiers {
@@ -985,10 +952,8 @@ fn a_recording_needs_a_modifier_first_and_commits_on_return_or_a_pause() {
         ..ShortcutModifiers::default()
     };
     h.chord(option, Key::Character('a'));
-    // Return commits a shorter sequence.
     h.key(Key::Enter);
     assert_eq!(h.messages(), vec![changed(ControlValue::Text("⌥A".into()))]);
-    // A pause commits too, and a second chord needs no modifier.
     h.key(Key::Space);
     h.chord(option, Key::Character('k'));
     h.key(Key::Character('s'));
@@ -999,12 +964,10 @@ fn a_recording_needs_a_modifier_first_and_commits_on_return_or_a_pause() {
         h.messages(),
         vec![changed(ControlValue::Text("⌥K, S".into()))]
     );
-    // Tab ends a recording and moves on; it is not a chord.
     h.key(Key::Space);
     h.key(Key::Tab);
     assert!(h.messages().is_empty());
     assert_eq!(h.semantics().value.as_deref(), Some("⌥K, S"));
-    // The clear button clears the sequence.
     let bounds = h.bounds();
     h.click(Point::new(bounds.max_x() - 4.0, bounds.center().y));
     assert_eq!(
@@ -1046,7 +1009,6 @@ fn a_size_grip_resizes_a_given_size_and_escape_cancels_the_drag() {
         h.messages(),
         vec![changed(ControlValue::Range(450.0, 380.0))]
     );
-    // Escape reaches the grip without focus, and puts the size back.
     h.key(Key::Escape);
     assert_eq!(h.messages(), vec![changed(pane)]);
     h.hover(Point::new(start.x + 90.0, start.y));
@@ -1066,7 +1028,6 @@ fn a_hosted_size_grip_grows_left_in_right_to_left_layouts() {
     );
 }
 
-/// A combobox with `count` items named "Item 1" and up.
 fn many(count: u64) -> Combobox {
     let mut combo = Combobox::new("Many", false);
     let items = (1..=count)
@@ -1100,7 +1061,6 @@ fn a_long_combobox_list_scrolls_past_eight_rows_and_keeps_the_highlight_visible(
         Some(""),
         "highlighting does not choose"
     );
-    // A click on the second shown row chooses the item in that row.
     h.click(suggestion(&h, 1.0));
     assert_eq!(h.semantics().value.as_deref(), Some("Item 5"));
 }
@@ -1132,7 +1092,6 @@ fn near_the_bottom_edge_the_combobox_list_opens_above() {
     assert_eq!(popup.max_y(), 546.0, "4 pt above the trigger");
 }
 
-/// The start of the painted text and the 1 pt underlines of a paint.
 fn underlines(h: &Harness) -> (f64, Vec<Rect>) {
     let list = h.paint();
     let mut start = 0.0;
@@ -1159,7 +1118,6 @@ fn a_mnemonic_button_hides_the_marker_and_underlines_the_mnemonic() {
     assert!(marks[0].size.width > 0.0 && marks[0].max_x() < h.bounds().max_x());
     let (start, marks) = underlines(&mnemonic("&Save"));
     assert_eq!(marks.first().map(|mark| mark.origin.x), Some(start));
-    // A single `&` before a character that is not a letter stays.
     let h = mnemonic("R&&D &-");
     assert_eq!(texts(&h.paint()), ["R&D &-"]);
     assert!(underlines(&h).1.is_empty());

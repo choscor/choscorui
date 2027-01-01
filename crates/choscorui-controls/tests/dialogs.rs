@@ -123,23 +123,19 @@ fn modal_stack_picks_the_first_field_and_restores_only_for_the_top() {
     }
     tree.set_focus(Some(editor)).unwrap();
     let mut stack = DialogStack::new();
-    // `initial` must be inside the dialog.
     assert!(
         stack
             .open(&mut tree, first, Modality::Modal, Some(button))
             .is_err()
     );
-    // Without `initial`, focus goes to the first focusable node.
     let lower = stack.open(&mut tree, first, Modality::Modal, None).unwrap();
     assert_eq!(tree.focus(), Some(field));
     let upper = stack
         .open(&mut tree, second, Modality::Modal, None)
         .unwrap();
     assert_eq!(tree.focus(), Some(button));
-    // Closing the lower dialog keeps focus in the top one.
     assert!(stack.close(&mut tree, lower));
     assert_eq!(tree.focus(), Some(button));
-    // The top dialog gives focus back to where it was before both opened.
     assert!(stack.close(&mut tree, upper));
     assert_eq!(tree.focus(), Some(editor));
 }
@@ -162,7 +158,6 @@ fn color_picker_round_trips_hsv_and_hex() {
     assert_eq!(picker.set_hex("33669980"), ValidationState::Valid);
     assert_eq!(picker.hex(), "#33669980");
 
-    // Only hex digits after at most one `#`, and `#RGBA` too.
     for text in ["##FFF", "#FF00GG", "12 34 56", "#-123", "#123456789"] {
         assert!(
             matches!(picker.set_hex(text), ValidationState::Invalid(_)),
@@ -174,11 +169,9 @@ fn color_picker_round_trips_hsv_and_hex() {
     assert_eq!(picker.color(), Color::rgba8(255, 0, 0, 136));
     assert_eq!(picker.set_hex("#ABCDE"), ValidationState::Intermediate);
 
-    // Grays keep the previous hue.
     picker.set_hsv(120.0, 1.0, 1.0);
     picker.set_color(Color::rgba8(128, 128, 128, 255));
     assert_eq!(picker.hsv().0, 120.0);
-    // The same color as hex keeps the channels.
     picker.set_hsv(200.0, 0.0, 0.5);
     assert_eq!(picker.set_hex(&picker.hex()), ValidationState::Valid);
     assert_eq!(picker.hsv(), (200.0, 0.0, 0.5));
@@ -213,7 +206,6 @@ fn font_dialog_resolves_missing_family_and_validates_size() {
     assert_eq!(style.size, 18.0);
     assert_eq!(style.weight, FontWeight(1000));
     assert_eq!(style.slant, FontSlant::Italic);
-    // The chooser leaves the model with the family it has.
     assert_eq!(dialog.into_chooser().resolved_family(), style.family);
 }
 
@@ -290,7 +282,6 @@ fn alert_dialog_measures_places_buttons_and_paints_from_the_recipe() {
     let panel = Rect::new(Point::new(0.0, 0.0), size);
     let rects = dialog.button_rects(panel, &styles, &tokens, &EstimatedText, false);
     let rect_of = |index| rects.iter().find(|(i, _)| *i == index).unwrap().1;
-    // Help starts the row at the 24 pt padding; Save ends it.
     assert_eq!(rect_of(3).origin.x, 24.0);
     assert_eq!(rect_of(0).max_x(), 512.0 - 24.0);
     assert_eq!(rect_of(0).max_y(), size.height - 24.0);
@@ -364,7 +355,6 @@ fn color_picker_channels_round_trip_and_paint_a_slider_thumb() {
     );
 }
 
-/// The fill colors that `picker` paints for `channel`.
 fn strip_fills(picker: &ColorPicker, channel: ColorChannel) -> Vec<Color> {
     let (tokens, styles) = (DesignTokens::light(), Styles::new());
     let mut list = DisplayList::new();

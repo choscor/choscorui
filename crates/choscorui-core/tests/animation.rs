@@ -166,7 +166,6 @@ fn cubic_bezier_curves_match_reference_shapes() {
     let standard = CubicBezier::STANDARD;
     assert_eq!(standard.solve(0.0), 0.0);
     assert!((standard.solve(1.0) - 1.0).abs() < 1e-9);
-    // (0.4, 0, 0.2, 1) is past 0.75 at the halfway point.
     assert!(standard.solve(0.5) > 0.75 && standard.solve(0.5) < 0.85);
     assert!(CubicBezier::IN.solve(0.5) < 0.5);
     assert!(CubicBezier::OUT.solve(0.5) > 0.5);

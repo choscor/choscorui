@@ -36,8 +36,6 @@ impl std::fmt::Display for BitmapError {
 
 impl std::error::Error for BitmapError {}
 
-/// Premultiplied RGBA8 pixels drawn with the same Core Graphics/Core Text
-/// command path as a window. Rows are contiguous in bitmap storage order.
 pub struct MacBitmap {
     width: u32,
     height: u32,
@@ -152,8 +150,6 @@ pub struct CaretOffsets {
     pub secondary: f64,
 }
 
-/// An immutable Core Text line. Measurement, caret offsets, and drawing use
-/// this same shaped object, with grapheme indices at the safe API boundary.
 pub struct ShapedLine {
     text: TextBuffer,
     line: CfRetained<CTLine>,
@@ -171,8 +167,6 @@ impl ShapedLine {
         Self::styled(text, &run)
     }
 
-    /// A line in the family, size, weight, and slant of `run`, with the
-    /// tracking of `run` after each character.
     pub fn styled(text: &str, run: &TextRun<'_>) -> Result<Self, ShapeError> {
         if run.family.is_empty() || !run.size.is_finite() || run.size <= 0.0 {
             return Err(ShapeError::InvalidFont);
@@ -223,9 +217,6 @@ impl ShapedLine {
         Some(CaretOffsets { primary, secondary })
     }
 
-    /// Returns the nearest grapheme caret for a horizontal point on this line.
-    /// Uses Core Text's primary caret positions; mixed-direction affinity is
-    /// exposed separately through `caret_offsets`.
     pub fn hit_test_x(&self, x: f64) -> usize {
         if !x.is_finite() {
             return 0;
@@ -245,8 +236,6 @@ impl ShapedLine {
         nearest
     }
 
-    /// The font, the glyphs, and the glyph positions of each run, in the
-    /// order of the line. Positions are y up from the baseline origin.
     pub(crate) fn glyph_runs(&self) -> Vec<(CfRetained<CTFont>, RunGlyphs)> {
         CTLineGetGlyphRuns(&self.line)
             .iter()
@@ -277,8 +266,6 @@ impl ShapedLine {
                 ty: 0.0,
             },
         );
-        // Each run draws at the glyph positions of the line, as the Metal
-        // painter draws it.
         for (font, run) in self.glyph_runs() {
             font.draw_glyphs(&run.glyphs, &run.positions, context);
         }
@@ -312,8 +299,6 @@ impl WrappedLine {
     }
 }
 
-/// Width-limited lines from Core Text's contextual break suggestions.
-/// Each line owns the same ShapedLine type used for metrics and painting.
 pub struct WrappedText {
     lines: Vec<WrappedLine>,
     family: String,
@@ -421,8 +406,6 @@ impl WrappedText {
         &self.lines
     }
 
-    /// Maps a point relative to the paragraph origin to the nearest source
-    /// grapheme caret, including across explicit newline gaps.
     pub fn hit_test(&self, point: Point) -> usize {
         if !point.x.is_finite() || !point.y.is_finite() {
             return 0;
@@ -511,8 +494,6 @@ impl WrappedText {
         ))
     }
 
-    /// Moves one visual line up or down while retaining a preferred x value.
-    /// The returned caret is a source grapheme index.
     pub fn move_caret_vertical(
         &self,
         caret: usize,

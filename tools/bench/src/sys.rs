@@ -1,11 +1,6 @@
-//! Process resource usage, which `choscorui-macos` reads from the
-//! kernel, and the machine manifest recorded with every result.
-
 use choscorui_macos::{ProcessUsage, process_usage};
 use std::process::Command;
 
-/// The resource usage of this process, or zeros when the kernel does not
-/// report it.
 pub fn usage() -> ProcessUsage {
     process_usage().unwrap_or_default()
 }
@@ -24,7 +19,6 @@ fn command(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// `key=value` lines describing the machine, OS, toolchain, and build.
 pub fn manifest() -> Vec<(String, String)> {
     let memory = command("sysctl", &["-n", "hw.memsize"])
         .parse::<u64>()

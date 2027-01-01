@@ -56,7 +56,6 @@ impl From<TreeError> for ContainerError {
     }
 }
 
-/// The axis along which a split view places its panes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SplitOrientation {
     Horizontal,
@@ -65,25 +64,18 @@ pub enum SplitOrientation {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResizableInput {
-    /// A press on the handle starts a drag, a move resizes, and a release
-    /// ends it.
     Pointer(PointerEvent),
     Key(KeyEvent),
     Semantic(SemanticAction),
-    /// Ends a drag and releases pointer capture. The position stays.
     Cancel,
 }
 
-/// The old name of [`ResizableInput`].
 #[deprecated(since = "0.1.0", note = "renamed to `ResizableInput`")]
 pub type SplitterInput = ResizableInput;
 
-/// The old name of [`Resizable`].
 #[deprecated(since = "0.1.0", note = "renamed to `Resizable`")]
 pub type Splitter = Resizable;
 
-/// Two resizable panels and the handle between them. `position` is the
-/// first panel's width or height.
 pub struct Resizable {
     label: String,
     orientation: SplitOrientation,
@@ -97,10 +89,7 @@ pub struct Resizable {
     step: f64,
     position: f64,
     grip: bool,
-    /// The pointer's offset from the handle start during a drag.
     drag: Option<f64>,
-    /// A horizontal split in a right-to-left layout puts the first pane
-    /// at the right, and the arrow keys follow the reading order.
     rtl: bool,
 }
 
@@ -154,16 +143,12 @@ impl Resizable {
         })
     }
 
-    /// Shows a grip on the handle.
     #[must_use]
     pub fn with_grip(mut self, grip: bool) -> Self {
         self.grip = grip;
         self
     }
 
-    /// Mirrors a horizontal split in a right-to-left `direction`: the
-    /// first pane is at the right, and the drag and the arrow keys follow
-    /// the reading order. Call it before `install`.
     #[must_use]
     pub fn with_direction(mut self, direction: choscorui_core::LayoutDirection) -> Self {
         self.rtl = direction == choscorui_core::LayoutDirection::Rtl;
@@ -174,7 +159,6 @@ impl Resizable {
         self.orientation
     }
 
-    /// The handle node, which takes focus and paints the divider.
     pub const fn handle_node(&self) -> NodeId {
         self.handle
     }
@@ -291,15 +275,12 @@ impl Resizable {
         }
     }
 
-    /// The flags the resizable recipe reads for the handle.
     pub fn visual_state(&self, tree: &Tree) -> VisualState {
         VisualState::NONE
             .set(VisualState::FOCUSED, tree.focus() == Some(self.handle))
             .set(VisualState::FOCUS_VISIBLE, tree.focus_visible(self.handle))
     }
 
-    /// Paints the 1 pt divider centered in the handle bounds, across the
-    /// split, and the grip when it has one.
     pub fn paint_handle(&self, cx: &mut PaintContext<'_>, tree: &Tree) {
         let bounds = cx.bounds;
         let state = self.visual_state(tree);
@@ -310,7 +291,6 @@ impl Resizable {
         primary_size(self.bounds, self.orientation) - self.handle_extent - self.minimum_second
     }
 
-    /// The distance of `point` from the start of the bounds along the split.
     fn along(&self, point: Point) -> f64 {
         match self.orientation {
             SplitOrientation::Horizontal if self.rtl => self.bounds.max_x() - point.x,
@@ -385,8 +365,6 @@ impl GroupBox {
         Ok(())
     }
 
-    /// The group semantics. The members are children of the container in
-    /// the tree, so they need no relations; the title node labels it.
     pub fn semantics(&self) -> SemanticNode {
         let relations: Vec<_> = self
             .title
@@ -405,21 +383,14 @@ impl GroupBox {
         }
     }
 
-    /// The members' area in `bounds`: under the title, inside the small
-    /// `Card` padding.
     pub fn content_rect(&self, bounds: Rect, styles: &Styles, tokens: &DesignTokens) -> Rect {
         group_content(bounds, styles, tokens)
     }
 
-    /// Paints the small `Card` surface and the title in the context's
-    /// bounds. The host paints the members.
     pub fn paint(&self, cx: &mut PaintContext<'_>) {
         paint_group(cx, &self.label);
     }
 
-    /// A group box for a control host, with no member nodes: the hosted
-    /// control paints the card and the title, and the view layer places
-    /// the members in [`HostedGroupBox::content_rect`].
     pub fn hosted(label: impl Into<String>) -> HostedGroupBox {
         HostedGroupBox {
             label: label.into(),
@@ -427,8 +398,6 @@ impl GroupBox {
         }
     }
 
-    /// The layout of a group node whose first child is the hosted card
-    /// and whose other children are the members. See [`GroupLayout`].
     pub fn layout(styles: &Styles, tokens: &DesignTokens) -> GroupLayout {
         let (inline_start, top, chrome) = group_chrome(styles, tokens);
         let gap = styles
@@ -446,12 +415,6 @@ impl GroupBox {
     }
 }
 
-/// Places a group box: the first child, the hosted card, fills the
-/// group, and the other children, the members, stack under the title
-/// with the card content gap between them. The group is as wide as the
-/// widest member with the card padding, and at least as wide as the
-/// card's natural width, which holds the title. A right-to-left layout
-/// mirrors the members.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupLayout {
     inline_start: f64,
@@ -508,8 +471,6 @@ impl choscorui_core::CustomLayout for GroupLayout {
     }
 }
 
-/// The members' area in `bounds`: under the title, inside the small
-/// `Card` padding.
 fn group_content(bounds: Rect, styles: &Styles, tokens: &DesignTokens) -> Rect {
     let (inline_start, top, chrome) = group_chrome(styles, tokens);
     Rect::from_xywh(
@@ -520,8 +481,6 @@ fn group_content(bounds: Rect, styles: &Styles, tokens: &DesignTokens) -> Rect {
     )
 }
 
-/// The inline start inset, the top inset, and the total chrome size of a
-/// group box: the small `Card` padding and the title line.
 fn group_chrome(styles: &Styles, tokens: &DesignTokens) -> (f64, f64, Size) {
     let card = |slot| {
         styles.resolve(
@@ -538,7 +497,6 @@ fn group_chrome(styles: &Styles, tokens: &DesignTokens) -> (f64, f64, Size) {
     )
 }
 
-/// Paints the small `Card` surface and `label` in the context's bounds.
 fn paint_group(cx: &mut PaintContext<'_>, label: &str) {
     let card = |slot| StyleQuery::new(ControlKind::Card, slot).size(ControlSize::Sm);
     let (root, header, title) = (
@@ -557,8 +515,6 @@ fn paint_group(cx: &mut PaintContext<'_>, label: &str) {
     cx.label(line, label, &title, TextAlign::Start);
 }
 
-/// The size a hosted container takes: the offered size on each bounded
-/// axis, and `natural` on an unbounded one.
 fn offered(cx: &crate::MeasureContext<'_>, natural: Size) -> choscorui_core::Measured {
     let max = cx.constraints.max;
     let size = Size::new(
@@ -576,9 +532,6 @@ fn offered(cx: &crate::MeasureContext<'_>, natural: Size) -> choscorui_core::Mea
     choscorui_core::Measured::new(cx.constraints.constrain(size))
 }
 
-/// A [`GroupBox`] mounted in a control host. It paints the card and the
-/// title, takes no input, and reports the members' area, from its last
-/// arranged bounds, in [`content_rect`](Self::content_rect).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostedGroupBox {
     label: String,
@@ -586,15 +539,12 @@ pub struct HostedGroupBox {
 }
 
 impl HostedGroupBox {
-    /// The members' area from the last arrange: under the title, inside
-    /// the small `Card` padding.
     pub fn content_rect(&self) -> Rect {
         self.content
     }
 }
 
 impl crate::CustomControl for HostedGroupBox {
-    /// The natural width holds the title inside the card padding.
     fn measure(&mut self, cx: &crate::MeasureContext<'_>) -> choscorui_core::Measured {
         let (_, _, chrome) = group_chrome(cx.styles, cx.tokens);
         let title = cx.style(StyleQuery::new(ControlKind::Card, Slot::Title).size(ControlSize::Sm));
@@ -628,12 +578,6 @@ impl crate::CustomControl for HostedGroupBox {
 }
 
 impl Resizable {
-    /// A resizable for a control host, with no pane nodes. The hosted node
-    /// covers both panes and the handle: it paints the handle and takes
-    /// the pointer and the keys, and the view layer places the panes in
-    /// [`HostedResizable::panes`]. Fails like [`Resizable::new`] for
-    /// geometry that is not finite, a handle that is not positive, or a
-    /// position below `minimum_first`.
     pub fn hosted(
         label: impl Into<String>,
         orientation: SplitOrientation,
@@ -651,14 +595,6 @@ impl Resizable {
         )
     }
 
-    /// A panel group for a control host: one pane for each value in
-    /// `minimums`, and a handle between each two neighbors. `sizes` gives
-    /// the size of each pane but the last, which takes the rest. Fails
-    /// with `InvalidGeometry` for fewer than two panes, a `sizes` count
-    /// that is not one less than the pane count, a minimum that is not
-    /// finite or is negative, or a handle that is not positive. Fails with
-    /// `InvalidPosition` for a size that is not finite or is below its
-    /// pane minimum.
     pub fn hosted_group(
         label: impl Into<String>,
         orientation: SplitOrientation,
@@ -702,108 +638,60 @@ impl Resizable {
     }
 }
 
-/// A [`Resizable`] mounted in a control host. The node covers the panes
-/// and the handles. A primary press on a handle starts a drag, a move
-/// resizes the two panes next to that handle, and a release ends the drag.
-/// The arrow keys along the split axis, Home, End, and the `Increment` and
-/// `Decrement` actions move the active handle. Each change reports
-/// `Changed(Number(size))` with the size of the pane before the handle.
-/// After a change, [`active`](Self::active) names the handle that moved,
-/// and [`sizes`](Self::sizes) gives every pane.
-/// In a right-to-left layout a horizontal split puts the first pane on
-/// the right and mirrors the arrow keys and the drag.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostedResizable {
     label: String,
     orientation: SplitOrientation,
-    /// The minimum of each pane, in order. There are two or more.
     minimums: Vec<f64>,
     handle_extent: f64,
-    /// The extent along the split that a press hits: the handle, widened
-    /// to the recipe's hit area and the grip.
     hit_extent: f64,
     step: f64,
-    /// The size of each pane but the last, which takes the rest.
     sizes: Vec<f64>,
     grip: bool,
-    /// The bounds from the last arrange.
     bounds: Option<Rect>,
-    /// The space for the panes, without the handles, that `sizes` were
-    /// set for. Other bounds scale every pane in proportion.
     basis: Option<f64>,
     rtl: bool,
-    /// The handle that the keys and actions move.
     active: usize,
-    /// The dragged handle and the pointer's offset from its start.
     drag: Option<(usize, f64)>,
-    /// The sizes when the drag started, which Escape restores.
     drag_from: Vec<f64>,
-    /// The handle whose pane a double click collapsed, and the pane's
-    /// size before the collapse.
     collapsed: Option<(usize, f64)>,
-    /// Each handle is its own node, driven through the `handle_*`
-    /// methods; the group node is a plain group.
     handle_nodes: bool,
 }
 
 impl HostedResizable {
-    /// Shows a grip on each handle.
     #[must_use]
     pub fn with_grip(mut self, grip: bool) -> Self {
         self.grip = grip;
         self
     }
 
-    /// Puts each handle on its own node. The group node then has the
-    /// `Group` role, takes no focus, paints nothing, and ignores input.
-    /// The view layer mounts one node for each handle, places it in its
-    /// handle rectangle, and forwards the node's input, paint, semantics,
-    /// and actions to [`handle_event`](Self::handle_event),
-    /// [`paint_handle`](Self::paint_handle),
-    /// [`handle_semantics`](Self::handle_semantics), and
-    /// [`handle_perform`](Self::handle_perform). Each handle is then its
-    /// own stop in the focus order.
     #[must_use]
     pub fn with_handle_nodes(mut self, handle_nodes: bool) -> Self {
         self.handle_nodes = handle_nodes;
         self
     }
 
-    /// The number of handles: one less than the number of panes.
     pub fn handle_count(&self) -> usize {
         self.minimums.len() - 1
     }
 
-    /// The first pane's width or height, within the pane minimums of the
-    /// last arranged bounds. Bounds too small for the position keep it for
-    /// when they grow again.
     pub fn position(&self) -> f64 {
         self.layout()[0]
     }
 
-    /// The width or height of each pane, within the pane minimums of the
-    /// last arranged bounds.
     pub fn sizes(&self) -> Vec<f64> {
         self.layout()
     }
 
-    /// The handle that the keys and actions move, from 0. A press on a
-    /// handle makes it active, so after a change it is the handle that
-    /// moved.
     pub fn active(&self) -> usize {
         self.active
     }
 
-    /// The first pane, the first handle, and the second pane in the last
-    /// arranged bounds. A right-to-left horizontal split mirrors them.
     pub fn panes(&self) -> (Rect, Rect, Rect) {
         let (panes, handles) = self.rects();
         (panes[0], handles[0], panes[1])
     }
 
-    /// Each pane rectangle and each handle rectangle in the last arranged
-    /// bounds, in pane order. A right-to-left horizontal split mirrors
-    /// them.
     pub fn rects(&self) -> (Vec<Rect>, Vec<Rect>) {
         let count = self.minimums.len();
         match self.bounds {
@@ -815,9 +703,6 @@ impl HostedResizable {
         }
     }
 
-    /// Each pane rectangle and each handle rectangle in `bounds`, in pane
-    /// order, for the stored sizes. `rtl` mirrors a horizontal split. A
-    /// view layer uses it to place pane views before the control arranges.
     pub fn rects_in(&self, bounds: Rect, rtl: bool) -> (Vec<Rect>, Vec<Rect>) {
         let count = self.minimums.len();
         let mut panes = Vec::with_capacity(count);
@@ -834,10 +719,6 @@ impl HostedResizable {
         (panes, handles)
     }
 
-    /// Gives each pane but the last the size in `sizes`, as
-    /// [`Resizable::hosted_group`] takes them. Returns false and changes
-    /// nothing for a wrong count, or a size that is not finite or is below
-    /// its pane minimum. The layout keeps the sizes within the bounds.
     pub fn set_sizes(&mut self, sizes: &[f64]) -> bool {
         if sizes.len() != self.sizes.len()
             || sizes
@@ -852,14 +733,11 @@ impl HostedResizable {
         true
     }
 
-    /// The space for the panes in `bounds`, without the handles.
     fn free(&self, bounds: Rect) -> f64 {
         primary_size(bounds, self.orientation)
             - self.handle_extent * (self.minimums.len() - 1) as f64
     }
 
-    /// The accessible name of handle `index`: the group label, with the
-    /// handle number when the group has more than one handle.
     fn handle_name(&self, index: usize) -> String {
         if self.handle_count() > 1 {
             format!("{} {}", self.label, index + 1)
@@ -868,25 +746,17 @@ impl HostedResizable {
         }
     }
 
-    /// The smallest extent along the split: each pane minimum and each
-    /// handle.
     pub fn minimum_extent(&self) -> f64 {
         self.minimums.iter().sum::<f64>() + self.handle_extent * (self.minimums.len() - 1) as f64
     }
 
-    /// The size of each pane: each stored size kept between its minimum
-    /// and the space that the later pane minimums leave. The last pane
-    /// takes the rest. Before the first arrange the space has no limit.
     fn layout(&self) -> Vec<f64> {
         self.layout_in(self.bounds)
     }
 
-    /// The size of each pane in `bounds`, as [`layout`](Self::layout)
-    /// gives them. Without bounds the space has no limit.
     fn layout_in(&self, bounds: Option<Rect>) -> Vec<f64> {
         let count = self.minimums.len();
         let mut free = bounds.map_or(f64::INFINITY, |bounds| self.free(bounds));
-        // Bounds other than the basis scale every pane in proportion.
         let scale = match self.basis {
             Some(basis) if basis > 0.0 && free.is_finite() => free.max(0.0) / basis,
             _ => 1.0,
@@ -905,8 +775,6 @@ impl HostedResizable {
         sizes
     }
 
-    /// The rectangle `extent` long that starts `start` from the start edge
-    /// of `bounds` along the split. `rtl` mirrors a horizontal split.
     fn span(&self, bounds: Rect, rtl: bool, start: f64, extent: f64) -> Rect {
         match self.orientation {
             SplitOrientation::Horizontal => {
@@ -926,8 +794,6 @@ impl HostedResizable {
         }
     }
 
-    /// The distance of `point` from the start edge along the split. A
-    /// right-to-left horizontal split measures from the right.
     fn along(&self, bounds: Rect, point: Point) -> f64 {
         match self.orientation {
             SplitOrientation::Horizontal if self.rtl => bounds.max_x() - point.x,
@@ -936,12 +802,10 @@ impl HostedResizable {
         }
     }
 
-    /// The start of pane `index` along the split, from `sizes`.
     fn pane_start(&self, sizes: &[f64], index: usize) -> f64 {
         sizes[..index].iter().sum::<f64>() + self.handle_extent * index as f64
     }
 
-    /// The handle whose hit area contains `point`.
     fn handle_at(&self, bounds: Rect, point: Point) -> Option<usize> {
         if !bounds.contains(point) {
             return None;
@@ -954,17 +818,12 @@ impl HostedResizable {
         })
     }
 
-    /// The range of the pane before handle `index`, from `sizes`: its
-    /// minimum, and the pair's total less the next pane's minimum.
     fn range(&self, sizes: &[f64], index: usize) -> (f64, f64) {
         let minimum = self.minimums[index];
         let pair = sizes[index] + sizes[index + 1];
         (minimum, (pair - self.minimums[index + 1]).max(minimum))
     }
 
-    /// Stores `size` for the pane before handle `index`, and gives the
-    /// rest of the pair to the pane after it. Every pane keeps its laid
-    /// out size `sizes` for the current bounds.
     fn store(&mut self, sizes: &[f64], index: usize, size: f64) {
         let pair = sizes[index] + sizes[index + 1];
         self.sizes = sizes[..sizes.len() - 1].to_vec();
@@ -975,8 +834,6 @@ impl HostedResizable {
         }
     }
 
-    /// Moves handle `index` so that the pane before it is `target` long,
-    /// clamped, and reports a change.
     fn move_to(&mut self, cx: &mut crate::ControlContext<'_>, index: usize, target: f64) {
         let sizes = self.layout();
         let (minimum, maximum) = self.range(&sizes, index);
@@ -994,7 +851,6 @@ impl HostedResizable {
         )));
     }
 
-    /// Ends a drag and releases pointer capture.
     fn end_drag(&mut self, cx: &mut crate::ControlContext<'_>) {
         if self.drag.take().is_some() {
             cx.capture_pointer(false);
@@ -1002,8 +858,6 @@ impl HostedResizable {
         }
     }
 
-    /// Collapses the pane before handle `index` to its minimum, or
-    /// restores the size that it had before a collapse.
     fn toggle_collapse(&mut self, cx: &mut crate::ControlContext<'_>, index: usize) {
         let current = self.layout()[index];
         let minimum = self.minimums[index];
@@ -1038,8 +892,6 @@ impl HostedResizable {
         }
     }
 
-    /// Starts a drag of handle `index` from a press at `position`, in the
-    /// group `bounds`, and makes the handle active.
     fn press(
         &mut self,
         cx: &mut crate::ControlContext<'_>,
@@ -1062,8 +914,6 @@ impl HostedResizable {
         choscorui_core::EventReply::Stop
     }
 
-    /// Moves the dragged handle, or ends the drag on a primary release,
-    /// in the group `bounds`.
     fn drag_event(
         &mut self,
         cx: &mut crate::ControlContext<'_>,
@@ -1114,9 +964,6 @@ impl HostedResizable {
         self.step_key(cx, self.active, key)
     }
 
-    /// Moves handle `index` for an arrow key along the split, Home, or
-    /// End. Enter collapses or restores the pane before it, and Escape
-    /// cancels its drag. Other keys continue.
     fn step_key(
         &mut self,
         cx: &mut crate::ControlContext<'_>,
@@ -1130,7 +977,6 @@ impl HostedResizable {
             SplitOrientation::Vertical => (Key::ArrowUp, Key::ArrowDown),
         };
         if key == Key::Escape && self.drag.is_some_and(|(dragged, _)| dragged == index) {
-            // Escape puts the panes back where the drag started.
             self.sizes = std::mem::take(&mut self.drag_from);
             self.end_drag(cx);
             cx.request_layout();
@@ -1158,16 +1004,7 @@ impl HostedResizable {
     }
 }
 
-/// The handle nodes of a group made with
-/// [`with_handle_nodes`](HostedResizable::with_handle_nodes). Each method
-/// takes the handle's index, from 0, and does nothing for an index past
-/// the last handle or for a group without handle nodes.
 impl HostedResizable {
-    /// Handles an event on the node of handle `index`. A primary press
-    /// starts a drag of the handle, a move resizes its two panes, and a
-    /// release ends the drag. The arrow keys along the split, Home, and
-    /// End move the handle. Focus makes it the active handle. The drag
-    /// uses the group bounds of the last arrange.
     pub fn handle_event(
         &mut self,
         index: usize,
@@ -1207,9 +1044,6 @@ impl HostedResizable {
         }
     }
 
-    /// Paints handle `index` in `cx.bounds`, the bounds of its node: the
-    /// divider and the grip, with the node's focus state, pressed while
-    /// the handle is dragged.
     pub fn paint_handle(&self, index: usize, cx: &mut PaintContext<'_>) {
         if !self.handle_nodes || index >= self.handle_count() {
             return;
@@ -1222,9 +1056,6 @@ impl HostedResizable {
         paint_divider(cx, bounds, self.orientation, self.grip, state);
     }
 
-    /// The semantics of handle `index`: a `Slider` with the group label,
-    /// and the size of the pane before the handle as the value, with the
-    /// range of that size.
     pub fn handle_semantics(&self, index: usize) -> SemanticNode {
         let mut node = crate::hosted::node(
             SemanticRole::Slider,
@@ -1241,8 +1072,6 @@ impl HostedResizable {
         node
     }
 
-    /// Sets the size of the pane before handle `index` as the value of
-    /// `node`, with its range.
     fn handle_value(&self, node: &mut SemanticNode, index: usize) {
         let sizes = self.layout();
         node.value = Some(format_number(sizes[index]));
@@ -1255,8 +1084,6 @@ impl HostedResizable {
         });
     }
 
-    /// Performs `Increment`, `Decrement`, or `Focus` on handle `index`.
-    /// Returns false for other actions.
     pub fn handle_perform(
         &mut self,
         index: usize,
@@ -1289,15 +1116,12 @@ impl crate::CustomControl for HostedResizable {
 
     fn arrange(&mut self, cx: &crate::MeasureContext<'_>, bounds: Rect) {
         self.bounds = Some(bounds);
-        // The first bounds that fit the sizes become their basis.
         let free = self.free(bounds);
         let needed = self.sizes.iter().sum::<f64>() + self.minimums[self.minimums.len() - 1];
         if self.basis.is_none() && free >= needed {
             self.basis = Some(free);
         }
         self.rtl = cx.rtl();
-        // The recipe padding gives the hit area around the line. The grip
-        // also hits.
         let line = cx.style(StyleQuery::new(ControlKind::Resizable, Slot::Handle));
         let mut hit = self
             .handle_extent
@@ -1320,7 +1144,6 @@ impl crate::CustomControl for HostedResizable {
             return EventReply::Continue;
         }
         if let crate::ControlEvent::FocusChanged(true) = event {
-            // Shift+Tab arrives at the last handle, and Tab at the first.
             if self.drag.is_none() {
                 self.active = if cx.modifiers().shift {
                     self.minimums.len() - 2
@@ -1406,14 +1229,11 @@ impl crate::CustomControl for HostedResizable {
     }
 
     fn set_enabled(&mut self, enabled: bool) {
-        // The host releases the pointer capture of a disabled control.
         if !enabled {
             self.drag = None;
         }
     }
 
-    /// Takes `Number`: the size of the pane before the active handle.
-    /// Rejects a size that is not finite or is outside the handle's range.
     fn set_value(&mut self, value: &crate::ControlValue) -> bool {
         let crate::ControlValue::Number(size) = *value else {
             return false;
@@ -1429,11 +1249,6 @@ impl crate::CustomControl for HostedResizable {
 }
 
 impl StackedContainer {
-    /// A stack for a control host, with `pages` pages and no page nodes.
-    /// The hosted control paints nothing and takes no input; the view
-    /// layer shows page [`HostedStack::current`] in the stack's bounds.
-    /// Fails with `Empty` for no pages and `InvalidPosition` for a
-    /// current page past the end.
     pub fn hosted(
         label: impl Into<String>,
         pages: usize,
@@ -1454,25 +1269,19 @@ impl StackedContainer {
     }
 }
 
-/// A [`StackedContainer`] mounted in a control host. The application
-/// selects the page with `set_value(Index(Some(page)))`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostedStack {
     label: String,
     pages: usize,
     current: usize,
-    /// The title of each page, which names the page in the value.
     titles: Vec<String>,
 }
 
 impl HostedStack {
-    /// The page shown, from 0.
     pub fn current(&self) -> usize {
         self.current
     }
 
-    /// Names the pages: the value is then the title of the current page.
-    /// A page without a title takes the value "Page n of N".
     #[must_use]
     pub fn with_titles(mut self, titles: Vec<String>) -> Self {
         self.titles = titles;
@@ -1499,7 +1308,6 @@ impl crate::CustomControl for HostedStack {
         self.semantics_in(choscorui_core::Localizer::builtin())
     }
 
-    /// The value is the title of the current page, or "Page n of N".
     fn semantics_in(&self, strings: &choscorui_core::Localizer) -> SemanticNode {
         let mut node = crate::hosted::node(SemanticRole::Group, &self.label, Vec::new());
         node.value = Some(match self.titles.get(self.current) {
@@ -1627,8 +1435,6 @@ impl StackedContainer {
             role: SemanticRole::Group,
             name: self.label.clone(),
             description: String::new(),
-            // The current page is one of `pages`; the value is the
-            // one-based page number.
             value: self
                 .pages
                 .iter()
@@ -1722,9 +1528,6 @@ fn split_rects(
     }
 }
 
-/// Paints the 1 pt divider centered in `bounds`, across the split, and the
-/// grip when `grip` is set. The handle recipe gives the cursor over a
-/// divider between side-by-side panes; between stacked panes it turns.
 pub(crate) fn paint_divider(
     cx: &mut PaintContext<'_>,
     bounds: Rect,

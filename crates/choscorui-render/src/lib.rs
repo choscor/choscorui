@@ -1,10 +1,3 @@
-//! Reference software renderer for display-list fixtures and offscreen output.
-//!
-//! It defines the expected pixels for the renderer-neutral display list and
-//! is compared against the platform painters. Coverage is estimated with
-//! 4×4 supersampling per pixel. Opacity groups composite as a whole layer.
-//! Text is rendered only by platform painters and is rejected here.
-
 use choscorui_core::{
     Color, DisplayCommand, DisplayList, FillRule, Image, ImageSampling, LineCap, LineJoin,
     MITER_LIMIT, Paint, Path, Point, Rect, Shadow, StrokeStyle, Transform, dash_polylines,
@@ -29,14 +22,12 @@ impl std::fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
-/// Straight-alpha RGBA8 pixels in row-major order.
 pub struct Raster {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
 }
 
-/// Premultiplied floating-point working buffer.
 #[derive(Clone)]
 struct Layer {
     data: Vec<[f32; 4]>,
@@ -140,15 +131,11 @@ impl Raster {
         Some(self.pixels[index..index + 4].try_into().unwrap())
     }
 
-    /// Converts to an image for display or comparison.
     pub fn to_image(&self) -> Option<Image> {
         Image::from_rgba8(self.width, self.height, self.pixels.clone()).ok()
     }
 }
 
-/// Largest per-channel difference between two equally sized RGBA buffers,
-/// ignoring color where both pixels are nearly transparent, and the share
-/// of pixels that differ by more than `tolerance`.
 pub fn compare(a: &[u8], b: &[u8], tolerance: u8) -> Option<(u8, f64)> {
     if a.len() != b.len() || !a.len().is_multiple_of(4) {
         return None;
@@ -301,8 +288,6 @@ impl Renderer {
         })
     }
 
-    /// Paints device pixels covering `bounds` (logical, device space). For
-    /// each subsample, `sample` returns the straight color to deposit.
     fn paint(&mut self, bounds: Rect, sample: impl Fn(Point) -> Option<Color>) {
         let scale = self.scale;
         let x0 = ((bounds.min_x() * scale).floor().max(0.0)) as u32;
@@ -368,7 +353,6 @@ impl Renderer {
         let Some(inverse) = transform.invert() else {
             return;
         };
-        // Stroke in local space so width follows the transform's scale.
         let polys = dash_polylines(path.flatten(0.05 / self.scale), &style.dash);
         let half = style.width / 2.0;
         let device_bounds = transform.apply_rect(path.bounds().inset(-style.width * 2.0));
@@ -402,9 +386,6 @@ impl Renderer {
         });
     }
 
-    /// Blurs the base layer inside `shape`, whose bounds are `rect`, and
-    /// paints the result into the current layer, as the platform painters
-    /// do.
     fn backdrop(&mut self, rect: Rect, shape: &Path, blur: f64) {
         let transform = self.state.transform;
         let Some(inverse) = transform.invert() else {
@@ -455,8 +436,6 @@ impl Renderer {
     }
 
     fn shadow(&mut self, rect: Rect, radii: [f64; 4], shadow: Shadow) {
-        // The mask is generated at the raster scale times the transform's
-        // scale so it stays sharp, then drawn like an image.
         let scale = self.scale * self.state.transform.determinant().abs().sqrt().max(1e-6);
         if let Some(mask) = shadow.mask_corners(rect, radii, scale) {
             self.image(&mask, shadow.bounds(rect), ImageSampling::Linear);
@@ -509,7 +488,6 @@ fn stroke_contains(
             let len = len2.sqrt();
             let first = !closed && i == 0;
             let last = !closed && i == segments - 1;
-            // Extend open ends for square caps.
             let ext = if cap == LineCap::Square {
                 half / len
             } else {
@@ -524,20 +502,13 @@ fn stroke_contains(
                 }
             }
         }
-        // Joins and round caps.
         for (index, vertex) in poly.iter().enumerate() {
             let is_end = !closed && (index == 0 || index == n - 1);
-            let round = if is_end {
-                cap == LineCap::Round
-            } else {
-                true // interior vertices: round joins fill the gaps
-            };
+            let round = if is_end { cap == LineCap::Round } else { true };
             if round && vertex.distance(p) <= half {
                 return true;
             }
             if !is_end && join == LineJoin::Miter {
-                // Miter: point lies in the wedge between the two offset
-                // lines' extensions, bounded by a miter limit of 10.
                 let prev = poly[(index + n - 1) % n];
                 let next = poly[(index + 1) % n];
                 if miter_contains(prev, *vertex, next, p, half) {
@@ -559,7 +530,6 @@ fn miter_contains(prev: Point, vertex: Point, next: Point, p: Point, half: f64) 
     if turn.abs() < 1e-9 {
         return false;
     }
-    // Outer side normal.
     let side = if turn > 0.0 { -1.0 } else { 1.0 };
     let n1 = Point::new(-d1.y * side, d1.x * side);
     let n2 = Point::new(-d2.y * side, d2.x * side);
@@ -569,7 +539,7 @@ fn miter_contains(prev: Point, vertex: Point, next: Point, p: Point, half: f64) 
     };
     let cos_half = bis.x * n1.x + bis.y * n1.y;
     if cos_half <= 1.0 / MITER_LIMIT {
-        return false; // beyond miter limit 10: bevel
+        return false;
     }
     let tip = half / cos_half;
     let rel = Point::new(p.x - vertex.x, p.y - vertex.y);
@@ -577,11 +547,8 @@ fn miter_contains(prev: Point, vertex: Point, next: Point, p: Point, half: f64) 
     if along < 0.0 || along > tip {
         return false;
     }
-    // Past the end of the incoming segment and before the start of the
-    // outgoing one, so the wedge stays at the vertex.
     let beyond_first = rel.x * d1.x + rel.y * d1.y >= 0.0;
     let before_second = rel.x * d2.x + rel.y * d2.y <= 0.0;
-    // Inside both offset half-planes' outer extents.
     let o1 = rel.x * n1.x + rel.y * n1.y;
     let o2 = rel.x * n2.x + rel.y * n2.y;
     beyond_first

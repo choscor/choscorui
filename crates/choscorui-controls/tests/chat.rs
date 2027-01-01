@@ -1,6 +1,3 @@
-//! Message, Bubble, Attachment, Marker, MessageScroller, and
-//! Questionnaire through the control host.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -90,7 +87,6 @@ fn message_stacks_header_bubbles_and_footer() {
     assert_eq!(node.name, "Ana Lee");
     assert_eq!(node.value, None);
     assert_eq!(node.description, "Ana Lee · 12:01, Read");
-    // Each bubble is a part, with its reactions under it.
     let parts = h.parts();
     let parts: Vec<_> = parts
         .parts()
@@ -357,7 +353,6 @@ fn questionnaire_picks_choices_and_moves_between_questions() {
             ControlMessage::Changed(ControlValue::Indices(vec![0, 1])),
         ]
     );
-    // Previous, Skip, Next.
     assert!(tab(&mut h));
     assert!(tab(&mut h));
     h.key(Key::Enter);
@@ -390,7 +385,6 @@ fn questionnaire_mirrors_and_clicks() {
     };
     let mut h = Harness::with_direction(make(), LayoutDirection::Rtl);
     let bounds = h.bounds();
-    // The first choice row is below the title.
     let first = h.semantics();
     assert_eq!(first.value.as_deref(), Some("Pick one"));
     let list = h.paint();
@@ -400,7 +394,6 @@ fn questionnaire_mirrors_and_clicks() {
         h.messages(),
         [ControlMessage::Changed(ControlValue::Indices(vec![0]))]
     );
-    // Each option is a radio button part; the picked one is checked.
     let parts = h.parts();
     let options: Vec<_> = parts.parts()[..2]
         .iter()
@@ -408,7 +401,6 @@ fn questionnaire_mirrors_and_clicks() {
         .collect();
     let radio = SemanticRole::RadioButton;
     assert_eq!(options, [(radio, Some(true)), (radio, Some(false))]);
-    // Submit sits at the end, which is the left in a right-to-left layout.
     h.click(Point::new(bounds.origin.x + 10.0, bounds.max_y() - 10.0));
     assert_eq!(h.messages(), [ControlMessage::Activated]);
 }
@@ -505,7 +497,6 @@ fn a_message_holds_its_avatar_and_its_reactions() {
     }
 }
 
-/// The baseline y of the first line of each message.
 fn text_tops(list: &DisplayList) -> Vec<(String, f64)> {
     list.commands()
         .iter()
@@ -539,8 +530,6 @@ fn message_scroller_keeps_its_place_hovers_bubbles_and_jumps_with_command_arrows
         "half the gap below the last message: {last:?} in {bounds:?}"
     );
 
-    // Messages that come into view above get their heights, and the
-    // messages that were in view move by exactly the page.
     h.focus();
     for _ in 0..4 {
         h.key(Key::PageUp);

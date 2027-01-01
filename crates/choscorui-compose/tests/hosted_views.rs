@@ -1,8 +1,3 @@
-//! Headless tests of the views for hosted controls that had only the
-//! `Configured::custom` form before. Each view keeps the semantics and
-//! the focus order of the configured form of its control, and runs its
-//! action or edits its binding on the control's activation keys.
-
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
     AlertDialog, AnyView, AspectRatio, AvatarGroup, Calendar, Checkbox, Command, CommandLink,
@@ -23,7 +18,6 @@ use choscorui_core::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// A component whose body `build` makes.
 struct Screen<F>(F);
 
 impl<F: Fn(&mut Cx) -> AnyView + 'static> View for Screen<F> {
@@ -47,7 +41,6 @@ fn host(build: impl Fn(&mut Cx) -> AnyView + 'static) -> ViewHost {
     host
 }
 
-/// The semantic entries of the host, then its tab order.
 fn snapshot(host: &mut ViewHost) -> (Vec<SemanticEntry>, Vec<NodeId>) {
     let entries = host.semantics().0;
     let mut order = Vec::new();
@@ -61,8 +54,6 @@ fn snapshot(host: &mut ViewHost) -> (Vec<SemanticEntry>, Vec<NodeId>) {
     (entries, order)
 }
 
-/// Checks that the view of `view` has the semantics and the focus order
-/// of the configured form that `configured` makes.
 fn same_as_configured(
     view: impl Fn(&mut Cx) -> AnyView + 'static,
     configured: impl Fn(&mut Cx) -> AnyView + 'static,
@@ -73,7 +64,6 @@ fn same_as_configured(
     assert_eq!(view, configured);
 }
 
-/// A slot that hands a component's state to the test.
 type Slot<T> = Rc<Cell<Option<State<T>>>>;
 
 fn slot<T>() -> Slot<T> {
@@ -84,7 +74,6 @@ fn take<T>(slot: &Slot<T>) -> State<T> {
     slot.get().expect("the screen mounted")
 }
 
-/// Presses and releases `key`. Space activates on the release.
 fn press(host: &mut ViewHost, key: Key) {
     host.key(
         KeyEvent::Down { key, repeat: false },
@@ -149,7 +138,6 @@ fn a_stacked_container_holds_the_current_page() {
         Some("Advanced")
     );
     assert!(host.find("Body 3").is_some() && host.find("Body 1").is_none());
-    // Without titles, the value counts the pages.
     let stack = controls::StackedContainer::hosted("Pages", 3, 1).unwrap();
     use choscorui_controls::CustomControl;
     assert_eq!(stack.semantics().value.as_deref(), Some("Page 2 of 3"));
@@ -171,7 +159,6 @@ fn a_group_box_holds_its_members_and_disables_them() {
     assert_eq!(host.semantic(group).unwrap().role, SemanticRole::Group);
     assert!(host.tree().is_within(member, group), "members are children");
     assert!(host.semantic(member).unwrap().state.disabled);
-    // The group is wider than the switch, to hold its title.
     let (group, member) = (host.tree().bounds(group), host.tree().bounds(member));
     assert!(group.unwrap().size.width > member.unwrap().size.width + 100.0);
 }
@@ -204,7 +191,6 @@ fn an_aspect_ratio_box_fits_a_short_frame_and_clips_each_corner() {
     let (node, child) = (host.find("Preview").unwrap(), host.find("Video").unwrap());
     let bounds = host.tree().bounds(node).unwrap();
     assert_eq!(bounds.size, Size::new(200.0, 100.0), "the height bounds it");
-    // The frame is centered in the 600 pt host, and the box in the frame.
     assert_eq!(bounds.origin.x, 200.0, "the box is centered");
     assert_eq!(host.tree().bounds(child).unwrap().size, bounds.size);
     let style = controls::Styles::new().resolve(
@@ -616,7 +602,6 @@ fn a_calendar_of_several_days_edits_its_dates() {
     });
     let node = host.find("Meetings").unwrap();
     host.focus(Some(node));
-    // Tab passes the month buttons to the grid.
     press(&mut host, Key::Tab);
     press(&mut host, Key::Tab);
     press(&mut host, Key::ArrowRight);

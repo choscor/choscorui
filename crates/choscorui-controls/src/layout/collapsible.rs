@@ -1,5 +1,3 @@
-//! A section that shows or hides its items behind a toggle button.
-
 use crate::custom::{ControlContext, ControlEvent, ControlMessage, CustomControl, MeasureContext};
 use crate::hosted::{self, Parts, Press, PressOutcome, Reveal};
 use crate::style::{
@@ -11,11 +9,6 @@ use choscorui_core::{
     SemanticRole, Size,
 };
 
-/// A collapsible section. The header shows the title and a toggle
-/// button. The summary item always shows; the other items show while the
-/// section is open. The toggle, Enter, Space, `Expand`, and `Collapse`
-/// open or close it and emit `OpenChanged`. The items fade in on open and
-/// fade out on close.
 pub struct Collapsible {
     title: String,
     toggle_label: String,
@@ -23,20 +16,16 @@ pub struct Collapsible {
     items: Vec<String>,
     reveal: Reveal,
     press: Press,
-    /// Hover and press of the toggle.
     tracked: Parts<()>,
-    /// The header, the toggle, and the item boxes.
     header: Rect,
     toggle: Rect,
     boxes: Vec<Rect>,
     motion_ms: u32,
-    /// The host time of the last open change or timer.
     clock: f64,
     enabled: bool,
 }
 
 impl Collapsible {
-    /// A closed section. `toggle_label` names the toggle button.
     pub fn new(
         title: impl Into<String>,
         toggle_label: impl Into<String>,
@@ -60,7 +49,6 @@ impl Collapsible {
         }
     }
 
-    /// Opens the section at the start.
     #[must_use]
     pub fn open(mut self) -> Self {
         self.reveal.open = true;
@@ -80,8 +68,6 @@ impl Collapsible {
             .size(ControlSize::Xs)
     }
 
-    /// The boxes that show: the summary, and the items while the section
-    /// is open or fades out.
     fn shown(&self) -> usize {
         let closing = self.reveal.animating(self.motion_ms, self.clock);
         1 + if self.reveal.open || closing {
@@ -103,13 +89,11 @@ impl Collapsible {
         cx.request_semantics();
     }
 
-    /// The height of one item box.
     fn box_height(cx: &MeasureContext<'_>) -> f64 {
         let item = cx.style(Self::box_query());
         item.text.line_height + item.padding.vertical()
     }
 
-    /// The gap between the header and the boxes.
     fn gap(spacing: f64) -> f64 {
         spacing * 2.0
     }
@@ -125,7 +109,6 @@ impl CustomControl for Collapsible {
             content.motion_ms
         };
         let max = cx.constraints.max.width;
-        // An unbounded section is as wide as an input.
         let width = if max.is_finite() {
             max
         } else {
@@ -166,7 +149,6 @@ impl CustomControl for Collapsible {
         self.tracked
             .track(cx, event, |point| toggle.contains(point).then_some(()));
         if matches!(event, ControlEvent::Timer) {
-            // The close fade ended: drop the faded items.
             self.clock = cx.time();
             cx.request_layout();
             cx.request_paint();
@@ -232,7 +214,6 @@ impl CustomControl for Collapsible {
         self.reveal.animating(self.motion_ms, time)
     }
 
-    /// The end of a close fade, when the items leave the layout.
     fn deadline(&self) -> Option<f64> {
         let closing = !self.reveal.open && self.reveal.animating(self.motion_ms, self.clock);
         closing.then(|| self.reveal.changed_at + f64::from(self.motion_ms) / 1000.0)
@@ -259,8 +240,6 @@ impl CustomControl for Collapsible {
         node
     }
 
-    /// The toggle `Button` part, which has the focus, and a `StaticText`
-    /// part for the summary and each shown item.
     fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
         let role = SemanticRole::Button;
         let toggle = hosted::pressable(parts, None, role, &self.toggle_label, self.toggle, true);

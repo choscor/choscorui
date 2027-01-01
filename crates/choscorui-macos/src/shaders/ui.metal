@@ -1,9 +1,3 @@
-// The shaders of the Metal painter. `scripts/macos/build-shaders.sh`
-// compiles this file into `ui.metallib`; the crate embeds the library.
-// Coordinates are device pixels with the origin at the top left. The
-// layouts of `Instance`, `Stop`, `Clip`, `Edge`, and `BoxPass` match
-// `crates/choscorui-macos/src/metal/scene.rs`.
-
 #include <metal_stdlib>
 using namespace metal;
 
@@ -26,29 +20,19 @@ constant uint PAINT_LINEAR = 1;
 
 constant uint CLIP_SHAPE = 0;
 
-// One primitive. The quad `bounds` is in local space; `xform` and
-// `origin.xy` map local space to device pixels.
 struct Instance {
     float4 bounds;
     float4 xform;
-    // xy: the device translation; zw: the paint translation.
     float4 origin;
-    // Maps local space to paint space, with `origin.zw`.
     float4 paint_xform;
-    // Linear: start and end. Radial: center and radius.
     float4 gradient;
     float4 shape;
-    // Corner radii clockwise from the top left.
     float4 radii;
-    // Straight-alpha sRGB color.
     float4 color;
     float4 params;
     float4 params2;
-    // The axis-aligned clip in device pixels.
     float4 clip;
-    // Kind, flags, first clip, clip count.
     uint4 info;
-    // Paint kind, first stop, stop count, coverage samples per pixel side.
     uint4 paint;
 };
 
@@ -57,10 +41,6 @@ struct Stop {
     float4 offset;
 };
 
-// One clip. A shape clip is a rounded rectangle in local space, which
-// `inverse` and `offset` map from device pixels. A coverage clip is a
-// region in device pixels whose winding numbers are in the coverage
-// texture from `offset`, with `samples` per pixel side.
 struct Clip {
     float4 rect;
     float4 radii;
@@ -94,8 +74,6 @@ vertex Fragment ui_vertex(uint vertex_id [[vertex_id]],
     return out;
 }
 
-// Signed distance to a rectangle with one radius per corner, negative
-// inside. It matches `rounded_rect_distance` in `choscorui-core`.
 static float rounded_rect_distance(float2 p, float4 rect, float4 radii) {
     float2 center = (rect.xy + rect.zw) * 0.5;
     float2 half_size = (rect.zw - rect.xy) * 0.5;
@@ -107,13 +85,10 @@ static float rounded_rect_distance(float2 p, float4 rect, float4 radii) {
     return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
 }
 
-// The covered share of a pixel `pixel` units wide at signed distance
-// `distance` from an edge.
 static float coverage_of(float distance, float pixel) {
     return clamp(0.5 - distance / pixel, 0.0, 1.0);
 }
 
-// The Abramowitz and Stegun 7.1.26 error function, as in `choscorui-core`.
 static float error_function(float x) {
     float sign_x = sign(x);
     x = abs(x);
@@ -127,8 +102,6 @@ static float4 premultiply(float4 color) {
     return float4(color.rgb * color.a, color.a);
 }
 
-// The paint at local point `p`. Gradients interpolate straight-alpha
-// colors, as `Paint::color_at` in `choscorui-core` does.
 static float4 paint_color(device const Instance &item, float2 p, device const Stop *stops) {
     if (item.paint.x == PAINT_SOLID) {
         return premultiply(item.color);
@@ -162,9 +135,6 @@ static float4 paint_color(device const Instance &item, float2 p, device const St
     return premultiply(color);
 }
 
-// The share of the samples of the pixel at `pixel` that a path covers.
-// The coverage texture holds one winding number per sample; the region
-// starts at `origin` in device pixels and at `offset` in the texture.
 static float sample_coverage(texture2d<float> coverage, float2 pixel, float2 origin,
                              float2 offset, uint samples, bool even_odd) {
     uint2 base = uint2((floor(pixel) - origin) * float(samples) + offset);
@@ -243,8 +213,6 @@ fragment float4 ui_fragment(Fragment in [[stage_in]],
         } else if (inset && in_caster) {
             shadow = 0.5 * (1.0 + error_function(d));
         }
-        // The core mask rounds the coverage to an 8-bit alpha and covers
-        // the shadow bounds in `gradient`.
         float shadow_alpha = round(shadow * item.color.a * 255.0) / 255.0;
         alpha *= coverage_of(rounded_rect_distance(p, item.gradient, float4(0.0)), pixel);
         color = float4(item.color.rgb * shadow_alpha, shadow_alpha);
@@ -283,8 +251,6 @@ fragment float4 ui_fragment(Fragment in [[stage_in]],
     return color * alpha;
 }
 
-// One flattened path edge in coverage samples, and the quad of samples
-// that it can change: from the left side of the region to the edge.
 struct Edge {
     float4 line;
     float4 quad;
@@ -308,8 +274,6 @@ vertex EdgeFragment edge_vertex(uint vertex_id [[vertex_id]],
     return out;
 }
 
-// The winding number that the edge adds at the sample: a ray from the
-// sample to the right crosses it. The rule matches `Path::contains`.
 fragment float edge_fragment(EdgeFragment in [[stage_in]],
                              device const Edge *edges [[buffer(0)]]) {
     float2 p = in.position.xy;
@@ -332,7 +296,6 @@ struct Screen {
     float4 position [[position]];
 };
 
-// One triangle that covers the whole target.
 vertex Screen screen_vertex(uint vertex_id [[vertex_id]]) {
     float2 p = float2(float((vertex_id << 1) & 2), float(vertex_id & 2));
     Screen out;
@@ -344,8 +307,6 @@ fragment float4 copy_fragment(Screen in [[stage_in]], texture2d<float> source [[
     return source.read(uint2(in.position.xy));
 }
 
-// One box blur pass along `direction`, with the integer rounding of
-// `blur_pixels` in `choscorui-core`. Edges repeat the nearest pixel.
 struct BoxPass {
     int2 direction;
     int radius;

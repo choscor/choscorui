@@ -1,10 +1,3 @@
-//! The FFI boundary of `choscorui-macos`.
-//!
-//! All hand-written bindings to the Objective-C runtime and the system
-//! frameworks are here. Typed descriptors declare each binding one time,
-//! and the checks in `checks` compare every descriptor with the runtime.
-//! Each `unsafe` block holds one raw operation with its `SAFETY` comment.
-
 pub(crate) mod alloc;
 pub(crate) mod appkit;
 pub(crate) mod block;

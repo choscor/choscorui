@@ -119,7 +119,6 @@ fn extended_selection_ranges_survive_reorder_and_removal() {
     assert_eq!(selection.ranges(&order), vec![(1..4)]);
     selection.apply(mode, SelectionCommand::Toggle, order[2], &order);
     assert_eq!(selection.ranges(&order), [1..2, 3..4]);
-    // Reverse the model; the same items stay selected.
     model.sort_children_by(None, |text| std::cmp::Reverse(text.clone()));
     let reversed: Vec<ItemKey> = (0..5).map(|row| model.key(None, row).unwrap()).collect();
     assert_eq!(selection.ranges(&reversed), [1..2, 3..4]);
@@ -159,7 +158,6 @@ fn an_indexed_range_looks_up_only_the_anchor_and_the_key() {
     assert_eq!(lookups.get(), 2, "one lookup each for the anchor and key");
     assert_eq!(selection.len(), 6);
     assert_eq!(selection.anchor(), Some(order[999_990]));
-    // A stale lookup past the order selects only the key.
     selection.apply_indexed(mode, SelectionCommand::ExtendTo, order[3], &order, |_| {
         Some(2_000_000)
     });

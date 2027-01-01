@@ -109,7 +109,6 @@ impl RadioGroup {
         })
     }
 
-    /// Swaps ArrowLeft and ArrowRight in a right-to-left layout.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
@@ -201,7 +200,6 @@ impl RadioGroup {
         }
     }
 
-    /// The label of the option at `id`.
     pub fn option_label(&self, id: NodeId) -> Option<&str> {
         self.options
             .iter()
@@ -209,7 +207,6 @@ impl RadioGroup {
             .map(|option| option.label.as_str())
     }
 
-    /// The flags the radio recipe reads for the option at `id`.
     pub fn visual_state(&self, tree: &Tree, id: NodeId) -> Option<VisualState> {
         let option = self.options.iter().find(|option| option.id == id)?;
         Some(
@@ -221,8 +218,6 @@ impl RadioGroup {
         )
     }
 
-    /// The natural size of the option at `id`: the circle, the gap, and
-    /// the label.
     pub fn measure_option(
         &self,
         id: NodeId,
@@ -240,8 +235,6 @@ impl RadioGroup {
         ))
     }
 
-    /// Paints the option at `id`: the circle at the start of the bounds,
-    /// the dot when selected, and the label after it.
     pub fn paint_option(&self, cx: &mut PaintContext<'_>, tree: &Tree, id: NodeId) {
         let (Some(state), Some(label)) = (self.visual_state(tree, id), self.option_label(id))
         else {
@@ -290,12 +283,9 @@ pub enum TabInput {
     Semantic(SemanticAction),
 }
 
-/// The old name of [`Tabs`].
 #[deprecated(since = "0.1.0", note = "renamed to `Tabs`")]
 pub type TabSet = Tabs;
 
-/// A tab list with one panel per tab. Arrow keys move the selection
-/// along the list, wrapping at its ends.
 pub struct Tabs {
     label: String,
     tabs: Vec<Tab>,
@@ -329,7 +319,6 @@ impl Tabs {
         })
     }
 
-    /// Swaps ArrowLeft and ArrowRight in a right-to-left layout.
     pub fn set_direction(&mut self, direction: LayoutDirection) {
         self.rtl = direction == LayoutDirection::Rtl;
     }
@@ -340,8 +329,6 @@ impl Tabs {
         self
     }
 
-    /// Lays the tab list out along `orientation`. The line variant draws
-    /// its indicator under a horizontal tab and beside a vertical one.
     #[must_use]
     pub fn with_orientation(mut self, orientation: Orientation) -> Self {
         self.orientation = orientation;
@@ -460,7 +447,6 @@ impl Tabs {
         }
     }
 
-    /// The label of the tab at `id`.
     pub fn tab_label(&self, id: NodeId) -> Option<&str> {
         self.tabs
             .iter()
@@ -468,7 +454,6 @@ impl Tabs {
             .map(|tab| tab.label.as_str())
     }
 
-    /// The flags the tabs recipe reads for the tab at `id`.
     pub fn visual_state(&self, tree: &Tree, id: NodeId) -> Option<VisualState> {
         let tab = self.tabs.iter().find(|tab| tab.tab == id)?;
         Some(
@@ -484,7 +469,6 @@ impl Tabs {
         tabs_query(self.variant, slot, state)
     }
 
-    /// The natural size of the tab at `id`: its label and padding.
     pub fn measure_tab(
         &self,
         id: NodeId,
@@ -497,16 +481,12 @@ impl Tabs {
         Some(Content::label(label).size(&style, text))
     }
 
-    /// Paints the tab list surface in the context's bounds. Paint it
-    /// before the tabs.
     pub fn paint_list(&self, cx: &mut PaintContext<'_>) {
         let style = cx.style(self.query(Slot::Group, VisualState::NONE));
         let bounds = cx.bounds;
         cx.slot(bounds, &style, |_, _| {});
     }
 
-    /// Paints the tab at `id` in the context's bounds: its trigger box,
-    /// label, and the line indicator when selected.
     pub fn paint_tab(&self, cx: &mut PaintContext<'_>, tree: &Tree, id: NodeId) {
         let (Some(state), Some(label)) = (self.visual_state(tree, id), self.tab_label(id)) else {
             return;
@@ -551,8 +531,6 @@ impl Tabs {
     }
 }
 
-/// Paints a radio option in the context's bounds: the circle at the start,
-/// the dot when checked, and the label after it.
 fn paint_radio(cx: &mut PaintContext<'_>, label: &str, state: VisualState) {
     let dot = cx.style(StyleQuery::new(ControlKind::RadioGroup, Slot::Indicator).state(state));
     paint_choice(cx, ControlKind::RadioGroup, label, state, |cx, rect| {
@@ -574,8 +552,6 @@ fn tabs_query(variant: TabsVariant, slot: Slot, state: VisualState) -> StyleQuer
         .state(state)
 }
 
-/// Paints a tab in the context's bounds: its trigger box, label, and the
-/// line indicator when selected.
 fn paint_tab(
     cx: &mut PaintContext<'_>,
     variant: TabsVariant,
@@ -585,8 +561,6 @@ fn paint_tab(
 ) {
     let style = cx.style(tabs_query(variant, Slot::Trigger, state));
     let bounds = cx.bounds;
-    // A vertical tab fills the list width and starts its label at the
-    // start edge.
     let align = match orientation {
         Orientation::Horizontal => TextAlign::Center,
         Orientation::Vertical => TextAlign::Start,
@@ -598,7 +572,6 @@ fn paint_tab(
     if !indicator.has_background() {
         return;
     }
-    // The indicator sits just outside the tab, over the list padding.
     let line = match orientation {
         Orientation::Horizontal => Rect::new(
             Point::new(
@@ -676,9 +649,6 @@ fn validate_attached(tree: &Tree, ids: impl Iterator<Item = NodeId>) -> Result<(
     Ok(())
 }
 
-/// The enabled item that `key` moves to from `current`. In a
-/// right-to-left layout ArrowLeft moves forward. With an `axis`, only the
-/// arrow keys along it move; without one, all four arrows move.
 fn navigation_target<T>(
     items: &[T],
     current: usize,

@@ -1,11 +1,6 @@
-//! A hash map with the address of a native object as the key.
-
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-/// Hashes an object address with one multiply. The keys are addresses of
-/// live objects, so the maps do not need the flooding resistance of the
-/// default hasher, and its code in each lookup.
 #[derive(Default)]
 pub(crate) struct AddressHasher(u64);
 
@@ -29,5 +24,4 @@ impl Hasher for AddressHasher {
     }
 }
 
-/// A map with an object address as the key.
 pub(crate) type AddressMap<V> = HashMap<usize, V, BuildHasherDefault<AddressHasher>>;

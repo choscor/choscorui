@@ -1,5 +1,3 @@
-//! The virtual key codes of the HIToolbox header `Events.h`.
-
 use super::sdk::sdk_const;
 
 sdk_const! {
@@ -37,6 +35,5 @@ sdk_const! {
     pub(crate) KEY_F18: u16 = 0x4f, sdk = kVK_F18;
     pub(crate) KEY_F19: u16 = 0x50, sdk = kVK_F19;
     pub(crate) KEY_F20: u16 = 0x5a, sdk = kVK_F20;
-    /// The Menu key of a PC keyboard.
     pub(crate) KEY_CONTEXTUAL_MENU: u16 = 0x6e, sdk = kVK_ContextualMenu;
 }

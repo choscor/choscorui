@@ -1,7 +1,3 @@
-//! State transitions: colors, rings, shadows, opacity, and the vertical
-//! offset ease between two resolved styles over the motion duration, and
-//! the Switch thumb slides.
-
 mod hosted;
 
 use choscorui_controls::{
@@ -15,12 +11,10 @@ use choscorui_core::{
 use hosted::{Harness, rounded_fills};
 use std::rc::Rc;
 
-/// The color of a solid background.
 fn bg(style: &ResolvedStyle) -> Color {
     style.background.solid_color().expect("a solid background")
 }
 
-/// Half of the default 150 ms duration.
 const HALF: f64 = 0.075;
 const FULL: f64 = 0.15;
 
@@ -28,7 +22,6 @@ fn button() -> Button {
     Button::new("Save", CommandId(1)).with_variant(ButtonVariant::Default)
 }
 
-/// The color of the first rounded fill: the button's background.
 fn background(list: &DisplayList) -> Color {
     list.commands()
         .iter()
@@ -53,7 +46,6 @@ fn between(value: u8, a: u8, b: u8) -> bool {
     value > a.min(b) && value < a.max(b)
 }
 
-/// The pointer moves onto the button at time zero, and the button paints.
 fn hovered() -> Harness {
     let mut h = Harness::new(button());
     h.paint();
@@ -111,11 +103,9 @@ fn no_record_stays_after_the_transition_of_a_cold_node() {
     h.paint();
     h.set_time(FULL);
     h.paint();
-    // A hot node keeps only its last styles; it runs nothing.
     let stats = h.host.transition_stats();
     assert_eq!((stats.nodes, stats.running), (1, 0));
 
-    // The pointer leaves: the hover look eases out, then the record goes.
     h.hover(Point::new(700.0, 500.0));
     h.paint();
     assert_eq!(h.host.transition_stats().running, 1);
@@ -136,12 +126,10 @@ fn a_node_out_of_view_does_not_hold_frames() {
     h.paint();
     h.tree.set_visible(h.node, false).unwrap();
     assert!(!h.host.animating(&h.tree, HALF));
-    // The end of the blend drops its record without a paint.
     h.host.advance(&mut h.tree, FULL);
     assert_eq!(h.host.transition_stats().running, 0);
 }
 
-/// Paints every button background in a fixed color.
 struct Flat(Color);
 
 impl Recipe for Flat {
@@ -164,7 +152,6 @@ fn a_recipe_swap_during_a_transition_eases_to_the_new_style() {
     let flat = Color::rgba8(0, 128, 0, 255);
     h.styles
         .set_recipe(RecipeSet::DEFAULT, ControlKind::Button, Rc::new(Flat(flat)));
-    // The blend starts again from the color on screen.
     let restarted = background(&h.paint());
     assert_eq!(restarted, middle);
     h.set_time(HALF + HALF);
@@ -175,7 +162,6 @@ fn a_recipe_swap_during_a_transition_eases_to_the_new_style() {
     assert_eq!(h.host.transition_stats().running, 0);
 }
 
-/// Paints every button background in a gradient from `0` to `1`.
 struct Gradient(Color, Color);
 
 impl Recipe for Gradient {
@@ -202,7 +188,6 @@ impl Recipe for Gradient {
     }
 }
 
-/// The paint of the first path fill.
 fn path_paint(list: &DisplayList) -> Option<Paint> {
     list.commands().iter().find_map(|command| match command {
         DisplayCommand::FillPath { paint, .. } => Some(paint.clone()),
@@ -225,7 +210,6 @@ fn a_change_to_a_gradient_shows_the_gradient_at_once() {
     let Some(Paint::LinearGradient { start, end, stops }) = path_paint(&h.paint()) else {
         panic!("the button fills its background with the gradient");
     };
-    // The unit square of the box maps onto the button bounds.
     assert_eq!(start, bounds.origin);
     assert_eq!(end, Point::new(bounds.max_x(), bounds.origin.y));
     assert_eq!((stops[0].color, stops[1].color), (from, to));
@@ -257,7 +241,6 @@ fn the_switch_thumb_slides_over_the_duration() {
     assert!(!h.host.animating(&h.tree, FULL + 0.01));
 }
 
-/// The opacity of the first opacity layer, or 1 when the paint has none.
 fn opacity(list: &DisplayList) -> f64 {
     list.commands()
         .iter()
@@ -268,7 +251,6 @@ fn opacity(list: &DisplayList) -> f64 {
         .unwrap_or(1.0)
 }
 
-/// The top edge of the first rounded fill: the button's background.
 fn background_top(list: &DisplayList) -> f64 {
     list.commands()
         .iter()
