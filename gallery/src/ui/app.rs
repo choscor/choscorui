@@ -332,7 +332,6 @@ pub fn start(launch: &Launch) -> Result<(Rc<Gallery>, AppContext), AppError> {
         .commands(commands(&shared))
         .on_tick(move |cx| ticks.tick(cx))
         .on_error(move |_, error| {
-            eprintln!("choscorui-gallery: {error}");
             errors.borrow_mut().push(error.to_string());
         })
         .start()?;

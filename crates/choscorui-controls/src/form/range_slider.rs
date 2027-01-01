@@ -216,7 +216,9 @@ impl CustomControl for RangeSlider {
                 cx.request_paint();
                 EventReply::Continue
             }
-            ControlEvent::Pointer(PointerEvent::Up { .. }) if self.dragging => {
+            ControlEvent::Pointer(PointerEvent::Up { .. }) | ControlEvent::Dismiss
+                if self.dragging =>
+            {
                 self.dragging = false;
                 self.meeting = false;
                 cx.capture_pointer(false);

@@ -285,3 +285,45 @@ fn cache_is_lru_bounded_and_invalidates_on_font_scale_and_style() {
         "byte budget keeps only the newest"
     );
 }
+
+#[test]
+fn a_document_laid_out_by_paragraph_matches_one_shaped_whole() {
+    let shaper = Mono::new();
+    for text in [
+        "one\ntwo",
+        "\n",
+        "\nleading",
+        "trailing\n",
+        "a long paragraph that wraps\n\nand another one",
+        "Tiếng Việt 👩‍👩‍👧\nשלום עולם\nend",
+    ] {
+        for width in [None, Some(50.0), Some(1_000.0)] {
+            let whole = shaper.shape(text, &style(), width).unwrap();
+            let mut cache = TextLayoutCache::new(64, 1 << 20);
+            let joined = cache
+                .layout_paragraphs(&shaper, text, &style(), width)
+                .unwrap();
+            assert_eq!(joined.lines(), whole.lines(), "{text:?} at {width:?}");
+        }
+    }
+}
+
+#[test]
+fn an_edit_shapes_only_its_own_paragraph() {
+    let shaper = Mono::new();
+    let mut cache = TextLayoutCache::new(64, 1 << 20);
+    let mut paragraphs: Vec<String> = (0..20).map(|n| format!("paragraph {n}")).collect();
+    let mut layout = |paragraphs: &[String]| {
+        let before = shaper.calls.get();
+        let text = paragraphs.join("\n");
+        cache
+            .layout_paragraphs(&shaper, &text, &style(), Some(80.0))
+            .unwrap();
+        shaper.calls.get() - before
+    };
+    assert_eq!(layout(&paragraphs), 20);
+    paragraphs[3].push('x');
+    assert_eq!(layout(&paragraphs), 1);
+    paragraphs.insert(0, "a new first paragraph".into());
+    assert_eq!(layout(&paragraphs), 1);
+}

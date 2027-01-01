@@ -1,9 +1,15 @@
 use crate::backend::{NativeMenu, NativeWindow, Platform};
+use crate::diagnostics::{
+    SLOW_FRAME, SLOW_UPDATE, Session, SlowWork, Stopwatch, desktop_record, milliseconds,
+};
 use crate::{AppError, Scene, WindowId};
 use choscorui_compose::view::{AnyView, CommandMenu, Env, Live, Storage, ViewError, ViewHost};
 use choscorui_compose::{LoweredMenus, Runtime, Subscription};
 use choscorui_controls::TextMeasure;
-use choscorui_core::{DesignTokens, MenuBarModel, MenuCommandId, MenuError, Services};
+use choscorui_core::{
+    DesignTokens, DesktopListener, Log, LogLevel, LogRecord, MenuBarModel, MenuCommandId,
+    MenuError, Services,
+};
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -15,6 +21,11 @@ const FRAME_WAIT: Duration = Duration::from_millis(16);
 pub(crate) type Root = Rc<dyn Fn() -> AnyView>;
 pub(crate) type Hook = Rc<dyn Fn(&mut AppContext)>;
 pub(crate) type ErrorHandler = Rc<dyn Fn(Option<WindowId>, &ViewError)>;
+
+pub(crate) struct Hooks {
+    pub(crate) on_tick: Option<Hook>,
+    pub(crate) on_error: ErrorHandler,
+}
 
 pub(crate) struct Commands {
     pending: Rc<RefCell<Option<Result<LoweredMenus, MenuError>>>>,
@@ -48,6 +59,33 @@ pub(crate) struct AppWindow {
     host: ViewHost,
     title: Option<Live<String>>,
     restore: Option<String>,
+    opened: Instant,
+    frames: u64,
+    slow: SlowWork,
+}
+
+impl AppWindow {
+    fn finish_frame(&mut self, log: &Log, now: Duration, watch: &Stopwatch) {
+        self.frames += 1;
+        if log.enabled(LogLevel::Trace) {
+            let mut record = LogRecord::new(LogLevel::Trace, "choscorui.frame", "frame drawn")
+                .field("window", self.id.0)
+                .field("frame", self.frames)
+                .field(
+                    "measured",
+                    self.host.layout_engine().stats().leaf_measurements,
+                );
+            for (name, part) in watch.parts() {
+                record = record.field(format!("{name}_ms"), milliseconds(*part));
+            }
+            log.write(&record);
+        }
+        if self.frames > 1
+            && let Some(record) = self.slow.observe(now, watch.parts())
+        {
+            log.write(&record.field("window", self.id.0));
+        }
+    }
 }
 
 pub struct AppContext {
@@ -64,21 +102,22 @@ pub struct AppContext {
     next_window: u64,
     active: Option<WindowId>,
     pub(crate) commands: Option<Commands>,
-    on_tick: Option<Hook>,
-    on_error: ErrorHandler,
+    hooks: Hooks,
     quit: bool,
-    started: Instant,
+    slow: SlowWork,
+    _desktop: DesktopListener,
+    session: Session,
 }
 
 impl AppContext {
     pub(crate) fn new(
+        session: Session,
         platform: Platform,
         runtime: Runtime,
         env: Env,
         storage: Storage,
         tokens: Live<DesignTokens>,
-        on_tick: Option<Hook>,
-        on_error: ErrorHandler,
+        hooks: Hooks,
     ) -> Self {
         let retheme = Rc::new(Cell::new(false));
         let watched = tokens.clone();
@@ -87,6 +126,9 @@ impl AppContext {
             let _ = watched.get();
             flag.set(true);
         });
+        let log = session.log().clone();
+        let desktop: DesktopListener = Rc::new(move |event| log.write(&desktop_record(event)));
+        env.services().listen(&desktop);
         Self {
             text: platform.text(),
             platform,
@@ -101,10 +143,11 @@ impl AppContext {
             next_window: 0,
             active: None,
             commands: None,
-            on_tick,
-            on_error,
+            hooks,
             quit: false,
-            started: Instant::now(),
+            slow: SlowWork::new("slow update", SLOW_UPDATE),
+            _desktop: desktop,
+            session,
         }
     }
 
@@ -116,6 +159,10 @@ impl AppContext {
         self.env.services()
     }
 
+    pub fn log(&self) -> &Log {
+        self.session.log()
+    }
+
     pub fn storage(&self) -> &Storage {
         &self.storage
     }
@@ -125,6 +172,7 @@ impl AppContext {
     }
 
     pub fn open(&mut self, scene: Scene) -> Result<WindowId, AppError> {
+        let opened = Instant::now();
         let Scene {
             options,
             title,
@@ -153,9 +201,17 @@ impl AppContext {
             host,
             title,
             restore,
+            opened,
+            frames: 0,
+            slow: SlowWork::new("slow frame", SLOW_FRAME),
         });
         self.active = Some(id);
         self.draw(id);
+        self.log().write(
+            &LogRecord::new(LogLevel::Info, "choscorui.window", "window opened")
+                .field("window", id.0)
+                .field("first_frame_ms", milliseconds(opened.elapsed())),
+        );
         Ok(id)
     }
 
@@ -176,6 +232,12 @@ impl AppContext {
         self.remember(index);
         let mut closed = self.windows.remove(index);
         closed.native.close();
+        self.log().write(
+            &LogRecord::new(LogLevel::Info, "choscorui.window", "window closed")
+                .field("window", id.0)
+                .field("seconds", closed.opened.elapsed().as_secs_f64())
+                .field("frames", closed.frames),
+        );
         if self.active == Some(id) {
             self.active = self.windows.last().map(|entry| entry.id);
         }
@@ -194,7 +256,7 @@ impl AppContext {
             let error = choscorui_compose::view::StorageError::Save {
                 message: error.to_string(),
             };
-            (self.on_error)(Some(entry.id), &ViewError::Storage(error));
+            self.report(Some(entry.id), &ViewError::Storage(error));
         }
     }
 
@@ -245,7 +307,7 @@ impl AppContext {
     }
 
     pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
+        self.session.elapsed()
     }
 
     pub fn save(&mut self) {
@@ -260,8 +322,21 @@ impl AppContext {
             self.storage.report(error);
         }
         for error in self.storage.take_errors() {
-            (self.on_error)(None, &ViewError::Storage(error));
+            self.report(None, &ViewError::Storage(error));
         }
+    }
+
+    fn report(&self, window: Option<WindowId>, error: &ViewError) {
+        let level = match error {
+            ViewError::Clamped(_) => LogLevel::Warn,
+            _ => LogLevel::Error,
+        };
+        let mut record = LogRecord::new(level, "choscorui.view", error.to_string());
+        if let Some(WindowId(window)) = window {
+            record = record.field("window", window);
+        }
+        self.log().write(&record);
+        (self.hooks.on_error)(window, error);
     }
 
     fn index(&self, id: WindowId) -> Option<usize> {
@@ -295,10 +370,16 @@ impl AppContext {
         let actions: Vec<_> = native
             .take_activations()
             .into_iter()
-            .filter_map(|id| current.action(id))
+            .filter_map(|id| Some((id, current.action(id)?)))
             .collect();
-        for action in actions {
+        for (MenuCommandId(id), action) in actions {
+            let record = |level, message| {
+                LogRecord::new(level, "choscorui.menu", message).field("command", id)
+            };
+            let log = self.session.log();
+            log.write(&record(LogLevel::Debug, "command chosen"));
             if catch_unwind(AssertUnwindSafe(|| action())).is_err() {
+                log.write(&record(LogLevel::Error, "a command panicked"));
                 commands.panics += 1;
             }
         }
@@ -307,16 +388,24 @@ impl AppContext {
     pub fn pump(&mut self) -> bool {
         let wait = self.wait();
         self.platform.wait(wait);
+        let mut watch = Stopwatch::start(self.services().dialog_time());
         self.run_commands();
+        watch.lap_without("commands", self.services().dialog_time());
         for id in self.windows() {
             self.deliver(id);
         }
+        watch.lap_without("input", self.services().dialog_time());
         self.env.services().poll();
-        if let Some(tick) = self.on_tick.clone() {
+        watch.lap_without("services", self.services().dialog_time());
+        if let Some(tick) = self.hooks.on_tick.clone() {
             tick(self);
         }
+        watch.lap_without("tick", self.services().dialog_time());
+        if let Some(record) = self.slow.observe(self.session.elapsed(), watch.parts()) {
+            self.log().write(&record);
+        }
         if let Err(error) = self.install_menu() {
-            eprintln!("choscorui: {error}");
+            self.log().error("choscorui.menu", &error.to_string());
         }
         if self.retheme.replace(false) {
             let tokens = Runtime::untracked(|| self.tokens.get());
@@ -340,7 +429,7 @@ impl AppContext {
     }
 
     fn wait(&self) -> Duration {
-        let now = self.started.elapsed().as_secs_f64();
+        let now = self.session.elapsed().as_secs_f64();
         let mut wait = IDLE_WAIT;
         for entry in &self.windows {
             if entry.host.needs_frame() {
@@ -371,9 +460,12 @@ impl AppContext {
         let Some(index) = self.index(id) else {
             return;
         };
-        let now = self.started.elapsed().as_secs_f64();
+        let now = self.session.elapsed();
+        let log = self.session.log().clone();
         let entry = &mut self.windows[index];
-        entry.host.advance(now);
+        let mut watch = Stopwatch::start(Duration::ZERO);
+        entry.host.advance(now.as_secs_f64());
+        watch.lap("update");
         if let Some(title) = &entry.title {
             let title = title.get();
             if entry.native.title() != title {
@@ -382,18 +474,42 @@ impl AppContext {
         }
         if entry.host.needs_frame() {
             entry.host.layout();
-            entry.native.present(entry.host.paint());
+            watch.lap("layout");
+            let list = entry.host.paint();
+            watch.lap("paint");
+            entry.native.present(list);
             entry.native.set_cursor(entry.host.cursor());
+            watch.lap("present");
             let (snapshot, changes) = entry.host.semantics();
             if let Err(error) = entry.native.publish(&snapshot, &changes) {
-                eprintln!("choscorui: accessibility update failed: {error}");
+                log.write(
+                    &LogRecord::new(
+                        LogLevel::Error,
+                        "choscorui.accessibility",
+                        "an update failed",
+                    )
+                    .field("window", id.0)
+                    .field("error", error),
+                );
             }
+            watch.lap("semantics");
+            entry.finish_frame(&log, now, &watch);
         }
         for (text, priority) in entry.host.take_announcements() {
-            entry.native.announce(&text, priority);
+            if let Err(error) = entry.native.announce(&text, priority) {
+                log.write(
+                    &LogRecord::new(
+                        LogLevel::Error,
+                        "choscorui.accessibility",
+                        "an announcement failed",
+                    )
+                    .field("window", id.0)
+                    .field("error", error),
+                );
+            }
         }
         for error in entry.host.take_errors() {
-            (self.on_error)(Some(id), &error);
+            self.report(Some(id), &error);
         }
     }
 }

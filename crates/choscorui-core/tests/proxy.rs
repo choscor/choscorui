@@ -4,6 +4,7 @@ use choscorui_core::{
     SelectionMode, SliceModel, SortFilterProxy, SortOrder, StringListModel, TextFilter, TreeStore,
     Value, visible_keys,
 };
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -231,4 +232,31 @@ fn a_rejected_parent_hides_its_whole_subtree_when_not_recursive() {
         assert!(!proxy.contains(key));
     }
     assert_eq!(proxy.len(Some(child)), 0);
+}
+
+#[test]
+fn a_late_listing_never_replaces_the_newest_one() {
+    let root = std::env::temp_dir().join(format!("choscorui-fs-late-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join(".hidden"), b"").unwrap();
+    std::fs::write(root.join("shown"), b"").unwrap();
+
+    let (wake, wakes) = std::sync::mpsc::channel();
+    let mut model = FileSystemModel::new(&root);
+    model.set_waker(Some(Arc::new(move || wake.send(()).unwrap())));
+    let mut list = |hidden: &[bool]| {
+        for show in hidden {
+            model.set_show_hidden(*show);
+            model.refresh(None).unwrap();
+        }
+        for _ in hidden {
+            wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        assert_eq!(model.poll(), 1, "only the newest listing merges");
+        names(&model)
+    };
+    assert_eq!(list(&[true, false]), ["shown"]);
+    assert_eq!(list(&[false, true]), [".hidden", "shown"]);
+    std::fs::remove_dir_all(&root).unwrap();
 }
