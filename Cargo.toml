@@ -13,11 +13,17 @@ lto = true
 codegen-units = 1
 strip = "symbols"
 
+[profile.release.package.choscorui]
+opt-level = "z"
+
 [profile.release.package.choscorui-compose]
 opt-level = "z"
 
 [profile.release.package.choscorui-controls]
 opt-level = "z"
+
+[profile.release.package.choscorui-linux]
+opt-level = "s"
 
 [profile.release.package.choscorui-gallery]
 opt-level = "z"
