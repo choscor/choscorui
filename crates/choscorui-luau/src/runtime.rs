@@ -1,10 +1,11 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Faults, Kind};
-use crate::mailbox::{Completion, Mailbox, Wake};
+use crate::libraries::{self, AppFolders, Record};
+use crate::mailbox::{Completion, Mail, Mailbox, Wake};
 use crate::modules::{Module, Modules, load_file};
+use crate::permissions::Permissions;
 use crate::scheduler::{Scheduler, Task};
-use crate::watchdog::Watchdog;
-use crate::{errors, task};
+use crate::watchdog::{Halt, Watchdog};
 use mlua::luau::InterruptHandle;
 use mlua::{
     Error, FromLuaMulti, Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Value,
@@ -14,6 +15,7 @@ use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 const TASK_LIMIT: Duration = Duration::from_secs(5);
@@ -23,6 +25,7 @@ const WORKERS: usize = 2;
 pub enum RuntimeError {
     AppRoot(PathBuf, std::io::Error),
     DuplicateModule(&'static str),
+    Identifier(String),
     Load(Failure),
     Luau(Error),
     Thread(std::io::Error),
@@ -35,6 +38,9 @@ impl fmt::Display for RuntimeError {
                 write!(f, "cannot open the app folder {}: {error}", path.display())
             }
             Self::DuplicateModule(name) => write!(f, "two modules are named {name}"),
+            Self::Identifier(identifier) => {
+                write!(f, "{identifier:?} is not a valid app identifier")
+            }
             Self::Load(failure) => write!(f, "cannot load the app: {failure}"),
             Self::Luau(error) => write!(f, "cannot start Luau: {error}"),
             Self::Thread(error) => write!(f, "cannot start a background thread: {error}"),
@@ -52,9 +58,13 @@ impl From<Error> for RuntimeError {
 
 pub(crate) struct Inner {
     pub(crate) scheduler: Scheduler,
-    pub(crate) mailbox: std::sync::Arc<Mailbox>,
+    pub(crate) mailbox: Arc<Mailbox>,
     pub(crate) modules: Vec<Module>,
+    permissions: Arc<Permissions>,
+    identifier: Option<Arc<str>>,
+    app_folders: Option<AppFolders>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
+    pub(crate) on_log: Rc<dyn Fn(&Record)>,
     pub(crate) run: Function,
     immediate: Function,
     waitable: Function,
@@ -134,9 +144,12 @@ impl Runtime {
     pub fn builder() -> RuntimeBuilder {
         RuntimeBuilder {
             app_root: None,
-            modules: vec![errors::module(), task::module()],
+            modules: libraries::all(),
+            permissions: Permissions::none(),
+            identifier: None,
             task_limit: TASK_LIMIT,
             wake: Box::new(|| {}),
+            on_log: Rc::new(|record| eprintln!("{record}")),
             on_error: Box::new(|failure| eprintln!("{failure}\n{}", failure.traceback)),
         }
     }
@@ -190,7 +203,7 @@ impl Runtime {
 
     pub fn function<A, R>(
         &self,
-        name: &'static str,
+        name: impl Into<String>,
         call: impl Fn(&Lua, A) -> Result<R, Fault> + 'static,
     ) -> mlua::Result<Function>
     where
@@ -198,8 +211,11 @@ impl Runtime {
         R: IntoLuaMulti,
     {
         let faults = self.faults();
+        let name = name.into();
         let native = self.lua().create_function(move |lua, args: MultiValue| {
-            let called = arguments(lua, name, args).and_then(|args| call(lua, args));
+            let called = arguments(lua, args)
+                .and_then(|args| call(lua, args))
+                .map_err(|fault| fault.within(&name));
             match called {
                 Ok(values) => tagged(Value::Boolean(true), values.into_lua_multi(lua)?),
                 Err(fault) => tagged(
@@ -213,7 +229,7 @@ impl Runtime {
 
     pub fn waitable<A, F, T>(
         &self,
-        name: &'static str,
+        name: impl Into<String>,
         begin: impl Fn(&Lua, A) -> Result<F, Fault> + 'static,
     ) -> mlua::Result<Function>
     where
@@ -222,22 +238,24 @@ impl Runtime {
         T: IntoLuaMulti + Send + 'static,
     {
         let runtime = self.downgrade();
-        self.waiting_function(name, move |lua, args: A| {
+        let name: Arc<str> = name.into().into();
+        self.waiting_function(name.to_string(), move |lua, args: A| {
             let inner = runtime.upgrade().ok_or_else(Fault::cancelled)?;
             let wait = inner.begin_wait(lua.current_thread())?;
             let work = begin(lua, args).inspect_err(|_| inner.forget_wait(wait))?;
-            let mailbox = inner.mailbox.clone();
+            let (mailbox, name) = (inner.mailbox.clone(), name.clone());
             let background = inner.background.as_ref().ok_or_else(Fault::cancelled)?;
             let started = background.spawn(async move {
                 let result = work.await;
-                mailbox.post(Completion {
+                mailbox.post(Mail::Done(Completion {
                     wait,
                     deliver: Box::new(move |lua| {
-                        result?
+                        result
+                            .map_err(|fault| fault.within(&name))?
                             .into_lua_multi(lua)
                             .map_err(|error| Fault::of(&error))
                     }),
-                });
+                }));
             });
             inner.abort_with(wait, started.abort_handle());
             Ok(None)
@@ -246,12 +264,14 @@ impl Runtime {
 
     pub(crate) fn waiting_function<A: FromLuaMulti>(
         &self,
-        name: &'static str,
+        name: String,
         begin: impl Fn(&Lua, A) -> Result<Option<Result<MultiValue, Value>>, Fault> + 'static,
     ) -> mlua::Result<Function> {
         let faults = self.faults();
         let native = self.lua().create_function(move |lua, args: MultiValue| {
-            let begun = arguments(lua, name, args).and_then(|args| begin(lua, args));
+            let begun = arguments(lua, args)
+                .and_then(|args| begin(lua, args))
+                .map_err(|fault| fault.within(&name));
             match begun {
                 Ok(None) => Ok(MultiValue::new()),
                 Ok(Some(Ok(values))) => tagged(Value::Boolean(true), values),
@@ -267,6 +287,38 @@ impl Runtime {
         self.inner.waitable.call(native)
     }
 
+    pub(crate) fn halt_handle(&self) -> Halt {
+        self.inner.watchdog.halt_handle()
+    }
+
+    pub(crate) fn origin(&self) -> Origin {
+        Origin {
+            root: self.inner.root.clone(),
+            identifier: self.inner.identifier.clone(),
+            permissions: self.inner.permissions.clone(),
+            mailbox: self.inner.mailbox.clone(),
+        }
+    }
+
+    pub(crate) fn permissions(&self) -> Arc<Permissions> {
+        self.inner.permissions.clone()
+    }
+
+    pub(crate) fn identifier(&self) -> Result<Arc<str>, Fault> {
+        self.inner
+            .identifier
+            .clone()
+            .ok_or_else(|| Fault::new(Kind::Invalid, "the app has no identifier"))
+    }
+
+    pub(crate) fn app_folders(&self) -> Option<AppFolders> {
+        self.inner.app_folders.clone()
+    }
+
+    pub(crate) fn on_log(&self) -> Rc<dyn Fn(&Record)> {
+        self.inner.on_log.clone()
+    }
+
     pub(crate) fn faults(&self) -> Faults {
         self.inner.faults.clone()
     }
@@ -276,13 +328,34 @@ impl Runtime {
     }
 }
 
-fn arguments<A: FromLuaMulti>(lua: &Lua, name: &str, args: MultiValue) -> Result<A, Fault> {
-    A::from_lua_multi(args, lua).map_err(|error| {
-        Fault::new(
-            Kind::Invalid,
-            format!("{name}: {}", Fault::of(&error).message),
-        )
-    })
+pub(crate) struct Origin {
+    root: Option<PathBuf>,
+    identifier: Option<Arc<str>>,
+    permissions: Arc<Permissions>,
+    pub(crate) mailbox: Arc<Mailbox>,
+}
+
+impl Origin {
+    pub(crate) fn builder(&self) -> RuntimeBuilder {
+        let (logs, failures) = (self.mailbox.clone(), self.mailbox.clone());
+        RuntimeBuilder {
+            app_root: self.root.clone(),
+            identifier: self.identifier.as_deref().map(str::to_owned),
+            permissions: (*self.permissions).clone(),
+            task_limit: Duration::MAX,
+            ..Runtime::builder()
+        }
+        .on_log(move |record| logs.post(Mail::Log(record.clone())))
+        .on_error(move |failure| {
+            let failure = failure.clone();
+            failures.post(Mail::Failed(Box::new(|| Some(failure))));
+        })
+    }
+}
+
+fn arguments<A: FromLuaMulti>(lua: &Lua, args: MultiValue) -> Result<A, Fault> {
+    A::from_lua_multi(args, lua)
+        .map_err(|error| Fault::new(Kind::Invalid, Fault::of(&error).message))
 }
 
 fn tagged(ok: Value, mut values: MultiValue) -> mlua::Result<MultiValue> {
@@ -296,6 +369,10 @@ pub struct TaskHandle {
 }
 
 impl TaskHandle {
+    pub(crate) fn observe(&self) {
+        self.task.observe();
+    }
+
     pub fn cancel(&self) {
         if let Some(inner) = self.runtime.upgrade() {
             inner.cancel_task(&self.task);
@@ -310,8 +387,11 @@ impl TaskHandle {
 pub struct RuntimeBuilder {
     app_root: Option<PathBuf>,
     modules: Vec<Module>,
+    permissions: Permissions,
+    identifier: Option<String>,
     task_limit: Duration,
     wake: Wake,
+    on_log: Rc<dyn Fn(&Record)>,
     on_error: Box<dyn Fn(&Failure)>,
 }
 
@@ -326,6 +406,16 @@ impl RuntimeBuilder {
         self
     }
 
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = permissions;
+        self
+    }
+
+    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
+        self.identifier = Some(identifier.into());
+        self
+    }
+
     pub fn task_limit(mut self, limit: Duration) -> Self {
         self.task_limit = limit;
         self
@@ -333,6 +423,11 @@ impl RuntimeBuilder {
 
     pub fn on_wake(mut self, wake: impl Fn() + Send + Sync + 'static) -> Self {
         self.wake = Box::new(wake);
+        self
+    }
+
+    pub fn on_log(mut self, on_log: impl Fn(&Record) + 'static) -> Self {
+        self.on_log = Rc::new(on_log);
         self
     }
 
@@ -357,10 +452,23 @@ impl RuntimeBuilder {
                     .map_err(|error| RuntimeError::AppRoot(root, error))
             })
             .transpose()?;
+        let identifier = match self.identifier {
+            Some(identifier) if !is_identifier(&identifier) => {
+                return Err(RuntimeError::Identifier(identifier));
+            }
+            identifier => identifier.map(Arc::from),
+        };
+        let app_folders = identifier.as_deref().and_then(AppFolders::of);
+        let permissions = app_folders
+            .iter()
+            .flat_map(|folders| [&folders.data, &folders.cache])
+            .fold(self.permissions, |permissions, folder| {
+                permissions.allow_read(folder).allow_write(folder)
+            });
         let background = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(WORKERS)
             .thread_name("choscorui-luau")
-            .enable_time()
+            .enable_all()
             .build()
             .map_err(RuntimeError::Thread)?;
         let lua = Lua::new_with(StdLib::ALL_SAFE, LuaOptions::new())?;
@@ -371,9 +479,13 @@ impl RuntimeBuilder {
         let watchdog = Watchdog::start(interrupt, self.task_limit).map_err(RuntimeError::Thread)?;
         let inner = Rc::new(Inner {
             scheduler: Scheduler::default(),
-            mailbox: std::sync::Arc::new(Mailbox::new(self.wake)),
+            mailbox: Arc::new(Mailbox::new(self.wake)),
             modules: self.modules,
+            permissions: Arc::new(permissions),
+            identifier,
+            app_folders,
             on_error: self.on_error,
+            on_log: self.on_log,
             run,
             immediate,
             waitable,
@@ -391,6 +503,16 @@ impl RuntimeBuilder {
         inner.lua.sandbox(true)?;
         Ok(Runtime { inner })
     }
+}
+
+fn is_identifier(text: &str) -> bool {
+    text.split('.').count() >= 2
+        && text.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
 }
 
 type Recorded = Rc<RefCell<Option<Thrown>>>;

@@ -34,7 +34,7 @@ scripts/check-docs.sh
 cargo run -p choscorui-tidy --locked
 cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
-cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked
+cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-linux-gnu
@@ -83,7 +83,7 @@ The script checks the TLA+ models, the Lean proofs, and the Kani proofs. It also
 
 ### Luau crates
 
-The crates `choscorui-luau` and `choscorui-luau-ui` build on macOS, Linux, and Windows. The CI `luau` job tests them on Linux and Windows, and the `macos` job tests them after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+The crates `choscorui-luau` and `choscorui-luau-ui` build on macOS, Linux, and Windows. They need Rust 1.89 or later, because the patched SQLite package needs it. The CI `luau` job tests them on Linux and Windows, and the `macos` job tests them after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
 
 To check the types, run this command with the path of your `luau-analyze`:
 
@@ -96,6 +96,8 @@ The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of
 - A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
 - A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
 - A cancelled call throws an error of the kind `cancelled`, and its background work stops.
+
+On Linux, the test of global shortcuts needs an X11 display. Without one, it checks only that the call is refused. `xvfb-run cargo test -p choscorui-luau` supplies the display.
 
 An accepted use goes in `tests/types/accepted.luau` of the crate. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
 

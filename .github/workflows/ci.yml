@@ -84,6 +84,8 @@ jobs:
     if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      CARGO_TARGET_DIR: /tmp/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,14 +155,18 @@ jobs:
       - name: Toolchains
         run: |
           rustup toolchain install stable --profile minimal --component clippy
-          rustup toolchain install 1.88 --profile minimal
+          rustup toolchain install 1.89 --profile minimal
       - name: Lint
         run: cargo clippy -p choscorui-luau -p choscorui-luau-ui --all-targets --locked -- -D warnings
       - name: Tests
+        if: runner.os != 'Linux'
         run: cargo test -p choscorui-luau -p choscorui-luau-ui --locked
+      - name: Tests with an X11 display
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum cargo test -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
-        run: cargo +1.88 check -p choscorui-luau -p choscorui-luau-ui --locked
+        run: cargo +1.89 check -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Luau types
         if: runner.os == 'Linux'
         env:

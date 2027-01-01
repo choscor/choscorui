@@ -70,6 +70,25 @@ impl Fault {
         Self::new(Kind::Cancelled, "the task was cancelled")
     }
 
+    pub(crate) fn io(error: &std::io::Error, subject: &str) -> Self {
+        use std::io::ErrorKind;
+        let kind = match error.kind() {
+            ErrorKind::NotFound => Kind::NotFound,
+            ErrorKind::AlreadyExists => Kind::AlreadyExists,
+            ErrorKind::PermissionDenied => Kind::Permission,
+            ErrorKind::TimedOut => Kind::Timeout,
+            _ => Kind::System,
+        };
+        Self::new(kind, format!("{subject}: {error}"))
+    }
+
+    pub(crate) fn within(self, name: &str) -> Self {
+        if self.kind == Kind::Cancelled {
+            return self;
+        }
+        Self::new(self.kind, format!("{name}: {}", self.message))
+    }
+
     pub(crate) fn of(error: &Error) -> Self {
         match error {
             Error::CallbackError { cause, .. } => Self::of(cause),
