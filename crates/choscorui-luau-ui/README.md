@@ -8,7 +8,26 @@ This crate makes ChoscorUI apps from Luau. A Luau file describes the views, the 
 2. Do a check without a window: `cargo run -p choscorui-luau-ui -- --check main.luau`.
 3. Run the app: `cargo run -p choscorui-luau-ui -- main.luau`.
 
+[`examples/repositories`](examples/repositories/main.luau) is an app with more than one file. It gets data from GitHub, saves it, and refreshes it. Run it with its permissions:
+
+```sh
+cargo run -p choscorui-luau-ui -- --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
+```
+
 An app in Rust opens the same file with `LuauApp::builder().open(file)`. `LuauApp::run` opens a window where `choscorui` has a backend. `LuauApp::headless` needs no window.
+
+## Access
+
+An app starts without access to files and hosts. The command gives access with these options, and `LuauAppBuilder` has a method for each of them:
+
+| Option | Method | Result |
+|---|---|---|
+| `--id` | `identifier` | The app has its own data folder and a log file |
+| `--allow-host` | `permissions` | The app can connect to this host |
+| `--allow-read` | `permissions` | The app can read the files in this folder |
+| `--allow-write` | `permissions` | The app can change the files in this folder |
+
+The [libraries](../choscorui-luau/README.md#libraries) do work that waits, such as `http` and `fs`. Call them in an action of a control or in `ui.task`, and the window continues to respond. Records of the `log` library go to the same log as the records of the engine.
 
 ## State
 

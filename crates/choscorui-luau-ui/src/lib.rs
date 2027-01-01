@@ -2,6 +2,7 @@
 
 mod app;
 mod live;
+mod logs;
 mod modifiers;
 mod node;
 mod parse;
