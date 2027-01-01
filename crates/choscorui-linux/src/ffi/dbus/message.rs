@@ -3,7 +3,7 @@ use super::{Error, lib};
 use crate::dbus::{Value, names};
 use crate::ffi::ctypes::{CChar, CInt, c_void};
 use std::ffi::{CStr, CString};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr::NonNull;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -436,6 +436,15 @@ fn append_value(
         Value::Str(text) => append_text(lib, iter, sys::DBUS_TYPE_STRING, text),
         Value::ObjectPath(text) => append_text(lib, iter, sys::DBUS_TYPE_OBJECT_PATH, text),
         Value::Signature(text) => append_text(lib, iter, sys::DBUS_TYPE_SIGNATURE, text),
+        Value::File(file) => {
+            let descriptor = file.descriptor().as_raw_fd();
+            append_basic(
+                lib,
+                iter,
+                sys::DBUS_TYPE_UNIX_FD,
+                (&raw const descriptor).cast(),
+            )
+        }
         Value::Array { element, items } => {
             container(lib, iter, sys::DBUS_TYPE_ARRAY, Some(element), |sub| {
                 if element == "y" {
@@ -557,14 +566,13 @@ fn read_value(
         sys::DBUS_TYPE_OBJECT_PATH => Value::ObjectPath(get_text(lib, iter)),
         sys::DBUS_TYPE_SIGNATURE => Value::Signature(get_text(lib, iter)),
         sys::DBUS_TYPE_UNIX_FD => {
-            let fd = get_basic(lib, iter, -1 as CInt);
-            if fd >= 0 {
-                // SAFETY: libdbus gave the caller this new descriptor.
-                drop(unsafe { OwnedFd::from_raw_fd(fd) });
+            let descriptor: CInt = get_basic(lib, iter, -1);
+            if descriptor < 0 {
+                return Err(Error::NoMemory);
             }
-            return Err(Error::InvalidArgument(
-                "the message holds a Unix descriptor".to_owned(),
-            ));
+            // SAFETY: libdbus made this copy of the descriptor for the
+            // caller, and nothing else owns it.
+            Value::from(unsafe { OwnedFd::from_raw_fd(descriptor) })
         }
         sys::DBUS_TYPE_ARRAY => read_array(lib, iter)?,
         sys::DBUS_TYPE_STRUCT => Value::Struct(read_all(lib, &mut recurse(lib, iter))?),

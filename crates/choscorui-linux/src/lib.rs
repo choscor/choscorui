@@ -47,7 +47,7 @@ mod paint;
 #[cfg(target_os = "linux")]
 mod text;
 #[cfg(target_os = "linux")]
-pub use paint::{CairoError, render_offscreen};
+pub use paint::{CairoError, pdf_support, render_offscreen, render_pdf};
 #[cfg(target_os = "linux")]
 pub use text::{LinuxTextShaper, available_font_families, set_desktop_font, text_shaping_support};
 

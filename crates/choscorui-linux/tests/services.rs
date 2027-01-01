@@ -4,10 +4,11 @@
 mod support;
 
 use choscorui_core::{
-    Awake, ColorScheme, Condition, DesktopEvent, FileDialogKind, FileDialogRequest, Image,
-    MenuCommandId, MenuEntry, MenuItemState, MenuSpec, NotificationAction, NotificationSound,
-    Point, Rect, Service, ServiceBackend, ServiceError, Size, StatusItemSpec, Support,
-    SystemNotification, TextShaper, TextStyle, user_settings_path,
+    Awake, Color, ColorScheme, Condition, DesktopEvent, DisplayList, FileDialogKind,
+    FileDialogRequest, Image, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
+    NotificationAction, NotificationSound, Point, PrintJob, Rect, Service, ServiceBackend,
+    ServiceError, Size, StatusItemSpec, Support, SystemNotification, TextShaper, TextStyle,
+    user_settings_path,
 };
 use choscorui_linux::LinuxTextShaper;
 use choscorui_linux::dbus::{Connection, Error, Message, Reply, Value};
@@ -15,6 +16,7 @@ use choscorui_linux::services::{
     FileDialogResponse, NativeServices, NotificationRoute, ServiceOptions,
 };
 use std::cell::Cell;
+use std::io::Read;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -481,6 +483,68 @@ fn a_desktop_without_the_portal_keeps_awake_through_its_screen_saver() {
         Some("A copy runs")
     );
     assert_eq!(saver.wait_for("UnInhibit").arg(0).as_u32(), Some(77));
+}
+
+fn letter(title: &str) -> PrintJob {
+    let size = Size::new(612.0, 792.0);
+    let mut page = DisplayList::new();
+    page.fill_rect(
+        Rect::from_xywh(36.0, 36.0, 540.0, 720.0),
+        Color::rgb8(20, 40, 60),
+    );
+    PrintJob {
+        title: title.to_owned(),
+        size,
+        pages: vec![page.clone(), page],
+    }
+}
+
+#[test]
+fn a_document_prints_through_the_portal_dialog() {
+    let bus = TestBus::start();
+    let portal = FakePortal::start(bus.address(), PortalScript::default());
+    let services = services(&bus, false);
+    assert_eq!(services.print(&letter("Báo cáo")), Ok(true));
+    let prepare = portal.service.wait_for("PreparePrint");
+    let width = prepare.arg(3).get("Width").and_then(Value::as_f64).unwrap();
+    assert!((width - 215.9).abs() < 1e-6);
+    let print = portal.service.wait_for("Print");
+    assert_eq!(print.arg(1).as_str(), Some("Báo cáo"));
+    assert_eq!(print.arg(3).get("token").and_then(Value::as_u32), Some(41));
+    let file = print.arg(2).as_file().unwrap().descriptor();
+    let mut text = Vec::new();
+    std::fs::File::from(file.try_clone_to_owned().unwrap())
+        .read_to_end(&mut text)
+        .unwrap();
+    assert!(text.starts_with(b"%PDF-"));
+    assert!(text.trim_ascii_end().ends_with(b"%%EOF"));
+}
+
+#[test]
+fn a_cancelled_print_dialog_prints_nothing() {
+    let bus = TestBus::start();
+    let script = PortalScript {
+        print: 1,
+        ..PortalScript::default()
+    };
+    let portal = FakePortal::start(bus.address(), script);
+    let services = services(&bus, false);
+    assert_eq!(services.print(&letter("Report")), Ok(false));
+    assert!(portal.service.calls_of("Print").is_empty());
+}
+
+#[test]
+fn without_a_print_dialog_a_pdf_still_works() {
+    let services = NativeServices::with_connection(None, options(false));
+    assert_eq!(
+        services.print(&letter("Report")),
+        Err(ServiceError::Unsupported(Service::Printing))
+    );
+    assert!(services.pdf(&letter("Report")).is_ok());
+    assert_eq!(
+        services.pdf(&letter("a\0b")),
+        Err(ServiceError::InvalidText)
+    );
 }
 
 #[test]

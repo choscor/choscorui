@@ -94,6 +94,7 @@ pub(crate) fn capabilities() -> BackendCapabilities {
     capabilities.system_appearance = services.system_appearance;
     capabilities.power = services.power;
     capabilities.spelling = services.spelling;
+    capabilities.printing = services.printing;
     capabilities.trash = services.trash;
     capabilities.recent_files = services.recent_files;
     capabilities.native_dialogs = Support::Supported;

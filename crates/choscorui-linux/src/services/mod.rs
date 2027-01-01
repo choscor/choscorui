@@ -7,6 +7,7 @@ mod mimeapps;
 mod notifications;
 mod portal;
 mod power;
+mod printing;
 mod recent;
 mod spelling;
 mod status_item;
@@ -26,7 +27,7 @@ use application::ApplicationService;
 use choscorui_core::{
     AccessibilityPreferences, AlertRequest, AppInfo, Awake, BackendCapabilities, ColorScheme,
     Condition, DesktopEvent, DragFormat, DragItem, FileDialogRequest, KeepAwake,
-    NotificationPermission, PowerState, Screen, Service, ServiceBackend, ServiceError,
+    NotificationPermission, PowerState, PrintJob, Screen, Service, ServiceBackend, ServiceError,
     StatusItemSpec, Support, SystemNotification,
 };
 use notifications::Notifier;
@@ -448,6 +449,7 @@ impl ServiceBackend for NativeServices {
             capabilities.clipboard = Supported;
         }
         capabilities.power = Supported;
+        capabilities.printing = crate::pdf_support();
         capabilities.spelling = if crate::ffi::enchant::Enchant::available() {
             Supported
         } else {
@@ -500,6 +502,35 @@ impl ServiceBackend for NativeServices {
     fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
         self.speller()?.learn(word);
         Ok(())
+    }
+
+    fn pdf(&self, job: &PrintJob) -> Result<Vec<u8>, ServiceError> {
+        if job.title.contains('\0') {
+            return Err(ServiceError::InvalidText);
+        }
+        crate::render_pdf(job).map_err(|_| ServiceError::Failed(Service::Printing))
+    }
+
+    fn print(&self, job: &PrintJob) -> Result<bool, ServiceError> {
+        let connection = self
+            .connection
+            .as_ref()
+            .filter(|_| self.portal)
+            .ok_or(ServiceError::Unsupported(Service::Printing))?;
+        let pdf = self.pdf(job)?;
+        let session = self.portal_session.borrow().as_ref().map(|begin| begin());
+        let bus_turn = || connection.turn(None);
+        printing::print(
+            connection,
+            job,
+            &pdf,
+            &self.parent_window.borrow(),
+            session.as_deref().unwrap_or(&bus_turn),
+        )
+        .map_err(|error| match error {
+            portal::RequestError::NoPortal => ServiceError::Unsupported(Service::Printing),
+            portal::RequestError::Failed(_) => ServiceError::Failed(Service::Printing),
+        })
     }
 
     fn trash(&self, path: &Path) -> Result<(), ServiceError> {
