@@ -414,3 +414,15 @@ fn application_messages_override_builtin_ones() {
     );
     assert_eq!(localizer.message("no.such.message", &[]), "no.such.message");
 }
+
+#[test]
+fn date_arithmetic_outside_the_calendar_is_an_error() {
+    let date = CivilDate::clamped(2026, 10, 12);
+    for days in [i64::MIN, i64::MAX] {
+        assert!(date.add_days(days).is_err());
+        assert!(CivilDate::from_days_since_epoch(days).is_err());
+    }
+    for months in [i32::MIN, i32::MAX] {
+        assert!(date.add_months(months).is_err());
+    }
+}

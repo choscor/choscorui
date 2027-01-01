@@ -75,7 +75,7 @@ impl CivilDate {
     }
 
     pub fn from_days_since_epoch(days: i64) -> Result<Self, LocaleError> {
-        let z = days + 719_468;
+        let z = days.checked_add(719_468).ok_or(LocaleError::InvalidDate)?;
         let era = z.div_euclid(146_097);
         let day_of_era = z - era * 146_097;
         let year_of_era =
@@ -94,11 +94,17 @@ impl CivilDate {
     }
 
     pub fn add_days(self, days: i64) -> Result<Self, LocaleError> {
-        Self::from_days_since_epoch(self.days_since_epoch() + days)
+        let target = self
+            .days_since_epoch()
+            .checked_add(days)
+            .ok_or(LocaleError::InvalidDate)?;
+        Self::from_days_since_epoch(target)
     }
 
     pub fn add_months(self, months: i32) -> Result<Self, LocaleError> {
-        let index = self.year * 12 + i32::from(self.month) - 1 + months;
+        let index = (self.year * 12 + i32::from(self.month) - 1)
+            .checked_add(months)
+            .ok_or(LocaleError::InvalidDate)?;
         let year = index.div_euclid(12);
         let month = (index.rem_euclid(12) + 1) as u8;
         let day = self.day.min(days_in_month(year, month));
