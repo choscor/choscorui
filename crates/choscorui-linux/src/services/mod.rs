@@ -7,6 +7,7 @@ mod mimeapps;
 mod notifications;
 mod portal;
 mod power;
+mod recent;
 mod status_item;
 mod trash;
 mod urls;
@@ -29,6 +30,7 @@ use choscorui_core::{
 };
 use notifications::Notifier;
 use power::SleepWatch;
+use recent::RecentFiles;
 use status_item::StatusItem;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -245,6 +247,16 @@ impl NativeServices {
         }
     }
 
+    fn recent(&self) -> Result<RecentFiles, ServiceError> {
+        if self.options.flatpak {
+            return Err(ServiceError::Unsupported(Service::RecentFiles));
+        }
+        let info = self.app_info();
+        let application = info.identifier.or(info.name).unwrap_or_default();
+        RecentFiles::new(&XdgDirs::from_env(), &application)
+            .ok_or(ServiceError::Failed(Service::RecentFiles))
+    }
+
     pub fn set_screens(&self, screens: Option<ScreenSource>) {
         *self.screens.borrow_mut() = screens;
     }
@@ -429,6 +441,7 @@ impl ServiceBackend for NativeServices {
         } else {
             Supported
         };
+        capabilities.recent_files = capabilities.trash;
         if self.alert_presenter.borrow().is_some() {
             capabilities.alerts = Supported;
         }
@@ -464,6 +477,24 @@ impl ServiceBackend for NativeServices {
             return Err(ServiceError::Unsupported(Service::Trash));
         }
         trash::move_to_trash(&XdgDirs::from_env(), path)
+    }
+
+    fn add_recent_file(&self, path: &Path) -> Result<(), ServiceError> {
+        let list = self.recent()?;
+        list.add(path, &XdgDirs::from_env())
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
+    }
+
+    fn recent_files(&self) -> Result<Vec<PathBuf>, ServiceError> {
+        self.recent()?
+            .files()
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
+    }
+
+    fn clear_recent_files(&self) -> Result<(), ServiceError> {
+        self.recent()?
+            .clear()
+            .map_err(|_| ServiceError::Failed(Service::RecentFiles))
     }
 
     fn power(&self) -> Result<PowerState, ServiceError> {

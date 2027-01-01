@@ -94,6 +94,7 @@ pub(crate) fn capabilities() -> BackendCapabilities {
     capabilities.system_appearance = services.system_appearance;
     capabilities.power = services.power;
     capabilities.trash = services.trash;
+    capabilities.recent_files = services.recent_files;
     capabilities.native_dialogs = Support::Supported;
     capabilities.alerts = Support::Supported;
     capabilities.accessibility = choscorui_linux::atspi::accessibility_support();
