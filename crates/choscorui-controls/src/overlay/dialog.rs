@@ -357,7 +357,8 @@ impl Dialog {
                 cx.capture_pointer(false);
                 if let Some(drag) = self.drag {
                     let flick = drag.speed >= FLICK_SPEED && drag.offset > 0.0;
-                    if drag.offset > self.extent() * DRAG_DISMISS || flick {
+                    let far = drag.offset > self.extent() * DRAG_DISMISS;
+                    if position.is_finite() && (far || flick) {
                         self.dismiss(cx);
                     } else {
                         self.drag = None;
