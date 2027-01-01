@@ -13,10 +13,13 @@ mod os;
 mod path;
 mod process;
 mod regex;
+mod secrets;
 mod socket;
+mod sqlite;
 mod task;
 mod toml;
 mod url;
+mod watch;
 mod websocket;
 mod yaml;
 
@@ -42,10 +45,13 @@ pub(crate) fn all() -> Vec<Module> {
         path::module(),
         process::module(),
         regex::module(),
+        secrets::module(),
         socket::module(),
+        sqlite::module(),
         task::module(),
         toml::module(),
         url::module(),
+        watch::module(),
         websocket::module(),
         yaml::module(),
     ]

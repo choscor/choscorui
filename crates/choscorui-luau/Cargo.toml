@@ -17,10 +17,13 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.4"
 hmac = "0.13"
 jiff = "1.2"
+keyring = "4"
 mlua = { version = "0.12.3", features = ["luau"] }
+notify = "8"
 percent-encoding = "2.3"
 regex = "1.13"
 reqwest = { version = "0.13", default-features = false, features = ["brotli", "gzip", "http2", "multipart", "rustls-no-provider", "stream", "system-proxy"] }
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-platform-verifier = "0.7"
 serde_json = "1.0"

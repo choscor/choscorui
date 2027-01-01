@@ -7,5 +7,6 @@ mod modules;
 mod network;
 mod sandbox;
 mod server;
+mod storage;
 mod system;
 mod tasks;

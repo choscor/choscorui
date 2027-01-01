@@ -61,6 +61,7 @@ pub(crate) struct Inner {
     pub(crate) mailbox: Arc<Mailbox>,
     pub(crate) modules: Vec<Module>,
     permissions: Arc<Permissions>,
+    identifier: Option<Arc<str>>,
     app_folders: Option<AppFolders>,
     pub(crate) on_error: Box<dyn Fn(&Failure)>,
     on_log: Rc<dyn Fn(&Record)>,
@@ -290,6 +291,13 @@ impl Runtime {
         self.inner.permissions.clone()
     }
 
+    pub(crate) fn identifier(&self) -> Result<Arc<str>, Fault> {
+        self.inner
+            .identifier
+            .clone()
+            .ok_or_else(|| Fault::new(Kind::Invalid, "the app has no identifier"))
+    }
+
     pub(crate) fn app_folders(&self) -> Option<AppFolders> {
         self.inner.app_folders.clone()
     }
@@ -402,13 +410,13 @@ impl RuntimeBuilder {
                     .map_err(|error| RuntimeError::AppRoot(root, error))
             })
             .transpose()?;
-        let app_folders = match self.identifier {
+        let identifier = match self.identifier {
             Some(identifier) if !is_identifier(&identifier) => {
                 return Err(RuntimeError::Identifier(identifier));
             }
-            Some(identifier) => AppFolders::of(&identifier),
-            None => None,
+            identifier => identifier.map(Arc::from),
         };
+        let app_folders = identifier.as_deref().and_then(AppFolders::of);
         let permissions = app_folders
             .iter()
             .flat_map(|folders| [&folders.data, &folders.cache])
@@ -432,6 +440,7 @@ impl RuntimeBuilder {
             mailbox: Arc::new(Mailbox::new(self.wake)),
             modules: self.modules,
             permissions: Arc::new(permissions),
+            identifier,
             app_folders,
             on_error: self.on_error,
             on_log: self.on_log,

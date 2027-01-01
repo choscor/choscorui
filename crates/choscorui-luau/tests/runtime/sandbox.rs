@@ -1,6 +1,6 @@
 use crate::harness::{App, Folder};
 use choscorui_luau::mlua::FromLuaMulti;
-use choscorui_luau::{Failure, Kind, Permissions, Runtime};
+use choscorui_luau::{Failure, Kind, Permissions, Runtime, TaskHandle};
 use std::fs;
 use std::path::Path;
 
@@ -14,8 +14,11 @@ local json = require("@choscorui/json")
 local os = require("@choscorui/os")
 local path = require("@choscorui/path")
 local process = require("@choscorui/process")
+local secrets = require("@choscorui/secrets")
+local sqlite = require("@choscorui/sqlite")
 local task = require("@choscorui/task")
 local toml = require("@choscorui/toml")
+local watch = require("@choscorui/watch")
 local yaml = require("@choscorui/yaml")
 "#;
 
@@ -40,9 +43,13 @@ impl Sandbox {
     }
 
     pub fn run<R: FromLuaMulti>(&self, body: &str) -> Result<R, Failure> {
+        self.app.finish(&self.start(body))
+    }
+
+    pub fn start(&self, body: &str) -> TaskHandle {
         let root = self.folder.path().to_str().unwrap();
         let root = format!("local root = [==[{root}]==]\n");
-        self.app.run(&format!("{LIBRARIES}{root}{body}"))
+        self.app.start(&format!("{LIBRARIES}{root}{body}"))
     }
 
     pub fn kind(&self, body: &str) -> Kind {
