@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub(crate) const CONTROLS: [(&str, ControlKind); 12] = [
+pub(crate) const CONTROLS: [(&str, ControlKind); 13] = [
     ("Button", ControlKind::Button),
     ("TextField", ControlKind::Input),
     ("TextEditor", ControlKind::Textarea),
@@ -28,6 +28,7 @@ pub(crate) const CONTROLS: [(&str, ControlKind); 12] = [
     ("Divider", ControlKind::Separator),
     ("Dialog", ControlKind::Dialog),
     ("Tooltip", ControlKind::Tooltip),
+    ("Menu", ControlKind::Menu),
 ];
 
 pub(crate) const PLAIN: [&str; 4] = ["Text", "VStack", "HStack", "ZStack"];
