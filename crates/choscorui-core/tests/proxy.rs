@@ -219,6 +219,22 @@ fn filesystem_model_lists_lazily_and_refresh_keeps_keys() {
 }
 
 #[test]
+fn a_rejected_parent_hides_its_whole_subtree_when_not_recursive() {
+    let mut model = StringListModel::new(1);
+    let parent = model.push(None, "parent".into()).unwrap();
+    let child = model.push(Some(parent), "keep".into()).unwrap();
+    let grandchild = model.push(Some(child), "keep".into()).unwrap();
+    let mut proxy = SortFilterProxy::new();
+    proxy.set_recursive(false);
+    proxy.set_filter(Some(TextFilter::contains("keep")));
+    proxy.sync(&model);
+    for key in [parent, child, grandchild] {
+        assert!(!proxy.contains(key));
+    }
+    assert_eq!(proxy.len(Some(child)), 0);
+}
+
+#[test]
 fn a_late_listing_never_replaces_the_newest_one() {
     let root = std::env::temp_dir().join(format!("choscorui-fs-late-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

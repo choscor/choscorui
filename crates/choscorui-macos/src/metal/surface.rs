@@ -1,4 +1,5 @@
 use super::encode::{Targets, clear, encode};
+use super::pacing::{DRAWABLES, DisplayLink, Frame, FrameTable, WindowFrames};
 use super::plan;
 use super::{COLOR_FORMAT, Gpu, gpu};
 use crate::address_map::AddressMap;
@@ -34,8 +35,8 @@ use crate::ffi::retained::{Retained, alloc_init};
 use crate::{PaintHandle, PaintTiming, Poster};
 use choscorui_core::{Image, ImageError};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,16 +55,8 @@ pub struct MetalUsage {
     pub orphaned_frames: usize,
 }
 
-pub(super) const IN_FLIGHT: usize = 2;
-
-const DRAWABLES: usize = 3;
-
-const STALLED: Duration = Duration::from_millis(200);
-
 struct Shared {
     window: usize,
-    in_flight: AtomicUsize,
-    unpresented: AtomicUsize,
     failed: AtomicBool,
     poster: Poster,
 }
@@ -102,10 +95,16 @@ struct Submitted {
     started: Instant,
 }
 
-static PRESENTATIONS: LazyLock<Mutex<AddressMap<Presentation>>> =
-    LazyLock::new(|| Mutex::new(AddressMap::default()));
-static COMMANDS: LazyLock<Mutex<AddressMap<Submitted>>> =
-    LazyLock::new(|| Mutex::new(AddressMap::default()));
+static PRESENTATIONS: LazyLock<FrameTable<Presentation>> = LazyLock::new(FrameTable::default);
+static COMMANDS: LazyLock<FrameTable<Submitted>> = LazyLock::new(FrameTable::default);
+
+fn frames_of(shared: &Arc<Shared>) -> WindowFrames<'static, Submitted, Presentation> {
+    WindowFrames {
+        owner: Arc::as_ptr(shared).addr(),
+        submitted: &COMMANDS,
+        unpresented: &PRESENTATIONS,
+    }
+}
 
 static PRESENTED: LazyLock<GlobalBlock<DrawableArgs>> = LazyLock::new(presented_block::<Presented>);
 static COMPLETED: LazyLock<GlobalBlock<CommandBufferArgs>> =
@@ -126,14 +125,9 @@ impl ObjectHandler<MTLDrawable> for Presented {
         let Some(drawable) = drawable else {
             return;
         };
-        let presentation = PRESENTATIONS.lock().unwrap().remove(&drawable.addr());
-        let Some(presentation) = presentation else {
+        let Some(presentation) = PRESENTATIONS.take(drawable.addr()) else {
             return;
         };
-        presentation
-            .shared
-            .unpresented
-            .fetch_sub(1, Ordering::AcqRel);
         let presented = PRESENTED_TIME.send(drawable, ());
         if presented > 0.0 {
             let mut paint = presentation.paint.lock().unwrap();
@@ -152,7 +146,7 @@ impl ObjectHandler<MTLCommandBuffer> for Completed {
         let Some(buffer) = buffer else {
             return;
         };
-        let submitted = COMMANDS.lock().unwrap().remove(&buffer.addr());
+        let submitted = COMMANDS.take(buffer.addr());
         let Some(Submitted {
             paint,
             shared,
@@ -161,7 +155,6 @@ impl ObjectHandler<MTLCommandBuffer> for Completed {
         else {
             return;
         };
-        shared.in_flight.fetch_sub(1, Ordering::AcqRel);
         let failed = COMMAND_BUFFER_STATUS.send(buffer, ()) == COMMAND_BUFFER_STATUS_ERROR;
         if failed {
             super::lose();
@@ -223,8 +216,6 @@ pub(crate) fn attach(window: &Obj<NSWindow>, paint: PaintHandle, poster: Poster)
     }
     let shared = Arc::new(Shared {
         window: window.addr(),
-        in_flight: AtomicUsize::new(0),
-        unpresented: AtomicUsize::new(0),
         failed: AtomicBool::new(false),
         poster,
     });
@@ -268,7 +259,7 @@ pub(crate) fn retire(window: usize) {
         if let Some(gpu) = gpu() {
             present_blank(gpu, surface);
         }
-        forget_presentations(&surface.shared);
+        frames_of(&surface.shared).forget_unpresented();
         surface.targets = Targets::default();
         surface.pending = false;
     });
@@ -283,7 +274,7 @@ fn remove(window: usize) -> Option<Surface> {
     if let Some(link) = &surface.link {
         INVALIDATE_LINK.send(link, ());
     }
-    forget_presentations(&surface.shared);
+    frames_of(&surface.shared).forget_unpresented();
     Some(surface)
 }
 
@@ -300,18 +291,8 @@ pub(crate) fn usage(window: Option<usize>) -> MetalUsage {
                 .filter(|(key, _)| window.is_none_or(|window| window == **key))
                 .map(|(_, surface)| surface)
         };
-        let presentations = PRESENTATIONS
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|presentation| orphaned(&presentation.shared))
-            .count();
-        let commands = COMMANDS
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|submitted| orphaned(&submitted.shared))
-            .count();
+        let presentations = PRESENTATIONS.count(|presentation| orphaned(&presentation.shared));
+        let commands = COMMANDS.count(|submitted| orphaned(&submitted.shared));
         MetalUsage {
             surfaces: selected().count(),
             textures: selected().map(|surface| surface.targets.count()).sum(),
@@ -324,9 +305,7 @@ pub(crate) fn usage(window: Option<usize>) -> MetalUsage {
 }
 
 fn present_blank(gpu: &Gpu, surface: &mut Surface) {
-    if surface.presented == (0, 0)
-        || surface.shared.unpresented.load(Ordering::Acquire) >= DRAWABLES
-    {
+    if surface.presented == (0, 0) || frames_of(&surface.shared).holds_every_drawable() {
         return;
     }
     SET_PRESENTS_WITH_TRANSACTION.send(&surface.layer, (false,));
@@ -444,54 +423,27 @@ fn drive(window: usize) {
                 IS_WINDOW_VISIBLE.send(window, ())
             }
         });
-        let mut wait = false;
-        let stalled = visible
-            && surface.shared.in_flight.load(Ordering::Acquire) == 0
-            && surface.shared.unpresented.load(Ordering::Acquire) > 0
-            && surface
-                .committed
-                .is_some_and(|committed| committed.elapsed() >= STALLED);
-        if stalled {
-            forget_presentations(&surface.shared);
-            surface.pending = true;
-        }
-        if surface.pending && visible {
-            if surface.shared.in_flight.load(Ordering::Acquire) >= IN_FLIGHT {
-                wait = true;
-            } else {
-                match render(gpu, surface) {
-                    Frame::Presented => {
-                        surface.pending = false;
-                        surface.resized = false;
-                    }
-                    Frame::NoDrawable => wait = true,
-                    Frame::Failed => return true,
-                }
+        let mut pending = surface.pending;
+        let since_commit = surface.committed.map(|committed| committed.elapsed());
+        let link = frames_of(&surface.shared).drive(&mut pending, visible, since_commit, || {
+            let frame = render(gpu, surface);
+            if matches!(frame, Frame::Presented) {
+                surface.resized = false;
             }
-        }
-        if let Some(link) = &surface.link {
-            let showing = surface.shared.unpresented.load(Ordering::Acquire) > 0;
-            SET_LINK_PAUSED.send(link, (!wait && !showing,));
+            frame
+        });
+        surface.pending = pending;
+        let Some(link) = link else {
+            return true;
+        };
+        if let Some(display_link) = &surface.link {
+            SET_LINK_PAUSED.send(display_link, (link == DisplayLink::Paused,));
         }
         false
     });
     if failed {
         fall_back(window);
     }
-}
-
-fn forget_presentations(shared: &Arc<Shared>) {
-    let mut presentations = PRESENTATIONS.lock().unwrap();
-    let before = presentations.len();
-    presentations.retain(|_, presentation| !Arc::ptr_eq(&presentation.shared, shared));
-    let forgotten = before - presentations.len();
-    shared.unpresented.fetch_sub(forgotten, Ordering::AcqRel);
-}
-
-enum Frame {
-    Presented,
-    NoDrawable,
-    Failed,
 }
 
 fn backing_size(view: &Obj<NSView>) -> Option<((usize, usize), f64)> {
@@ -552,7 +504,7 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
         SET_PRESENTS_WITH_TRANSACTION.send(&surface.layer, (transaction,));
         surface.transaction = transaction;
     }
-    if surface.shared.unpresented.load(Ordering::Acquire) >= DRAWABLES {
+    if frames_of(&surface.shared).holds_every_drawable() {
         return Frame::NoDrawable;
     }
     let started = Instant::now();
@@ -573,16 +525,19 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
         return Frame::Failed;
     }
     let drawable = drawable.as_drawable();
-    PRESENTATIONS.lock().unwrap().insert(
+    let owner = frames_of(&surface.shared).owner;
+    PRESENTATIONS.insert(
         drawable.addr(),
+        owner,
         Presentation {
             paint: Arc::clone(&surface.paint),
             shared: Arc::clone(&surface.shared),
         },
     );
     ADD_PRESENTED_HANDLER.send(drawable, (PRESENTED.as_block(),));
-    COMMANDS.lock().unwrap().insert(
+    COMMANDS.insert(
         command_buffer.addr(),
+        owner,
         Submitted {
             paint: Arc::clone(&surface.paint),
             shared: Arc::clone(&surface.shared),
@@ -590,8 +545,6 @@ fn render(gpu: &Gpu, surface: &mut Surface) -> Frame {
         },
     );
     ADD_COMPLETED_HANDLER.send(&command_buffer, (COMPLETED.as_block(),));
-    surface.shared.in_flight.fetch_add(1, Ordering::AcqRel);
-    surface.shared.unpresented.fetch_add(1, Ordering::AcqRel);
     if transaction {
         COMMIT.send(&command_buffer, ());
         WAIT_UNTIL_SCHEDULED.send(&command_buffer, ());

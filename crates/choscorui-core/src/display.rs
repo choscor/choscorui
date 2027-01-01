@@ -1,6 +1,8 @@
 use crate::{
-    FillRule, Image, ImageSampling, Paint, Path, Point, Rect, Size, StrokeStyle, Transform,
+    FillRule, Image, ImageSampling, LineJoin, MITER_LIMIT, Paint, Path, Point, Rect, Size,
+    StrokeStyle, Transform,
 };
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -684,7 +686,13 @@ impl DisplayList {
     }
 
     pub fn draw_regions(&self) -> Vec<(u64, Rect)> {
+        self.regions_and_backdrops().0
+    }
+
+    fn regions_and_backdrops(&self) -> (Vec<(u64, Rect)>, Vec<Backdrop>) {
         let mut regions = Vec::with_capacity(self.commands.len());
+        let mut backdrops = Vec::new();
+        let mut opacity_groups: HashMap<u64, u32> = HashMap::new();
         let mut transforms = vec![Transform::IDENTITY];
         let mut clips: Vec<Option<Rect>> = vec![None];
         let mut state_hash: Vec<u64> = vec![0];
@@ -723,6 +731,13 @@ impl DisplayList {
                 }
                 DisplayCommand::PushOpacity(_) => {
                     push_state(&mut state_hash, command);
+                    let group = state_hash.last_mut().expect("pushed state");
+                    let ordinal = opacity_groups.entry(*group).or_default();
+                    let mut hasher = FingerprintHasher::default();
+                    group.hash(&mut hasher);
+                    ordinal.hash(&mut hasher);
+                    *ordinal += 1;
+                    *group = hasher.finish();
                 }
                 DisplayCommand::PopOpacity => {
                     if state_hash.len() > 1 {
@@ -744,6 +759,7 @@ impl DisplayList {
                         continue;
                     };
                     let mut device = transform.apply_rect(local);
+                    let unclipped = device;
                     if let Some(clip) = clip {
                         match device.intersection(clip) {
                             Some(visible) => device = visible,
@@ -753,15 +769,25 @@ impl DisplayList {
                     let mut hasher = FingerprintHasher::default();
                     state.hash(&mut hasher);
                     hash_command(draw, &mut hasher);
+                    if matches!(
+                        draw,
+                        DisplayCommand::BackdropBlur { .. }
+                            | DisplayCommand::BackdropBlurCorners { .. }
+                    ) {
+                        backdrops.push(Backdrop {
+                            reads: unclipped,
+                            paints: device,
+                        });
+                    }
                     regions.push((hasher.finish(), device));
                 }
             }
         }
-        regions
+        (regions, backdrops)
     }
 
     pub fn sorted_draw_regions(&self) -> DrawRegions {
-        let regions = self.draw_regions();
+        let (regions, backdrops) = self.regions_and_backdrops();
         let mut order: Vec<(u64, u32)> = regions
             .iter()
             .enumerate()
@@ -771,6 +797,7 @@ impl DisplayList {
         DrawRegions {
             order,
             rects: regions.into_iter().map(|(_, rect)| rect).collect(),
+            backdrops,
         }
     }
 }
@@ -779,6 +806,13 @@ impl DisplayList {
 pub struct DrawRegions {
     order: Vec<(u64, u32)>,
     rects: Vec<Rect>,
+    backdrops: Vec<Backdrop>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Backdrop {
+    reads: Rect,
+    paints: Rect,
 }
 
 impl DrawRegions {
@@ -792,9 +826,11 @@ impl DrawRegions {
         };
         let (old_order, new_order) = (&self.order, &new.order);
         let (mut i, mut j) = (0, 0);
+        let mut kept: Vec<Option<u32>> = vec![None; new.rects.len()];
         while i < old_order.len() && j < new_order.len() {
             match old_order[i].0.cmp(&new_order[j].0) {
                 std::cmp::Ordering::Equal => {
+                    kept[new_order[j].1 as usize] = Some(old_order[i].1);
                     i += 1;
                     j += 1;
                 }
@@ -814,8 +850,53 @@ impl DrawRegions {
         for (_, index) in &new_order[j..] {
             add(new.rects[*index as usize]);
         }
-        region
+        for index in reordered(&kept) {
+            add(new.rects[index]);
+        }
+        region.map(|region| new.with_backdrops(region))
     }
+
+    fn with_backdrops(&self, mut region: Rect) -> Rect {
+        let mut waiting: Vec<Backdrop> = self.backdrops.clone();
+        loop {
+            let before = waiting.len();
+            waiting.retain(|backdrop| {
+                let reached = region.intersects(backdrop.reads);
+                if reached {
+                    region = region.union(backdrop.paints);
+                }
+                !reached
+            });
+            if waiting.len() == before {
+                return region;
+            }
+        }
+    }
+}
+
+fn reordered(kept: &[Option<u32>]) -> Vec<usize> {
+    if kept.iter().flatten().is_sorted() {
+        return Vec::new();
+    }
+    let mut tails: Vec<(u32, usize)> = Vec::new();
+    let mut previous: Vec<Option<usize>> = vec![None; kept.len()];
+    for (index, old) in kept.iter().enumerate() {
+        let Some(old) = *old else { continue };
+        let at = tails.partition_point(|(tail, _)| *tail < old);
+        previous[index] = at.checked_sub(1).map(|before| tails[before].1);
+        if at == tails.len() {
+            tails.push((old, index));
+        } else {
+            tails[at] = (old, index);
+        }
+    }
+    let mut moved: Vec<bool> = kept.iter().map(Option::is_some).collect();
+    let mut stays = tails.last().map(|(_, index)| *index);
+    while let Some(index) = stays {
+        moved[index] = false;
+        stays = previous[index];
+    }
+    (0..kept.len()).filter(|index| moved[*index]).collect()
 }
 
 pub fn damage(old: &DisplayList, new: &DisplayList) -> Option<Rect> {
@@ -834,7 +915,13 @@ fn draw_bounds(command: &DisplayCommand) -> Option<Rect> {
         DisplayCommand::StrokeRect { rect, width, .. }
         | DisplayCommand::StrokeRoundedRect { rect, width, .. } => inflate(*rect, width / 2.0),
         DisplayCommand::FillPath { path, .. } => path.bounds(),
-        DisplayCommand::StrokePath { path, style, .. } => inflate(path.bounds(), style.width * 2.0),
+        DisplayCommand::StrokePath { path, style, .. } => {
+            let reach = match style.join {
+                LineJoin::Miter if path.elements().len() > 2 => MITER_LIMIT / 2.0,
+                _ => std::f64::consts::FRAC_1_SQRT_2,
+            };
+            inflate(path.bounds(), style.width * reach)
+        }
         DisplayCommand::DrawImage { rect, .. } => *rect,
         DisplayCommand::DrawShadow { rect, shadow, .. }
         | DisplayCommand::DrawShadowCorners { rect, shadow, .. } => shadow.bounds(*rect),

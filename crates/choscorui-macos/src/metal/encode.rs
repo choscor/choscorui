@@ -1,6 +1,7 @@
 use super::coverage::{ATLAS_SIZE, EDGE_WORDS, PixelBox};
+use super::pacing::IN_FLIGHT;
 use super::plan::{ATLAS_LIMIT, BlurPass, Op, Plan, Source, Target};
-use super::surface::{IN_FLIGHT, drawable_size};
+use super::surface::drawable_size;
 use super::{COLOR_FORMAT, Gpu};
 use crate::ffi::Obj;
 use crate::ffi::metal::{

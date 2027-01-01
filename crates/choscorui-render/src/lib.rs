@@ -355,7 +355,7 @@ impl Renderer {
         };
         let polys = dash_polylines(path.flatten(0.05 / self.scale), &style.dash);
         let half = style.width / 2.0;
-        let device_bounds = transform.apply_rect(path.bounds().inset(-style.width * 2.0));
+        let device_bounds = transform.apply_rect(path.bounds().inset(-half * MITER_LIMIT));
         let paint = paint.clone();
         let cap = style.cap;
         let join = style.join;

@@ -15,7 +15,7 @@ pub enum Role {
     Custom(u32),
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CheckState {
     Unchecked,
     Mixed,
@@ -56,6 +56,15 @@ impl Value {
         }
     }
 
+    fn check_state(&self) -> Option<CheckState> {
+        match self {
+            Self::Bool(false) => Some(CheckState::Unchecked),
+            Self::Bool(true) => Some(CheckState::Checked),
+            Self::Check(state) => Some(*state),
+            _ => None,
+        }
+    }
+
     pub fn compare(&self, other: &Self) -> std::cmp::Ordering {
         fn rank(value: &Value) -> u8 {
             match value {
@@ -67,15 +76,26 @@ impl Value {
         }
         match (self, other) {
             (Self::Int(a), Self::Int(b)) => a.cmp(b),
-            (Self::Int(a), Self::Float(b)) => (*a as f64).total_cmp(b),
-            (Self::Float(a), Self::Int(b)) => a.total_cmp(&(*b as f64)),
+            (Self::Int(a), Self::Float(b)) => compare_int_float(*a, *b),
+            (Self::Float(a), Self::Int(b)) => compare_int_float(*b, *a).reverse(),
             (Self::Float(a), Self::Float(b)) => a.total_cmp(b),
-            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
-            (Self::Text(a), Self::Text(b)) | (Self::Icon(a), Self::Icon(b)) => a.cmp(b),
-            (Self::Check(a), Self::Check(b)) => (*a as u8).cmp(&(*b as u8)),
+            (Self::Bool(_) | Self::Check(_), Self::Bool(_) | Self::Check(_)) => {
+                self.check_state().cmp(&other.check_state())
+            }
+            (Self::Text(a) | Self::Icon(a), Self::Text(b) | Self::Icon(b)) => a.cmp(b),
             _ => rank(self).cmp(&rank(other)),
         }
     }
+}
+
+fn compare_int_float(int: i64, float: f64) -> std::cmp::Ordering {
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    if !(-LIMIT..LIMIT).contains(&float) {
+        return 0.0_f64.total_cmp(&float);
+    }
+    let whole = float.trunc() as i64;
+    int.cmp(&whole)
+        .then_with(|| (whole as f64).total_cmp(&float))
 }
 
 #[derive(Clone, Debug, PartialEq)]
