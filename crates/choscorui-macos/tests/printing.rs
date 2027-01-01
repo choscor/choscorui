@@ -1,7 +1,8 @@
 #![cfg(target_os = "macos")]
 
-use choscorui_core::{Color, DisplayList, Point, PrintJob, Rect, Size};
+use choscorui_core::{Color, DisplayList, Image, Point, PrintJob, Rect, Size};
 use choscorui_macos::{DesktopError, decode_image, pdf};
+use std::process::Command;
 
 fn page(bar: Rect) -> DisplayList {
     let mut list = DisplayList::new();
@@ -12,6 +13,24 @@ fn page(bar: Rect) -> DisplayList {
     list.draw_text(Point::new(20.0, 80.0), "Total", "Helvetica", 14.0, black)
         .unwrap();
     list
+}
+
+fn first_page(pdf: &[u8]) -> Image {
+    let folder = std::env::temp_dir().join(format!("choscorui-printing-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (paper, picture) = (folder.join("page.pdf"), folder.join("page.png"));
+    std::fs::write(&paper, pdf).unwrap();
+    let output = Command::new("/usr/bin/sips")
+        .args(["-s", "format", "png"])
+        .arg(&paper)
+        .arg("--out")
+        .arg(&picture)
+        .output()
+        .unwrap();
+    let image = std::fs::read(&picture);
+    std::fs::remove_dir_all(&folder).unwrap();
+    let image = image.unwrap_or_else(|error| panic!("{error}: {output:?}"));
+    decode_image(&image).unwrap()
 }
 
 #[test]
@@ -30,7 +49,7 @@ fn each_page_of_a_job_keeps_its_place_and_its_text_in_the_pdf() {
     assert!(text.contains("/Count 2"), "two pages");
     assert!(text.contains("/Font"), "the text stays text");
 
-    let image = decode_image(&bytes).unwrap();
+    let image = first_page(&bytes);
     let scale = f64::from(image.width()) / job.size.width;
     let dark = |x: f64, y: f64| {
         let (x, y) = ((x * scale) as usize, (y * scale) as usize);
