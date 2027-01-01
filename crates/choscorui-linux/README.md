@@ -22,6 +22,7 @@ The backend loads each library at run time with `dlopen`, so a build needs no sy
 | libxcb-xtest | `libxcb-xtest.so.0` | `Window::simulate_pointer` and `Window::simulate_key`, for tests | The call returns `Error::Library` |
 | libdbus-1 | `libdbus-1.so.3` | Desktop services and accessibility | No D-Bus services and no AT-SPI bridge |
 | libcanberra | `libcanberra.so.0` | The alert sound when the display server has no bell | No sound |
+| libenchant-2 | `libenchant-2.so.2` | The spelling checker, with the dictionaries of the system | `spelling` is `Unsupported` |
 | libpng16, libturbojpeg | `libpng16.so.16`, `libturbojpeg.so.0` | PNG and JPEG images | `image_codecs` is `Unsupported` |
 | giflib, libtiff, libwebp, libheif | `libgif.so.7`, `libtiff.so.6` or `libtiff.so.5`, `libwebp.so.7`, `libheif.so.1` | GIF, TIFF, WebP, and HEIF images | That format returns `ImageError::UnsupportedFormat` |
 

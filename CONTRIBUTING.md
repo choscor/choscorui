@@ -103,7 +103,7 @@ On a Linux machine, run [scripts/linux/jobs.sh](scripts/linux/jobs.sh) `check` a
 - `libegl-dev` and `libgles-dev`
 - `libcairo2-dev`, `libfreetype-dev`, `libharfbuzz-dev`, and `libfontconfig-dev`
 - `libdbus-1-dev`
-- `libpng-dev`, `libturbojpeg0-dev`, `libgif-dev`, `libtiff-dev`, `libwebp-dev`, `libheif-dev`, and `libcanberra-dev`
+- `libpng-dev`, `libturbojpeg0-dev`, `libgif-dev`, `libtiff-dev`, `libwebp-dev`, `libheif-dev`, `libcanberra-dev`, `libenchant-2-dev`, and `hunspell-en-us`
 - `wayland-protocols` 1.38 or later, and the `wayland.xml` of Wayland 1.23 or later
 
 The native checks also need `sway`, `xvfb`, `dbus`, `at-spi2-core`, and Mesa. A missing package makes the binding check fail with the package name.

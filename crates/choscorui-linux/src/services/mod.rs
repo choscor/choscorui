@@ -8,6 +8,7 @@ mod notifications;
 mod portal;
 mod power;
 mod recent;
+mod spelling;
 mod status_item;
 mod trash;
 mod urls;
@@ -31,9 +32,11 @@ use choscorui_core::{
 use notifications::Notifier;
 use power::SleepWatch;
 use recent::RecentFiles;
+use spelling::Speller;
 use status_item::StatusItem;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -115,6 +118,7 @@ pub struct NativeServices {
     portal_session: RefCell<Option<PortalSessionFactory>>,
     alert_presenter: RefCell<Option<AlertPresenter>>,
     sleep: Option<SleepWatch>,
+    speller: OnceCell<Option<Speller>>,
     clipboard: RefCell<Option<Box<dyn DesktopClipboard>>>,
 }
 
@@ -172,6 +176,7 @@ impl NativeServices {
             portal_session: RefCell::default(),
             alert_presenter: RefCell::default(),
             sleep: None,
+            speller: OnceCell::new(),
             clipboard: RefCell::default(),
             options,
         };
@@ -245,6 +250,13 @@ impl NativeServices {
             Some(clipboard) => act(clipboard.as_ref()),
             None => Err(ServiceError::Unsupported(Service::Clipboard)),
         }
+    }
+
+    fn speller(&self) -> Result<&Speller, ServiceError> {
+        self.speller
+            .get_or_init(Speller::from_env)
+            .as_ref()
+            .ok_or(ServiceError::Unsupported(Service::Spelling))
     }
 
     fn recent(&self) -> Result<RecentFiles, ServiceError> {
@@ -436,6 +448,11 @@ impl ServiceBackend for NativeServices {
             capabilities.clipboard = Supported;
         }
         capabilities.power = Supported;
+        capabilities.spelling = if crate::ffi::enchant::Enchant::available() {
+            Supported
+        } else {
+            Unsupported
+        };
         capabilities.trash = if self.options.flatpak {
             Unsupported
         } else {
@@ -470,6 +487,19 @@ impl ServiceBackend for NativeServices {
 
     fn clipboard_changes(&self) -> Result<u64, ServiceError> {
         self.with_clipboard(|clipboard| Ok(clipboard.changes()))
+    }
+
+    fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
+        Ok(self.speller()?.misspelled(text))
+    }
+
+    fn spelling_suggestions(&self, word: &str) -> Result<Vec<String>, ServiceError> {
+        Ok(self.speller()?.suggestions(word))
+    }
+
+    fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
+        self.speller()?.learn(word);
+        Ok(())
     }
 
     fn trash(&self, path: &Path) -> Result<(), ServiceError> {

@@ -93,6 +93,7 @@ pub(crate) fn capabilities() -> BackendCapabilities {
     capabilities.open_urls = services.open_urls;
     capabilities.system_appearance = services.system_appearance;
     capabilities.power = services.power;
+    capabilities.spelling = services.spelling;
     capabilities.trash = services.trash;
     capabilities.recent_files = services.recent_files;
     capabilities.native_dialogs = Support::Supported;
