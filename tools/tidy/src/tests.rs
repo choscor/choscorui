@@ -66,6 +66,17 @@ fn hash_comments_are_found_except_the_shebang() {
 }
 
 #[test]
+fn model_and_proof_comments_are_found() {
+    let lean = "import A -- b\n/- c /- d -/\n -/ def e := 1\n/-- f -/\ndef g := \"-- h\"\n";
+    assert_eq!(lines("a.lean", lean), [1, 2, 4]);
+    assert!(lines("a.lean", "theorem a' : 1 - 1 = 0 := by simp [← b', '\"']\n").is_empty());
+    let tla =
+        "---- MODULE A ----\nB == x' \\* c\n(* d (* e *)\n*) F == {1} \\ {2}\nG == \"(* h\"\n";
+    assert_eq!(lines("a.tla", tla), [2, 3]);
+    assert_eq!(lines("a.cfg", "INIT Init\n\\* b\n"), [2]);
+}
+
+#[test]
 fn translations_may_contain_a_hash() {
     assert_eq!(lines("en.lang", "a = Channel # one\n# b\n"), [2]);
 }
@@ -87,7 +98,7 @@ fn only_the_named_documents_are_allowed() {
         "CONTRIBUTING.md",
         "CLAUDE.md",
         "SECURITY.md",
-        ".claude/skills/pr-description/SKILL.md",
+        ".claude/skills/verify/SKILL.md",
         ".github/pull_request_template.md",
         "crates/choscorui-macos/README.md",
         "crates/choscorui-core/THIRD-PARTY-NOTICES.txt",
