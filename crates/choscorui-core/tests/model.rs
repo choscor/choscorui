@@ -223,3 +223,32 @@ fn values_sort_with_a_total_order() {
         Greater
     );
 }
+
+#[test]
+fn mixed_numbers_beyond_float_precision_sort_exactly() {
+    const PRECISE: i64 = 1 << 53;
+    let float = Value::Float(PRECISE as f64);
+    let mut values: Vec<Value> = (0..60)
+        .map(|index| match index % 3 {
+            0 => Value::Int(PRECISE + (index * 7) % 4),
+            1 => float.clone(),
+            _ => Value::Int(PRECISE - (index * 5) % 4),
+        })
+        .collect();
+    values.sort_by(|a, b| a.compare(b));
+    let first_above = values
+        .iter()
+        .position(|value| matches!(value, Value::Int(int) if *int > PRECISE))
+        .unwrap();
+    assert!(!values[first_above..].contains(&float));
+}
+
+#[test]
+fn checks_sort_between_the_booleans_that_they_mix() {
+    use choscorui_core::CheckState::{Checked, Mixed, Unchecked};
+    use std::cmp::Ordering::{Equal, Less};
+    assert_eq!(Value::Bool(false).compare(&Value::Check(Unchecked)), Equal);
+    assert_eq!(Value::Bool(false).compare(&Value::Check(Mixed)), Less);
+    assert_eq!(Value::Check(Mixed).compare(&Value::Bool(true)), Less);
+    assert_eq!(Value::Check(Checked).compare(&Value::Bool(true)), Equal);
+}
