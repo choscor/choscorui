@@ -256,9 +256,9 @@ fn build_line(
         _ => 0.0,
     };
     let mut carets = Vec::with_capacity(graphemes.len() + 1);
-    for g in graphemes.start..=graphemes.end {
+    for &utf16 in &local.utf16[graphemes.start..=graphemes.end] {
         let mut secondary = 0.0;
-        let primary = CTLineGetOffsetForStringIndex(line, local.utf16[g] as isize, &mut secondary);
+        let primary = CTLineGetOffsetForStringIndex(line, utf16 as isize, &mut secondary);
         carets.push(CaretStop { primary, secondary });
     }
     let mut extents: Vec<Option<(f64, f64)>> = vec![None; graphemes.len()];
