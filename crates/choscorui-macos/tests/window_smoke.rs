@@ -741,6 +741,21 @@ fn check_drop_target(window: &mut choscorui_macos::Window) {
         window.simulate_external_drag(Phase::Enter, &board, at, DragOperations::ALL),
         DragOperation::None
     );
+    board.write_text("dropped").unwrap();
+    window.set_drop_regions(vec![Rect::new(at, Size::new(20.0, 20.0))]);
+    let inside = Point::new(at.x + 5.0, at.y + 5.0);
+    for (point, operation) in [
+        (inside, DragOperation::Copy),
+        (Point::new(5.0, 5.0), DragOperation::None),
+    ] {
+        assert_eq!(
+            window.simulate_external_drag(Phase::Enter, &board, point, DragOperations::ALL),
+            operation
+        );
+    }
+    let region = Rect::new(at, Size::new(20.0, 10.0));
+    let preview = window.capture_region(region).unwrap();
+    assert_eq!(preview.width(), 2 * preview.height());
     window.accept_drops(&[], DragOperations::NONE).unwrap();
     assert!(matches!(
         window.begin_drag(&[], DragOperations::ALL, at, None),

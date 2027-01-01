@@ -1,7 +1,9 @@
+use super::drag::{DragAndDrop, Dropped};
 use super::host::{Inner, ViewHost};
 use choscorui_controls::ShortcutModifiers;
 use choscorui_core::{
-    CursorShape, GestureEvent, NodeId, Point, PointerButton, PointerEvent, Tree, WheelUnit,
+    CursorShape, DragFormat, DragItem, DragOperation, GestureEvent, NodeId, Point, PointerButton,
+    PointerEvent, Tree, WheelUnit,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -59,14 +61,18 @@ pub(crate) enum Gesture {
     Magnify(Rc<dyn Fn(f64, Point)>),
     Rotate(Rc<dyn Fn(f64, Point)>),
     Wheel(Rc<dyn Fn(Wheel) -> bool>),
+    Source(Rc<dyn Fn() -> Vec<DragItem>>),
+    SourceEnded(Rc<dyn Fn(DragOperation)>),
+    Drop(Vec<DragFormat>, Rc<dyn Fn(Dropped)>),
+    DropHover(Rc<dyn Fn(bool)>),
 }
 
 #[derive(Clone)]
-struct Entry {
-    node: NodeId,
-    enabled: Rc<Cell<bool>>,
-    hovered: Rc<Cell<bool>>,
-    gesture: Gesture,
+pub(super) struct Entry {
+    pub(super) node: NodeId,
+    pub(super) enabled: Rc<Cell<bool>>,
+    pub(super) hovered: Rc<Cell<bool>>,
+    pub(super) gesture: Gesture,
 }
 
 struct Press {
@@ -81,12 +87,13 @@ struct Press {
 
 #[derive(Default)]
 pub(crate) struct Gestures {
-    entries: Vec<Entry>,
+    pub(super) entries: Vec<Entry>,
+    pub(super) drag: DragAndDrop,
     press: Option<Press>,
     over: Option<NodeId>,
 }
 
-fn offset(a: Point, b: Point) -> Point {
+pub(super) fn offset(a: Point, b: Point) -> Point {
     Point::new(a.x - b.x, a.y - b.y)
 }
 
@@ -208,7 +215,11 @@ impl Gestures {
 }
 
 impl Inner {
-    fn gestures_at(&self, position: Point, wanted: fn(&Gesture) -> bool) -> Vec<(Entry, Point)> {
+    pub(super) fn gestures_at(
+        &self,
+        position: Point,
+        wanted: fn(&Gesture) -> bool,
+    ) -> Vec<(Entry, Point)> {
         if self.gestures.entries.is_empty() {
             return Vec::new();
         }
@@ -300,7 +311,7 @@ impl ViewHost {
         let entries = self.inner.gestures_at(start, |gesture| {
             matches!(
                 gesture,
-                Gesture::Tap(..) | Gesture::LongPress(..) | Gesture::Drag(_)
+                Gesture::Tap(..) | Gesture::LongPress(..) | Gesture::Drag(_) | Gesture::Source(_)
             )
         });
         if entries.is_empty() {
@@ -337,13 +348,17 @@ impl ViewHost {
             press.drag(DragPhase::Changed, position);
         } else if moved.x.hypot(moved.y) >= DRAG_DISTANCE {
             press.long = None;
-            press.dragging = press
-                .entries
-                .iter()
-                .position(|(entry, _)| matches!(entry.gesture, Gesture::Drag(_)));
+            press.dragging = press.entries.iter().position(|(entry, _)| {
+                matches!(entry.gesture, Gesture::Drag(_) | Gesture::Source(_))
+            });
             let Some((entry, _)) = press.dragging.and_then(|index| press.entries.get(index)) else {
                 return;
             };
+            if let Gesture::Source(items) = &entry.gesture {
+                let (node, items) = (entry.node, items.clone());
+                self.start_drag(node, press.start, items());
+                return;
+            }
             let _ = self.inner.tree.set_pointer_capture(Some(entry.node));
             press.drag(DragPhase::Began, position);
         }

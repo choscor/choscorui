@@ -1,4 +1,5 @@
 use super::View;
+use super::drag::Dropped;
 use super::env::{Corner, Elevation, Env, Fill, Metric};
 use super::file_dialog::{self, DialogResult};
 use super::fragment::FragmentId;
@@ -19,9 +20,9 @@ use choscorui_controls::{
 };
 use choscorui_core::{
     Axis, BaseColor, ColorRole, ColorScheme, Contrast, CursorShape, DesignTokens, Dirty,
-    FileDialogKind, FileDialogRequest, FontWeight, Insets, ItemAlign, Key, LayoutDirection,
-    LayoutKind, LayoutStyle, Length, Locale, NodeId, Point, RecipeSet, SemanticRole, ServiceError,
-    Size, TextPreset, Tracking,
+    DragFormat, DragItem, DragOperation, FileDialogKind, FileDialogRequest, FontWeight, Insets,
+    ItemAlign, Key, LayoutDirection, LayoutKind, LayoutStyle, Length, Locale, NodeId, Point,
+    RecipeSet, SemanticRole, ServiceError, Size, TextPreset, Tracking,
 };
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -358,6 +359,10 @@ modifiers! {
     fn on_magnify(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Magnify(Rc::new(action)));
     fn on_rotate(action: impl Fn(f64, Point) + 'static) => Modifier::Gesture(Gesture::Rotate(Rc::new(action)));
     fn on_wheel(action: impl Fn(Wheel) -> bool + 'static) => Modifier::Gesture(Gesture::Wheel(Rc::new(action)));
+    fn draggable(items: impl Fn() -> Vec<DragItem> + 'static) => Modifier::Gesture(Gesture::Source(Rc::new(items)));
+    fn on_drag_ended(action: impl Fn(DragOperation) + 'static) => Modifier::Gesture(Gesture::SourceEnded(Rc::new(action)));
+    fn on_drop(formats: &[DragFormat], action: impl Fn(Dropped) + 'static) => Modifier::Gesture(Gesture::Drop(formats.to_vec(), Rc::new(action)));
+    fn on_drop_hover(action: impl Fn(bool) + 'static) => Modifier::Gesture(Gesture::DropHover(Rc::new(action)));
     fn on_submit(action: impl Fn() + 'static) => Modifier::OnMessage(Rc::new(move |message: &ControlMessage| {
         if *message == ControlMessage::Activated {
             action();

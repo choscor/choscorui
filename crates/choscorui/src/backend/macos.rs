@@ -1,11 +1,12 @@
 use super::Delivery;
 use crate::{AppContext, AppError, WindowId};
-use choscorui_compose::view::ViewHost;
+use choscorui_compose::view::{DragRequest, ViewHost};
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
     AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
-    DisplayList, Feedback, MenuBarModel, MenuCommandId, MenuError, MenuRole, Rect, SemanticChange,
-    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
+    DisplayList, DragFormat, DragOperation, DragOperations, Feedback, MenuBarModel, MenuCommandId,
+    MenuError, MenuRole, Rect, SemanticChange, SemanticEntry, Services, Size, Support,
+    WindowGeometry, WindowOptions,
 };
 use choscorui_macos::{
     Application, CoreTextShaper, Error, ImeEvent, MainMenu, Modifiers, NativeServices,
@@ -89,7 +90,10 @@ impl Platform {
             .application
             .create_window(options.clone())
             .map_err(app_error)?;
-        Ok(NativeWindow { window })
+        Ok(NativeWindow {
+            window,
+            drop_formats: Vec::new(),
+        })
     }
 
     pub(crate) fn install_menu(&self, model: MenuBarModel) -> Result<NativeMenu, MenuError> {
@@ -148,6 +152,7 @@ fn composition(event: ImeEvent) -> CompositionEvent {
 
 pub(crate) struct NativeWindow {
     window: Window,
+    drop_formats: Vec<DragFormat>,
 }
 
 impl NativeWindow {
@@ -195,9 +200,15 @@ impl NativeWindow {
                     host.composition(composition(event));
                 }
                 WindowEvent::Occluded(occluded) => host.set_window_visible(!occluded),
+                WindowEvent::Drag(event) => {
+                    host.drag(event);
+                }
+                WindowEvent::DragEnded(operation) => host.drag_ended(operation),
                 _ => {}
             }
         }
+        self.sync_drops(host);
+        delivery.drag_failed = self.start_drag(host);
         for request in self.window.take_accessibility_actions() {
             match request.part {
                 Some(part) => host.perform_part(request.node, part, request.action),
@@ -212,6 +223,40 @@ impl NativeWindow {
             captures_keys: host.captures_keys(),
         });
         delivery
+    }
+
+    fn sync_drops(&mut self, host: &ViewHost) {
+        let formats = host.drop_formats();
+        if formats != self.drop_formats {
+            let operations = if formats.is_empty() {
+                DragOperations::NONE
+            } else {
+                DragOperations::ALL
+            };
+            let _ = self.window.accept_drops(&formats, operations);
+            self.drop_formats = formats;
+        }
+        if !self.drop_formats.is_empty() {
+            self.window.set_drop_regions(host.drop_regions());
+        }
+    }
+
+    fn start_drag(&self, host: &mut ViewHost) -> Option<String> {
+        let DragRequest {
+            items,
+            position,
+            frame,
+        } = host.take_drag_request()?;
+        let preview = self.window.capture_region(frame).ok();
+        let started = self.window.begin_drag(
+            &items,
+            DragOperations::ALL,
+            position,
+            preview.as_ref().map(|image| (image, frame)),
+        );
+        let error = started.err()?;
+        host.drag_ended(DragOperation::None);
+        Some(format!("{error:?}"))
     }
 
     pub(crate) fn title(&self) -> String {

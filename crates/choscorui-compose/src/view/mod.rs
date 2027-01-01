@@ -8,6 +8,8 @@ mod containers;
 mod control;
 mod control_ref;
 mod dialogs;
+mod drag;
+pub use drag::{DragRequest, Dropped};
 mod dynamic;
 mod env;
 mod field;

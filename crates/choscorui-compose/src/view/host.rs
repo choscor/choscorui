@@ -1237,7 +1237,7 @@ impl ViewHost {
         fired
     }
 
-    fn after_input(&mut self) {
+    pub(crate) fn after_input(&mut self) {
         for _ in 0..MESSAGE_ROUNDS {
             let messages = self.inner.controls.take_messages();
             if messages.is_empty() {

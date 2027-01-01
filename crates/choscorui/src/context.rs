@@ -482,6 +482,13 @@ impl AppContext {
         if delivery.focused {
             self.active = Some(id);
         }
+        if let Some(error) = delivery.drag_failed {
+            self.log().write(
+                &LogRecord::new(LogLevel::Error, "choscorui.window", "a drag did not start")
+                    .field("window", id.0)
+                    .field("error", error),
+            );
+        }
         if delivery.closed {
             self.close(id);
         } else if delivery.close_requested {

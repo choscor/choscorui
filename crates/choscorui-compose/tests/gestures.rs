@@ -4,8 +4,9 @@ use choscorui_compose::view::{
 };
 use choscorui_controls::{EstimatedText, ShortcutModifiers};
 use choscorui_core::{
-    BaseColor, ColorScheme, CursorShape, DesignTokens, GestureEvent, Point, PointerButton,
-    PointerDetails, PointerEvent, Size, WheelUnit,
+    BaseColor, ColorScheme, CursorShape, DesignTokens, DragEvent, DragFormat, DragItem,
+    DragOperation, DragOperations, GestureEvent, Point, PointerButton, PointerDetails,
+    PointerEvent, Size, WheelUnit,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -291,4 +292,77 @@ fn a_disabled_view_ignores_taps_and_touch_gestures_reach_the_view() {
         NONE,
     );
     assert_eq!(stage.take(), ["zoom 1.5", "wheel 3"]);
+}
+
+#[test]
+fn a_drop_reaches_the_innermost_view_that_takes_its_format() {
+    let mut stage = Stage::new(|log| {
+        let (files, text, hover) = (log.clone(), log.clone(), log.clone());
+        VStack::new((Text::new("a")
+            .frame(Frame::size(200.0, 50.0))
+            .on_drop(&[DragFormat::Text], move |drop| {
+                text.borrow_mut().push(format!("{:?}", drop.items));
+            })
+            .on_drop_hover(move |over| hover.borrow_mut().push(over.to_string())),))
+        .frame(Frame::size(200.0, 200.0))
+        .on_drop(&[DragFormat::Files], move |drop| {
+            files
+                .borrow_mut()
+                .push(format!("file at {:?}", drop.position));
+        })
+    });
+    assert_eq!(
+        stage.host.drop_formats(),
+        [DragFormat::Text, DragFormat::Files]
+    );
+    assert_eq!(stage.host.drop_regions().len(), 2);
+    let inside = Point::new(100.0, 100.0);
+    let enter = |format| DragEvent::Enter {
+        position: inside,
+        formats: vec![format],
+        allowed: DragOperations::ALL,
+    };
+    let drop = |item| DragEvent::Drop {
+        position: inside,
+        items: vec![item],
+        operation: DragOperation::Copy,
+    };
+    assert!(stage.host.drag(enter(DragFormat::Text)));
+    assert!(stage.host.drag(drop(DragItem::Text("hi".to_owned()))));
+    assert_eq!(stage.take(), ["true", "false", "[Text(\"hi\")]"]);
+
+    assert!(stage.host.drag(enter(DragFormat::Files)));
+    assert!(
+        stage
+            .host
+            .drag(drop(DragItem::Files(vec!["/tmp/a".into()])))
+    );
+    assert_eq!(stage.take(), ["file at Point { x: 100.0, y: 100.0 }"]);
+
+    assert!(!stage.host.drag(enter(DragFormat::Url)));
+    assert!(!stage.host.drag(DragEvent::Leave));
+    assert!(stage.take().is_empty());
+}
+
+#[test]
+fn a_draggable_view_asks_for_a_drag_and_hears_how_it_ended() {
+    let mut stage = Stage::new(|log| {
+        let (tap, log) = (note(log, "tap"), log.clone());
+        Text::new("a")
+            .frame(Frame::size(200.0, 200.0))
+            .on_tap(move |_| tap())
+            .draggable(|| vec![DragItem::Text("card".to_owned())])
+            .on_drag_ended(move |operation| log.borrow_mut().push(format!("{operation:?}")))
+    });
+    stage.down(50.0, 50.0, 1);
+    assert_eq!(stage.host.take_drag_request(), None);
+    stage.move_to(60.0, 50.0);
+    let request = stage.host.take_drag_request().unwrap();
+    assert_eq!(request.items, [DragItem::Text("card".to_owned())]);
+    assert_eq!(request.position, Point::new(50.0, 50.0));
+    assert_eq!(request.frame.size, Size::new(200.0, 200.0));
+    stage.up(60.0, 50.0);
+    stage.host.drag_ended(DragOperation::Move);
+    stage.host.drag_ended(DragOperation::Move);
+    assert_eq!(stage.take(), ["Move"]);
 }

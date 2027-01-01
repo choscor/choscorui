@@ -221,10 +221,7 @@ struct PaintState {
     regions: Option<choscorui_core::DrawRegions>,
     last_damage: Option<choscorui_core::Rect>,
     cursor: choscorui_core::CursorShape,
-    drop_formats: Vec<choscorui_core::DragFormat>,
-    drop_operations: choscorui_core::DragOperations,
-    drag_inside: bool,
-    source_operations: choscorui_core::DragOperations,
+    drag: dnd::DragState,
 }
 
 impl PaintState {
@@ -675,10 +672,7 @@ impl Application {
             regions: Some(choscorui_core::DrawRegions::default()),
             last_damage: None,
             cursor: Default::default(),
-            drop_formats: Vec::new(),
-            drop_operations: choscorui_core::DragOperations::NONE,
-            drag_inside: false,
-            source_operations: choscorui_core::DragOperations::NONE,
+            drag: dnd::DragState::default(),
         }));
         let ime = Arc::new(Mutex::new(TextInputState {
             selected_utf16: 0..0,
