@@ -2,7 +2,10 @@
 set -eu
 
 cd "$(dirname "$0")/../.."
-exclude=(--exclude choscorui-windows --exclude choscorui-macos)
+exclude=(
+    --exclude choscorui-windows --exclude choscorui-macos
+    --exclude choscorui-luau --exclude choscorui-luau-ui
+)
 session=scripts/linux/headless-session.sh
 
 check() {

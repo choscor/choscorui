@@ -558,14 +558,23 @@ fn main() {
 }
 
 #[cfg(target_os = "macos")]
+const LAST_TURNS: usize = 8;
+
+#[cfg(target_os = "macos")]
 fn pump_until(app: &Application, total: Duration, step: Duration, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + total;
+    let mut turns = Vec::new();
     while !done() {
         let now = Instant::now();
         if now >= deadline {
+            eprintln!("run loop turns before the {total:?} deadline: {turns:?}");
+            for _ in 0..LAST_TURNS {
+                app.pump_once(Duration::ZERO);
+            }
             break;
         }
         app.pump_once(step.min(deadline - now));
+        turns.push(now.elapsed());
     }
 }
 

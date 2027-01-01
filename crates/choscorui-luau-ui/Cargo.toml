@@ -2,7 +2,7 @@
 name = "choscorui-luau-ui"
 version = "0.1.0"
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.89"
 license.workspace = true
 repository.workspace = true
 publish = false

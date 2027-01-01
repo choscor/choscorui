@@ -1,4 +1,6 @@
+use crate::failure::Failure;
 use crate::fault::Fault;
+use crate::libraries::Record;
 use mlua::{Lua, MultiValue};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -11,8 +13,14 @@ pub(crate) struct Completion {
     pub(crate) deliver: Deliver,
 }
 
+pub(crate) enum Mail {
+    Done(Completion),
+    Log(Record),
+    Failed(Box<dyn FnOnce() -> Option<Failure> + Send>),
+}
+
 pub(crate) struct Mailbox {
-    completions: Mutex<Vec<Completion>>,
+    mail: Mutex<Vec<Mail>>,
     signalled: AtomicBool,
     wake: Wake,
 }
@@ -20,17 +28,17 @@ pub(crate) struct Mailbox {
 impl Mailbox {
     pub(crate) fn new(wake: Wake) -> Self {
         Self {
-            completions: Mutex::default(),
+            mail: Mutex::default(),
             signalled: AtomicBool::new(false),
             wake,
         }
     }
 
-    pub(crate) fn post(&self, completion: Completion) {
-        self.completions
+    pub(crate) fn post(&self, mail: Mail) {
+        self.mail
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(completion);
+            .push(mail);
         self.signal();
     }
 
@@ -40,13 +48,8 @@ impl Mailbox {
         }
     }
 
-    pub(crate) fn take(&self) -> Vec<Completion> {
+    pub(crate) fn take(&self) -> Vec<Mail> {
         self.signalled.store(false, Ordering::Release);
-        std::mem::take(
-            &mut self
-                .completions
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )
+        std::mem::take(&mut self.mail.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }

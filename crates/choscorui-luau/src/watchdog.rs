@@ -8,6 +8,7 @@ struct State {
     deadline: Option<Instant>,
     expired: bool,
     parked: bool,
+    halted: bool,
     stopped: bool,
 }
 
@@ -45,10 +46,20 @@ impl Watchdog {
         })
     }
 
+    pub(crate) fn halt_handle(&self) -> Halt {
+        Halt {
+            shared: self.shared.clone(),
+            interrupt: self.interrupt.clone(),
+        }
+    }
+
     pub(crate) fn begin(&self) {
         let mut state = self.shared.lock();
-        state.deadline = Some(Instant::now() + self.limit);
+        state.deadline = Instant::now().checked_add(self.limit);
         state.expired = false;
+        if state.halted {
+            self.interrupt.arm();
+        }
         if state.parked {
             self.shared.changed.notify_one();
         }
@@ -59,6 +70,19 @@ impl Watchdog {
         state.deadline = None;
         self.interrupt.disarm();
         std::mem::take(&mut state.expired)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Halt {
+    shared: Arc<Shared>,
+    interrupt: InterruptHandle,
+}
+
+impl Halt {
+    pub(crate) fn halt(&self) {
+        self.shared.lock().halted = true;
+        self.interrupt.arm();
     }
 }
 

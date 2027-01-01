@@ -1,6 +1,6 @@
 use crate::failure::{Failure, Thrown};
 use crate::fault::{Fault, Kind};
-use crate::mailbox::Completion;
+use crate::mailbox::{Completion, Mail};
 use crate::runtime::Inner;
 use mlua::{Function, IntoLuaMulti, MultiValue, Thread, Value};
 use std::cell::{Cell, RefCell};
@@ -26,6 +26,10 @@ pub(crate) struct Task {
 }
 
 impl Task {
+    pub(crate) fn observe(&self) {
+        self.observed.set(true);
+    }
+
     pub(crate) fn status(&self) -> &'static str {
         match &*self.outcome.borrow() {
             None => "running",
@@ -152,7 +156,7 @@ impl Inner {
         task: &Rc<Task>,
         thread: Thread,
     ) -> Result<Option<Settled>, Fault> {
-        task.observed.set(true);
+        task.observe();
         if let Some(settled) = task.settled() {
             return Ok(Some(settled));
         }
@@ -209,8 +213,16 @@ impl Inner {
         if self.scheduler.running.replace(true) {
             return;
         }
-        for completion in self.mailbox.take() {
-            self.complete(completion);
+        for mail in self.mailbox.take() {
+            match mail {
+                Mail::Done(completion) => self.complete(completion),
+                Mail::Log(record) => (self.on_log)(&record),
+                Mail::Failed(failure) => {
+                    if let Some(failure) = failure() {
+                        (self.on_error)(&failure);
+                    }
+                }
+            }
         }
         let started = Instant::now();
         loop {

@@ -616,6 +616,7 @@ impl Application {
         Ok(Window {
             _delegate: delegate,
             window,
+            parent: RefCell::new(None),
             backdrop,
             events,
             paint,
@@ -754,6 +755,7 @@ impl Drop for Application {
 pub struct Window {
     _delegate: Retained<ChoscoruiV2WindowDelegate>,
     window: Retained<NSWindow>,
+    parent: RefCell<Option<Retained<NSWindow>>>,
     backdrop: RefCell<Option<window_style::Backdrop>>,
     events: WindowQueue,
     paint: PaintHandle,
@@ -803,6 +805,7 @@ impl Window {
     pub fn show(&mut self) {
         let _pool = Pool::new().expect("AppKit autorelease pool unavailable");
         MAKE_KEY_AND_ORDER_FRONT.send(&self.window, (None,));
+        self.join_parent();
         self.closed = false;
         metal::surface::window_changed(self.window.addr());
     }
