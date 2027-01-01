@@ -51,6 +51,26 @@ impl Drop for OwnerGuard {
     }
 }
 
+pub(crate) fn collect<R>(build: impl FnOnce() -> R) -> (R, Owned) {
+    let owned: Rc<RefCell<Owned>> = Rc::default();
+    let result = {
+        let _owner = enter(owned.clone());
+        build()
+    };
+    (result, owned.take())
+}
+
+pub(crate) fn adopt(mut made: Owned) {
+    OWNERS.with(|owners| {
+        if let Some(owner) = owners.borrow().last() {
+            let mut owner = owner.borrow_mut();
+            owner.slots.append(&mut made.slots);
+            owner.effects.append(&mut made.effects);
+            owner.properties.append(&mut made.properties);
+        }
+    });
+}
+
 pub(crate) fn own_slot(slot: SlotId) {
     let owner = OWNERS.with(|owners| owners.borrow().last().cloned());
     match owner {
