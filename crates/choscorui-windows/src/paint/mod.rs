@@ -10,8 +10,8 @@ use crate::ffi::graphics::GraphicsDevice;
 use crate::ffi::system::UntilExit;
 use crate::text::{WindowsTextShaper, fonts};
 use choscorui_core::{
-    Color, DisplayCommand, DisplayList, GlyphRun, Image, Paint, Point, Rect, Size, TextRun,
-    TextShaper, TextStyle, Transform,
+    Color, DisplayCommand, DisplayList, FillRule, GlyphRun, Image, Paint, Path, Point, Rect, Size,
+    StrokeStyle, TextRun, TextShaper, TextStyle, Transform,
 };
 use shapes::{Shapes, point, rect_f};
 use std::cell::RefCell;
@@ -213,6 +213,24 @@ impl Painter<'_> {
         self.check(brush)
     }
 
+    fn fill_path(&mut self, path: &Path, paint: &Paint, rule: FillRule) {
+        let geometry = self.shapes.geometry(path, rule);
+        if let (Some(geometry), Some(brush)) = (self.check(geometry), self.brush(paint)) {
+            self.canvas().fill(&geometry, &brush);
+        }
+    }
+
+    fn stroke_path(&mut self, path: &Path, paint: &Paint, style: &StrokeStyle) {
+        let geometry = self.shapes.outline(path);
+        let stroke = self.shapes.stroke(style);
+        if let (Some(geometry), Some(stroke), Some(brush)) =
+            (self.check(geometry), self.check(stroke), self.brush(paint))
+        {
+            self.canvas()
+                .stroke(&geometry, &brush, style.width as f32, &stroke);
+        }
+    }
+
     fn execute(&mut self, command: &DisplayCommand) {
         match command {
             DisplayCommand::FillRect { rect, color } => {
@@ -231,10 +249,8 @@ impl Painter<'_> {
                 radius,
                 color,
             } => {
-                if let Some(brush) = self.solid(*color) {
-                    self.canvas()
-                        .fill_rounded(shapes::rounded(*rect, *radius), &brush);
-                }
+                let path = Path::rounded_rect(*rect, *radius);
+                self.fill_path(&path, &Paint::Solid(*color), FillRule::NonZero);
             }
             DisplayCommand::StrokeRoundedRect {
                 rect,
@@ -242,29 +258,12 @@ impl Painter<'_> {
                 color,
                 width,
             } => {
-                if let Some(brush) = self.solid(*color) {
-                    self.canvas().stroke_rounded(
-                        shapes::rounded(*rect, *radius),
-                        &brush,
-                        *width as f32,
-                    );
-                }
+                let path = Path::rounded_rect(*rect, *radius);
+                self.stroke_path(&path, &Paint::Solid(*color), &StrokeStyle::new(*width));
             }
-            DisplayCommand::FillPath { path, paint, rule } => {
-                let geometry = self.shapes.geometry(path, *rule);
-                if let (Some(geometry), Some(brush)) = (self.check(geometry), self.brush(paint)) {
-                    self.canvas().fill(&geometry, &brush);
-                }
-            }
+            DisplayCommand::FillPath { path, paint, rule } => self.fill_path(path, paint, *rule),
             DisplayCommand::StrokePath { path, paint, style } => {
-                let geometry = self.shapes.outline(path);
-                let stroke = self.shapes.stroke(style);
-                if let (Some(geometry), Some(stroke), Some(brush)) =
-                    (self.check(geometry), self.check(stroke), self.brush(paint))
-                {
-                    self.canvas()
-                        .stroke(&geometry, &brush, style.width as f32, &stroke);
-                }
+                self.stroke_path(path, paint, style);
             }
             DisplayCommand::DrawImage {
                 image,
@@ -334,7 +333,7 @@ impl Painter<'_> {
                 if upright {
                     self.push(State::Clip(*rect, self.transform));
                 } else {
-                    self.push_mask(&choscorui_core::Path::rect(*rect));
+                    self.push_mask(&Path::rect(*rect));
                 }
             }
             DisplayCommand::PushClipPath(path) => self.push_mask(path),
@@ -357,10 +356,8 @@ impl Painter<'_> {
         (t.a * t.d - t.b * t.c).abs().sqrt()
     }
 
-    fn push_mask(&mut self, path: &choscorui_core::Path) {
-        let geometry = self
-            .shapes
-            .geometry(path, choscorui_core::FillRule::NonZero);
+    fn push_mask(&mut self, path: &Path) {
+        let geometry = self.shapes.geometry(path, FillRule::NonZero);
         let geometry = self.check(geometry);
         self.push(State::Layer(geometry, 1.0, self.transform));
     }
@@ -433,7 +430,7 @@ impl Painter<'_> {
         let Some(Some((bitmap, at))) = self.check(copied) else {
             return;
         };
-        self.push_mask(&choscorui_core::Path::rounded_rect_corners(rect, radii));
+        self.push_mask(&Path::rounded_rect_corners(rect, radii));
         self.canvas().set_transform(matrix(Transform::IDENTITY));
         let drawn = self.canvas().draw_blurred(&bitmap, at, deviation as f32);
         self.check(drawn);

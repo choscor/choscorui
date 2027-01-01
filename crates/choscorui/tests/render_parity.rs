@@ -28,6 +28,7 @@ fn native(list: &DisplayList, width: u32, height: u32, scale: f64) -> Image {
 
 #[test]
 fn software_and_native_painters_agree_at_one_and_two_times_scale() {
+    let mut different = Vec::new();
     for (name, list) in fixtures() {
         for scale in [1.0, 2.0] {
             let width = (WIDTH * scale) as u32;
@@ -35,14 +36,13 @@ fn software_and_native_painters_agree_at_one_and_two_times_scale() {
             let software = Raster::render(&list, width, height, scale).unwrap();
             let native = native(&list, width, height, scale);
             let (worst, share) = compare(software.pixels(), native.pixels(), 24).unwrap();
-            println!("{name} @{scale}x: worst {worst}, share {share:.4}");
-            assert!(
-                share < 0.005,
-                "{name} at {scale}x: {:.2}% of pixels differ (worst {worst})",
-                share * 100.0
-            );
+            if share >= 0.005 {
+                let share = share * 100.0;
+                different.push(format!("{name} at {scale}x: {share:.2}%, worst {worst}"));
+            }
         }
     }
+    assert!(different.is_empty(), "{different:#?}");
 }
 
 #[test]

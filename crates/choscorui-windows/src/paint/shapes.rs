@@ -5,7 +5,7 @@ use crate::ffi::direct2d::{
     D2D1_CAP_STYLE_SQUARE, D2D1_FILL_MODE_ALTERNATE, D2D1_FILL_MODE_WINDING, D2D1_GRADIENT_STOP,
     D2D1_LINE_JOIN_BEVEL, D2D1_LINE_JOIN_MITER_OR_BEVEL, D2D1_LINE_JOIN_ROUND,
     D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES, Geometry, GeometrySink, Stroke,
+    D2D1_STROKE_STYLE_PROPERTIES, Geometry, GeometrySink, Stroke,
 };
 use choscorui_core::{
     FillRule, GradientStop, LineCap, LineJoin, MITER_LIMIT, Paint, Path, PathElement, Point, Rect,
@@ -29,18 +29,6 @@ pub(super) fn rect_f(rect: Rect) -> D2D_RECT_F {
         top: rect.min_y() as f32,
         right: rect.max_x() as f32,
         bottom: rect.max_y() as f32,
-    }
-}
-
-pub(super) fn rounded(rect: Rect, radius: f64) -> D2D1_ROUNDED_RECT {
-    let radius = radius
-        .min(rect.size.width / 2.0)
-        .min(rect.size.height / 2.0)
-        .max(0.0) as f32;
-    D2D1_ROUNDED_RECT {
-        rect: rect_f(rect),
-        radiusX: radius,
-        radiusY: radius,
     }
 }
 

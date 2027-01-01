@@ -60,11 +60,6 @@ structs! {
         bitmapOptions: u32,
         colorContext: *mut c_void,
     }
-    struct D2D1_ROUNDED_RECT {
-        rect: D2D_RECT_F,
-        radiusX: f32,
-        radiusY: f32,
-    }
     struct D2D1_GRADIENT_STOP {
         position: f32,
         color: D2D1_COLOR_F,
@@ -203,13 +198,6 @@ interfaces! {
             strokeStyle: *mut c_void,
         );
         17 => fn FillRectangle(rect: *const D2D_RECT_F, brush: *mut c_void);
-        18 => fn DrawRoundedRectangle(
-            roundedRect: *const D2D1_ROUNDED_RECT,
-            brush: *mut c_void,
-            strokeWidth: f32,
-            strokeStyle: *mut c_void,
-        );
-        19 => fn FillRoundedRectangle(roundedRect: *const D2D1_ROUNDED_RECT, brush: *mut c_void);
         22 => fn DrawGeometry(
             geometry: *mut c_void,
             brush: *mut c_void,
@@ -632,26 +620,6 @@ impl Canvas {
         // SAFETY: as above, and a null style is a solid line.
         unsafe {
             self.context.DrawRectangle(
-                &raw const rect,
-                brush.0.as_raw(),
-                width,
-                std::ptr::null_mut(),
-            )
-        };
-    }
-
-    pub(crate) fn fill_rounded(&self, rect: D2D1_ROUNDED_RECT, brush: &Brush) {
-        // SAFETY: the rectangle and the brush are valid for the call.
-        unsafe {
-            self.context
-                .FillRoundedRectangle(&raw const rect, brush.0.as_raw())
-        };
-    }
-
-    pub(crate) fn stroke_rounded(&self, rect: D2D1_ROUNDED_RECT, brush: &Brush, width: f32) {
-        // SAFETY: as above, and a null style is a solid line.
-        unsafe {
-            self.context.DrawRoundedRectangle(
                 &raw const rect,
                 brush.0.as_raw(),
                 width,
