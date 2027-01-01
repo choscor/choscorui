@@ -300,7 +300,7 @@ impl Runtime {
         }
     }
 
-    pub(crate) fn permissions(&self) -> Arc<Permissions> {
+    pub fn permissions(&self) -> Arc<Permissions> {
         self.inner.permissions.clone()
     }
 
@@ -407,7 +407,7 @@ impl RuntimeBuilder {
     }
 
     pub fn permissions(mut self, permissions: Permissions) -> Self {
-        self.permissions = permissions;
+        self.permissions = permissions.separate();
         self
     }
 

@@ -60,7 +60,7 @@ impl View for Built {
             });
         }
         for task in registered.tasks {
-            if let Some(handle) = script.start(&task) {
+            if let Some(handle) = script.start(&task, ()) {
                 hold(cx, &script, Leaving::Cancel(handle));
             }
         }

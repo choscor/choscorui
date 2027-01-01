@@ -1,4 +1,4 @@
-use choscorui::compose::view::ViewHost;
+use choscorui::compose::view::{Env, ViewHost};
 use choscorui::controls::ShortcutModifiers;
 use choscorui::core::{DisplayCommand, Key, KeyEvent, NodeId, SemanticAction, SemanticRole};
 use choscorui_luau_ui::{Headless, LuauApp, LuauAppBuilder, LuauAppError, Problem, Severity};
@@ -61,13 +61,21 @@ pub fn open_with(
     folder: Folder,
     change: impl FnOnce(LuauAppBuilder) -> LuauAppBuilder,
 ) -> Result<Running, LuauAppError> {
+    open_in(folder, change, Env::default())
+}
+
+pub fn open_in(
+    folder: Folder,
+    change: impl FnOnce(LuauAppBuilder) -> LuauAppBuilder,
+    env: Env,
+) -> Result<Running, LuauAppError> {
     let problems: Rc<RefCell<Vec<Problem>>> = Rc::default();
     let seen = problems.clone();
     let app = change(LuauApp::builder())
         .watch_themes(true)
         .on_problem(move |problem| seen.borrow_mut().push(problem.clone()))
         .open(folder.0.join("main.luau"))?;
-    let mut ui = app.headless();
+    let mut ui = app.headless_in(env);
     ui.update();
     Ok(Running {
         ui,

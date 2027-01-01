@@ -2,14 +2,14 @@ local ui = require("@choscorui/ui")
 
 return ui.Theme({
 	colors = {
-		background = "#f6f7f9",
-		foreground = "#1c2024",
-		focus = "#3b6fe0",
-		card = "#ffffff",
-		line = "#dcdfe4",
-		muted = "#667080",
+		background = { light = "#f6f7f9", dark = "#16181c" },
+		foreground = { light = "#1c2024", dark = "#eceef1" },
+		focus = { light = "#3b6fe0", dark = "#6d97f5" },
+		card = { light = "#ffffff", dark = "#20232a" },
+		line = { light = "#dcdfe4", dark = "#363b45" },
+		muted = { light = "#667080", dark = "#9aa3b2" },
 		accent = "#3b6fe0",
-		danger = "#c03434",
+		danger = { light = "#c03434", dark = "#f08080" },
 	},
 	styles = {
 		Button = {
