@@ -115,6 +115,20 @@ local function Canvas(): ui.View
 		ui.Button("Aim", print):focusedValue(aimed, "button"):windowValue(aimed, function()
 			return aimed.value or "window"
 		end),
+		ui.SidePanel({
+			open = over,
+			width = 200,
+			panel = function()
+				return ui.Text("Details")
+			end,
+			ui.Searchable({ label = "Find", query = aimed :: any, ui.Text("rows") }),
+		}):sheet("Filters", open, function()
+			return ui.Text("All")
+		end, { stops = { 120, 0.5, 1 }, stop = place }):drawer("Menu", open, function()
+			return nil
+		end, { side = "left" }):popover(open, function()
+			return ui.Text("More")
+		end),
 		ui.Button("Full", function()
 			ui.window.setFullScreen(not ui.window.state().fullScreen)
 			ui.window.restyle({ level = "floating" })

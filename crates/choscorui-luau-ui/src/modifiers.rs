@@ -5,11 +5,12 @@ use crate::gestures;
 use crate::live::Place;
 use crate::menus;
 use crate::motion;
-use crate::node::{Dressed, build};
+use crate::node::Dressed;
 use crate::parse::{self, Parsed, check_fields, field};
 use crate::problem::Site;
 use crate::rows::RowKey;
 use crate::script::{Phase, focused_value};
+use crate::sheets;
 use crate::theme::{CONTROLS, PLAIN, PlainStyle};
 use choscorui::compose::view::{
     AnyView, Corner, Edges, Elevation, Fill, Frame, Live, Styled, TextContent, View,
@@ -52,7 +53,7 @@ impl Call {
         self.place.or_report(parse(&self.arg(index)))
     }
 
-    fn text(&self) -> Live<TextContent> {
+    pub fn text(&self) -> Live<TextContent> {
         self.live(String::new(), parse::text).map(TextContent::from)
     }
 }
@@ -274,20 +275,10 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
                 None => view,
             }
         }
-        "dialog" => {
-            let open = place.binding(&call.arg(2), parse::boolean, |value| value);
-            let Value::Function(content) = call.arg(3) else {
-                place.report("pass the content as a function that returns a view");
-                return view;
-            };
-            let Some(open) = open else {
-                return view;
-            };
-            let script = place.script.clone();
-            view.dialog(open, call.text(), move || {
-                build(&script, Phase::Build, &content, ())
-            })
-        }
+        "dialog" => sheets::dialog(view, call),
+        "sheet" => sheets::sheet(view, call, false),
+        "drawer" => sheets::sheet(view, call, true),
+        "popover" => sheets::popover(view, call),
         "contextMenu" => {
             menus::check(place, &call.arg(1));
             view.context_menu(menus::items(place, call.arg(1)))

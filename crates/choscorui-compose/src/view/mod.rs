@@ -29,6 +29,8 @@ mod focused_value;
 mod form;
 mod fragment;
 mod gesture;
+mod panels;
+mod sheet_stops;
 pub use gesture::{Drag, DragPhase, Tap, Wheel};
 mod host;
 mod hover_card;
@@ -108,7 +110,9 @@ pub use layout::{
 pub use lazy::{LazyHStack, LazyVStack};
 pub use menus::MenuChoice;
 pub use modifier::{Edges, Frame, Styled, ViewExt};
+pub use panels::{Searchable, SidePanel};
 pub use resizable::Resizable;
+pub use sheet_stops::SheetStop;
 pub use state::{Binding, Fixed, Handle, IntoLive, Live, Memo, Reading, State, take_handle_errors};
 pub use storage::{Storage, StorageError, StoredValue};
 pub use text::{IntoTextArg, Localized, Text, TextContent};

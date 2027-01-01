@@ -13,6 +13,7 @@ use crate::rows::{each, list};
 use crate::screens;
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
 use crate::scrolling::Scroller;
+use crate::sheets;
 use choscorui::compose::view::{
     AnyView, Binding, Branch, Button, Checkbox, Cx, Divider, Dynamic, Empty, HStack, Input, Link,
     Live, Progress, Select, ShareButton, Slider, Spacer, Spinner, Styled, Switch, Text,
@@ -229,6 +230,12 @@ impl Node {
         children(&self.place.script, &self.props, Some(&self.place))
     }
 
+    pub fn content(&self) -> AnyView {
+        VStack::new(self.children())
+            .alignment(choscorui::compose::view::HorizontalAlignment::Fill)
+            .into_any()
+    }
+
     pub fn bound<T>(
         &self,
         name: &str,
@@ -303,11 +310,7 @@ impl Node {
                 }
                 stack.into_any()
             }
-            "ScrollView" => {
-                let content = VStack::new(self.children())
-                    .alignment(choscorui::compose::view::HorizontalAlignment::Fill);
-                Scroller::new(self, content.into_any()).into_any()
-            }
+            "ScrollView" => Scroller::new(self, self.content()).into_any(),
             "Spacer" => match self.optional("minLength", parse::length) {
                 Some(length) => Spacer::new().min_length(length).into_any(),
                 None => Spacer::new().into_any(),
@@ -328,6 +331,8 @@ impl Node {
             "Grid" => arrange::grid(self)?,
             "FirstThatFits" => arrange::first_that_fits(self),
             "SizeReader" => arrange::size_reader(self)?,
+            "SidePanel" => sheets::side_panel(self)?,
+            "Searchable" => sheets::searchable(self)?,
             "NavigationStack" => screens::stack(self)?,
             "Video" => Player::of(self, true)?.into_any(),
             "Audio" => Player::of(self, false)?.into_any(),
