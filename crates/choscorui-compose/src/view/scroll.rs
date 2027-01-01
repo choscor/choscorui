@@ -658,8 +658,8 @@ impl Inner {
         any
     }
 
-    pub(super) fn reveal_node(&mut self, node: NodeId) -> bool {
-        let Some(target) = self.tree.bounds(node) else {
+    pub(super) fn reveal_node(&mut self, node: NodeId, part: Option<Rect>) -> bool {
+        let Some(target) = part.or(self.tree.bounds(node)) else {
             return false;
         };
         let mut moved = false;

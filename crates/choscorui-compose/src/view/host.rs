@@ -1,6 +1,7 @@
 use super::View;
 use super::animate::{Tickers, Transaction, Transactions};
 use super::env::{Corner, Elevation, Env, Fill};
+use super::find::MarkPlace;
 use super::fragment::{FragmentId, Fragments};
 use super::lazy::LazyHook;
 use super::present::Anchor;
@@ -251,7 +252,7 @@ pub(crate) struct Inner {
     pub watched: BTreeMap<NodeId, Watched>,
     pub aspects: BTreeSet<NodeId>,
     focus: Option<NodeId>,
-    reveal: Option<NodeId>,
+    pub(super) reveal: Option<(NodeId, Option<MarkPlace>)>,
     pub anchors: HashMap<NodeId, Anchor>,
     pub lazies: BTreeMap<NodeId, LazyHook>,
     pub tooltips: Rc<RefCell<super::tooltip::Tooltips>>,
@@ -363,8 +364,9 @@ impl Inner {
         for (layer, anchor) in self.anchors.clone() {
             again |= super::present::place_anchored(self, layer, &anchor);
         }
-        if let Some(node) = self.reveal.take() {
-            again |= self.reveal_node(node);
+        if let Some((node, mark)) = self.reveal.take() {
+            let mark = mark.and_then(|mark| mark());
+            again |= self.reveal_node(node, mark);
         }
         again |= self.settle_scrolls();
         let hooks: Vec<LazyHook> = self.lazies.values().cloned().collect();
@@ -392,7 +394,7 @@ impl Inner {
         super::tooltip::follow_focus(self, old, focus);
         super::hover_card::follow_focus(self, old, focus);
         if focus.is_some() {
-            self.reveal = focus;
+            self.reveal = focus.map(|focus| (focus, None));
             self.needs_layout = true;
         }
     }

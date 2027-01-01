@@ -73,6 +73,8 @@ pub use services::{
 };
 mod text;
 pub use text::{TextBuffer, TextError, TextMotion, UNDO_LIMIT, grapheme_boundaries};
+mod text_search;
+pub use text_search::find_text;
 mod text_layout;
 pub use text_layout::{
     CaretStop, FontSlant, FontWeight, GlyphRun, LayoutLine, TextCacheStats, TextDirection,
@@ -116,10 +118,12 @@ pub use proxy::{
     ConcatModel, MappedModel, MatchMode, ProxyView, SliceModel, SortFilterProxy, SortOrder,
     TextFilter,
 };
+mod markdown;
+pub use markdown::{MarkdownPart, MarkdownTable, read_markdown};
 mod rich_text;
 pub use rich_text::{
-    BlockAlignment, BlockKind, FormatFlag, RichBlock, RichDocument, RichPosition, RichRun,
-    RichTextError, SpanFormat,
+    BlockAlignment, BlockKind, FormatFlag, ListNumbers, MAX_LIST_LEVEL, RichBlock, RichDocument,
+    RichPosition, RichRun, RichTextError, SpanFormat,
 };
 mod rich_layout;
 pub use rich_layout::{RichLayout, RichLine, RichPiece, RichTheme};

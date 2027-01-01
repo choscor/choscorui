@@ -70,6 +70,7 @@ pub struct RichRun {
 pub struct RichBlock {
     pub kind: BlockKind,
     pub alignment: BlockAlignment,
+    pub level: u8,
     runs: Vec<RichRun>,
 }
 
@@ -78,6 +79,7 @@ impl RichBlock {
         Self {
             kind,
             alignment: BlockAlignment::Start,
+            level: 0,
             runs: Vec::new(),
         }
     }
@@ -182,6 +184,44 @@ impl std::fmt::Display for RichTextError {
 }
 
 impl std::error::Error for RichTextError {}
+
+pub const MAX_LIST_LEVEL: u8 = 8;
+
+#[derive(Clone, Debug, Default)]
+pub struct ListNumbers(Vec<usize>);
+
+impl ListNumbers {
+    pub fn next(&mut self, block: &RichBlock) -> usize {
+        let level = usize::from(block.level);
+        match block.kind {
+            BlockKind::Numbered => {
+                self.0.resize(level + 1, 0);
+                self.0[level] += 1;
+                self.0[level]
+            }
+            BlockKind::Bullet => {
+                self.0.truncate(level);
+                0
+            }
+            _ => {
+                self.0.clear();
+                0
+            }
+        }
+    }
+}
+
+fn list_level(line: &str) -> u8 {
+    let spaces: usize = line
+        .chars()
+        .map_while(|c| match c {
+            ' ' => Some(1),
+            '\t' => Some(2),
+            _ => None,
+        })
+        .sum();
+    (spaces / 2).min(usize::from(MAX_LIST_LEVEL)) as u8
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RichDocument {
@@ -430,6 +470,14 @@ impl RichDocument {
         links
     }
 
+    pub fn from_inline_markdown(source: &str) -> Self {
+        let mut block = RichBlock::new(BlockKind::Paragraph);
+        parse_inline(source, &mut block);
+        Self {
+            blocks: vec![block],
+        }
+    }
+
     pub fn from_markdown(source: &str) -> Self {
         let mut blocks = Vec::new();
         let mut in_fence = false;
@@ -465,6 +513,9 @@ impl RichDocument {
                 (BlockKind::Paragraph, line)
             };
             let mut block = RichBlock::new(kind);
+            if matches!(kind, BlockKind::Bullet | BlockKind::Numbered) {
+                block.level = list_level(line);
+            }
             parse_inline(body, &mut block);
             blocks.push(block);
         }
@@ -476,7 +527,7 @@ impl RichDocument {
 
     pub fn to_markdown(&self) -> String {
         let mut out = Vec::new();
-        let mut number = 0;
+        let mut numbers = ListNumbers::default();
         let mut index = 0;
         while index < self.blocks.len() {
             let block = &self.blocks[index];
@@ -489,11 +540,7 @@ impl RichDocument {
                 out.push("```".to_owned());
                 continue;
             }
-            number = if block.kind == BlockKind::Numbered {
-                number + 1
-            } else {
-                0
-            };
+            let number = numbers.next(block);
             let prefix = match block.kind {
                 BlockKind::Paragraph | BlockKind::Code => String::new(),
                 BlockKind::Heading(level) => format!("{} ", "#".repeat(level as usize)),
@@ -501,7 +548,8 @@ impl RichDocument {
                 BlockKind::Numbered => format!("{number}. "),
                 BlockKind::Quote => "> ".into(),
             };
-            let mut line = prefix;
+            let mut line = "  ".repeat(usize::from(block.level));
+            line.push_str(&prefix);
             line.push_str(&inline_markdown(&block.runs));
             if block.kind == BlockKind::Paragraph && looks_like_block_markup(&line) {
                 line.insert(0, '\\');
@@ -609,12 +657,14 @@ impl Toggles {
     }
 }
 
-fn transition(out: &mut String, state: &mut Toggles, target: Toggles) {
+fn transition(out: &mut String, state: &mut Toggles, target: Toggles, next: Option<char>) {
     if state.bold != target.bold {
         out.push_str("**");
     }
     if state.italic != target.italic {
-        out.push('_');
+        let letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        let joined = letter(out.chars().last()) && letter(next);
+        out.push(if joined { '*' } else { '_' });
     }
     if state.strikethrough != target.strikethrough {
         out.push_str("~~");
@@ -638,7 +688,9 @@ fn inline_markdown(runs: &[RichRun]) -> String {
     let mut index = 0;
     while index < runs.len() {
         let Some(link) = &runs[index].format.link else {
-            transition(&mut out, &mut state, Toggles::of(&runs[index].format));
+            let run = &runs[index];
+            let next = run.text.chars().next().filter(|_| !run.format.code);
+            transition(&mut out, &mut state, Toggles::of(&run.format), next);
             push_run_text(&mut out, &runs[index]);
             index += 1;
             continue;
@@ -656,7 +708,7 @@ fn inline_markdown(runs: &[RichRun]) -> String {
         let common = group
             .iter()
             .fold(all, |acc, run| acc.and(Toggles::of(&run.format)));
-        transition(&mut out, &mut state, common);
+        transition(&mut out, &mut state, common, None);
         out.push('[');
         let mut inner = Toggles::default();
         for run in group {
@@ -664,16 +716,17 @@ fn inline_markdown(runs: &[RichRun]) -> String {
                 &mut out,
                 &mut inner,
                 Toggles::of(&run.format).without(common),
+                run.text.chars().next().filter(|_| !run.format.code),
             );
             push_run_text(&mut out, run);
         }
-        transition(&mut out, &mut inner, Toggles::default());
+        transition(&mut out, &mut inner, Toggles::default(), None);
         out.push_str("](");
         out.push_str(&link.replace(')', "%29").replace(' ', "%20"));
         out.push(')');
         index = end;
     }
-    transition(&mut out, &mut state, Toggles::default());
+    transition(&mut out, &mut state, Toggles::default(), None);
     out
 }
 
@@ -741,7 +794,7 @@ fn parse_inline(source: &str, block: &mut RichBlock) {
             flush(&mut text, block, &format);
             format.strikethrough = !format.strikethrough;
             i += 2;
-        } else if rest[0] == '*' || rest[0] == '_' {
+        } else if rest[0] == '*' || (rest[0] == '_' && !inside_word(&chars, i)) {
             flush(&mut text, block, &format);
             format.italic = !format.italic;
             i += 1;
@@ -777,6 +830,14 @@ fn parse_inline(source: &str, block: &mut RichBlock) {
         }
     }
     flush(&mut text, block, &format);
+}
+
+fn inside_word(chars: &[char], index: usize) -> bool {
+    let letter = |at: Option<usize>| {
+        at.and_then(|at| chars.get(at))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
+    letter(index.checked_sub(1)) && letter(Some(index + 1))
 }
 
 fn find_link_end(chars: &[char]) -> Option<(usize, usize)> {
