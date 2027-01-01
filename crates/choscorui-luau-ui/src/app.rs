@@ -1,4 +1,5 @@
 use crate::live::Place;
+use crate::logs::Logs;
 use crate::node::build;
 use crate::parse::{self, check_fields, field};
 use crate::problem::{Problem, Site};
@@ -8,10 +9,10 @@ use crate::watch::Watched;
 use choscorui::compose::Subscription;
 use choscorui::compose::view::{AnyView, Cx, Env, Live, View, ViewError, ViewHost};
 use choscorui::controls::{EstimatedText, TextMeasure};
-use choscorui::core::{DesignTokens, RecipeSet, Size};
+use choscorui::core::{DesignTokens, Log, RecipeSet, Size};
 use choscorui::{App, AppContext, AppError, Scene, Waker, WindowOptions};
 use choscorui_luau::mlua::{Function, Table, Value};
-use choscorui_luau::{Module, Runtime, RuntimeBuilder, RuntimeError};
+use choscorui_luau::{Module, Permissions, Runtime, RuntimeBuilder, RuntimeError};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -76,12 +77,33 @@ pub struct LuauAppBuilder {
     runtime: RuntimeBuilder,
     on_problem: OnProblem,
     watch: bool,
+    identifier: Option<String>,
+    log: Option<Log>,
 }
 
 impl LuauAppBuilder {
     #[must_use]
     pub fn module(mut self, module: Module) -> Self {
         self.runtime = self.runtime.module(module);
+        self
+    }
+
+    #[must_use]
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.runtime = self.runtime.permissions(permissions);
+        self
+    }
+
+    #[must_use]
+    pub fn identifier(mut self, identifier: &str) -> Self {
+        self.runtime = self.runtime.identifier(identifier);
+        self.identifier = Some(identifier.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn log(mut self, log: Log) -> Self {
+        self.log = Some(log);
         self
     }
 
@@ -111,6 +133,8 @@ impl LuauAppBuilder {
         let waker: Arc<OnceLock<Waker>> = Arc::default();
         let wake = waker.clone();
         let on_problem = self.on_problem.clone();
+        let logs = Rc::new(Logs::new(self.log.clone()));
+        let logged = logs.clone();
         let runtime = self
             .runtime
             .app_root(root)
@@ -124,6 +148,7 @@ impl LuauAppBuilder {
                     waker.wake();
                 }
             })
+            .on_log(move |record| logged.write(record))
             .on_error(move |failure| on_problem(&Problem::from(failure)))
             .build()?;
         let engine = Rc::new(Engine {
@@ -141,7 +166,10 @@ impl LuauAppBuilder {
             file: name.to_string_lossy().into_owned(),
             line: 0,
         };
-        let options = Options::parse(&script, &main, &result)?;
+        let mut options = Options::parse(&script, &main, &result)?;
+        if self.identifier.is_some() {
+            options.id = self.identifier;
+        }
         let watched = if self.watch {
             let files = script.themes.files().into_iter();
             files
@@ -159,6 +187,8 @@ impl LuauAppBuilder {
             waker,
             watched: RefCell::new(watched),
             theme: themed,
+            log: self.log,
+            logs,
         })
     }
 }
@@ -264,6 +294,8 @@ pub struct LuauApp {
     waker: Arc<OnceLock<Waker>>,
     watched: RefCell<Vec<Watched>>,
     theme: Option<Subscription>,
+    log: Option<Log>,
+    logs: Rc<Logs>,
 }
 
 impl Drop for LuauApp {
@@ -280,6 +312,8 @@ impl LuauApp {
             runtime: Runtime::builder(),
             on_problem: Rc::new(print_problem),
             watch: false,
+            identifier: None,
+            log: None,
         }
     }
 
@@ -337,6 +371,7 @@ impl LuauApp {
     }
 
     pub fn headless(self) -> Headless {
+        self.logs.open(self.log.clone().unwrap_or_default());
         let mut host = ViewHost::new(
             self.options.size,
             self.tokens(),
@@ -391,7 +426,11 @@ impl LuauApp {
         if let Some(id) = &options.id {
             shell = shell.id(id);
         }
+        if let Some(log) = &app.log {
+            shell = shell.log(log.clone());
+        }
         let mut context = shell.start()?;
+        app.logs.open(context.log().clone());
         let _ = app.waker.set(context.waker());
         context.waker().wake();
         let started = Instant::now();

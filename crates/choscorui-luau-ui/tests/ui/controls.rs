@@ -129,3 +129,24 @@ fn a_frame_sets_the_width_of_every_wide_control() {
         app.assert_clean();
     }
 }
+
+#[test]
+fn a_row_that_grows_along_one_axis_keeps_its_height() {
+    let mut app = run(r#"
+return App(function()
+	return VStack({ spacing = 0, alignment = "fill",
+		HStack({ ui.TextField("name", ui.state("")):grow("horizontal"), Button("add", print) }),
+		Text("rest"):grow(),
+	})
+end, { width = 300, height = 400 })"#);
+    let (field, button) = (app.node("name"), app.node("add"));
+    let tree = app.host().tree();
+    let (field, button) = (
+        tree.bounds(field).expect("placed"),
+        tree.bounds(button).expect("placed"),
+    );
+    assert_eq!(field.min_y(), 0.0);
+    assert!(field.size.width > 200.0, "{field:?}");
+    assert_eq!(button.max_x(), 300.0);
+    app.assert_clean();
+}

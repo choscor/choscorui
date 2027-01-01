@@ -253,7 +253,9 @@ jobs:
         env:
           NSZombieEnabled: "YES"
           MallocScribble: "1"
-        run: cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+        run: |
+          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
       - name: Metal and software painters agree
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"

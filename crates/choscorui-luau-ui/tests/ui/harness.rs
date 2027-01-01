@@ -1,7 +1,7 @@
 use choscorui::compose::view::ViewHost;
 use choscorui::controls::ShortcutModifiers;
 use choscorui::core::{DisplayCommand, Key, KeyEvent, NodeId, SemanticAction, SemanticRole};
-use choscorui_luau_ui::{Headless, LuauApp, LuauAppError, Problem, Severity};
+use choscorui_luau_ui::{Headless, LuauApp, LuauAppBuilder, LuauAppError, Problem, Severity};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -54,9 +54,16 @@ pub struct Running {
 }
 
 pub fn open(folder: Folder) -> Result<Running, LuauAppError> {
+    open_with(folder, |builder| builder)
+}
+
+pub fn open_with(
+    folder: Folder,
+    change: impl FnOnce(LuauAppBuilder) -> LuauAppBuilder,
+) -> Result<Running, LuauAppError> {
     let problems: Rc<RefCell<Vec<Problem>>> = Rc::default();
     let seen = problems.clone();
-    let app = LuauApp::builder()
+    let app = change(LuauApp::builder())
         .watch_themes(true)
         .on_problem(move |problem| seen.borrow_mut().push(problem.clone()))
         .open(folder.0.join("main.luau"))?;

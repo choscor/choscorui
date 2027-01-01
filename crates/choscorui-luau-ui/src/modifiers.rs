@@ -7,7 +7,7 @@ use crate::theme::{CONTROLS, PLAIN, PlainStyle};
 use choscorui::compose::view::{
     AnyView, Corner, Edges, Fill, Frame, Live, Styled, TextContent, View,
 };
-use choscorui::core::{Color, FontWeight, TextPreset};
+use choscorui::core::{Axis, Color, FontWeight, TextPreset};
 use choscorui_luau::mlua::{Table, Value};
 use std::rc::Rc;
 
@@ -156,6 +156,22 @@ fn plain(place: &Place, kind: &str, named: Option<String>, mut view: Dressed) ->
     view
 }
 
+fn growth(axis: &Value) -> Parsed<Frame> {
+    let axis = if axis.is_nil() {
+        None
+    } else {
+        Some(parse::axis(axis)?)
+    };
+    let mut frame = Frame::new();
+    if axis != Some(Axis::Vertical) {
+        frame = frame.max_width(f64::INFINITY);
+    }
+    if axis != Some(Axis::Horizontal) {
+        frame = frame.max_height(f64::INFINITY);
+    }
+    Ok(frame)
+}
+
 fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
     let place = &call.place;
     match name {
@@ -167,11 +183,10 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
             Some(frame) => view.frame(Live::Value(frame)),
             None => view,
         },
-        "grow" => view.frame(Live::Value(
-            Frame::new()
-                .max_width(f64::INFINITY)
-                .max_height(f64::INFINITY),
-        )),
+        "grow" => match place.or_report(growth(&call.arg(1))) {
+            Some(frame) => view.frame(Live::Value(frame)),
+            None => view,
+        },
         "font" => view.text_style(call.live(TextPreset::Paragraph, parse::font)),
         "weight" => view.font_weight(call.live(FontWeight::REGULAR, parse::weight)),
         "foreground" => view.foreground(call.fill()),
