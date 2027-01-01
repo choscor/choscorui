@@ -1,3 +1,7 @@
+mod menu;
+mod spelling;
+
+use self::spelling::SpellCheck;
 use super::text_field::TextComposition;
 use crate::ShortcutModifiers;
 use crate::custom::{
@@ -11,12 +15,13 @@ use crate::style::{
     ControlKind, EstimatedText, PaintContext, Slot, StyleQuery, Styles, TextAlign, TextMeasure,
     VisualState, content_rect,
 };
+use crate::text_menu::TextMenu;
 use crate::{OverlayScrollBar, ScrollOrientation};
 use choscorui_core::{
-    CompositionEvent, DesignTokens, Dirty, EventPhase, EventReply, KeyEvent, Measured, NodeId,
-    Point, PointerButton, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticRole,
-    SemanticState, SemanticText, Size, TextBuffer, TextInputInfo, TextLayout, TextMotion, Tree,
-    TreeError, TypeSpec,
+    CompositionEvent, DesignTokens, Dirty, EventPhase, EventReply, KeyEvent, Localizer, Measured,
+    NodeId, Point, PointerButton, PointerEvent, Rect, SemanticAction, SemanticNode, SemanticParts,
+    SemanticRole, SemanticState, SemanticText, Size, TextBuffer, TextInputInfo, TextLayout,
+    TextMotion, Tree, TreeError, TypeSpec,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -81,6 +86,8 @@ pub struct TextEditor {
     tab_inserts: bool,
     pressed: bool,
     host: HostedText,
+    menu: TextMenu,
+    spelling: SpellCheck,
 }
 
 struct HostedText {
@@ -161,6 +168,8 @@ impl TextEditor {
             tab_inserts: false,
             pressed: false,
             host: HostedText::default(),
+            menu: TextMenu::default(),
+            spelling: SpellCheck::default(),
         }
     }
 
@@ -242,6 +251,7 @@ impl TextEditor {
     fn replace_value(&mut self, text: &str) {
         self.composition = None;
         if text != self.buffer.as_str() {
+            self.spelling.clear();
             let count = self.buffer.grapheme_count();
             let _ = self.buffer.set_selection(0, count);
             self.buffer.replace_selection(text);
@@ -633,9 +643,13 @@ impl TextEditor {
             actions: if !self.enabled {
                 Vec::new()
             } else if self.read_only {
-                vec![SemanticAction::Focus]
+                vec![SemanticAction::Focus, SemanticAction::ShowMenu]
             } else {
-                vec![SemanticAction::SetValue, SemanticAction::Focus]
+                vec![
+                    SemanticAction::SetValue,
+                    SemanticAction::Focus,
+                    SemanticAction::ShowMenu,
+                ]
             },
             text: Some(SemanticText {
                 character_count_utf16: self.buffer.as_str().encode_utf16().count(),
@@ -676,19 +690,29 @@ impl TextEditor {
         self.apply_in(cx, &layout, input);
     }
 
-    fn apply_in(
+    pub(crate) fn apply_in(
         &mut self,
         cx: &mut ControlContext<'_>,
         layout: &TextLayout,
         input: TextEditorInput,
-    ) {
+    ) -> TextEditorChange {
         let node = cx.node();
-        let change = self.handle(cx.tree_mut(), node, layout, input);
-        if change == Ok(TextEditorChange::Edited) {
+        let typed = matches!(
+            input,
+            TextEditorInput::Text(_)
+                | TextEditorInput::CommitMarkedText { .. }
+                | TextEditorInput::Key { .. }
+        );
+        let change = self
+            .handle(cx.tree_mut(), node, layout, input)
+            .unwrap_or(TextEditorChange::None);
+        if change == TextEditorChange::Edited {
             cx.emit(ControlMessage::Changed(ControlValue::Text(
                 self.value().to_string(),
             )));
         }
+        self.after_input(cx, change, typed);
+        change
     }
 
     fn edit_input(
@@ -791,6 +815,9 @@ impl TextEditor {
                 None => return EventReply::Stop,
             },
             ControlEvent::FocusChanged(focused) => {
+                if *focused {
+                    self.check_spelling(cx);
+                }
                 if !focused && self.composition.is_some() {
                     self.apply_in(cx, layout, TextEditorInput::UnmarkMarkedText);
                 }
@@ -850,6 +877,7 @@ impl CustomControl for TextEditor {
         self.host.spec = Some(spec);
         self.set_page_height(inner.size.height);
         self.host.bar.arrange(cx, inner);
+        self.menu.arrange(cx);
         if let Some(layout) = self.hosted_layout(cx.text) {
             self.host.bar.set_content(lines_height(&layout, &spec));
         }
@@ -862,16 +890,19 @@ impl CustomControl for TextEditor {
         let (Some(layout), Some(spec)) = (self.current_layout(), self.host.spec) else {
             return EventReply::Continue;
         };
+        let (inner, rtl, scroll) = (self.host.inner, self.host.rtl, self.host.bar.offset());
+        let to_layout =
+            |point: Point| layout_point(inner, rtl, Point::new(point.x, point.y + scroll));
+        if let Some(reply) = self.menu_event(cx, event, &layout, to_layout) {
+            return reply;
+        }
         let mut bar = self.host.bar.clone();
         let scrolled = scroll_event(cx, &mut bar, (event, self.pressed), spec.line_height);
         self.host.bar = bar;
         if let Some(reply) = scrolled {
             return reply;
         }
-        let (inner, rtl, scroll) = (self.host.inner, self.host.rtl, self.host.bar.offset());
-        let reply = self.hosted_event(cx, event, &layout, |point| {
-            layout_point(inner, rtl, Point::new(point.x, point.y + scroll))
-        });
+        let reply = self.hosted_event(cx, event, &layout, to_layout);
         if reply == EventReply::Stop
             && let Some(layout) = self.current_layout()
         {
@@ -925,6 +956,7 @@ impl CustomControl for TextEditor {
                 }
                 cx.label(rect, &source[line.bytes.clone()], &text, TextAlign::Start);
             }
+            self.paint_spelling(cx, layout, place, inner);
             if state.focused()
                 && let Some(rect) = self.caret_rect(layout)
             {
@@ -940,6 +972,22 @@ impl CustomControl for TextEditor {
 
     fn semantics(&self) -> SemanticNode {
         TextEditor::semantics(self)
+    }
+
+    fn overlay(&self) -> Option<Rect> {
+        self.menu.overlay()
+    }
+
+    fn paint_overlay(&self, cx: &mut PaintContext<'_>) {
+        self.menu.paint(cx);
+    }
+
+    fn animating(&self, time: f64) -> bool {
+        self.menu.animating(time)
+    }
+
+    fn semantic_parts(&self, _strings: &Localizer, parts: &mut SemanticParts) {
+        self.menu.semantic_parts(parts);
     }
 
     fn text_input(&self) -> Option<TextInputInfo> {
@@ -966,7 +1014,7 @@ impl CustomControl for TextEditor {
                 cx.request_focus();
                 true
             }
-            _ => false,
+            _ => self.perform_menu(cx, action),
         }
     }
 

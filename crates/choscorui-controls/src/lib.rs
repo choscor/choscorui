@@ -127,6 +127,7 @@ pub use text_selection::{TextRow, TextSelection};
 mod rich_text;
 pub use rich_text::RichText;
 mod text_marks;
+mod text_menu;
 pub use text_marks::TextMarks;
 pub(crate) mod feedback;
 mod form;

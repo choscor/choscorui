@@ -58,6 +58,7 @@ pub struct BackendCapabilities {
     pub image_codecs: Support,
     pub gpu_painting: Support,
     pub app_icon: Support,
+    pub spelling: Support,
     pub window_styles: Support,
 }
 
@@ -81,6 +82,7 @@ impl BackendCapabilities {
             image_codecs: Support::Unsupported,
             gpu_painting: Support::Unsupported,
             app_icon: Support::Unsupported,
+            spelling: Support::Unsupported,
             window_styles: Support::Unsupported,
         }
     }

@@ -3,6 +3,7 @@ use crate::{
     MenuCommandId, MenuSpec, Point, Rect, Screen, Support, SystemNotification,
 };
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ pub enum Service {
     FileDialogs,
     SystemAppearance,
     AppIcon,
+    Spelling,
 }
 
 impl Service {
@@ -28,6 +30,7 @@ impl Service {
             Self::FileDialogs => "file dialogs",
             Self::SystemAppearance => "the system appearance",
             Self::AppIcon => "the app icon",
+            Self::Spelling => "the spelling checker",
         }
     }
 
@@ -40,6 +43,7 @@ impl Service {
             Self::FileDialogs => capabilities.native_dialogs,
             Self::SystemAppearance => capabilities.system_appearance,
             Self::AppIcon => capabilities.app_icon,
+            Self::Spelling => capabilities.spelling,
         }
     }
 }
@@ -327,6 +331,21 @@ pub trait ServiceBackend {
         Err(ServiceError::Unsupported(Service::AppIcon))
     }
 
+    fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
+        let _ = text;
+        Err(ServiceError::Unsupported(Service::Spelling))
+    }
+
+    fn spelling_suggestions(&self, word: &str) -> Result<Vec<String>, ServiceError> {
+        let _ = word;
+        Err(ServiceError::Unsupported(Service::Spelling))
+    }
+
+    fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
+        let _ = word;
+        Err(ServiceError::Unsupported(Service::Spelling))
+    }
+
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
@@ -591,6 +610,18 @@ impl Services {
 
     pub fn set_dock_visible(&self, visible: bool) -> Result<(), ServiceError> {
         self.check(Service::AppIcon)?.set_dock_visible(visible)
+    }
+
+    pub fn misspelled(&self, text: &str) -> Result<Vec<Range<usize>>, ServiceError> {
+        self.check(Service::Spelling)?.misspelled(text)
+    }
+
+    pub fn spelling_suggestions(&self, word: &str) -> Result<Vec<String>, ServiceError> {
+        self.check(Service::Spelling)?.spelling_suggestions(word)
+    }
+
+    pub fn learn_spelling(&self, word: &str) -> Result<(), ServiceError> {
+        self.check(Service::Spelling)?.learn_spelling(word)
     }
 
     pub fn screens(&self) -> Vec<Screen> {
