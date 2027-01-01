@@ -1024,6 +1024,7 @@ fn apply(
                 let data = inner.data(node);
                 data.decor.opacity = if hidden { 0.0 } else { 1.0 };
                 data.access.hidden = hidden;
+                let _ = inner.tree.set_visible(node, !hidden);
                 inner.touch(node, Dirty::PAINT.with(Dirty::SEMANTICS));
             });
         }

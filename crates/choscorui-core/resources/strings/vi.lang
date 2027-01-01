@@ -46,6 +46,7 @@ choscorui.font = Phông chữ
 choscorui.font.fallback = Chưa cài đặt; đang dùng {font}
 choscorui.combobox.no_results = Không có kết quả
 choscorui.list.no_results = Không có kết quả
+choscorui.navigation.back = Quay lại
 choscorui.find = Tìm
 choscorui.find.next = Kết quả tiếp theo
 choscorui.find.previous = Kết quả trước

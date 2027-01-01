@@ -47,6 +47,7 @@ choscorui.font = Font
 choscorui.font.fallback = Not installed; using {font}
 choscorui.combobox.no_results = No results
 choscorui.list.no_results = No results
+choscorui.navigation.back = Go back
 choscorui.find = Find
 choscorui.find.next = Next match
 choscorui.find.previous = Previous match

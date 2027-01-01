@@ -1434,7 +1434,8 @@ impl ViewHost {
             .inner
             .shortcuts
             .iter()
-            .filter(|entry| entry.key == key && entry.modifiers == modifiers);
+            .filter(|entry| entry.key == key && entry.modifiers == modifiers)
+            .filter(|entry| self.inner.tree.visible(entry.node) == Some(true));
         let mut best: Option<(&ShortcutEntry, usize)> = None;
         for entry in matching {
             let depth = focus
