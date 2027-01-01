@@ -2,9 +2,9 @@ use crate::{AppContext, AppError, WindowId};
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{ShapedText, ShortcutModifiers, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CompositionEvent, CursorShape, DisplayList,
-    Feedback, MenuBarModel, MenuCommandId, MenuError, Rect, SemanticChange, SemanticEntry,
-    Services, Size, Support, WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, CompositionEvent, CursorShape,
+    DisplayList, Feedback, MenuBarModel, MenuCommandId, MenuError, Rect, SemanticChange,
+    SemanticEntry, Services, Size, Support, WindowGeometry, WindowOptions,
 };
 use choscorui_macos::{
     Application, CoreTextShaper, Error, ImeEvent, MainMenu, Modifiers, NativeServices,
@@ -211,6 +211,10 @@ impl NativeWindow {
 
     pub(crate) fn set_title(&self, title: &str) {
         let _ = self.window.set_title(title);
+    }
+
+    pub(crate) fn set_color_scheme(&self, scheme: ColorScheme) {
+        let _ = self.window.set_color_scheme(scheme);
     }
 
     pub(crate) fn present(&self, list: DisplayList) {

@@ -1,10 +1,11 @@
 use crate::backend::{self, Platform};
-use crate::context::{AppContext, Commands, ErrorHandler, Hook, Hooks, Root};
+use crate::context::{AppContext, Commands, ErrorHandler, Hook, Hooks, Look, Root};
 use crate::diagnostics::{Session, default_log};
-use choscorui_compose::Runtime;
 use choscorui_compose::view::{CommandMenu, Env, IntoLive, Live, Storage, View, ViewError};
+use choscorui_compose::{Property, Runtime};
 use choscorui_core::{
-    DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, WindowOptions,
+    BaseColor, DesignTokens, Locale, Log, MenuError, SettingsSchema, Support, SystemAppearance,
+    WindowOptions,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -78,6 +79,7 @@ impl Scene {
 pub struct App {
     runtime: Runtime,
     env: Env,
+    appearance: Property<SystemAppearance>,
     tokens: Live<DesignTokens>,
     scenes: Vec<Scene>,
     commands: Vec<CommandMenu>,
@@ -97,10 +99,16 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        let runtime = Runtime::new();
+        let appearance = runtime.property(SystemAppearance::default());
+        let system = appearance.clone();
         Self {
-            runtime: Runtime::new(),
+            runtime,
+            appearance,
             env: Env::new(Rc::default(), Locale::root()),
-            tokens: Live::Value(DesignTokens::light()),
+            tokens: Live::Computed(Rc::new(move || {
+                DesignTokens::new(BaseColor::default(), system.get().scheme)
+            })),
             scenes: Vec::new(),
             commands: Vec::new(),
             on_tick: None,
@@ -114,6 +122,10 @@ impl App {
 
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
+    }
+
+    pub fn system_appearance(&self) -> Property<SystemAppearance> {
+        self.appearance.clone()
     }
 
     #[must_use]
@@ -207,6 +219,11 @@ impl App {
         let mut env = self.env;
         env.set_log(log);
         env.set_services(platform.services());
+        if let Ok(appearance) = env.services().system_appearance() {
+            self.appearance.set(appearance);
+        }
+        let appearance = self.appearance.clone();
+        env.set_system_appearance(move || appearance.get());
         env.set_storage(storage.clone());
         let mut context = AppContext::new(
             session,
@@ -214,7 +231,10 @@ impl App {
             self.runtime,
             env,
             storage,
-            self.tokens,
+            Look {
+                appearance: self.appearance,
+                tokens: self.tokens,
+            },
             Hooks {
                 on_tick: self.on_tick,
                 on_error: self.on_error,
@@ -296,5 +316,24 @@ mod tests {
         assert_eq!(error.level, LogLevel::Error);
         assert!(error.message.contains("duplicate key"));
         assert_eq!(records.last().unwrap().message, "app stopped");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_default_theme_follows_the_system() {
+        use choscorui_core::{ColorScheme, Support, SystemAppearance};
+
+        let app = App::new().window(WindowOptions::new("Hello", 320.0, 200.0), || {
+            Text::new("Hello")
+        });
+        let system = app.system_appearance();
+        let mut app = app.start_on(Support::Supported).unwrap();
+        assert_eq!(app.tokens().scheme, ColorScheme::Light);
+        system.set(SystemAppearance {
+            scheme: ColorScheme::Dark,
+            ..SystemAppearance::default()
+        });
+        assert!(app.pump());
+        assert_eq!(app.tokens().scheme, ColorScheme::Dark);
     }
 }

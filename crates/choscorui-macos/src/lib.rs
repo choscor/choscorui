@@ -28,8 +28,8 @@ pub use menu_native::{ContextMenu, MainMenu};
 mod desktop;
 pub use desktop::{
     AppEvent, DesktopError, NotificationPermission, StatusItem, capabilities,
-    has_bundle_identifier, notification_permission, open_url, post_notification,
-    request_notification_permission, url_handler,
+    has_bundle_identifier, notification_permission, open_path, open_url, post_notification,
+    request_notification_permission, reveal_path, url_handler,
 };
 mod window_state;
 pub use window_state::screen_visible_frames;

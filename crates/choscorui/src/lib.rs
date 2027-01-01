@@ -41,8 +41,8 @@ pub mod prelude {
         BaseColor, Catalog, Color, ColorRole, ColorScheme, DesignTokens, DesktopEvent,
         DesktopListener, FileDialogKind, FileDialogRequest, FontWeight, Icon, LayoutDirection,
         Locale, Log, LogLevel, LogRecord, NotificationDelivery, NotificationPermission, Point,
-        Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemNotification, TextPreset,
-        WindowOptions,
+        Rect, ServiceError, Services, Size, Space, StatusItemSpec, SystemAppearance,
+        SystemNotification, TextPreset, WindowOptions,
     };
 }
 

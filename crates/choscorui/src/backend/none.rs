@@ -2,9 +2,9 @@ use crate::AppError;
 use choscorui_compose::view::ViewHost;
 use choscorui_controls::{EstimatedText, TextMeasure};
 use choscorui_core::{
-    AnnouncementPriority, BackendCapabilities, CursorShape, DisplayList, Feedback, MenuBarModel,
-    MenuCommandId, MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry, Services,
-    Size, Support, WindowGeometry, WindowOptions,
+    AnnouncementPriority, BackendCapabilities, ColorScheme, CursorShape, DisplayList, Feedback,
+    MenuBarModel, MenuCommandId, MenuError, NoFeedback, Point, Rect, SemanticChange, SemanticEntry,
+    Services, Size, Support, WindowGeometry, WindowOptions,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -88,6 +88,8 @@ impl NativeWindow {
     pub(crate) fn set_title(&mut self, title: &str) {
         title.clone_into(&mut self.title);
     }
+
+    pub(crate) fn set_color_scheme(&self, _scheme: ColorScheme) {}
 
     pub(crate) fn present(&self, _list: DisplayList) {}
 

@@ -1,6 +1,9 @@
-use crate::{BackendCapabilities, Condition, MenuCommandId, MenuSpec, Support};
+use crate::{
+    AccessibilityPreferences, BackendCapabilities, ColorScheme, Condition, MenuCommandId, MenuSpec,
+    Support,
+};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -11,6 +14,7 @@ pub enum Service {
     StatusItem,
     OpenUrls,
     FileDialogs,
+    SystemAppearance,
 }
 
 impl Service {
@@ -21,6 +25,7 @@ impl Service {
             Self::StatusItem => "the status item",
             Self::OpenUrls => "URL handlers",
             Self::FileDialogs => "file dialogs",
+            Self::SystemAppearance => "the system appearance",
         }
     }
 
@@ -31,6 +36,7 @@ impl Service {
             Self::StatusItem => capabilities.status_items,
             Self::OpenUrls => capabilities.open_urls,
             Self::FileDialogs => capabilities.native_dialogs,
+            Self::SystemAppearance => capabilities.system_appearance,
         }
     }
 }
@@ -45,6 +51,7 @@ pub enum ServiceError {
     PermissionDenied,
     InvalidText,
     InvalidUrl,
+    NoHandler,
     Failed(Service),
 }
 
@@ -60,6 +67,7 @@ impl std::fmt::Display for ServiceError {
             Self::PermissionDenied => f.write_str("the user has not granted permission"),
             Self::InvalidText => f.write_str("text contains an interior NUL character"),
             Self::InvalidUrl => f.write_str("the URL is not valid"),
+            Self::NoHandler => f.write_str("no application opens this item"),
             Self::Failed(service) => write!(f, "{} failed", service.name()),
         }
     }
@@ -197,6 +205,21 @@ impl FileDialogRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SystemAppearance {
+    pub scheme: ColorScheme,
+    pub accessibility: AccessibilityPreferences,
+}
+
+impl Default for SystemAppearance {
+    fn default() -> Self {
+        Self {
+            scheme: ColorScheme::Light,
+            accessibility: AccessibilityPreferences::default(),
+        }
+    }
+}
+
 pub trait ServiceBackend {
     fn capabilities(&self) -> BackendCapabilities;
 
@@ -225,6 +248,25 @@ pub trait ServiceBackend {
     fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
         let _ = url;
         Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        let _ = url;
+        Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
+    fn open_path(&self, path: &Path) -> Result<(), ServiceError> {
+        let _ = path;
+        Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
+    fn reveal_path(&self, path: &Path) -> Result<(), ServiceError> {
+        let _ = path;
+        Err(ServiceError::Unsupported(Service::OpenUrls))
+    }
+
+    fn system_appearance(&self) -> Result<SystemAppearance, ServiceError> {
+        Err(ServiceError::Unsupported(Service::SystemAppearance))
     }
 
     fn set_status_item(&self, item: Option<&StatusItemSpec>) -> Result<(), ServiceError> {
@@ -398,6 +440,22 @@ impl Services {
 
     pub fn url_handler(&self, url: &str) -> Result<Option<String>, ServiceError> {
         self.check(Service::OpenUrls)?.url_handler(url)
+    }
+
+    pub fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        self.check(Service::OpenUrls)?.open_url(url)
+    }
+
+    pub fn open_path(&self, path: impl AsRef<Path>) -> Result<(), ServiceError> {
+        self.check(Service::OpenUrls)?.open_path(path.as_ref())
+    }
+
+    pub fn reveal_path(&self, path: impl AsRef<Path>) -> Result<(), ServiceError> {
+        self.check(Service::OpenUrls)?.reveal_path(path.as_ref())
+    }
+
+    pub fn system_appearance(&self) -> Result<SystemAppearance, ServiceError> {
+        self.check(Service::SystemAppearance)?.system_appearance()
     }
 
     pub fn set_status_item(&self, item: Option<StatusItemSpec>) -> Result<(), ServiceError> {

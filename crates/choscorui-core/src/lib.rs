@@ -58,7 +58,7 @@ mod services;
 pub use services::{
     DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, NotificationDelivery,
     NotificationPermission, Service, ServiceBackend, ServiceError, Services, StatusItemSpec,
-    SystemNotification,
+    SystemAppearance, SystemNotification,
 };
 mod text;
 pub use text::{TextBuffer, TextError, TextMotion, UNDO_LIMIT, grapheme_boundaries};

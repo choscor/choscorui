@@ -4,7 +4,7 @@ use choscorui_controls::{ButtonVariant, ControlSize};
 use choscorui_core::{
     AnnouncementPriority, Catalog, Color, ColorRole, DesignTokens, FontWeight, LayoutDirection,
     Locale, Localizer, Log, RadiusScale, Rect, Services, ShadowLayers, ShadowScale, Space,
-    TextPreset, Tracking,
+    SystemAppearance, TextPreset, Tracking,
 };
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -159,6 +159,7 @@ pub struct Env {
     storage: Option<Storage>,
     announcer: Announcer,
     log: Log,
+    system_appearance: Live<SystemAppearance>,
     values: HashMap<TypeId, Rc<dyn Any>>,
 }
 
@@ -176,6 +177,7 @@ impl Default for Env {
             storage: None,
             announcer: Announcer::default(),
             log: Log::none(),
+            system_appearance: Live::Value(SystemAppearance::default()),
             values: HashMap::new(),
         }
     }
@@ -237,6 +239,14 @@ impl Env {
 
     pub fn set_services(&mut self, services: Services) {
         self.services = services;
+    }
+
+    pub fn system_appearance(&self) -> SystemAppearance {
+        self.system_appearance.get()
+    }
+
+    pub fn set_system_appearance<M>(&mut self, appearance: impl IntoLive<SystemAppearance, M>) {
+        self.system_appearance = appearance.into_live();
     }
 
     pub fn log(&self) -> &Log {

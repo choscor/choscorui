@@ -196,6 +196,12 @@ messages! {
     pub(crate) CURRENT_EVENT: instance NSApplication, c"currentEvent", () -> Option<&Obj<NSEvent>>;
     pub(crate) EFFECTIVE_APPEARANCE: instance NSApplication, c"effectiveAppearance",
         () -> Autoreleased<NSAppearance>;
+    pub(crate) APPEARANCE_NAMED: class NSAppearance, c"appearanceNamed:",
+        (&Obj<NSString>) -> Autoreleased<NSAppearance>;
+    pub(crate) SET_WINDOW_APPEARANCE: instance NSWindow, c"setAppearance:",
+        (Option<&Obj<NSAppearance>>) -> ();
+    pub(crate) WINDOW_APPEARANCE: instance NSWindow, c"effectiveAppearance",
+        () -> Autoreleased<NSAppearance>;
     pub(crate) APPEARANCE_NAME: instance NSAppearance, c"name", () -> Autoreleased<NSString>;
     pub(crate) OPEN_URLS: instance NSApplicationDelegate, c"application:openURLs:",
         (&Obj<NSApplication>, &Obj<NSArray>) -> ();
@@ -207,6 +213,8 @@ messages! {
     pub(crate) URL_FOR_APPLICATION_TO_OPEN_URL: instance NSWorkspace,
         c"URLForApplicationToOpenURL:", (&Obj<NsUrl>) -> Autoreleased<NsUrl>;
     pub(crate) WORKSPACE_OPEN_URL: instance NSWorkspace, c"openURL:", (&Obj<NsUrl>) -> bool;
+    pub(crate) REVEAL_URLS: instance NSWorkspace, c"activateFileViewerSelectingURLs:",
+        (&Obj<NSArray>) -> ();
     pub(crate) SHOULD_INCREASE_CONTRAST: instance NSWorkspace,
         c"accessibilityDisplayShouldIncreaseContrast", () -> bool;
     pub(crate) SHOULD_REDUCE_MOTION: instance NSWorkspace,
@@ -466,6 +474,8 @@ c_functions! {
         pub(crate) safe static NSAccessibilityAnnouncementRequestedNotification: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityAnnouncementKey: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityPriorityKey: &'static Obj<NSString>;
+        pub(crate) safe static NSAppearanceNameAqua: &'static Obj<NSString>;
+        pub(crate) safe static NSAppearanceNameDarkAqua: &'static Obj<NSString>;
         pub(crate) safe static NSPasteboardTypeString: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityButtonRole: &'static Obj<NSString>;
         pub(crate) safe static NSAccessibilityCheckBoxRole: &'static Obj<NSString>;

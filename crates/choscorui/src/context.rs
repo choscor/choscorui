@@ -4,11 +4,11 @@ use crate::diagnostics::{
 };
 use crate::{AppError, Scene, WindowId};
 use choscorui_compose::view::{AnyView, CommandMenu, Env, Live, Storage, ViewError, ViewHost};
-use choscorui_compose::{LoweredMenus, Runtime, Subscription};
+use choscorui_compose::{LoweredMenus, Property, Runtime, Subscription};
 use choscorui_controls::TextMeasure;
 use choscorui_core::{
-    DesignTokens, DesktopListener, Log, LogLevel, LogRecord, MenuBarModel, MenuCommandId,
-    MenuError, Services,
+    ColorScheme, DesignTokens, DesktopListener, Log, LogLevel, LogRecord, MenuBarModel,
+    MenuCommandId, MenuError, Services, SystemAppearance,
 };
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,6 +21,11 @@ const FRAME_WAIT: Duration = Duration::from_millis(16);
 pub(crate) type Root = Rc<dyn Fn() -> AnyView>;
 pub(crate) type Hook = Rc<dyn Fn(&mut AppContext)>;
 pub(crate) type ErrorHandler = Rc<dyn Fn(Option<WindowId>, &ViewError)>;
+
+pub(crate) struct Look {
+    pub(crate) appearance: Property<SystemAppearance>,
+    pub(crate) tokens: Live<DesignTokens>,
+}
 
 pub(crate) struct Hooks {
     pub(crate) on_tick: Option<Hook>,
@@ -93,6 +98,7 @@ pub struct AppContext {
     pub(crate) runtime: Runtime,
     pub(crate) env: Env,
     storage: Storage,
+    appearance: Property<SystemAppearance>,
     tokens: Live<DesignTokens>,
     current: DesignTokens,
     retheme: Rc<Cell<bool>>,
@@ -116,7 +122,7 @@ impl AppContext {
         runtime: Runtime,
         env: Env,
         storage: Storage,
-        tokens: Live<DesignTokens>,
+        Look { appearance, tokens }: Look,
         hooks: Hooks,
     ) -> Self {
         let retheme = Rc::new(Cell::new(false));
@@ -136,6 +142,7 @@ impl AppContext {
             runtime,
             env,
             storage,
+            appearance,
             tokens,
             retheme,
             _theme_subscription: theme_subscription,
@@ -191,6 +198,8 @@ impl AppContext {
             self.text.clone(),
         );
         host.set_feedback(self.platform.feedback());
+        host.set_accessibility(self.appearance.get_untracked().accessibility);
+        native.set_color_scheme(self.current.scheme);
         host.mount(root());
         native.show();
         let id = WindowId(self.next_window);
@@ -407,12 +416,14 @@ impl AppContext {
         if let Err(error) = self.install_menu() {
             self.log().error("choscorui.menu", &error.to_string());
         }
+        self.follow_system();
         if self.retheme.replace(false) {
             let tokens = Runtime::untracked(|| self.tokens.get());
             if tokens != self.current {
                 self.current = tokens;
                 for entry in &mut self.windows {
                     entry.host.set_tokens(tokens);
+                    entry.native.set_color_scheme(tokens.scheme);
                 }
             }
         }
@@ -426,6 +437,32 @@ impl AppContext {
             self.save();
         }
         running
+    }
+
+    fn follow_system(&mut self) {
+        let Ok(appearance) = self.services().system_appearance() else {
+            return;
+        };
+        let before = self.appearance.get_untracked();
+        if appearance == before {
+            return;
+        }
+        self.log().write(
+            &LogRecord::new(
+                LogLevel::Info,
+                "choscorui.app",
+                "the system appearance changed",
+            )
+            .field("dark", appearance.scheme == ColorScheme::Dark)
+            .field("high_contrast", appearance.accessibility.high_contrast)
+            .field("reduced_motion", appearance.accessibility.reduced_motion),
+        );
+        if appearance.accessibility != before.accessibility {
+            for entry in &mut self.windows {
+                entry.host.set_accessibility(appearance.accessibility);
+            }
+        }
+        self.appearance.set(appearance);
     }
 
     fn wait(&self) -> Duration {

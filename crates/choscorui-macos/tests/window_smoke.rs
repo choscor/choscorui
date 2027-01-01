@@ -842,7 +842,7 @@ fn check_desktop_integration(app: &Application) {
     use choscorui_macos::{
         AppEvent, ContextMenu, DesktopError, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
         NotificationPermission, StatusItem, has_bundle_identifier, notification_permission,
-        open_url, post_notification, url_handler,
+        open_path, open_url, post_notification, reveal_path, url_handler,
     };
     use std::path::PathBuf;
     app.take_app_events();
@@ -865,6 +865,9 @@ fn check_desktop_integration(app: &Application) {
         Err(DesktopError::NoHandler)
     );
     assert!(url_handler("file:///").unwrap().is_some());
+    let missing = PathBuf::from("/choscorui-no-such-file");
+    assert_eq!(open_path(&missing), Err(DesktopError::NoHandler));
+    assert_eq!(reveal_path(&missing), Err(DesktopError::NoHandler));
 
     let mut item = StatusItem::new("Choscor").unwrap();
     assert_eq!(item.title(), "Choscor");

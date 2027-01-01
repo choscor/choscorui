@@ -254,6 +254,11 @@ mod smoke {
             );
         }
         assert!(services.url_handler("not a url").is_err());
+        let system = services.system_appearance().unwrap();
+        assert_eq!(running.tokens().scheme, system.scheme);
+        let window = running.windows()[0];
+        let shown = running.native_window(window).unwrap().color_scheme();
+        assert_eq!(shown, system.scheme);
         for id in running.windows() {
             running.close(id);
         }
