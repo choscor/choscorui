@@ -70,6 +70,24 @@ target/release/choscorui-bench --check bench/budgets.txt
 
 Raise a budget only for a stated reason that the user can see.
 
+### Luau runtime
+
+The crate `choscorui-luau` builds and runs on macOS, Linux, and Windows. The CI `luau` job tests it on Linux and Windows, and the `macos` job tests it after each merge. The `luau` job also checks the Luau types with `luau-analyze` from a pinned [Luau release](https://github.com/luau-lang/luau/releases).
+
+To check the types, run this command with the path of your `luau-analyze`:
+
+```sh
+LUAU_ANALYZE=/path/to/luau-analyze scripts/check-luau.sh
+```
+
+The files in `crates/choscorui-luau/luau/` contain the types and the wrappers of each library. Each library obeys these rules:
+
+- A call that can take time waits inside its task. It never blocks the thread that polls the runtime.
+- A call that fails throws an error with a `kind` and a `message`. It does not return an error value.
+- A cancelled call throws an error of the kind `cancelled`, and its background work stops.
+
+An accepted use goes in `tests/types/accepted.luau`. A use that the types must reject goes in `tests/types/rejected.luau`, on a line that contains `rejected`.
+
 ### Metal shaders
 
 The Metal painter loads the precompiled library `crates/choscorui-macos/src/shaders/ui.metallib`, so a build does not need the Metal toolchain. You need the toolchain only to change `ui.metal`. To change the shaders, do these steps:
@@ -90,6 +108,7 @@ The [CI workflow](.github/workflows/ci.yml) has one set of jobs and two sizes:
 | `lint`: documents, format, lints for both Mac architectures, minimum Rust version, portable builds, packages | yes | yes |
 | `analysis`: crate layers, unused dependencies, file and function size | yes | yes |
 | `headless`: tests that need no window system, on Linux | yes | yes |
+| `luau`: lints, tests, and types of `choscorui-luau`, on Linux and Windows | yes | yes |
 | `macos` on Apple silicon: AppKit tests, native smoke tests, gallery autopilot | yes | yes, with all headless tests |
 | `macos` on Intel | no | yes |
 
