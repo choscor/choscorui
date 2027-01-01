@@ -1,0 +1,7 @@
+{
+  "languageMode": "strict",
+  "lintErrors": true,
+  "aliases": {
+    "choscorui": "./crates/choscorui-luau/luau"
+  }
+}

@@ -66,11 +66,11 @@ jobs:
       - name: No comments or stray documents
         run: cargo run -p choscorui-tidy --locked
       - name: Lint for Apple silicon
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Lint for Intel
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Minimum supported Rust version
-        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --all-targets --locked --target aarch64-apple-darwin
+        run: cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin
       - name: Portable app layer
         run: |
           cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
@@ -137,7 +137,7 @@ jobs:
         run: cargo test -p choscorui-core -p choscorui-controls -p choscorui-compose -p choscorui-render -p choscorui-gallery -p choscorui-tidy --locked
 
   luau:
-    name: Luau runtime (${{ matrix.os }})
+    name: Luau (${{ matrix.os }})
     needs: scope
     if: needs.scope.outputs.code == 'true'
     strategy:
@@ -155,12 +155,12 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy
           rustup toolchain install 1.88 --profile minimal
       - name: Lint
-        run: cargo clippy -p choscorui-luau --all-targets --locked -- -D warnings
+        run: cargo clippy -p choscorui-luau -p choscorui-luau-ui --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test -p choscorui-luau --locked
+        run: cargo test -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
-        run: cargo +1.88 check -p choscorui-luau --locked
+        run: cargo +1.88 check -p choscorui-luau -p choscorui-luau-ui --locked
       - name: Luau types
         if: runner.os == 'Linux'
         env:
@@ -243,6 +243,11 @@ jobs:
           NSZombieEnabled: "YES"
           MallocScribble: "1"
         run: CHOSCORUI_GALLERY_SETTINGS="$RUNNER_TEMP/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery --locked
+      - name: Luau app in a window
+        env:
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
+        run: cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
       - name: Metal and software painters agree
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"

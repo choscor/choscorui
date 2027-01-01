@@ -1,0 +1,17 @@
+[package]
+name = "choscorui-luau-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Luau views, state, and themes for ChoscorUI"
+
+[dependencies]
+choscorui = { path = "../choscorui", version = "0.1.0" }
+choscorui-luau = { path = "../choscorui-luau" }
+
+[[bin]]
+name = "choscorui-run"
+path = "src/main.rs"

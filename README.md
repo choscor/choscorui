@@ -41,7 +41,8 @@ An application that sets `App::id` writes its own log file. Each line is one JSO
 - [`crates/choscorui`](crates/choscorui/src/lib.rs) is the facade. Its `prelude` module has the types that most applications use.
 - [`gallery/src/ui/pages`](gallery/src/ui/pages) has an example of each public control.
 
-- [`crates/choscorui-luau`](crates/choscorui-luau/README.md) runs app logic in Luau. It is an optional crate, and no other crate depends on it.
+- [`crates/choscorui-luau`](crates/choscorui-luau/README.md) runs app logic in Luau. It is an optional crate.
+- [`crates/choscorui-luau-ui`](crates/choscorui-luau-ui/README.md) makes views, state, and themes from Luau. It is an optional crate.
 
 ## Install, release, and security
 
