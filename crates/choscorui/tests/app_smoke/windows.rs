@@ -33,6 +33,41 @@ pub fn run(settings: &Path) {
     a_child_window_closes_with_its_parent(settings);
     a_tray_app_stays_open_without_windows(settings);
     a_window_with_limits_that_contradict_does_not_open(settings);
+    #[cfg(any(target_os = "linux", windows))]
+    a_window_shows_the_theme_background(settings);
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn a_window_shows_the_theme_background(settings: &Path) {
+    use choscorui::core::ColorRole;
+    use choscorui::platform::NativeAccess;
+
+    fn bottom_middle(app: &mut AppContext, window: WindowId) -> [u8; 4] {
+        let image = app.native_window(window).unwrap().capture().unwrap();
+        let (width, height) = (image.width() as usize, image.height() as usize);
+        let at = ((height - 10) * width + width / 2) * 4;
+        image.pixels()[at..at + 4].try_into().unwrap()
+    }
+
+    let app = App::new();
+    let background = app.runtime().property(Color::rgb8(10, 120, 200));
+    let painted = background.clone();
+    let app = app
+        .tokens(move || {
+            let mut tokens = DesignTokens::light();
+            tokens.palette.set(ColorRole::Background, painted.get());
+            tokens
+        })
+        .window(options("Filled"), || Text::new("Filled"));
+    let mut app = start(settings, app);
+    let window = app.active().unwrap();
+    until(&mut app, "the window shows", |app| {
+        state(app, window).visible
+    });
+    assert_eq!(bottom_middle(&mut app, window), [10, 120, 200, 255]);
+    background.set(Color::rgb8(200, 90, 30));
+    app.pump();
+    assert_eq!(bottom_middle(&mut app, window), [200, 90, 30, 255]);
 }
 
 fn a_view_controls_its_window_and_sees_the_result(settings: &Path) {

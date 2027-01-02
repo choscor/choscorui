@@ -12,9 +12,10 @@ use choscorui_compose::Runtime;
 use choscorui_compose::view::{AnyView, DragRequest, Frame, VStack, ViewExt, ViewHost};
 use choscorui_controls::ShortcutModifiers;
 use choscorui_core::{
-    AccessibleRequest, AnnouncementPriority, ColorScheme, CompositionEvent, CursorShape,
+    AccessibleRequest, AnnouncementPriority, ColorRole, ColorScheme, CompositionEvent, CursorShape,
     DisplayList, DragFormat, DragOperation, DragOperations, MenuCommandId, NativeFrame, Point,
-    PointerEvent, SemanticChange, SemanticEntry, Size, WindowCommand, WindowGeometry, WindowState,
+    PointerEvent, Rect, SemanticChange, SemanticEntry, Size, WindowCommand, WindowGeometry,
+    WindowState,
 };
 use menus::{MenuBar, Menus};
 use std::rc::Rc;
@@ -320,6 +321,10 @@ impl NativeWindow {
         let mut list = DisplayList::new();
         if let Some(chrome) = &self.chrome {
             chrome.paint(&self.window, host, &mut list);
+        } else {
+            let bounds = Rect::new(Point::new(0.0, 0.0), self.window.content_size());
+            let background = host.themes().application().color(ColorRole::Background);
+            list.fill_rect(bounds, background);
         }
         host.paint_into(&mut list);
         list
