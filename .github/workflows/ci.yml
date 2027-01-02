@@ -157,6 +157,8 @@ jobs:
       - name: A built app without its sources
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libturbojpeg
           cargo build -p choscorui-cli --locked
           xvfb-run --auto-servernum scripts/check-build.sh target/debug/choscorui
       - name: Minimum supported Rust version
