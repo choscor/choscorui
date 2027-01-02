@@ -102,9 +102,26 @@ mod smoke {
         fn until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
             let deadline = Instant::now() + PATIENCE;
             while !done(self) {
-                assert!(Instant::now() < deadline, "timed out: {what}");
+                let showing = PAGES[self.page.get()].title;
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out: {what} on {showing}, {}",
+                    self.state()
+                );
                 assert!(self.app.pump(), "the app stays open: {what}");
             }
+        }
+
+        fn state(&mut self) -> String {
+            let scheme = self.app.tokens().scheme;
+            let waits = self.app.host(self.window).unwrap().needs_frame();
+            let native = self.app.native_window(self.window).unwrap();
+            format!(
+                "{scheme:?}, needs a frame: {waits}, visible: {}, paints: {}, size: {:?}",
+                native.is_visible(),
+                native.paint_count(),
+                native.content_size()
+            )
         }
 
         fn paints_after(&mut self, what: &str, change: impl FnOnce(&mut Self)) {
