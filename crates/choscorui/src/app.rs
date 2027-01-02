@@ -4,7 +4,7 @@ use crate::context::{
 };
 use crate::diagnostics::{Session, default_log};
 use crate::documents::{DocumentApp, Documents};
-use crate::menus::Commands;
+use crate::menus::{Commands, Menus};
 use crate::{CloseReply, Scene, WindowId};
 use choscorui_compose::view::{
     AppActions, CommandMenu, DocumentContent, Env, IntoLive, Live, Storage, View, ViewError,
@@ -59,7 +59,7 @@ pub struct App {
     appearance: Property<SystemAppearance>,
     tokens: Live<DesignTokens>,
     scenes: Vec<Scene>,
-    commands: Option<Vec<CommandMenu>>,
+    commands: Option<Menus>,
     actions: AppActions,
     on_quit_request: Option<CloseHandler>,
     on_tick: Option<Hook>,
@@ -160,8 +160,8 @@ impl App {
     }
 
     #[must_use]
-    pub fn commands(mut self, menus: impl IntoIterator<Item = CommandMenu>) -> Self {
-        self.commands.get_or_insert_default().extend(menus);
+    pub fn commands(mut self, menus: impl Fn() -> Vec<CommandMenu> + 'static) -> Self {
+        self.commands = Some(Box::new(menus));
         self
     }
 
@@ -300,18 +300,19 @@ impl App {
         context.developer_tools = self.developer_tools;
         context.recipes = self.recipes;
         let commands = self.commands.unwrap_or_else(|| {
-            let [app, edit, window] = CommandMenu::standard();
-            let file = self.documents.iter().map(|documents| documents.menu());
-            [app]
-                .into_iter()
-                .chain(file)
-                .chain([edit, window])
-                .collect()
+            let file = self.documents.clone();
+            Box::new(move || {
+                let [app, edit, window] = CommandMenu::standard();
+                let file = file.iter().map(|documents| documents.menu());
+                [app]
+                    .into_iter()
+                    .chain(file)
+                    .chain([edit, window])
+                    .collect()
+            })
         });
-        if !commands.is_empty() {
-            context.commands = Some(Commands::new(&context, commands));
-            context.install_menu()?;
-        }
+        context.commands = Some(Commands::new(&context, commands));
+        context.install_menu()?;
         for scene in self.scenes {
             context.open(scene)?;
         }

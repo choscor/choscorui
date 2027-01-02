@@ -36,9 +36,11 @@ mod structure;
 mod system;
 mod theme;
 mod toasts;
+mod trays;
 mod values;
 mod watch;
 mod window;
+mod windows;
 
 pub use app::{Headless, LuauApp, LuauAppBuilder, LuauAppError, print_problem};
 pub use problem::{Problem, Severity, Site};

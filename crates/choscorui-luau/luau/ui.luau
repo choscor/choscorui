@@ -17,8 +17,9 @@ type Native = {
 	theme: (theme: any) -> (),
 	stale: (file: string, line: number) -> (),
 	window: {
-		run: (command: string, value: any) -> string?,
-		state: () -> (any, boolean),
+		run: (number: number, command: string, value: any, site: any) -> string?,
+		open: (content: any, site: any) -> (number?, string?),
+		state: (number: number) -> (any, boolean),
 	},
 	toast: {
 		show: (content: any, earlier: number?) -> (number?, string?),
@@ -183,8 +184,28 @@ export type Cursor =
 	| "resizeDown"
 	| "resizeUp"
 
+export type MenuRole =
+	"about"
+	| "services"
+	| "hide"
+	| "hideOthers"
+	| "showAll"
+	| "quit"
+	| "undo"
+	| "redo"
+	| "cut"
+	| "copy"
+	| "paste"
+	| "selectAll"
+	| "closeWindow"
+	| "minimize"
+	| "zoom"
+	| "fullScreen"
+	| "bringAllToFront"
+
 export type MenuEntry = "divider" | {
-	label: string,
+	label: string?,
+	role: MenuRole?,
 	action: (() -> ())?,
 	icon: string?,
 	shortcut: string?,
@@ -355,6 +376,9 @@ export type WindowStyle = {
 }
 
 export type WindowState = {
+	open: boolean,
+	x: number,
+	y: number,
 	width: number,
 	height: number,
 	focused: boolean,
@@ -366,19 +390,80 @@ export type WindowState = {
 	buttonsWidth: number,
 }
 
+export type Window = {
+	center: () -> (),
+	show: () -> (),
+	hide: () -> (),
+	focus: () -> (),
+	minimize: () -> (),
+	restore: () -> (),
+	zoom: () -> (),
+	close: () -> (),
+	startDrag: () -> (),
+	move: (to: { x: number, y: number }) -> (),
+	setFullScreen: (on: boolean) -> (),
+	setEdited: (edited: boolean) -> (),
+	setDocument: (path: string?) -> (),
+	resize: (size: { width: number, height: number }) -> (),
+	restyle: (style: WindowStyle) -> (),
+	state: () -> WindowState,
+}
+
+export type WindowOptions = {
+	title: Live<string>,
+	width: number?,
+	height: number?,
+	minWidth: number?,
+	minHeight: number?,
+	position: ("center" | { x: number, y: number })?,
+	remember: string?,
+	hidden: boolean?,
+	tabs: string?,
+	window: WindowStyle?,
+	onClose: (() -> boolean?)?,
+	id: string?,
+	parent: Window?,
+	modal: boolean?,
+	body: (window: Window) -> Child,
+}
+
+export type BarMenu = "app" | "edit" | "window" | { title: string, items: Menu }
+
+export type Tray = {
+	id: string?,
+	title: string?,
+	tooltip: string?,
+	image: string?,
+	colored: boolean?,
+	items: Menu?,
+	onClick: ((frame: { x: number, y: number, width: number, height: number }) -> ())?,
+}
+
 export type AppOptions = {
 	title: Live<string>,
 	width: number?,
 	height: number?,
 	minWidth: number?,
 	minHeight: number?,
+	position: ("center" | { x: number, y: number })?,
+	remember: string?,
+	hidden: boolean?,
+	tabs: string?,
 	id: string?,
 	theme: Live<Theme>?,
+	menus: ({ BarMenu } | () -> { BarMenu })?,
+	trays: ({ Tray } | () -> { Tray })?,
+	dockMenu: Menu?,
+	showInDock: Live<boolean>?,
+	stayOpen: boolean?,
 	onClose: (() -> boolean?)?,
+	onQuit: (() -> boolean?)?,
 	onNotification: ((event: NotificationEvent) -> ())?,
 	onOpen: ((opened: { files: { string }, links: { string } }) -> ())?,
 	onSleep: (() -> ())?,
 	onWake: (() -> ())?,
+	onActivate: (() -> ())?,
+	onDeactivate: (() -> ())?,
 	developerTools: boolean?,
 	window: WindowStyle?,
 	body: () -> Child,
@@ -389,6 +474,10 @@ export type App = { read __app: true }
 local function siteAt(level: number): Site
 	local file, line = debug.info(level + 1, "sl")
 	return { file = file or "?", line = line or 0 }
+end
+
+local function siteTable(site: Site): any
+	return { __file = site.file, __line = site.line }
 end
 
 local function isRef(value: any): boolean
@@ -1537,69 +1626,70 @@ local function App(content: AppOptions): App
 	return { __app = content, __file = site.file, __line = site.line } :: any
 end
 
-local function act(command: string, value: any)
-	local problem = native.window.run(command, value)
-	if problem then
-		error(`ui.window.{command}: {problem}`, 3)
-	end
-end
+local COMMANDS = {
+	"center",
+	"show",
+	"hide",
+	"focus",
+	"minimize",
+	"restore",
+	"zoom",
+	"close",
+	"startDrag",
+	"move",
+	"setFullScreen",
+	"setEdited",
+	"setDocument",
+	"resize",
+	"restyle",
+}
 
-local window = {
-	center = function()
-		act("center")
-	end,
-	show = function()
-		act("show")
-	end,
-	hide = function()
-		act("hide")
-	end,
-	focus = function()
-		act("focus")
-	end,
-	minimize = function()
-		act("minimize")
-	end,
-	restore = function()
-		act("restore")
-	end,
-	zoom = function()
-		act("zoom")
-	end,
-	close = function()
-		act("close")
-	end,
-	startDrag = function()
-		act("startDrag")
-	end,
-	setFullScreen = function(on: boolean)
-		act("setFullScreen", on)
-	end,
-	setEdited = function(edited: boolean)
-		act("setEdited", edited)
-	end,
-	setDocument = function(path: string?)
-		act("setDocument", path)
-	end,
-	resize = function(size: { width: number, height: number })
-		act("resize", size)
-	end,
-	restyle = function(style: WindowStyle)
-		act("restyle", style)
-	end,
-	state = function(): WindowState
-		local now, stale = native.window.state()
+local function windowOf(number: number): Window
+	local window: any = { __number = number }
+	for _, command in COMMANDS do
+		window[command] = function(value: any)
+			local problem = native.window.run(number, command, value, siteTable(siteAt(2)))
+			if problem then
+				error(`window.{command}: {problem}`, 2)
+			end
+		end
+	end
+	function window.state(): WindowState
+		local now, stale = native.window.state(number)
 		if stale then
 			local site = siteAt(2)
 			native.stale(site.file, site.line)
 		end
 		return now
-	end,
-}
+	end
+	return window
+end
+
+local window = windowOf(0)
+
+local function openWindow(content: WindowOptions): Window
+	local opened: Window
+	local options: any = table.clone(content :: any)
+	if type(content.body) == "function" then
+		options.body = function()
+			return content.body(opened)
+		end
+	end
+	if options.parent then
+		options.parent = options.parent.__number
+	end
+	local number, problem = native.window.open(options, siteTable(siteAt(2)))
+	if number == nil then
+		error(`ui.openWindow: {problem}`, 2)
+	end
+	opened = windowOf(number)
+	return opened
+end
 
 return {
 	App = App,
 	window = window,
+	openWindow = openWindow,
 	Image = Image,
 	Markdown = Markdown,
 	Theme = Theme,

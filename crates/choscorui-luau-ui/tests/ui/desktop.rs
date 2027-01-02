@@ -1,6 +1,6 @@
 use crate::harness::{Folder, PRELUDE, Running, open_in};
 use choscorui::CloseReply;
-use choscorui::compose::view::{AppAction, Env};
+use choscorui::compose::view::{Env, WindowAction};
 use choscorui::core::{
     BackendCapabilities, ColorScheme, DesktopEvent, FileDialogKind, FileDialogRequest,
     NotificationPermission, ServiceBackend, ServiceError, Services, Support, SystemAppearance,
@@ -264,10 +264,10 @@ end })"#;
     assert_eq!(desk.env.app().take(), []);
     desk.app.press("stay");
     assert_eq!(desk.app.ui.app().request_close(), CloseReply::Keep);
-    let (app, quit) = (desk.env.app().clone(), Cell::new(false));
+    let (window, closed) = (desk.env.window().clone(), Cell::new(false));
     desk.wait(|_| {
-        quit.set(quit.get() || app.take() == [AppAction::Quit]);
-        quit.get()
+        closed.set(closed.get() || window.take() == [WindowAction::Close]);
+        closed.get()
     });
     desk.app.assert_clean();
 }

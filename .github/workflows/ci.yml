@@ -143,6 +143,8 @@ jobs:
         run: cargo clippy -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --all-targets --locked -- -D warnings
       - name: Tests
         if: runner.os != 'Linux'
+        env:
+          CHOSCORUI_RUN_WINDOWS_SMOKE: "1"
         run: cargo test -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --locked
       - name: Luau apps in a window, and a built app without its sources
         if: runner.os == 'Windows'
@@ -153,6 +155,8 @@ jobs:
           scripts/check-build.sh target/debug/choscorui
       - name: Tests with an X11 display
         if: runner.os == 'Linux'
+        env:
+          CHOSCORUI_RUN_LINUX_SMOKE: "1"
         run: xvfb-run --auto-servernum cargo test -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --locked
       - name: A built app without its sources
         if: runner.os == 'Linux'
@@ -238,6 +242,7 @@ jobs:
           cargo test -p choscorui --test performance_smoke --locked -- --nocapture
           cargo test -p choscorui --test journey_smoke --locked
           CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
+          cargo test -p choscorui-cli --test windows --locked
       - name: Luau apps in a window, and a built app without its sources
         env:
           NSZombieEnabled: "YES"

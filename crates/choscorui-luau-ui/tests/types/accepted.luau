@@ -104,6 +104,47 @@ local function Values(): ui.View
 	})
 end
 
+local editor: ui.Window
+editor = ui.openWindow({
+	id = "editor",
+	title = function()
+		return "Editor"
+	end,
+	position = { x = -20, y = 40 },
+	modal = true,
+	body = function(window)
+		return ui.Button("Done", window.close)
+	end,
+})
+ui.openWindow({ title = "Child", parent = editor, position = "center", body = function()
+	return nil
+end })
+editor.move({ x = 1, y = 2 })
+local _menus = ui.App({
+	title = "Timer",
+	stayOpen = true,
+	showInDock = false,
+	menus = {
+		"app",
+		{ title = "File", items = { { label = "Save", shortcut = "cmd+s", action = function() end }, "divider", { role = "closeWindow" } } },
+	},
+	trays = {
+		{
+			title = "Timer",
+			onClick = function(frame)
+				editor.move({ x = frame.x, y = frame.y })
+			end,
+		},
+	},
+	dockMenu = { { label = "Stop", action = function() end } },
+	onQuit = function()
+		return true
+	end,
+	body = function()
+		return nil
+	end,
+})
+
 local saving = ui.toast({ title = "Saving", kind = "loading", duration = false })
 saving.update({ title = "Saved", action = { label = "Undo", run = print } })
 saving.dismiss()
@@ -115,6 +156,12 @@ desktop.copy(file or desktop.paste() or id)
 desktop.setBadge()
 local crash = desktop.lastCrash()
 print(crash and crash.message, desktop.usage())
+desktop.requestAttention(true)
+if desktop.notificationPermission() == "ask" then
+	desktop.askForNotifications()
+end
+local pointer = desktop.pointer()
+print(pointer and pointer.x, desktop.screens()[1].usable.width)
 local _closing = ui.App({
 	title = "Editor",
 	onClose = function()

@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+pub(crate) type Menus = Box<dyn Fn() -> Vec<CommandMenu>>;
+
 pub(crate) struct Commands {
     pending: Rc<RefCell<Option<Result<LoweredMenus, MenuError>>>>,
     current: Option<LoweredMenus>,
@@ -18,12 +20,12 @@ pub(crate) struct Commands {
 }
 
 impl Commands {
-    pub(crate) fn new(context: &AppContext, menus: Vec<CommandMenu>) -> Self {
+    pub(crate) fn new(context: &AppContext, menus: Menus) -> Self {
         let pending: Rc<RefCell<Option<Result<LoweredMenus, MenuError>>>> = Rc::default();
         let slot = pending.clone();
         let env = context.env.clone();
         let subscription = context.runtime.effect(move || {
-            *slot.borrow_mut() = Some(LoweredMenus::lower(&menus, &env));
+            *slot.borrow_mut() = Some(LoweredMenus::lower(&menus(), &env));
         });
         Self {
             pending,
@@ -64,6 +66,9 @@ impl AppContext {
             return Ok(());
         };
         let lowered = lowered.map_err(AppError::Menu)?;
+        if commands.native.is_none() && lowered.model().menus().is_empty() {
+            return Ok(());
+        }
         let native = self
             .platform
             .install_menu(lowered.model().clone())
