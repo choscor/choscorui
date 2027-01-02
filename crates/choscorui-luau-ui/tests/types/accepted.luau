@@ -75,8 +75,38 @@ local function Values(): ui.View
 		ui.DatePicker("Day", maybe, { min = "2026-01-01", placeholder = "Choose" }),
 		ui.Calendar("Days", names, { choose = "range" }),
 		ui.TimeField("Time", one, { kind = "dateTime" }),
+		ui.Alert("Offline", "Check the cable", { kind = "error", actions = { { label = "Retry", action = print } } }),
+		ui.Pagination("Pages", ui.state(1), 9),
+		ui.Accordion("Help", names, { { title = "Ports", text = "Use a cable" } }, { multiple = true }),
+		ui.Form({ ui.FormRow("City", ui.Field("City", ui.TextField("City", one), { error = maybe })) }),
+		ui.SplitView("Panes", ui.state({ 100 }), { min = { 50, 50 }, ui.Text("a"), ui.Text("b") }),
+		ui.Table("People", ui.state({ { id = 1, name = "An" } }), {
+			{ title = "Name", value = "name" },
+			{
+				title = "Length",
+				value = function(person)
+					return #person.name
+				end,
+			},
+		}, { selection = ui.state({ 1 }), pageSize = 20 }),
+		ui.Tree("Files", { { id = "a", title = "src", children = {} } }, { selected = maybe }),
+		ui.Chart("bar", "Sales", { "Mon" }, { { label = "Tea", values = { 1 } } }, { legend = true }),
+		ui.CommandList("Commands", { { title = "File", items = { { label = "Save", action = function() end } } } }),
+		ui.Canvas(function(size)
+			return {
+				{ shape = "line", points = { { 0, 0 }, { size.width, 4 } }, width = 2 },
+				{ shape = "text", text = "a", fill = "#ffffff" },
+			}
+		end, { zoomable = true }),
+		ui.Keyframes(0, { { to = 1, animation = "linear" }, { hold = 1 } }, function(value)
+			return ui.Text("a"):opacity(value)
+		end),
 	})
 end
+
+local saving = ui.toast({ title = "Saving", kind = "loading", duration = false })
+saving.update({ title = "Saved", action = { label = "Undo", run = print } })
+saving.dismiss()
 
 local desktop = require("@choscorui/desktop")
 local file: string? = desktop.chooseFile({ title = "Open", extensions = { "md" } })

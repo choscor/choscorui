@@ -2,6 +2,7 @@ use crate::kept::Kept;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
+use crate::toasts::{self, Notices};
 use crate::watch::Themes;
 use choscorui::compose::view::{FocusedValue, Gathered, WindowActions};
 use choscorui::{Property, Runtime};
@@ -48,6 +49,7 @@ pub(crate) struct Script {
     pub kept: Option<Kept>,
     pub root: PathBuf,
     pub window: RefCell<Option<WindowActions>>,
+    pub notices: Rc<Notices>,
     reloads: Property<u64>,
     drawn: Cell<u64>,
 }
@@ -99,6 +101,7 @@ impl Script {
             kept: watch.then(|| Kept::new(root.clone())),
             root,
             window: RefCell::default(),
+            notices: Rc::default(),
             reloads: reactive.property(0),
             drawn: Cell::new(0),
             reactive,
@@ -385,6 +388,7 @@ impl Script {
             })?,
         )?;
         table.raw_set("window", crate::window::native(self, lua)?)?;
+        table.raw_set("toast", toasts::native(&self.notices, lua)?)?;
         let script = self.clone();
         table.raw_set(
             "stale",

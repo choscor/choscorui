@@ -20,6 +20,10 @@ type Native = {
 		run: (command: string, value: any) -> string?,
 		state: () -> (any, boolean),
 	},
+	toast: {
+		show: (content: any, earlier: number?) -> (number?, string?),
+		dismiss: (id: number) -> (),
+	},
 }
 
 local native: Native = ...
@@ -1008,6 +1012,141 @@ local function SizeReader(content: (size: State<Size>) -> Child): View
 	})
 end
 
+export type ActionItem = { label: string, action: () -> () }
+
+local function Badge(label: Live<string>, extra: { icon: string?, action: (() -> ())? }?): View
+	return node("Badge", options({ label = label }, extra))
+end
+
+local function Avatar(name: Live<string>, initials: string): View
+	return node("Avatar", { label = name, initials = initials })
+end
+
+local function Keys(shortcut: string): View
+	return node("Keys", { keys = shortcut })
+end
+
+local function Skeleton(label: Live<string>, extra: { width: number?, height: number?, circle: boolean? }?): View
+	return node("Skeleton", options({ label = label }, extra))
+end
+
+local function Alert(
+	title: Live<string>,
+	text: Live<string>,
+	extra: { kind: ("normal" | "error")?, icon: string?, actions: { ActionItem }? }?
+): View
+	return node("Alert", options({ label = title, text = text }, extra))
+end
+
+local function EmptyState(
+	title: Live<string>,
+	text: Live<string>,
+	extra: { icon: string?, actions: { ActionItem }? }?
+): View
+	return node("EmptyState", options({ label = title, text = text }, extra))
+end
+
+local function Breadcrumb(label: Live<string>, names: Live<{ string }>, action: ((index: number) -> ())?): View
+	return node("Breadcrumb", { label = label, choices = names, action = action })
+end
+
+local function Pagination(
+	label: Live<string>,
+	page: State<number>,
+	pages: Live<number>,
+	extra: { previous: string?, next: string? }?
+): View
+	return node("Pagination", options({ label = label, value = page, pages = pages }, extra))
+end
+
+local function Carousel(
+	label: Live<string>,
+	current: State<number>,
+	slides: Live<{ string }>,
+	extra: { previous: string?, next: string?, perView: number?, vertical: boolean? }?
+): View
+	return node("Carousel", options({ label = label, value = current, choices = slides }, extra))
+end
+
+local function Accordion(
+	label: Live<string>,
+	open: State<{ string }>,
+	items: Live<{ { title: string, text: string } }>,
+	extra: { multiple: boolean? }?
+): View
+	return node("Accordion", options({ label = label, value = open, items = items }, extra))
+end
+
+local function GroupBox(title: Live<string>, content: { [number]: Child }): View
+	return node("GroupBox", options({ label = title }, content))
+end
+
+local function Form(content: { spacing: number?, [number]: Child }): View
+	return node("Form", content)
+end
+
+local function FormRow(label: Live<string>, control: View): View
+	return node("FormRow", { label = label, control = control })
+end
+
+local function Field(
+	label: Live<string>,
+	control: View,
+	extra: { description: Live<string>?, error: Live<string?>?, horizontal: boolean? }?
+): View
+	return node("Field", options({ label = label, control = control }, extra))
+end
+
+local function SplitView(
+	label: Live<string>,
+	sizes: State<{ number }>,
+	content: { axis: Axis?, min: { number }?, grip: boolean?, [number]: Child }
+): View
+	return node("SplitView", options({ label = label, value = sizes }, content))
+end
+
+local function Timeline(content: (seconds: State<number>) -> Child, extra: { every: number? }?): View
+	local seconds = state(0)
+	return node("Timeline", options({
+		value = seconds,
+		content = function()
+			return content(seconds)
+		end,
+	}, extra))
+end
+
+export type ToastOptions = {
+	title: string,
+	text: string?,
+	kind: ("normal" | "success" | "info" | "warning" | "error" | "loading")?,
+	action: { label: string, run: () -> () }?,
+	duration: (number | false)?,
+}
+
+export type Toast = {
+	update: (content: ToastOptions) -> (),
+	dismiss: () -> (),
+}
+
+local function toast(content: ToastOptions): Toast
+	local function show(next: ToastOptions, earlier: number?): number
+		local id, problem = native.toast.show(next, earlier)
+		if id == nil then
+			error(`ui.toast: {problem}`, 3)
+		end
+		return id
+	end
+	local id = show(content)
+	return {
+		update = function(next: ToastOptions)
+			show(next, id)
+		end,
+		dismiss = function()
+			native.toast.dismiss(id)
+		end,
+	}
+end
+
 export type Screen = {
 	title: Live<string>,
 	content: () -> Child,
@@ -1200,6 +1339,184 @@ local function rowSource(source: any, name: string, extra: any): any
 	return { keys = keys, row = row, reorder = if live then reorder else nil }
 end
 
+export type Cell = string | number | boolean
+
+export type TableColumn = { title: string, value: string | ((item: any) -> Cell?), hidden: boolean? }
+
+export type TableOptions<T> = RowOptions<T> & {
+	selection: (State<{ string }> | State<{ number }>)?,
+	filter: string?,
+	empty: string?,
+	columnMenu: string?,
+	pageSize: number?,
+	previous: string?,
+	next: string?,
+}
+
+export type TreeOptions<T> = {
+	id: ((item: T) -> string | number)?,
+	title: ((item: T) -> string)?,
+	children: ((item: T) -> { T }?)?,
+	open: { string | number }?,
+	selected: (State<string?> | State<number?>)?,
+	onActivate: ((id: any) -> ())?,
+}
+
+local function reader(source: any): () -> any
+	if type(source) == "function" then
+		return source
+	elseif isRef(source) then
+		return function()
+			return source.value
+		end
+	end
+	return function()
+		return source
+	end
+end
+
+local function picked(extra: any, ...: string): any
+	local kept = {}
+	for _, name in { ... } do
+		kept[name] = extra and extra[name]
+	end
+	return kept
+end
+
+local function Table<T>(
+	label: Live<string>,
+	source: Live<{ T }>,
+	columns: { TableColumn },
+	extra: TableOptions<T>?
+): View
+	local read = reader(source)
+	local id: any = extra and extra.id or defaultId
+	local where: any = extra and extra.where
+	local headers, hidden = {}, {}
+	for index, column in columns do
+		headers[index] = column.title
+		if column.hidden then
+			table.insert(hidden, index)
+		end
+	end
+	local function rows()
+		local built: { any } = {}
+		for _, item: any in read() do
+			if where == nil or where(item) then
+				local cells = table.create(#columns)
+				for index, column in columns do
+					local value = column.value
+					local cell = if type(value) == "function" then (value :: any)(item) else item[value]
+					cells[index] = if cell == nil then "" else cell
+				end
+				table.insert(built, { id = id(item), cells = cells })
+			end
+		end
+		return built
+	end
+	return node("Table", options({
+		label = label,
+		rows = rows,
+		headers = headers,
+		hidden = hidden,
+	}, picked(extra, "selection", "filter", "empty", "columnMenu", "pageSize", "previous", "next")))
+end
+
+local function Tree<T>(label: Live<string>, source: Live<{ T }>, extra: TreeOptions<T>?): View
+	local read = reader(source)
+	local id: any = extra and extra.id or defaultId
+	local title: any = extra and extra.title or function(item: any)
+		return item.title
+	end
+	local children: any = extra and extra.children or function(item: any)
+		return item.children
+	end
+	local function branch(items: { any }): { any }
+		local built = table.create(#items)
+		for index, item in items do
+			built[index] = { id = id(item), cells = { title(item) }, children = branch(children(item) or {}) }
+		end
+		return built
+	end
+	return node("Tree", options({
+		label = label,
+		rows = function()
+			return branch(read())
+		end,
+	}, picked(extra, "open", "selected", "onActivate")))
+end
+
+export type Series = { label: string, values: { number } }
+
+export type ChartOptions = { legend: boolean?, valueAxis: boolean?, donut: boolean? }
+
+local function Chart(
+	kind: "bar" | "line" | "area" | "pie" | "radar" | "radial",
+	label: Live<string>,
+	categories: Live<{ string }>,
+	series: Live<{ Series }>,
+	extra: ChartOptions?
+): View
+	return node("Chart", options({ kind = kind, label = label, categories = categories, series = series }, extra))
+end
+
+export type Mark = {
+	shape: "line" | "path" | "rectangle" | "ellipse" | "circle" | "text",
+	points: { { number } }?,
+	steps: { { number } }?,
+	closed: boolean?,
+	x: number?,
+	y: number?,
+	width: number?,
+	height: number?,
+	radius: number?,
+	thickness: number?,
+	text: (string | number)?,
+	size: number?,
+	weight: Weight?,
+	fill: Color?,
+	stroke: Color?,
+	dash: { number }?,
+	round: boolean?,
+}
+
+local function Canvas(draw: (size: Size) -> { Mark }, extra: { label: string?, zoomable: boolean? }?): View
+	return node("Canvas", options({ draw = draw }, extra))
+end
+
+export type CommandGroup = {
+	title: string?,
+	items: {
+		{ label: string, action: () -> (), icon: string?, shortcut: string?, disabled: boolean? }
+	},
+}
+
+local function CommandList(
+	label: Live<string>,
+	groups: { CommandGroup } | () -> { CommandGroup },
+	extra: { placeholder: Live<string>?, empty: string? }?
+): View
+	return node("CommandList", options({ label = label, groups = groups }, extra))
+end
+
+export type Keyframe = { to: number, animation: Animation? } | { hold: number }
+
+local function Keyframes(
+	start: number,
+	frames: { Keyframe },
+	content: (value: State<number>) -> Child,
+	extra: { trigger: Live<number>? }?
+): View
+	local value = state(start)
+	return node("Keyframes", options({
+		value = value,
+		frames = frames,
+		content = function()
+			return content(value)
+		end,
+	}, extra))
+end
+
 local function ForEach<T>(source: Live<{ T }>, content: (row: Row<T>) -> Child, extra: RowOptions<T>?): View
 	return node("ForEach", options({ rows = rowSource(source, "ForEach", extra), content = content }, extra))
 end
@@ -1322,6 +1639,29 @@ return {
 	ToggleButton = ToggleButton,
 	ToggleGroup = ToggleGroup,
 	Tabs = Tabs,
+	Badge = Badge,
+	Avatar = Avatar,
+	Keys = Keys,
+	Skeleton = Skeleton,
+	Alert = Alert,
+	EmptyState = EmptyState,
+	Breadcrumb = Breadcrumb,
+	Pagination = Pagination,
+	Carousel = Carousel,
+	Accordion = Accordion,
+	GroupBox = GroupBox,
+	Form = Form,
+	FormRow = FormRow,
+	Field = Field,
+	SplitView = SplitView,
+	Timeline = Timeline,
+	toast = toast,
+	Table = Table,
+	Tree = Tree,
+	Chart = Chart,
+	Canvas = Canvas,
+	CommandList = CommandList,
+	Keyframes = Keyframes,
 	Progress = Progress,
 	Spinner = Spinner,
 	Show = Show,

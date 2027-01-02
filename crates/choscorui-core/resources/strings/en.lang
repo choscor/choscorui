@@ -159,3 +159,6 @@ choscorui.menu.minimize = Minimize
 choscorui.menu.zoom = Zoom
 choscorui.menu.full_screen = Toggle Full Screen
 choscorui.menu.bring_all_to_front = Bring All to Front
+choscorui.toasts = Notifications
+choscorui.page.previous = Previous
+choscorui.page.next = Next
