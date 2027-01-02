@@ -1,4 +1,6 @@
 use crate::desktop::{self, Desktop, Reactions};
+use crate::documents::{Format, Paper};
+use crate::language::{Language, Translations};
 use crate::live::Place;
 use crate::logs::Logs;
 use crate::node::build;
@@ -11,11 +13,14 @@ use crate::trays::{self, Tray};
 use crate::windows::{FRAME, Frame, MAIN, Windows};
 use choscorui::compose::Subscription;
 use choscorui::compose::view::{
-    AnyView, Branch, CommandMenu, Cx, Env, Live, View, ViewError, ViewExt, ViewHost, WindowActions,
+    AnyView, Branch, CommandMenu, Cx, Document, Env, Live, Storage, View, ViewError, ViewExt,
+    ViewHost, WindowActions,
 };
 use choscorui::controls::{EstimatedText, TextMeasure};
-use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance, WindowState};
-use choscorui::{App, AppContext, AppError, CloseReply, Openings, Property, Scene};
+use choscorui::core::{
+    DesignTokens, Log, RecipeSet, SettingsSchema, Size, SystemAppearance, WindowState,
+};
+use choscorui::{App, AppContext, AppError, CloseReply, Documents, Openings, Property, Scene};
 use choscorui_luau::mlua::{Function, Table, Value};
 use choscorui_luau::{Module, Permissions, Runtime, RuntimeBuilder, RuntimeError};
 use std::cell::{Cell, RefCell};
@@ -198,15 +203,18 @@ impl LuauAppBuilder {
             logs,
         };
         app.follow_options();
+        app.prepare_documents();
         Ok(app)
     }
 }
 
 pub(crate) struct Options {
     pub reactions: RefCell<Reactions>,
-    frame: Frame,
+    pub frame: Frame,
+    pub documents: Option<Format>,
     pub id: Option<String>,
     pub theme: Option<Live<Option<Sheet>>>,
+    pub translations: Rc<Translations>,
     menus: Option<Live<Vec<CommandMenu>>>,
     pub trays: Option<Live<Vec<Tray>>>,
     pub dock_menu: Option<CommandMenu>,
@@ -237,7 +245,12 @@ impl Options {
         if content.raw_get("title").unwrap_or(Value::Nil).is_nil() {
             return Err(fail("the app needs a title".to_owned()));
         }
-        let frame = Frame::parse(&place, &content).map_err(fail)?;
+        let documents = Format::of(&content).map_err(fail)?;
+        let body = match &documents {
+            Some(format) => Value::Function(format.body.clone()),
+            None => content.raw_get("body").unwrap_or(Value::Nil),
+        };
+        let frame = Frame::parse(&place, &content, body).map_err(fail)?;
         let given = |name: &str| {
             Some(content.raw_get(name).unwrap_or(Value::Nil)).filter(|value| !value.is_nil())
         };
@@ -260,8 +273,10 @@ impl Options {
         };
         Ok(Self {
             frame,
+            documents,
             id: field(&content, "id", parse::text).map_err(fail)?,
             theme,
+            translations: Rc::new(Translations::parse(&place, &content).map_err(fail)?),
             menus: given("menus").map(|menus| trays::bar(&place, &menus)),
             trays: given("trays").map(|items| trays::trays(&place, &items)),
             dock_menu: given("dockMenu").map(|menu| trays::dock(&place, menu)),
@@ -282,9 +297,12 @@ impl Options {
     }
 }
 
-const OWN: [&str; 15] = [
+const OWN: [&str; 18] = [
+    "documents",
     "id",
     "theme",
+    "locale",
+    "translations",
     "menus",
     "trays",
     "dockMenu",
@@ -300,26 +318,36 @@ const OWN: [&str; 15] = [
     "developerTools",
 ];
 
-struct Root {
-    script: Rc<Script>,
-    desktop: Rc<Desktop>,
-    options: Live<Rc<Options>>,
-    starts: Property<u64>,
+pub(crate) struct Root {
+    pub number: u64,
+    pub document: Option<Document<Value>>,
+    pub script: Rc<Script>,
+    pub desktop: Rc<Desktop>,
+    pub options: Live<Rc<Options>>,
+    pub starts: Property<u64>,
 }
 
 impl View for Root {
     fn body(&self, cx: &mut Cx) -> impl View {
-        Windows::attach(&self.script, cx, MAIN);
+        Windows::attach(&self.script, cx, self.number);
         self.desktop.attach(cx, &self.script, &self.options);
         let (script, options) = (self.script.clone(), self.options.clone());
         let starts = self.starts.clone();
+        let (number, document) = (self.number, self.document.clone());
         let (notices, answering) = (script.notices.clone(), script.clone());
         Branch::new(
             move || starts.get(),
             move |_| {
                 let options = choscorui::Runtime::untracked(|| options.get());
                 let body = options.frame.body.clone();
-                build(&script, Phase::Build, &body, ())
+                let paper = document.clone().map(|document| {
+                    let script = Rc::downgrade(&script);
+                    (Paper { document, script }, number)
+                });
+                match paper {
+                    Some(paper) => build(&script, Phase::Build, &body, paper),
+                    None => build(&script, Phase::Build, &body, ()),
+                }
             },
         )
         .toast_stack(notices.queue.clone(), move |message| {
@@ -383,7 +411,7 @@ impl LuauApp {
         self.options.borrow().clone()
     }
 
-    fn live_options(&self) -> Live<Rc<Options>> {
+    pub(crate) fn live_options(&self) -> Live<Rc<Options>> {
         let (starts, options) = (self.code.starts.clone(), self.options.clone());
         Live::Computed(Rc::new(move || {
             starts.with(|_| ());
@@ -394,7 +422,14 @@ impl LuauApp {
     pub fn menus(&self) -> Vec<CommandMenu> {
         match &self.live_options().get().menus {
             Some(menus) => menus.get(),
-            None => CommandMenu::standard().into(),
+            None => {
+                let [app, edit, window] = CommandMenu::standard();
+                let file = self.script.documents.get().map(Documents::file_menu);
+                [Some(app), file, Some(edit), Some(window)]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            }
         }
     }
 
@@ -409,6 +444,8 @@ impl LuauApp {
 
     fn root(&self) -> Root {
         Root {
+            number: MAIN,
+            document: None,
             script: self.script.clone(),
             desktop: self.desktop.clone(),
             options: self.live_options(),
@@ -452,6 +489,10 @@ impl LuauApp {
     }
 
     pub fn headless_in(self, mut env: Env) -> Headless {
+        Language::speak(&self.script, &mut env);
+        let storage = env.storage().cloned();
+        let storage = storage.unwrap_or_else(|| Storage::in_memory(SettingsSchema::new(1)));
+        env.set_storage(storage.clone());
         let openings = Openings::default();
         env.set_value(openings.clone());
         let system = env.clone();
@@ -469,7 +510,13 @@ impl LuauApp {
                 .set_recipe(RecipeSet::DEFAULT, kind, recipe);
         }
         host.allow_inspector(self.options().developer_tools);
-        host.mount(self.root());
+        match self.script.documents.get() {
+            Some(documents) => {
+                documents.restore(&self.script.reactive, &storage);
+                host.mount(documents.blank().view());
+            }
+            None => host.mount(self.root()),
+        }
         host.layout();
         Headless {
             host,
@@ -490,14 +537,18 @@ impl LuauApp {
         let app = Rc::new(self);
         let script = &app.script;
         let options = app.options();
-        let main = Rc::downgrade(&app);
-        script
-            .windows
-            .set_main(move || main.upgrade().map(|app| app.scene()));
+        if script.documents.get().is_none() {
+            let main = Rc::downgrade(&app);
+            script
+                .windows
+                .set_main(move || main.upgrade().map(|app| app.scene()));
+        }
         let (asked, menus) = (app.clone(), app.clone());
         let look = script.look.clone();
         let (ticking, reporting) = (app.clone(), app.engine.clone());
-        let shell = App::with_runtime(script.reactive.clone());
+        let mut env = Env::default();
+        Language::speak(script, &mut env);
+        let shell = App::with_runtime(script.reactive.clone()).env(env);
         let system = shell.system_appearance();
         app.follow(move || system.get());
         let mut shell = shell
@@ -514,8 +565,11 @@ impl LuauApp {
                 }
             })
             .on_quit_request(move || asked.request_quit())
-            .commands(move || menus.menus())
-            .scene(app.scene());
+            .commands(move || menus.menus());
+        shell = match script.documents.get() {
+            Some(documents) => shell.documents(documents),
+            None => shell.scene(app.scene()),
+        };
         for (kind, recipe) in script.look.recipes() {
             shell = shell.recipe(kind, recipe);
         }

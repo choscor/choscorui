@@ -1,17 +1,21 @@
+use crate::documents;
+use crate::extras;
 use crate::kept::Kept;
+use crate::language::{self, Language};
 use crate::parse::Parsed;
 use crate::problem::{Problem, Severity, Site};
+use crate::settings::{self, Settings};
 use crate::theme::{Look, Sheet};
 use crate::toasts::{self, Notices};
 use crate::watch::Themes;
 use crate::windows::Windows;
 use choscorui::compose::view::{FocusedValue, Gathered};
-use choscorui::{Property, Runtime};
+use choscorui::{Documents, Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
 };
 use choscorui_luau::{Failure, Permissions, Runtime as LuauRuntime, TaskHandle};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -51,6 +55,9 @@ pub(crate) struct Script {
     pub root: PathBuf,
     pub windows: Windows,
     pub notices: Rc<Notices>,
+    pub settings: Settings,
+    pub language: Language,
+    pub documents: OnceCell<Documents<Value>>,
     reloads: Property<u64>,
     drawn: Cell<u64>,
 }
@@ -103,6 +110,9 @@ impl Script {
             root,
             windows: Windows::default(),
             notices: Rc::default(),
+            settings: Settings::default(),
+            language: Language::new(&reactive),
+            documents: OnceCell::new(),
             reloads: reactive.property(0),
             drawn: Cell::new(0),
             reactive,
@@ -177,6 +187,10 @@ impl Script {
 
     pub fn act(&self, action: &Function, args: impl IntoLuaMulti) {
         drop(self.start(action, args));
+    }
+
+    pub fn with_lua<T>(&self, make: impl FnOnce(&Lua) -> mlua::Result<T>) -> Option<T> {
+        make(self.host()?.runtime().lua()).ok()
     }
 
     pub fn table(&self) -> mlua::Result<Table> {
@@ -389,6 +403,10 @@ impl Script {
             })?,
         )?;
         table.raw_set("window", crate::window::native(self, lua)?)?;
+        table.raw_set("extras", extras::native(self, lua)?)?;
+        table.raw_set("documents", documents::native(self, lua)?)?;
+        table.raw_set("settings", settings::native(self, lua)?)?;
+        table.raw_set("language", language::native(self, lua)?)?;
         table.raw_set("toast", toasts::native(&self.notices, lua)?)?;
         let script = self.clone();
         table.raw_set(

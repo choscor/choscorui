@@ -1062,6 +1062,18 @@ impl HostedColumnBrowser {
             .collect()
     }
 
+    pub fn replace_model(&mut self, model: Box<dyn ItemModel>) {
+        self.model = BrowserModel::Plain(model);
+        let before = std::mem::replace(&mut self.browser, ColumnBrowser::new());
+        for (column, key) in before.path().iter().enumerate() {
+            if self.model().row(*key).is_none() {
+                break;
+            }
+            self.browser.select(column, *key);
+        }
+        self.reveal();
+    }
+
     fn parents(&self) -> Vec<Option<ItemKey>> {
         self.browser.columns(self.model())
     }

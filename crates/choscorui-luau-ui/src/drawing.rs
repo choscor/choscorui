@@ -34,6 +34,10 @@ const POINTS: [(&str, UnitPoint); 9] = [
     ("bottomRight", UnitPoint::BOTTOM_RIGHT),
 ];
 
+pub(crate) fn unit(value: &Value) -> Parsed<UnitPoint> {
+    parse::name("place", value, &POINTS)
+}
+
 fn shape(value: &Value) -> Parsed<Shape> {
     parse::name("shape", value, &SHAPES).map(|make| make())
 }
@@ -46,7 +50,7 @@ fn gradient(look: &Look, value: &Value) -> Parsed<Gradient> {
         ));
     };
     parse::only(table, &["colors", "stops", "from", "to", "center"])?;
-    let point = |name| field(table, name, |value| parse::name("place", value, &POINTS));
+    let point = |name| field(table, name, unit);
     let fills = field(table, "colors", |value| {
         parse::list(value, |color| look.fill(&parse::text(color)?))
     })?

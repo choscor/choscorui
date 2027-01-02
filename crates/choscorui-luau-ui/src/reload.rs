@@ -59,6 +59,7 @@ impl LuauApp {
     pub(crate) fn follow_options(&self) {
         let options = self.options.borrow().clone();
         self.desktop.reactions.swap(&options.reactions);
+        self.script.language.set(&options.translations);
         let themed = options.theme.clone().map(|theme| {
             let look = self.script.look.clone();
             self.script.reactive.effect(move || {

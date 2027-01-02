@@ -4,8 +4,10 @@ use crate::parse::{self, Parsed, kind_of};
 use crate::problem::Problem;
 use crate::script::Phase;
 use choscorui::compose::view::{
-    AnyView, Branch, Cx, ForEach, HorizontalAlignment, LazyVStack, RowList, ScrollView, View,
+    AnyView, Branch, Cx, ForEach, HorizontalAlignment, LazyHStack, LazyVStack, RowList, ScrollView,
+    View,
 };
+use choscorui::core::Axis;
 use choscorui_luau::mlua::{self, Function, IntoLua, Lua, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -147,9 +149,18 @@ const SELECTING: [&str; 6] = [
     "reorder",
 ];
 
+fn across(node: &Node) -> bool {
+    node.optional("axis", parse::axis) == Some(Axis::Horizontal)
+}
+
 pub(crate) fn list(node: &Node) -> Option<AnyView> {
     if SELECTING.iter().all(|name| node.get(name).is_nil()) {
         return Some(ListView::new(node)?.into_any());
+    }
+    if across(node) {
+        node.place
+            .part("axis")
+            .report("rows that people select or move are always vertical");
     }
     if !node.get("spacing").is_nil() {
         node.place.part("spacing").report(
@@ -219,15 +230,23 @@ pub(crate) fn list(node: &Node) -> Option<AnyView> {
 
 pub(crate) struct ListView {
     rows: Rows,
-    height: f64,
+    extent: f64,
     spacing: f64,
+    across: bool,
 }
 
 impl ListView {
     pub fn new(node: &Node) -> Option<Self> {
+        let across = across(node);
+        let (size, usual) = if across {
+            ("rowWidth", 120.0)
+        } else {
+            ("rowHeight", 32.0)
+        };
         Some(Self {
             rows: Rows::of(node)?,
-            height: node.optional("rowHeight", parse::length).unwrap_or(32.0),
+            extent: node.optional(size, parse::length).unwrap_or(usual),
+            across,
             spacing: node.optional("spacing", parse::length).unwrap_or(0.0),
         })
     }
@@ -237,20 +256,20 @@ impl View for ListView {
     fn body(&self, cx: &mut Cx) -> impl View {
         let keys = cx.memo(self.rows.keys());
         let rows = self.rows.clone();
-        ScrollView::new(
-            LazyVStack::new(
-                move || keys.get().len(),
-                self.height,
-                move |index| {
-                    let rows = rows.clone();
-                    Branch::new(
-                        move || keys.get().get(index).cloned(),
-                        move |key| key.as_ref().map(|key| rows.view(key)),
-                    )
-                },
+        let count = move || keys.get().len();
+        let row = move |index: usize| {
+            let rows = rows.clone();
+            Branch::new(
+                move || keys.get().get(index).cloned(),
+                move |key| key.as_ref().map(|key| rows.view(key)),
             )
-            .spacing(self.spacing)
-            .alignment(HorizontalAlignment::Fill),
-        )
+        };
+        if self.across {
+            let stack = LazyHStack::new(count, self.extent, row).spacing(self.spacing);
+            ScrollView::new(stack).axis(Axis::Horizontal).into_any()
+        } else {
+            let stack = LazyVStack::new(count, self.extent, row).spacing(self.spacing);
+            ScrollView::new(stack.alignment(HorizontalAlignment::Fill)).into_any()
+        }
     }
 }

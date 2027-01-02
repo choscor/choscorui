@@ -2,6 +2,7 @@ use crate::live::Place;
 use crate::node::{Built, build};
 use crate::parse::{self, Parsed, field};
 use crate::script::{Phase, Script};
+use crate::settings::Settings;
 use crate::window;
 use choscorui::compose::view::{Cx, Env, Live, View, WindowActions};
 use choscorui::core::{Point, Rect, Size, WindowPlacement, WindowStyle};
@@ -53,11 +54,11 @@ fn placement(value: &Value) -> Parsed<WindowPlacement> {
 }
 
 impl Frame {
-    pub fn parse(place: &Place, content: &Table) -> Parsed<Self> {
+    pub fn parse(place: &Place, content: &Table, body: Value) -> Parsed<Self> {
         let size = |name, fallback| {
             field(content, name, parse::length).map(|size| size.unwrap_or(fallback))
         };
-        let Ok(Value::Function(body)) = content.raw_get::<Value>("body") else {
+        let Value::Function(body) = body else {
             return Err("body must be a function that returns a view".to_owned());
         };
         let title = content.raw_get("title").unwrap_or(Value::Nil);
@@ -81,10 +82,9 @@ impl Frame {
         })
     }
 
-    pub fn scene<V: View>(&self, root: impl Fn() -> V + 'static) -> Scene {
-        let title = self.title.clone();
+    pub fn options(&self) -> WindowOptions {
         let mut options = WindowOptions::new(
-            choscorui::Runtime::untracked(|| title.get()),
+            choscorui::Runtime::untracked(|| self.title.get()),
             self.size.width,
             self.size.height,
         )
@@ -93,7 +93,12 @@ impl Frame {
         if let Some(tabs) = &self.tabs {
             options = options.tab_group(tabs.clone());
         }
-        let mut scene = Scene::new(options, root).title(move || title.get());
+        options
+    }
+
+    pub fn scene<V: View>(&self, root: impl Fn() -> V + 'static) -> Scene {
+        let title = self.title.clone();
+        let mut scene = Scene::new(self.options(), root).title(move || title.get());
         if let Some(name) = &self.remember {
             scene = scene.restore_geometry(&format!("window.{name}"));
         }
@@ -160,6 +165,7 @@ impl Windows {
     pub fn attach(script: &Rc<Script>, cx: &mut Cx, number: u64) {
         let windows = &script.windows;
         let env = cx.env();
+        Settings::attach(script, env);
         let _ = windows.env.set(env.clone());
         let actions = env.window().clone();
         let slot = windows
@@ -184,6 +190,16 @@ impl Windows {
 
     pub fn set_main(&self, scene: impl Fn() -> Option<Scene> + 'static) {
         *self.main.borrow_mut() = Some(Rc::new(scene));
+    }
+
+    pub fn env(&self) -> Option<&Env> {
+        self.env.get()
+    }
+
+    pub fn number(&self) -> u64 {
+        let number = self.next.get() + 1;
+        self.next.set(number);
+        number
     }
 
     fn slot(&self, number: u64) -> Option<Rc<Slot>> {
@@ -242,9 +258,9 @@ impl Windows {
         }
         let modal = field(content, "modal", parse::boolean)? == Some(true);
         let parent = field(content, "parent", parse::number)?.map(|number| number as u64);
-        let frame = Frame::parse(place, content)?;
-        let number = windows.next.get() + 1;
-        windows.next.set(number);
+        let body = content.raw_get("body").unwrap_or(Value::Nil);
+        let frame = Frame::parse(place, content, body)?;
+        let number = windows.number();
         let (page, body) = (script.clone(), frame.body.clone());
         let mut scene = frame.scene(move || Page {
             script: page.clone(),

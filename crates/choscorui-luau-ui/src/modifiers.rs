@@ -1,6 +1,7 @@
 use crate::arrange;
 use crate::content;
 use crate::drawing;
+use crate::extras;
 use crate::gestures;
 use crate::live::Place;
 use crate::menus;
@@ -42,7 +43,7 @@ impl Call {
         drawing::live_fill(&self.place, &self.arg(1), Color::TRANSPARENT.into())
     }
 
-    fn flag(&self) -> Live<bool> {
+    pub fn flag(&self) -> Live<bool> {
         if self.given == 0 {
             return Live::Value(true);
         }
@@ -192,6 +193,10 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         Ok(view) => return view,
         Err(view) => view,
     };
+    let view = match extras::modify(view, name, call) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
     let view = match arrange::modify(view, name, call) {
         Ok(view) => return view,
         Err(view) => view,
@@ -289,6 +294,7 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         "sheet" => sheets::sheet(view, call, false),
         "drawer" => sheets::sheet(view, call, true),
         "popover" => sheets::popover(view, call),
+        "hoverCard" => sheets::hover_card(view, call),
         "contextMenu" => {
             menus::check(place, &call.arg(1));
             view.context_menu(menus::items(place, call.arg(1)))

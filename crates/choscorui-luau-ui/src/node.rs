@@ -1,6 +1,8 @@
 use crate::arrange;
+use crate::bars;
 use crate::canvas;
 use crate::charts;
+use crate::chat;
 use crate::choices;
 use crate::content;
 use crate::dates;
@@ -20,6 +22,7 @@ use crate::screens;
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
 use crate::scrolling::Scroller;
 use crate::sheets;
+use crate::shell;
 use crate::structure;
 use crate::values;
 use choscorui::compose::view::{
@@ -367,6 +370,7 @@ impl Node {
             }
             "Image" => content::image(self),
             "Markdown" => content::markdown(self),
+            "RichText" => content::rich_text(self),
             "Spinner" => Spinner::new(self.label()).into_any(),
             "Shape" => drawing::shape_view(self)?,
             "Svg" => drawing::svg(self),
@@ -483,6 +487,19 @@ impl Node {
             "Accordion" => display::accordion(self)?,
             "Table" => models::table(self)?,
             "Tree" => models::tree(self)?,
+            "ColumnBrowser" => models::column_browser(self)?,
+            "Toolbar" => bars::toolbar(self),
+            "Sidebar" => shell::sidebar(self)?,
+            "NavigationMenu" => shell::navigation_menu(self),
+            "StatusBar" => shell::status_bar(self),
+            "InputGroup" => shell::input_group(self)?,
+            "AvatarGroup" => shell::avatar_group(self),
+            "NumericDisplay" => shell::numeric_display(self),
+            "WindowBar" => shell::window_bar(self),
+            "Messages" => chat::messages(self),
+            "Marker" => chat::marker(self),
+            "Attachment" => chat::attachment(self),
+            "Questions" => chat::questions(self)?,
             "Chart" => charts::chart(self)?,
             "CommandList" => charts::command_list(self),
             "ToggleButton" => choices::toggle_button(self)?,
@@ -530,10 +547,11 @@ impl Node {
 
     fn text_field(&self) -> Option<AnyView> {
         type Make = fn(Live<TextContent>, Binding<String>) -> Input;
-        let kinds: [(&str, Make); 6] = [
+        let kinds: [(&str, Make); 7] = [
             ("text", Input::new),
             ("password", Input::password),
             ("email", Input::email),
+            ("phone", Input::tel),
             ("url", Input::url),
             ("search", Input::search),
             ("number", Input::number),
@@ -542,10 +560,12 @@ impl Node {
             .optional("kind", |value| parse::name("kind", value, &kinds))
             .unwrap_or(Input::new);
         let value = self.state(parse::text, |value| value)?;
+        let rules = values::Rules::of(self);
         let hint = self.placeholder();
         Some(
             make(self.label(), value)
                 .with_env(move |input, env| input.with_placeholder(hint.get().resolve(env)))
+                .with(move |input| values::ruled(input, &rules))
                 .into_any(),
         )
     }

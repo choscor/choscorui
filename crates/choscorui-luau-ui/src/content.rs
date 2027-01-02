@@ -1,11 +1,12 @@
+use crate::desktop::openable;
 use crate::node::Node;
 use crate::parse::{self, Parsed, field, kind_of};
 use choscorui::compose::view::{
-    AnyView, Cx, FindBar, HorizontalAlignment, ImageFit, ImageSource, ImageView, Markdown, VStack,
-    View, ViewExt,
+    AnyView, Cx, FindBar, HorizontalAlignment, ImageFit, ImageSource, ImageView, Markdown,
+    RichText, VStack, View, ViewExt,
 };
 use choscorui::controls::ShortcutModifiers;
-use choscorui::core::{ImageSampling, Key};
+use choscorui::core::{ImageSampling, Key, RichDocument, SpanFormat};
 use choscorui_luau::mlua::Value;
 use std::path::{Path, PathBuf};
 
@@ -78,6 +79,65 @@ pub(crate) fn markdown(node: &Node) -> AnyView {
         markdown = markdown.on_link(move |link| open(link.to_owned()));
     }
     markdown.into_any()
+}
+
+fn part(value: &Value, any_link: bool) -> Parsed<(String, SpanFormat)> {
+    let Value::Table(table) = value else {
+        return parse::text(value).map(|text| (text, SpanFormat::default()));
+    };
+    parse::only(
+        table,
+        &[
+            "text",
+            "bold",
+            "italic",
+            "underline",
+            "strikethrough",
+            "code",
+            "color",
+            "link",
+        ],
+    )?;
+    let on = |name| field(table, name, parse::boolean).map(|on| on == Some(true));
+    let format = SpanFormat {
+        bold: on("bold")?,
+        italic: on("italic")?,
+        underline: on("underline")?,
+        strikethrough: on("strikethrough")?,
+        code: on("code")?,
+        color: field(table, "color", |color| parse::hex(&parse::text(color)?))?,
+        link: field(table, "link", |link| {
+            let link = parse::text(link)?;
+            if !any_link {
+                openable(&link).map_err(|fault| fault.message)?;
+            }
+            Ok(link)
+        })?,
+    };
+    let text = field(table, "text", parse::text)?.ok_or("the part needs a text")?;
+    Ok((text, format))
+}
+
+pub(crate) fn rich_text(node: &Node) -> AnyView {
+    let open = node.handler::<String>("onLink");
+    let any_link = open.is_some();
+    let parts =
+        node.place
+            .part("parts")
+            .live(&node.get("parts"), RichDocument::new(), move |value| {
+                let mut document = RichDocument::new();
+                for (text, format) in parse::list(value, |value| part(value, any_link))? {
+                    document
+                        .insert(document.end(), &text, Some(&format))
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(document)
+            });
+    let text = RichText::new(parts);
+    match open {
+        Some(open) => text.on_link(move |link| open(link.to_owned())).into_any(),
+        None => text.into_any(),
+    }
 }
 
 pub(crate) struct Findable(pub AnyView);

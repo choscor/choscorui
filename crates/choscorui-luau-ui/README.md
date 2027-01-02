@@ -153,7 +153,9 @@ return ui.App({
 })
 ```
 
-The `menus` option is the menu bar. The names `app`, `edit`, and `window` are the standard menus. Each item has a `label`, an `action`, and other options such as `shortcut`. An item with a `role`, such as `{ role = "closeWindow" }`, does a standard action of the system.
+The `menus` option is the menu bar. The names `app`, `file`, `edit`, and `window` are the standard menus. The `file` menu is for an app with [documents](#documents). Each item has a `label`, an `action`, and other options such as `shortcut`. An item with a `role`, such as `{ role = "closeWindow" }`, does a standard action of the system.
+
+`ui.Toolbar(label, items)` shows commands in the window. An item has a `label`, an `icon`, an `action`, and the options `disabled` and `checked`. The other items are `"separator"` and `"space"`. Items without space go to a menu. `vertical = true` makes a column.
 
 The `trays` option shows items in the menu bar of macOS or in the tray of other systems. Use `onClick(frame)` instead of `items` to open your own window. An image has one color, except with `colored = true`.
 
@@ -169,6 +171,7 @@ A view function runs one time. A function argument, such as `Text(function() ret
 | `state:update(change)` | Change a copy of the table, then set it |
 | `state:field(name)` | A state for one field of the table |
 | `state:peek()` | The value now, without a subscription |
+| `ui.stored(key, value)` | A state that the app keeps after it quits |
 | `ui.derived(compute)` | A value that other states supply |
 | `ui.binding(get, set)` | A state with its own read and write functions |
 | `ui.effect(run)` | Run again when a state that it read changes |
@@ -176,6 +179,8 @@ A view function runs one time. A function argument, such as `Text(function() ret
 | `ui.onCleanup(run)` | Run one time when the view leaves |
 
 A state freezes its table. Use `state:update` to change it.
+
+`ui.stored` writes the value to the settings file of the app, so the app needs an id. The value is a boolean, a number, text, or a table that JSON can hold. Each call with the same key gives the same state.
 
 `ui.focusedValue()` is a state with the value of the view that has the keyboard focus. Give the value with `:focusedValue(state, value)`, and give the value of the window with `:windowValue(state, value)`. A menu command can read it.
 
@@ -202,6 +207,12 @@ Each control writes to the state that you give it. The label is also the name fo
 | `ui.DatePicker`, `ui.Calendar` | A date, such as `"2026-10-12"`, or a list of dates | `choose`, `min`, `max`, `placeholder` |
 | `ui.TimeField` | A time, such as `"09:30"` | `kind` |
 
+The `kind` of a `ui.TextField` is `text`, `password`, `email`, `phone`, `url`, `search`, or `number`. These options limit what people can type:
+
+- `maxLength` is the largest number of characters.
+- `accepts(text)` returns `false` to refuse a change.
+- `mask` is a pattern, such as `"00-00"`. `0` is a digit, `A` is a letter, `N` is a letter or a digit, and `X` is any character.
+
 The choices of a control are a list of text, or a state with the list. `custom = true` lets people write text that is not in the list of a `ui.ComboBox`.
 
 `ui.Tabs(label, state, choices, content)` shows the result of `content(tab)` below the tabs. The `choose` option of a calendar is `"one"`, `"range"`, or `"several"`. The `kind` option of a time field is `"time"`, `"date"`, or `"dateTime"`.
@@ -216,6 +227,13 @@ These controls show information or hold other views:
 | `ui.Breadcrumb(label, names, action)` | Show the path to the current page |
 | `ui.Pagination(label, page, pages)`, `ui.Carousel(label, current, slides)` | Move through pages, with a state for the number |
 | `ui.Accordion(label, open, items)` | Open and close sections, with a state for the list of open titles |
+| `ui.Sidebar(label, selected, groups)` | Choose a page from groups of items, with a state for the `id` |
+| `ui.NavigationMenu(label, items)` | Show links in panels below a row of titles |
+| `ui.StatusBar(text, sections)`, `ui.WindowBar(content)` | Show text at the bottom of a window, or put views in the title bar |
+| `ui.InputGroup(label, text, options)` | Put text, icons, or buttons `before` and `after` a text field |
+| `ui.Messages(label, messages)`, `ui.Marker(label)`, `ui.Attachment(name, options)` | Show a conversation, a date between messages, or a file |
+| `ui.Questions(label, questions, action)` | Ask one question at a time, and run `action(answers)` at the end |
+| `ui.AvatarGroup(label, names)`, `ui.NumericDisplay(label, number)` | Show some people, or a number with the digits of a clock |
 | `ui.GroupBox(title, content)` | Put a title above a group of views |
 | `ui.Form(rows)`, `ui.FormRow(label, control)` | Align labels and controls in two columns |
 | `ui.Field(label, control, options)` | Add a `description` and an `error` to a control |
@@ -242,11 +260,15 @@ People sort a table with its column titles. The `selection` state has a list of 
 
 `ui.Tree(label, roots, options)` shows rows inside rows. Each item has an `id`, a `title`, and `children`. Use the options with the same names to read them from other fields. The `selected` state has one id, and `onActivate(id)` runs for a double-click or Enter.
 
+`ui.ColumnBrowser(label, roots, options)` shows each level of the same rows in its own column. The `path` state has the id of the chosen row in each column.
+
 `ui.Chart(kind, label, categories, series, options)` draws a `bar`, `line`, `area`, `pie`, `radar`, or `radial` chart. Each series has a `label` and its `values`.
 
 ## Lists
 
 `ui.ForEach` builds each row. `ui.List` scrolls and builds only the visible rows. Each row gets a state, and a write to it changes the original list. A table item needs an `id` field or the `id` option. The `where` option filters the rows.
+
+`axis = "horizontal"` puts the rows side by side, and `rowWidth` is the width of each row.
 
 These options of `ui.List` let people select and change rows. An id identifies each row.
 
@@ -281,6 +303,7 @@ The `onScroll`, `onNearEnd`, `snap`, `followEnd`, `indicators`, and `bounces` op
 | `:sheet(title, open, content, options)` | Show a sheet at a `side` of the window |
 | `:drawer(title, open, content, options)` | Show a sheet that the user can drag away |
 | `:popover(open, content)` | Show a small panel near the view |
+| `:hoverCard(content)` | Show a small panel while the pointer rests on the view |
 
 The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120, 0.5, 1 }`. A stop of not more than 1 is a part of the window. The user drags the sheet from one stop to the next, and the `stop` state has the number of the stop.
 
@@ -288,6 +311,8 @@ The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120
 
 | View | Result |
 |---|---|
+| `ui.RichText(parts, options)` | Text with parts such as `{ text = "now", bold = true }`. A part can be `italic`, `underline`, `strikethrough`, or `code`, and can have a `color` or a `link`. |
+| `ui.Markdown(text, options)` | Text from Markdown |
 | `ui.Shape(name, options)` | A `rectangle`, `rounded`, `capsule`, `ellipse`, or `circle` with a `fill`, `gradient`, or `stroke` |
 | `ui.Canvas(draw, options)` | The marks that `draw(size)` returns |
 | `ui.Svg(source, label, options)` | A vector image from a file or from `{ text = ... }` |
@@ -320,8 +345,12 @@ The `playing` and `position` options of a film are states. Write to them to cont
 | `:onAppear`, `:onDisappear`, `:onSize` | Run a function when the view arrives, leaves, or changes its size |
 | `:onCopy`, `:onCut`, `:onPaste` | Answer the edit commands when the keyboard focus is in the view |
 | `:allowsInput(on)` | Let the pointer pass through the view |
+| `:accessibilityRole(role)`, `:accessibilityBusy(on)` | Say what the view is, such as `button`, and that it is busy |
 | `:combined()` | Read the view as one element in a screen reader |
+| `:fixedSize()` | Keep the natural size of the view |
 | `:keepTogether()` | Do not divide the view between two printed pages |
+
+`ui.announce(text, urgent)` tells a screen reader about a change.
 
 ## Input and motion
 
@@ -329,14 +358,21 @@ The `playing` and `position` options of a film are states. Write to them to cont
 |---|---|
 | `:onTap`, `:onDoubleTap`, `:onLongPress`, `:onHover` | Run a function for a pointer |
 | `:onDrag`, `:onWheel`, `:onMagnify`, `:onRotate` | Follow a movement |
+| `:onPointerMove(run)` | Get the place of the pointer, or `nil` when it leaves |
+| `:focusable()`, `:onKey(key, run)` | Let the view take the keyboard focus, and run a function for a key |
+| `:dragsWindow()` | Move the window when the user drags the view |
 | `:draggable(value)`, `:onDrop(formats, run, over)` | Move data in and out of the app |
 | `:contextMenu(items)`, `:menu(open, items)` | Show a menu |
 | `:animation(animation)` | Animate each change of the modifiers before it |
 | `:layoutAnimation(animation)` | Animate the position and the size |
+| `:matched(id)` | Move from the last place of a view with the same id |
+| `:anchor(place)` | The point that `:scale` and `:rotation` keep in its place, such as `topLeft` |
 | `:transition(transition)` | Animate the view when it arrives and leaves |
 | `:findable()` | Find text in the view with Command-F |
 
 An animation is a name, such as `"snappy"`, or a table, such as `{ curve = "easeOut", duration = 0.2 }`. All times are in seconds.
+
+`ui.animate(animation, change, done)` animates all that `change` changes, and runs `done` at the end.
 
 ## Window
 
@@ -368,6 +404,59 @@ local editor = ui.openWindow({
 | `onClose` | Runs when the user closes the window. The window stays open if it returns `false`. |
 
 `ui.App` also has `position`, `remember`, `hidden`, and `tabs`.
+
+## Languages
+
+```luau
+return ui.App({
+	title = "Files",
+	locale = ui.stored("language", "default"),
+	translations = {
+		default = { files = { one = "{count} file", other = "{count} files" } },
+		vi = { files = { other = "{count} tệp" } },
+	},
+	body = function()
+		return ui.Text(ui.translated("files", { count = count }))
+	end,
+})
+```
+
+`ui.translated(key, values)` gives a text that follows the `locale` option and each state in `values`. The number `count` selects the plural form. A text that a language does not have comes from `default`.
+
+`ui.formatNumber(value, digits)`, `ui.formatDate(date, "long")`, and `ui.formatTime(time)` write a value in the format of the language. Call them in a function argument, so that the view follows the language. A language such as Arabic also mirrors the layout.
+
+The keys that start with `choscorui.` are the texts of the standard controls, such as `choscorui.cancel`. A translation can replace them.
+
+## Documents
+
+An app that edits files has one window for each document:
+
+```luau
+local notes = ui.documents({
+	types = { "txt" },
+	blank = "",
+	autosave = true,
+	body = function(document)
+		return ui.TextEditor("Note", document.content)
+	end,
+})
+
+return ui.App({ title = "Notes", width = 480, height = 320, documents = notes })
+```
+
+The app gets a File menu, the list of recent files, undo, and a question before an edited document closes. It also asks when another app changes the file.
+
+| Option | Result |
+|---|---|
+| `types` | The extensions of the files |
+| `blank` | The content of a new document |
+| `read(file)`, `write(content)` | Change the data of the file to the content, and back. Text does not need them. An `error` stops the call and the user sees the message. |
+| `autosave` | Save a document that has a file some seconds after a change |
+| `body(document, window)` | The view of one document |
+
+`document.content` is a state, and quick changes to it are one step to undo. `document.replace(content)` is always one step. The other functions are `undo`, `redo`, `canUndo`, `canRedo`, `isEdited`, `title`, and `path`.
+
+The result of `ui.documents` has the functions `create`, `choose`, `open(path)`, `save`, `saveAs`, `revert`, `recent`, and `forgetRecent`. The app can open a path that it can read and change, or a recent file. The user can open all other files.
 
 ## Themes
 

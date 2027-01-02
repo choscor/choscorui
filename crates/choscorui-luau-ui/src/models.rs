@@ -3,7 +3,9 @@ use crate::parse::{self, Parsed, field};
 use crate::rows::RowKey;
 use choscorui::ControlKind;
 use choscorui::compose::view::{AnyView, Configured, DataTable, Live, View};
-use choscorui::controls::{ControlMessage, ControlValue, ItemView, TextItemDelegate};
+use choscorui::controls::{
+    ColumnBrowser, ControlMessage, ControlValue, ItemView, TextItemDelegate,
+};
 use choscorui::core::{
     ItemKey, ItemModel, ModelChange, Role, SelectionMode, SemanticRole, Value as Datum,
 };
@@ -317,4 +319,57 @@ pub(crate) fn tree(node: &Node) -> Option<AnyView> {
         });
     }
     Some(tree.into_any())
+}
+
+pub(crate) fn column_browser(node: &Node) -> Option<AnyView> {
+    let source = Source::of(node, Vec::new());
+    let path = match node.get("path") {
+        Value::Nil => None,
+        value => Some(node.place.part("path").binding(
+            &value,
+            Vec::new(),
+            RowKey::many,
+            |ids| ids,
+        )?),
+    };
+    let (name, first, fresh) = (node.label(), source.model(), source.model());
+    let mut browser = Configured::custom(ControlKind::ListView, move |env| {
+        let model = choscorui::Runtime::untracked(&first);
+        ColumnBrowser::new().hosted(name.get().resolve(env), model)
+    })
+    .update(move |browser, _| browser.replace_model(fresh()));
+    if let Some(path) = path {
+        let (shown, rows) = (source.rows.clone(), source.rows.clone());
+        browser = browser
+            .value(move || ControlValue::Indices(rows_of(&shown.get(), &path.get())))
+            .on_message(move |message| {
+                if let ControlMessage::Changed(ControlValue::Indices(chosen)) = message {
+                    let rows = choscorui::Runtime::untracked(|| rows.get());
+                    path.set(ids_of(&rows, chosen));
+                }
+            });
+    }
+    Some(browser.into_any())
+}
+
+fn rows_of(mut level: &[Row], path: &[RowKey]) -> Vec<usize> {
+    let mut chosen = Vec::new();
+    for id in path {
+        let Some(row) = level.iter().position(|row| row.id == *id) else {
+            break;
+        };
+        chosen.push(row);
+        level = &level[row].children;
+    }
+    chosen
+}
+
+fn ids_of(mut level: &[Row], chosen: &[usize]) -> Vec<RowKey> {
+    let mut path = Vec::new();
+    for row in chosen {
+        let Some(row) = level.get(*row) else { break };
+        path.push(row.id.clone());
+        level = &row.children;
+    }
+    path
 }

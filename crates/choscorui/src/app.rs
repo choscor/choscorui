@@ -288,13 +288,17 @@ impl App {
                 on_error: self.on_error,
                 reopen: self
                     .stay_open
-                    .then(|| self.scenes.first().cloned())
+                    .then(|| {
+                        let documents = self.documents.as_ref();
+                        let first = self.scenes.first().cloned();
+                        first.or_else(|| documents.map(|documents| documents.first()))
+                    })
                     .flatten(),
                 documents: self.documents.clone(),
             },
         );
         if let Some(documents) = &self.documents {
-            documents.start(&mut context);
+            documents.start(&context);
         }
         context.stay_open = self.stay_open;
         context.developer_tools = self.developer_tools;

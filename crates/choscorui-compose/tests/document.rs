@@ -1,6 +1,6 @@
 use choscorui_compose::Runtime;
 use choscorui_compose::view::{
-    Cx, Document, DocumentContent, DocumentError, Empty, Env, View, ViewHost,
+    Cx, Document, DocumentError, DocumentFormat, Empty, Env, View, ViewHost,
 };
 use choscorui_controls::EstimatedText;
 use choscorui_core::{
@@ -16,19 +16,15 @@ use std::time::{Duration, SystemTime};
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Count(u32);
 
-impl DocumentContent for Count {
-    const TYPES: &'static [&'static str] = &["count"];
-
-    fn read(bytes: &[u8]) -> Result<Self, String> {
+fn format() -> Rc<DocumentFormat<Count>> {
+    let read = |bytes: &[u8]| {
         let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
         text.parse()
-            .map(Self)
+            .map(Count)
             .map_err(|_| format!("{text:?} is not a count"))
-    }
-
-    fn write(&self) -> Result<Vec<u8>, String> {
-        Ok(self.0.to_string().into_bytes())
-    }
+    };
+    let write = |count: &Count| Ok(count.0.to_string().into_bytes());
+    Rc::new(DocumentFormat::new(["count"], Count(0), read, write))
 }
 
 struct Folder(PathBuf);
@@ -70,7 +66,7 @@ struct Owner(Rc<Cell<Option<Document<Count>>>>);
 
 impl View for Owner {
     fn body(&self, cx: &mut Cx) -> impl View {
-        self.0.set(Some(cx.document()));
+        self.0.set(Some(cx.document(&format())));
         Empty
     }
 }

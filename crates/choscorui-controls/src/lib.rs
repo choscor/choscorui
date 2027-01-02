@@ -31,7 +31,7 @@ pub use input_rules::{DateInput, InputMask, MaskError, MaskedText, NumberInput};
 mod input_filter;
 pub use input_filter::{Accepted, CharClass, InputFilter};
 mod validation;
-pub use validation::{DateError, NumberError, ValidationError};
+pub use validation::{DateError, NumberError, ValidationError, format_number};
 mod text_editor;
 pub use text_editor::{TextEditor, TextEditorChange, TextEditorInput};
 mod item_view;

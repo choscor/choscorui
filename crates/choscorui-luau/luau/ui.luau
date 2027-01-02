@@ -1,3 +1,4 @@
+local json = require("@choscorui/json")
 type Signal = { read __signal: true }
 type Site = { file: string, line: number }
 
@@ -20,6 +21,24 @@ type Native = {
 		run: (number: number, command: string, value: any, site: any) -> string?,
 		open: (content: any, site: any) -> (number?, string?),
 		state: (number: number) -> (any, boolean),
+	},
+	extras: {
+		animate: (animation: any, change: () -> (), done: (() -> ())?) -> string?,
+		announce: (text: string, urgent: boolean?) -> string?,
+	},
+	documents: {
+		run: (command: string, path: string?) -> string?,
+		recent: () -> { string },
+	},
+	settings: {
+		read: (key: string, kind: string, site: any, receive: (value: any) -> ()) -> (any, string?),
+		save: (key: string, value: any) -> string?,
+	},
+	language: {
+		translate: (key: string, values: { [string]: any }, site: any) -> string,
+		number: (value: any, digits: number?) -> (string?, string?),
+		date: (date: any, long: boolean) -> (string?, string?),
+		time: (time: any) -> (string?, string?),
 	},
 	toast: {
 		show: (content: any, earlier: number?) -> (number?, string?),
@@ -223,6 +242,28 @@ export type SheetOptions = {
 	stop: State<number>?,
 }
 
+export type AccessibilityRole =
+	"group"
+	| "button"
+	| "checkbox"
+	| "toggle"
+	| "link"
+	| "image"
+	| "text"
+	| "textField"
+	| "slider"
+	| "progress"
+	| "list"
+	| "listItem"
+	| "table"
+	| "row"
+	| "cell"
+	| "tab"
+	| "tabList"
+	| "toolbar"
+	| "statusBar"
+	| "dialog"
+
 export type View = {
 	padding: (self: View, insets: Insets) -> View,
 	frame: (self: View, frame: Frame) -> View,
@@ -249,6 +290,7 @@ export type View = {
 	sheet: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child, options: SheetOptions?) -> View,
 	drawer: (self: View, title: Live<string>, open: State<boolean>, content: () -> Child, options: SheetOptions?) -> View,
 	popover: (self: View, open: State<boolean>, content: () -> Child) -> View,
+	hoverCard: (self: View, content: () -> Child) -> View,
 	accessibilityLabel: (self: View, label: Live<string>) -> View,
 	accessibilityHint: (self: View, hint: Live<string>) -> View,
 	accessibilityValue: (self: View, value: Live<string>) -> View,
@@ -274,6 +316,15 @@ export type View = {
 	span: (self: View, columns: number, rows: number?) -> View,
 	allowsInput: (self: View, on: Live<boolean>) -> View,
 	combined: (self: View) -> View,
+	onKey: (self: View, key: string, action: () -> ()) -> View,
+	focusable: (self: View, on: boolean?) -> View,
+	accessibilityRole: (self: View, role: AccessibilityRole) -> View,
+	accessibilityBusy: (self: View, busy: Live<boolean>?) -> View,
+	matched: (self: View, id: string | number) -> View,
+	onPointerMove: (self: View, action: (at: { x: number, y: number }?) -> ()) -> View,
+	anchor: (self: View, point: Spot) -> View,
+	fixedSize: (self: View) -> View,
+	dragsWindow: (self: View) -> View,
 	keepTogether: (self: View) -> View,
 	onAppear: (self: View, action: () -> ()) -> View,
 	onDisappear: (self: View, action: () -> ()) -> View,
@@ -427,7 +478,7 @@ export type WindowOptions = {
 	body: (window: Window) -> Child,
 }
 
-export type BarMenu = "app" | "edit" | "window" | { title: string, items: Menu }
+export type BarMenu = "app" | "file" | "edit" | "window" | { title: string, items: Menu }
 
 export type Tray = {
 	id: string?,
@@ -438,6 +489,42 @@ export type Tray = {
 	items: Menu?,
 	onClick: ((frame: { x: number, y: number, width: number, height: number }) -> ())?,
 }
+
+export type Document<T> = {
+	content: State<T>,
+	replace: (content: T) -> (),
+	undo: () -> boolean,
+	redo: () -> boolean,
+	canUndo: () -> boolean,
+	canRedo: () -> boolean,
+	isEdited: () -> boolean,
+	title: () -> string,
+	path: () -> string?,
+}
+
+export type Documents = {
+	create: () -> (),
+	choose: () -> (),
+	open: (path: string) -> (),
+	save: () -> (),
+	saveAs: () -> (),
+	revert: () -> (),
+	recent: () -> { string },
+	forgetRecent: () -> (),
+}
+
+export type DocumentOptions<T> = {
+	types: { string }?,
+	blank: T,
+	read: ((file: string) -> T)?,
+	write: ((content: T) -> string)?,
+	autosave: boolean?,
+	body: (document: Document<T>, window: Window) -> Child,
+}
+
+export type Translation =
+	string
+	| { zero: string?, one: string?, two: string?, few: string?, many: string?, other: string }
 
 export type AppOptions = {
 	title: Live<string>,
@@ -451,6 +538,8 @@ export type AppOptions = {
 	tabs: string?,
 	id: string?,
 	theme: Live<Theme>?,
+	locale: Live<string>?,
+	translations: { [string]: { [string]: Translation } }?,
 	menus: ({ BarMenu } | () -> { BarMenu })?,
 	trays: ({ Tray } | () -> { Tray })?,
 	dockMenu: Menu?,
@@ -466,7 +555,8 @@ export type AppOptions = {
 	onDeactivate: (() -> ())?,
 	developerTools: boolean?,
 	window: WindowStyle?,
-	body: () -> Child,
+	documents: Documents?,
+	body: (() -> Child)?,
 }
 
 export type App = { read __app: true }
@@ -638,6 +728,83 @@ local function state<T>(initial: T): State<T>
 	return ref
 end
 
+local storedStates: { [string]: any } = {}
+
+local function stored<T>(key: string, default: T): State<T>
+	local known = storedStates[key]
+	if known then
+		return known
+	end
+	local isTable = type(default) == "table"
+	freeze(default)
+	local ref
+	ref = makeRef({
+		__signal = native.signal(),
+		__value = default,
+		__write = function(_, value: any, level: number)
+			if type(value) ~= type(default) then
+				error(`the stored state "{key}" holds a {type(default)}, got a {type(value)}`, level + 1)
+			end
+			local problem = native.settings.save(key, if isTable then json.encode(value) else value)
+			if problem then
+				error(`ui.stored: {problem}`, level + 1)
+			end
+			store(ref, value)
+		end,
+	})
+	local function receive(value: any)
+		if value ~= nil and isTable then
+			local read, content = pcall(json.decode, value)
+			value = if read and type(content) == "table" then content else nil
+		end
+		if value ~= nil then
+			store(ref, value)
+		end
+	end
+	local value, problem = native.settings.read(key, if isTable then "string" else type(default), siteTable(siteAt(2)), receive)
+	if problem then
+		error(`ui.stored: {problem}`, 2)
+	end
+	receive(value)
+	storedStates[key] = ref
+	return ref
+end
+
+local function translated(key: string, values: { [string]: any }?): () -> string
+	local site = siteTable(siteAt(2))
+	return function()
+		local given = {}
+		for name, value in values or {} :: { [string]: any } do
+			if isRef(value) then
+				value = read(value, 2)
+			elseif type(value) == "function" then
+				value = (value :: any)()
+			end
+			given[name] = value
+		end
+		return native.language.translate(key, given, site)
+	end
+end
+
+local function formatted(name: string, text: string?, problem: string?): string
+	if text == nil then
+		error(`ui.{name}: {problem}`, 3)
+	end
+	return text
+end
+
+local function formatNumber(value: number, digits: number?): string
+	return formatted("formatNumber", native.language.number(value, digits))
+end
+
+local function formatDate(date: string, style: ("short" | "long")?): string
+	return formatted("formatDate", native.language.date(date, style == "long"))
+end
+
+local function formatTime(time: string): string
+	return formatted("formatTime", native.language.time(time))
+end
+
 local function derived<T>(compute: () -> T): State<T>
 	local signal = native.derive(compute)
 	return makeRef({
@@ -758,6 +925,7 @@ for _, name in
 		"sheet",
 		"drawer",
 		"popover",
+		"hoverCard",
 		"preventsDismissal",
 		"accessibilityLabel",
 		"accessibilityHint",
@@ -783,6 +951,15 @@ for _, name in
 		"span",
 		"allowsInput",
 		"combined",
+		"onKey",
+		"focusable",
+		"accessibilityRole",
+		"accessibilityBusy",
+		"matched",
+		"onPointerMove",
+		"anchor",
+		"fixedSize",
+		"dragsWindow",
 		"keepTogether",
 		"onAppear",
 		"onDisappear",
@@ -902,10 +1079,18 @@ local function Button(label: Live<string>, action: () -> (), extra: ButtonOption
 	return node("Button", options({ label = label, action = action }, extra))
 end
 
+export type TextFieldOptions = {
+	kind: ("text" | "password" | "email" | "phone" | "url" | "search" | "number")?,
+	placeholder: string?,
+	maxLength: number?,
+	accepts: ((text: string) -> boolean)?,
+	mask: string?,
+}
+
 local function TextField(
 	label: Live<string>,
 	value: State<string>,
-	extra: { kind: ("text" | "password" | "email" | "url" | "search" | "number")?, placeholder: string? }?
+	extra: TextFieldOptions?
 ): View
 	return node("TextField", options({ label = label, value = value }, extra))
 end
@@ -1274,6 +1459,8 @@ export type RowOptions<T> = {
 }
 export type ListOptions<T> = RowOptions<T> & {
 	rowHeight: number?,
+	axis: Axis?,
+	rowWidth: number?,
 	spacing: number?,
 	selected: (State<string?> | State<number?>)?,
 	selection: (State<{ string }> | State<{ number }>)?,
@@ -1511,7 +1698,7 @@ local function Table<T>(
 	}, picked(extra, "selection", "filter", "empty", "columnMenu", "pageSize", "previous", "next")))
 end
 
-local function Tree<T>(label: Live<string>, source: Live<{ T }>, extra: TreeOptions<T>?): View
+local function branches(source: any, extra: any): () -> { any }
 	local read = reader(source)
 	local id: any = extra and extra.id or defaultId
 	local title: any = extra and extra.title or function(item: any)
@@ -1527,12 +1714,186 @@ local function Tree<T>(label: Live<string>, source: Live<{ T }>, extra: TreeOpti
 		end
 		return built
 	end
+	return function()
+		return branch(read())
+	end
+end
+
+local function Tree<T>(label: Live<string>, source: Live<{ T }>, extra: TreeOptions<T>?): View
 	return node("Tree", options({
 		label = label,
-		rows = function()
-			return branch(read())
-		end,
+		rows = branches(source, extra),
 	}, picked(extra, "open", "selected", "onActivate")))
+end
+
+export type BrowserOptions<T> = {
+	id: ((item: T) -> string | number)?,
+	title: ((item: T) -> string)?,
+	children: ((item: T) -> { T }?)?,
+	path: (State<{ string }> | State<{ number }>)?,
+}
+
+local function ColumnBrowser<T>(label: Live<string>, source: Live<{ T }>, extra: BrowserOptions<T>?): View
+	return node("ColumnBrowser", options({
+		label = label,
+		rows = branches(source, extra),
+	}, picked(extra, "path")))
+end
+
+export type ToolbarItem =
+	"separator"
+	| "space"
+	| { label: string, icon: string?, action: () -> (), disabled: boolean?, checked: boolean? }
+
+local function Toolbar(
+	label: Live<string>,
+	items: { ToolbarItem } | () -> { ToolbarItem },
+	extra: { vertical: boolean? }?
+): View
+	return node("Toolbar", options({ label = label, items = items }, extra))
+end
+
+export type SidebarLeaf = { id: string?, label: string, icon: string?, badge: string? }
+export type SidebarItem = {
+	id: string?,
+	label: string,
+	icon: string?,
+	badge: string?,
+	items: { SidebarLeaf }?,
+}
+export type SidebarGroup = { title: string?, items: { SidebarItem } }
+
+export type SidebarOptions = {
+	collapse: ("hidden" | "icons" | "never")?,
+	side: ("left" | "right")?,
+	toggle: Live<string>?,
+}
+
+local function Sidebar(
+	label: Live<string>,
+	selected: State<string> | State<string?>,
+	groups: { SidebarGroup } | () -> { SidebarGroup },
+	extra: SidebarOptions?
+): View
+	return node("Sidebar", options({ label = label, value = selected, groups = groups }, extra))
+end
+
+export type NavigationItem =
+	{ label: string, action: () -> () }
+	| { label: string, links: { { label: string, text: string?, action: () -> () } } }
+
+local function NavigationMenu(
+	label: Live<string>,
+	items: { NavigationItem } | () -> { NavigationItem },
+	extra: { current: number? }?
+): View
+	return node("NavigationMenu", options({ label = label, items = items }, extra))
+end
+
+export type StatusSection = { text: string, width: number? }
+
+local function StatusBar(
+	label: Live<string>,
+	sections: ({ StatusSection } | () -> { StatusSection })?
+): View
+	return node("StatusBar", { label = label, sections = sections })
+end
+
+export type Addon = string | { icon: string } | { label: string, icon: string?, action: () -> () }
+
+local function InputGroup(
+	label: Live<string>,
+	value: State<string>,
+	extra: { before: { Addon }?, after: { Addon }?, placeholder: Live<string>? }?
+): View
+	return node("InputGroup", options({ label = label, value = value }, extra))
+end
+
+local function AvatarGroup(
+	label: Live<string>,
+	people: Live<{ string }> | Live<{ { name: string, initials: string? } }>
+): View
+	return node("AvatarGroup", { label = label, people = people })
+end
+
+local function NumericDisplay(
+	label: Live<string>,
+	value: Live<number>,
+	extra: { digits: number?, base: ("decimal" | "hexadecimal" | "octal" | "binary")? }?
+): View
+	return node("NumericDisplay", options({ label = label, value = value }, extra))
+end
+
+local function WindowBar(content: Child): View
+	return node("WindowBar", { content = content })
+end
+
+export type BubbleKind = "normal" | "secondary" | "muted" | "tinted" | "outline" | "plain" | "error"
+export type Message = {
+	author: string,
+	bubbles: { string | { text: string, kind: BubbleKind?, reactions: string? } },
+	initials: string?,
+	header: string?,
+	footer: string?,
+	mine: boolean?,
+}
+
+local function Messages(label: Live<string>, messages: { Message } | () -> { Message }): View
+	return node("Messages", { label = label, messages = messages })
+end
+
+local function Marker(
+	label: Live<string>,
+	extra: { kind: ("normal" | "border" | "separator")?, icon: string? }?
+): View
+	return node("Marker", options({ label = label }, extra))
+end
+
+export type AttachmentState = "idle" | "uploading" | "processing" | "error" | "done"
+
+local function Attachment(
+	label: Live<string>,
+	extra: {
+		detail: Live<string>?,
+		icon: string?,
+		state: Live<AttachmentState>?,
+		progress: Live<number>?,
+		onRemove: (() -> ())?,
+		remove: Live<string>?,
+	}?
+): View
+	return node("Attachment", options({ label = label }, extra))
+end
+
+export type Question = {
+	id: string?,
+	title: string,
+	choices: { string }?,
+	multiple: boolean?,
+	placeholder: string?,
+	required: boolean?,
+}
+export type Answers = { [string]: string | { string } }
+
+local function Questions(label: Live<string>, questions: { Question }, action: (answers: Answers) -> ()): View
+	return node("Questions", { label = label, questions = questions, action = action })
+end
+
+export type TextPart =
+	string
+	| {
+		text: string,
+		bold: boolean?,
+		italic: boolean?,
+		underline: boolean?,
+		strikethrough: boolean?,
+		code: boolean?,
+		color: Color?,
+		link: string?,
+	}
+
+local function RichText(parts: { TextPart } | () -> { TextPart }, extra: { onLink: ((link: string) -> ())? }?): View
+	return node("RichText", options({ parts = parts }, extra))
 end
 
 export type Series = { label: string, values: { number } }
@@ -1686,14 +2047,139 @@ local function openWindow(content: WindowOptions): Window
 	return opened
 end
 
+local function animate(animation: Animation, change: () -> (), done: (() -> ())?)
+	local problem = native.extras.animate(animation, change, done)
+	if problem then
+		error(`ui.animate: {problem}`, 2)
+	end
+end
+
+local function announce(text: string, urgent: boolean?)
+	local problem = native.extras.announce(text, urgent)
+	if problem then
+		error(`ui.announce: {problem}`, 2)
+	end
+end
+
+local function documentOf(paper: any): any
+	local function writable(name: string)
+		if not native.writable() then
+			error(`call {name} in an action, an effect, or a task`, 3)
+		end
+	end
+	local function reader(name: string)
+		return function()
+			return paper[name](paper)
+		end
+	end
+	local function step(name: string)
+		return function()
+			writable(name)
+			return paper[name](paper)
+		end
+	end
+	return {
+		content = makeRef({
+			__peek = function()
+				return paper:peek()
+			end,
+			__track = function(_, level: number)
+				local value, stale = paper:read()
+				if stale then
+					local file, line = debug.info(level + 1, "sl")
+					native.stale(file or "?", line or 0)
+				end
+				return value
+			end,
+			__write = function(_, value: any)
+				freeze(value)
+				paper:set(value)
+			end,
+		}),
+		replace = function(value: any)
+			writable("replace")
+			freeze(value)
+			paper:replace(value)
+		end,
+		undo = step("undo"),
+		redo = step("redo"),
+		canUndo = reader("canUndo"),
+		canRedo = reader("canRedo"),
+		isEdited = reader("isEdited"),
+		title = reader("title"),
+		path = reader("path"),
+	}
+end
+
+local function readText(file: string): any
+	if utf8.len(file) == nil then
+		error("the file is not UTF-8 text", 0)
+	end
+	return file
+end
+
+local function documents<T>(content: DocumentOptions<T>): Documents
+	local given: any = table.clone(content :: any)
+	local read: any = given.read or readText
+	if given.write == nil then
+		if type(given.blank) ~= "string" then
+			error("ui.documents: give read and write functions when the content is not text", 2)
+		end
+		given.write = function(text: string)
+			return text
+		end
+	end
+	if type(read) == "function" then
+		given.read = function(file: string)
+			local value = (read :: any)(file)
+			freeze(value)
+			return value
+		end
+	end
+	freeze(given.blank)
+	local body: any = given.body
+	if type(body) == "function" then
+		given.body = function(paper: any, number: number)
+			return (body :: any)(documentOf(paper), windowOf(number))
+		end
+	end
+	local function run(command: string)
+		return function(path: string?)
+			local problem = native.documents.run(command, path)
+			if problem then
+				error(`documents.{command}: {problem}`, 2)
+			end
+		end
+	end
+	return {
+		__documents = given,
+		create = run("create"),
+		choose = run("choose"),
+		open = run("open"),
+		save = run("save"),
+		saveAs = run("saveAs"),
+		revert = run("revert"),
+		forgetRecent = run("forgetRecent"),
+		recent = native.documents.recent,
+	} :: any
+end
+
 return {
 	App = App,
+	documents = documents,
+	animate = animate,
+	announce = announce,
 	window = window,
 	openWindow = openWindow,
 	Image = Image,
 	Markdown = Markdown,
 	Theme = Theme,
 	state = state,
+	stored = stored,
+	translated = translated,
+	formatNumber = formatNumber,
+	formatDate = formatDate,
+	formatTime = formatTime,
 	derived = derived,
 	focusedValue = focusedValue,
 	gathered = gathered,
@@ -1748,6 +2234,20 @@ return {
 	toast = toast,
 	Table = Table,
 	Tree = Tree,
+	ColumnBrowser = ColumnBrowser,
+	Toolbar = Toolbar,
+	Sidebar = Sidebar,
+	NavigationMenu = NavigationMenu,
+	StatusBar = StatusBar,
+	InputGroup = InputGroup,
+	AvatarGroup = AvatarGroup,
+	NumericDisplay = NumericDisplay,
+	WindowBar = WindowBar,
+	Messages = Messages,
+	Marker = Marker,
+	Attachment = Attachment,
+	Questions = Questions,
+	RichText = RichText,
 	Chart = Chart,
 	Canvas = Canvas,
 	CommandList = CommandList,

@@ -212,6 +212,14 @@ impl Env {
         self.locale.get()
     }
 
+    pub fn set_locale<M>(&mut self, locale: impl IntoLive<Locale, M>) {
+        self.locale = locale.into_live();
+    }
+
+    pub fn set_catalog(&mut self, catalog: Rc<Catalog>) {
+        self.catalog = catalog;
+    }
+
     pub fn direction(&self) -> LayoutDirection {
         match &self.direction {
             Some(direction) => direction.get(),
