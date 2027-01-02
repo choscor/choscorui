@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub(crate) const CONTROLS: [(&str, ControlKind); 13] = [
+pub(crate) const CONTROLS: [(&str, ControlKind); 26] = [
     ("Button", ControlKind::Button),
     ("TextField", ControlKind::Input),
     ("TextEditor", ControlKind::Textarea),
@@ -23,13 +23,34 @@ pub(crate) const CONTROLS: [(&str, ControlKind); 13] = [
     ("Toggle", ControlKind::Switch),
     ("Slider", ControlKind::Slider),
     ("Picker", ControlKind::Select),
+    ("ComboBox", ControlKind::Combobox),
+    ("RadioGroup", ControlKind::RadioGroup),
+    ("Tabs", ControlKind::Tabs),
+    ("ToggleButton", ControlKind::Toggle),
+    ("ToggleGroup", ControlKind::ToggleGroup),
+    ("Dial", ControlKind::Dial),
+    ("CodeField", ControlKind::InputOtp),
+    ("ColorPicker", ControlKind::ColorPicker),
+    ("Calendar", ControlKind::Calendar),
+    ("DatePicker", ControlKind::DatePicker),
     ("Progress", ControlKind::Progress),
     ("Spinner", ControlKind::Spinner),
     ("Divider", ControlKind::Separator),
     ("Dialog", ControlKind::Dialog),
+    ("Sheet", ControlKind::Sheet),
+    ("Drawer", ControlKind::Drawer),
+    ("Popover", ControlKind::Popover),
     ("Tooltip", ControlKind::Tooltip),
     ("Menu", ControlKind::Menu),
 ];
+
+pub(crate) fn styled_as(kind: &str) -> &str {
+    match kind {
+        "NumberField" | "TimeField" | "ShortcutField" => "TextField",
+        "RangeSlider" => "Slider",
+        kind => kind,
+    }
+}
 
 pub(crate) const PLAIN: [&str; 4] = ["Text", "VStack", "HStack", "ZStack"];
 
@@ -518,9 +539,11 @@ impl Look {
 
     pub fn recipes(&self) -> impl Iterator<Item = (ControlKind, Rc<dyn Recipe>)> + use<> {
         let look = self.clone();
-        CONTROLS
-            .into_iter()
-            .map(move |(name, kind)| (kind, look.recipe(name, None, None)))
+        ControlKind::ALL.iter().map(move |kind| {
+            let control = CONTROLS.iter().find(|(_, known)| known == kind);
+            let name = control.map_or("", |(name, _)| *name);
+            (*kind, look.recipe(name, None, None))
+        })
     }
 
     pub fn recipe(

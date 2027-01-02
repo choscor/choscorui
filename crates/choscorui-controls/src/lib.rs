@@ -61,7 +61,7 @@ pub use widgets::{
     ButtonGroup, ButtonGroupMember, CommandLink, DecimalSpinBox, Dial, FocusFrame,
     KeySequenceChange, KeySequenceEdit, NumberBase, NumericDisplay, OverlayScrollBar,
     OverlayScrollReply, ScrollBar, ScrollBarInput, ScrollOrientation, SizeGrip, ToolBox,
-    ToolButton, ToolButtonAction, ToolButtonMenu, shortcut_label, shortcut_text,
+    ToolButton, ToolButtonAction, ToolButtonMenu, parse_sequence, shortcut_label, shortcut_text,
 };
 pub use widgets::{
     HostedButtonGroup, HostedCommandLink, HostedDial, HostedNumericDisplay, HostedToolButton,

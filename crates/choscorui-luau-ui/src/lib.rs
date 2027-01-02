@@ -2,7 +2,9 @@
 
 mod app;
 mod arrange;
+mod choices;
 mod content;
+mod dates;
 mod desktop;
 mod drawing;
 mod gestures;
@@ -28,6 +30,7 @@ mod scrolling;
 mod sheets;
 mod system;
 mod theme;
+mod values;
 mod watch;
 mod window;
 

@@ -170,11 +170,11 @@ pub(crate) fn list(node: &Node) -> Option<AnyView> {
         (Value::Nil, Value::Nil) => {}
         (one, Value::Nil) => {
             let place = node.place.part("selected");
-            list = list.selected(place.binding(&one, RowKey::optional, |key| key)?);
+            list = list.selected(place.binding(&one, None, RowKey::optional, |key| key)?);
         }
         (_, many) => {
             let place = node.place.part("selection");
-            list = list.selection(place.binding(&many, RowKey::many, |keys| keys)?);
+            list = list.selection(place.binding(&many, Vec::new(), RowKey::many, |keys| keys)?);
         }
     }
     if let Some(open) = node.handler::<RowKey>("onActivate") {

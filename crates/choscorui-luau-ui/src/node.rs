@@ -1,5 +1,7 @@
 use crate::arrange;
+use crate::choices;
 use crate::content;
+use crate::dates;
 use crate::desktop::openable;
 use crate::drawing;
 use crate::gestures;
@@ -14,12 +16,12 @@ use crate::screens;
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
 use crate::scrolling::Scroller;
 use crate::sheets;
+use crate::values;
 use choscorui::compose::view::{
-    AnyView, Binding, Branch, Button, Checkbox, Cx, Divider, Dynamic, Empty, HStack, Input, Link,
-    Live, Progress, Select, ShareButton, Slider, Spacer, Spinner, Styled, Switch, Text,
-    TextContent, Textarea, VStack, View, ViewExt, ZStack,
+    AnyView, Binding, Branch, Button, Cx, Divider, Dynamic, Empty, HStack, Input, Link, Live,
+    Progress, ShareButton, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea, VStack,
+    View, ViewExt, ZStack,
 };
-use choscorui::controls::ListEntry;
 use choscorui::core::{ColorRole, MainAlign};
 use choscorui_luau::mlua::{self, Function, IntoLuaMulti, Table, Value};
 use std::rc::Rc;
@@ -246,11 +248,14 @@ impl Node {
     {
         match self.get(name) {
             Value::Nil => None,
-            state => self.place.part(name).binding(&state, parse, |value| value),
+            state => self
+                .place
+                .part(name)
+                .binding(&state, T::default(), parse, |value| value),
         }
     }
 
-    fn state<T, W>(
+    pub fn state<T, W>(
         &self,
         parse: impl Fn(&Value) -> Parsed<T> + 'static,
         write: impl Fn(T) -> W + 'static,
@@ -259,7 +264,21 @@ impl Node {
         T: Clone + PartialEq + Default + 'static,
         W: mlua::IntoLua + 'static,
     {
-        self.place.binding(&self.get("value"), parse, write)
+        self.state_or(T::default(), parse, write)
+    }
+
+    pub fn state_or<T, W>(
+        &self,
+        fallback: T,
+        parse: impl Fn(&Value) -> Parsed<T> + 'static,
+        write: impl Fn(T) -> W + 'static,
+    ) -> Option<Binding<T>>
+    where
+        T: Clone + PartialEq + 'static,
+        W: mlua::IntoLua + 'static,
+    {
+        self.place
+            .binding(&self.get("value"), fallback, parse, write)
     }
 
     fn view(self) -> AnyView {
@@ -419,12 +438,24 @@ impl Node {
                     .with_env(move |editor, env| editor.with_placeholder(hint.get().resolve(env)));
                 editor.into_any()
             }
-            "Checkbox" => {
-                Checkbox::new(self.label(), self.state(parse::boolean, |v| v)?).into_any()
-            }
+            "Checkbox" => values::checkbox(self)?,
             "Toggle" => Switch::new(self.label(), self.state(parse::boolean, |v| v)?).into_any(),
-            "Slider" => self.slider()?,
-            "Picker" => self.picker()?,
+            "ToggleButton" => choices::toggle_button(self)?,
+            "ToggleGroup" => choices::toggle_group(self)?,
+            "Picker" => choices::picker(self)?,
+            "ComboBox" => choices::combo_box(self)?,
+            "RadioGroup" => choices::radio_group(self)?,
+            "Tabs" => choices::tabs(self)?,
+            "Slider" => values::slider(self)?,
+            "RangeSlider" => values::range_slider(self)?,
+            "Dial" => values::dial(self)?,
+            "NumberField" => values::number_field(self)?,
+            "CodeField" => values::code_field(self)?,
+            "ShortcutField" => values::shortcut_field(self)?,
+            "ColorPicker" => values::color_picker(self)?,
+            "Calendar" => dates::calendar(self)?,
+            "DatePicker" => dates::date_picker(self)?,
+            "TimeField" => dates::time_field(self)?,
             "Progress" => match self.get("value") {
                 Value::Nil => Progress::indeterminate(self.label()).into_any(),
                 value => {
@@ -441,7 +472,7 @@ impl Node {
         })
     }
 
-    fn placeholder(&self) -> Live<TextContent> {
+    pub fn placeholder(&self) -> Live<TextContent> {
         match self.get("placeholder") {
             Value::Nil => self.label(),
             value => self
@@ -472,68 +503,6 @@ impl Node {
                 .with_env(move |input, env| input.with_placeholder(hint.get().resolve(env)))
                 .into_any(),
         )
-    }
-
-    fn slider(&self) -> Option<AnyView> {
-        let minimum = self.optional("min", parse::number).unwrap_or(0.0);
-        let maximum = self.optional("max", parse::number).unwrap_or(100.0);
-        let step = self.optional("step", parse::number).unwrap_or(1.0);
-        let steps = ((maximum - minimum) / step).round();
-        if !(step > 0.0 && maximum > minimum && steps <= f64::from(i32::MAX)) {
-            self.place.report(format!(
-                "min ({minimum}) must be less than max ({maximum}), and step ({step}) must be more than 0"
-            ));
-            return None;
-        }
-        let value = self.state(
-            move |value| Ok(((parse::number(value)? - minimum) / step).round() as i32),
-            move |position: i32| minimum + f64::from(position) * step,
-        )?;
-        let shown = Live::Computed(Rc::new(move || {
-            let number = minimum + f64::from(value.get()) * step;
-            ((number * 1e6).round() / 1e6).to_string()
-        }));
-        Some(
-            Slider::new(self.label(), value)
-                .range(0..=steps as i32)
-                .accessibility_value(shown)
-                .into_any(),
-        )
-    }
-
-    fn picker(&self) -> Option<AnyView> {
-        let choices: Vec<String> = self
-            .optional("choices", |value| match value {
-                Value::Table(table) => table
-                    .sequence_values::<Value>()
-                    .map(|choice| match choice {
-                        Ok(choice) => parse::text(&choice),
-                        Err(error) => Err(error.to_string()),
-                    })
-                    .collect(),
-                value => Err(format!("expected a list of text, got a {}", kind_of(value))),
-            })
-            .or_else(|| {
-                self.place.report("pass the choices as a list of text");
-                None
-            })?;
-        let (names, indices) = (choices.clone(), choices.clone());
-        let selection = self.state(
-            move |value| match value {
-                Value::Nil => Ok(None),
-                value => {
-                    let text = parse::text(value)?;
-                    Ok(indices.iter().position(|choice| *choice == text))
-                }
-            },
-            move |index: Option<usize>| index.and_then(|index| names.get(index).cloned()),
-        )?;
-        let entries: Vec<ListEntry> = choices.into_iter().map(ListEntry::option).collect();
-        let mut picker = Select::new(self.label(), entries, selection);
-        if let Some(text) = self.optional("placeholder", parse::text) {
-            picker = picker.with(move |picker| picker.with_placeholder(text.clone()));
-        }
-        Some(picker.into_any())
     }
 }
 

@@ -821,7 +821,29 @@ local function TextEditor(label: Live<string>, value: State<string>, extra: { ma
 	return node("TextEditor", options({ label = label, value = value }, extra))
 end
 
-local function Checkbox(label: Live<string>, checked: State<boolean>): View
+export type Selection = State<string> | State<string?>
+
+export type DateSelection = State<string> | State<string?> | State<{ string }>
+
+export type Range = { low: number, high: number }
+
+export type NumberOptions = { min: number?, max: number?, step: number? }
+
+export type SliderOptions = NumberOptions & { vertical: boolean? }
+
+export type DialOptions = NumberOptions & { wraps: boolean? }
+
+export type NumberFieldOptions = NumberOptions & { digits: number? }
+
+export type CalendarOptions = {
+	choose: ("one" | "range" | "several")?,
+	min: string?,
+	max: string?,
+}
+
+export type DatePickerOptions = CalendarOptions & { placeholder: Live<string>? }
+
+local function Checkbox(label: Live<string>, checked: State<boolean> | State<boolean | "mixed">): View
 	return node("Checkbox", { label = label, value = checked })
 end
 
@@ -829,21 +851,96 @@ local function Toggle(label: Live<string>, on: State<boolean>): View
 	return node("Toggle", { label = label, value = on })
 end
 
-local function Slider(
-	label: Live<string>,
-	value: State<number>,
-	extra: { min: number?, max: number?, step: number? }?
-): View
+local function ToggleButton(label: Live<string>, on: State<boolean>, extra: { icon: string? }?): View
+	return node("ToggleButton", options({ label = label, value = on }, extra))
+end
+
+local function Slider(label: Live<string>, value: State<number>, extra: SliderOptions?): View
 	return node("Slider", options({ label = label, value = value }, extra))
+end
+
+local function RangeSlider(label: Live<string>, value: State<Range>, extra: NumberOptions?): View
+	return node("RangeSlider", options({ label = label, value = value }, extra))
+end
+
+local function Dial(label: Live<string>, value: State<number>, extra: DialOptions?): View
+	return node("Dial", options({ label = label, value = value }, extra))
+end
+
+local function NumberField(label: Live<string>, value: State<number>, extra: NumberFieldOptions?): View
+	return node("NumberField", options({ label = label, value = value }, extra))
+end
+
+local function CodeField(label: Live<string>, value: State<string>, extra: { length: number? }?): View
+	return node("CodeField", options({ label = label, value = value }, extra))
+end
+
+local function ShortcutField(
+	label: Live<string>,
+	value: State<string>,
+	extra: { placeholder: Live<string>?, chords: number? }?
+): View
+	return node("ShortcutField", options({ label = label, value = value }, extra))
+end
+
+local function ColorPicker(label: Live<string>, value: State<Color>): View
+	return node("ColorPicker", { label = label, value = value })
+end
+
+local function Calendar(label: Live<string>, date: DateSelection, extra: CalendarOptions?): View
+	return node("Calendar", options({ label = label, value = date }, extra))
+end
+
+local function DatePicker(label: Live<string>, date: DateSelection, extra: DatePickerOptions?): View
+	return node("DatePicker", options({ label = label, value = date }, extra))
+end
+
+local function TimeField(
+	label: Live<string>,
+	value: State<string>,
+	extra: { kind: ("time" | "date" | "dateTime")? }?
+): View
+	return node("TimeField", options({ label = label, value = value }, extra))
 end
 
 local function Picker(
 	label: Live<string>,
-	selection: State<string>,
-	choices: { string },
+	selection: Selection,
+	choices: Live<{ string }>,
 	extra: { placeholder: string? }?
 ): View
 	return node("Picker", options({ label = label, value = selection, choices = choices }, extra))
+end
+
+local function ComboBox(
+	label: Live<string>,
+	selection: Selection,
+	choices: Live<{ string }>,
+	extra: { placeholder: Live<string>?, custom: boolean? }?
+): View
+	return node("ComboBox", options({ label = label, value = selection, choices = choices }, extra))
+end
+
+local function RadioGroup(label: Live<string>, selection: State<string>, choices: Live<{ string }>): View
+	return node("RadioGroup", { label = label, value = selection, choices = choices })
+end
+
+local function ToggleGroup(
+	label: Live<string>,
+	selection: Selection | State<{ string }>,
+	choices: Live<{ string }>,
+	extra: { icons: { string }?, multiple: boolean? }?
+): View
+	return node("ToggleGroup", options({ label = label, value = selection, choices = choices }, extra))
+end
+
+local function Tabs(
+	label: Live<string>,
+	selection: State<string>,
+	choices: Live<{ string }>,
+	content: ((tab: string) -> Child)?
+): View
+	return node("Tabs", { label = label, value = selection, choices = choices, content = content })
 end
 
 local function Progress(label: Live<string>, value: Live<number>?): View
@@ -1211,6 +1308,20 @@ return {
 	Toggle = Toggle,
 	Slider = Slider,
 	Picker = Picker,
+	RangeSlider = RangeSlider,
+	Dial = Dial,
+	NumberField = NumberField,
+	CodeField = CodeField,
+	ShortcutField = ShortcutField,
+	ColorPicker = ColorPicker,
+	Calendar = Calendar,
+	DatePicker = DatePicker,
+	TimeField = TimeField,
+	ComboBox = ComboBox,
+	RadioGroup = RadioGroup,
+	ToggleButton = ToggleButton,
+	ToggleGroup = ToggleGroup,
+	Tabs = Tabs,
 	Progress = Progress,
 	Spinner = Spinner,
 	Show = Show,
