@@ -75,8 +75,6 @@ jobs:
           cargo +1.88 check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu
       - name: Portable app layer
         run: cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
-      - name: Crate packages
-        run: cargo publish --workspace --dry-run --locked --target aarch64-apple-darwin
 
   analysis:
     name: architecture and size limits

@@ -36,7 +36,6 @@ cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --l
 cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
 cargo check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui-linux -p choscorui --all-targets --locked --target x86_64-unknown-linux-gnu
-cargo publish --workspace --dry-run --locked
 ```
 
 On a computer without macOS, also exclude `choscorui-macos`, and lint it with `--target aarch64-apple-darwin`.

@@ -1,12 +1,11 @@
 [package]
 name = "choscorui-compose"
-version = "0.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
-description = "Declarative views and reactive properties of ChoscorUI"
+publish.workspace = true
 
 [dependencies]
-choscorui-controls = { path = "../choscorui-controls", version = "0.2.0" }
-choscorui-core = { path = "../choscorui-core", version = "0.2.0" }
+choscorui-controls = { path = "../choscorui-controls" }
+choscorui-core = { path = "../choscorui-core" }
