@@ -130,7 +130,19 @@ mod smoke {
             let host = app.host(window).unwrap();
             host.pointer(event, ShortcutModifiers::default());
         });
-        measure(&mut app, window, "theme", |_, step| dark.set(step % 2 == 0));
+        measure(&mut app, window, "theme", |app, step| {
+            let tokens = if step % 2 == 0 {
+                DesignTokens::dark()
+            } else {
+                DesignTokens::light()
+            };
+            dark.set(step % 2 == 0);
+            let deadline = Instant::now() + PATIENCE;
+            while app.tokens() != tokens {
+                assert!(Instant::now() < deadline, "the theme did not change");
+                assert!(app.pump());
+            }
+        });
         let actions = app.actions(window).unwrap();
         measure(&mut app, window, "resize", |_, step| {
             actions.resize(Size::new(700.0 + step as f64, 600.0));

@@ -113,6 +113,19 @@ mod smoke {
             self.until(what, |running| running.paints() > before);
         }
 
+        fn repaints_in(&mut self, tokens: DesignTokens) {
+            let what = format!("the {:?} theme", tokens.scheme);
+            self.dark.set(tokens.scheme == ColorScheme::Dark);
+            let deadline = Instant::now() + PATIENCE;
+            let mut before = self.paints();
+            while self.app.tokens() != tokens {
+                assert!(Instant::now() < deadline, "timed out: {what}");
+                before = self.paints();
+                assert!(self.app.pump(), "the app stays open: {what}");
+            }
+            self.until(&what, |running| running.paints() > before);
+        }
+
         fn entries(&mut self) -> Vec<SemanticEntry> {
             self.app.host(self.window).unwrap().semantics().0
         }
@@ -145,8 +158,8 @@ mod smoke {
                         .any(|entry| entry.node.role == *role && entry.node.name == *name)
                 });
             }
-            running.paints_after("the dark theme", |running| running.dark.set(true));
-            running.paints_after("the light theme", |running| running.dark.set(false));
+            running.repaints_in(DesignTokens::dark());
+            running.repaints_in(DesignTokens::light());
         }
         running.page.set(0);
         running.until("the first page again", |running| {
