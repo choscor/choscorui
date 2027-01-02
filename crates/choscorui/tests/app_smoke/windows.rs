@@ -40,7 +40,7 @@ pub fn run(settings: &Path) {
 
 #[cfg(any(target_os = "linux", windows))]
 fn a_window_shows_the_theme_background(settings: &Path) {
-    use choscorui::core::ColorRole;
+    use choscorui::core::{Color, ColorRole, DesignTokens};
     use choscorui::platform::NativeAccess;
 
     fn bottom_middle(app: &mut AppContext, window: WindowId) -> [u8; 4] {
