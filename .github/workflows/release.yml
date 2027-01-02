@@ -165,3 +165,36 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" download/*
           gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  install:
+    name: install the latest release (${{ matrix.os }})
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the install command of the README
+        run: |
+          case $RUNNER_OS in
+            Windows)
+              powershell -NoProfile -Command "$(grep '^irm ' README.md)"
+              program=$(cygpath "$LOCALAPPDATA/Programs/choscorui")/choscorui
+              ;;
+            *)
+              sh -c "$(grep '^curl ' README.md)"
+              program=$HOME/.local/bin/choscorui
+              ;;
+          esac
+          version=$("$program" --version)
+          echo "$version"
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$version" = "choscorui ${GITHUB_REF_NAME#v}" ]
