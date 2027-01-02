@@ -74,11 +74,14 @@ mod smoke {
         }
     }
 
-    fn rest(app: &mut AppContext, duration: Duration) {
+    fn rest(app: &mut AppContext, duration: Duration) -> usize {
         let deadline = Instant::now() + duration;
+        let mut wakes = 0;
         while Instant::now() < deadline {
             assert!(app.pump());
+            wakes += 1;
         }
+        wakes
     }
 
     fn measure(
@@ -166,7 +169,12 @@ mod smoke {
         );
         rest(&mut app, Duration::from_secs(2));
         let (before, used) = (paints(&mut app, window), cpu(&app));
-        rest(&mut app, REST);
+        for second in 1..=REST.as_secs() {
+            let earlier = cpu(&app);
+            let wakes = rest(&mut app, Duration::from_secs(1));
+            let busy = cpu(&app) - earlier;
+            println!("idle second {second}: {wakes} wakes, {busy:?} of processor time");
+        }
         assert_eq!(paints(&mut app, window), before, "an idle window paints");
         let percent = 100.0 * (cpu(&app) - used).as_secs_f64() / REST.as_secs_f64();
         println!("idle: {percent:.2}% of a processor");

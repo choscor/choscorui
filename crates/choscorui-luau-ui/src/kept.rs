@@ -14,10 +14,15 @@ struct Key {
     number: usize,
 }
 
+enum Made {
+    Once(Vec<Table>),
+    Repeatedly,
+}
+
 #[derive(Default)]
 struct States {
     lines: HashMap<String, Vec<String>>,
-    made: HashMap<(String, String), Vec<Table>>,
+    made: HashMap<(String, String), Made>,
 }
 
 #[derive(Default)]
@@ -37,10 +42,10 @@ impl States {
     }
 
     fn values(&self) -> HashMap<Key, Value> {
-        let once = self
-            .made
-            .iter()
-            .filter(|((_, text), made)| made.len() <= text.matches(CREATES).count());
+        let once = self.made.iter().filter_map(|(place, made)| match made {
+            Made::Once(states) => Some((place, states)),
+            Made::Repeatedly => None,
+        });
         once.flat_map(|((file, text), made)| {
             made.iter().enumerate().filter_map(|(number, state)| {
                 let value: Value = state.raw_get("__value").ok()?;
@@ -79,12 +84,17 @@ impl Kept {
         let mut now = self.now.borrow_mut();
         let text = now.line(&self.root, &file, line)?;
         let most = text.matches(CREATES).count();
-        let made = now.made.entry((file.clone(), text.clone())).or_default();
-        if made.len() > most {
+        let place = (file.clone(), text.clone());
+        let made = now.made.entry(place).or_insert(Made::Once(Vec::new()));
+        let Made::Once(states) = made else {
             return None;
+        };
+        let number = states.len();
+        if number < most {
+            states.push(state.clone());
+        } else {
+            *made = Made::Repeatedly;
         }
-        let number = made.len();
-        made.push(state.clone());
         let key = Key { file, text, number };
         let value = self.before.borrow_mut().remove(&key)?;
         let initial: Value = state.raw_get("__value").ok()?;
