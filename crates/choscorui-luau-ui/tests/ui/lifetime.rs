@@ -1,12 +1,24 @@
 use crate::harness::run;
 
-const SPARE: usize = 32;
+const SETTLING_ROUNDS: usize = 4;
 
-fn live_objects(app: &crate::harness::Running) -> usize {
-    let lua = app.ui.app().runtime().lua();
-    lua.gc_collect().expect("a collection");
-    lua.gc_collect().expect("a collection");
-    let heap = lua.heap_dump().expect("a list of the objects");
+fn settle(app: &mut crate::harness::Running) {
+    for _ in 0..SETTLING_ROUNDS {
+        app.ui.update();
+        let lua = app.ui.app().runtime().lua();
+        lua.gc_collect().expect("a collection");
+    }
+}
+
+fn live_objects(app: &mut crate::harness::Running) -> usize {
+    settle(app);
+    let heap = app
+        .ui
+        .app()
+        .runtime()
+        .lua()
+        .heap_dump()
+        .expect("a list of the objects");
     heap.size_by_type(None)
         .values()
         .map(|(count, _)| count)
@@ -71,15 +83,53 @@ end)"#);
     for _ in 0..20 {
         app.press("Switch");
     }
-    let before = live_objects(&app);
+    let before = live_objects(&mut app);
     for _ in 0..400 {
         app.press("Switch");
     }
-    let after = live_objects(&app);
-    assert!(before > SPARE, "the count sees {before} objects");
+    let after = live_objects(&mut app);
+    assert!(before > 0, "the count sees the objects");
+    assert_eq!(after, before, "400 switches left other Luau objects");
+    app.assert_clean();
+}
+
+#[test]
+fn a_state_that_a_reload_cannot_restore_is_released_with_its_view() {
+    let mut app = run(r#"
+local seen = setmetatable({}, { __mode = "k" }) :: any
+return App(function()
+	local shown = ui.state(false)
+	local left = ui.state("unknown")
+	return VStack({
+		Button("Switch", function() shown.value = not shown.value end),
+		Button("Count", function()
+			local count = 0
+			for _ in seen do
+				count += 1
+			end
+			left.value = `{count} left`
+		end),
+		Text(function() return left.value end),
+		ui.Show(shown, function()
+			local own = ui.state(1)
+			seen[own] = true
+			return Text(function() return tostring(own.value) end)
+		end),
+	})
+end)"#);
+    app.press("Switch");
+    settle(&mut app);
+    app.press("Count");
+    assert!(app.texts().contains(&"1 left".to_owned()));
+    for _ in 0..5 {
+        app.press("Switch");
+    }
+    settle(&mut app);
+    app.press("Count");
     assert!(
-        after <= before + SPARE,
-        "400 switches left {after} Luau objects of {before}"
+        app.texts().contains(&"0 left".to_owned()),
+        "{:?}",
+        app.texts()
     );
     app.assert_clean();
 }
