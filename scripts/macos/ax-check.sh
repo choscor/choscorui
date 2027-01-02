@@ -56,10 +56,7 @@ if ! osascript -e 'tell application "System Events" to get windows of (first pro
 fi
 
 dump() {
-    binary=$1
-    page=$2
-    shift 2
-    env "$@" "$binary" -- "$page" >/dev/null 2>&1 &
+    "$@" >/dev/null 2>&1 &
     pid=$!
     tree=""
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -81,23 +78,14 @@ expect() {
     fi
 }
 
-cargo build --quiet --release -p choscorui-gallery --manifest-path "$root/Cargo.toml"
-settings="$work/settings.txt"
-dump "$root/target/release/choscorui-gallery" slider CHOSCORUI_GALLERY_SETTINGS="$settings" \
-    CHOSCORUI_GALLERY_AUTOCLOSE_MS=120000 CHOSCORUI_GALLERY_LANG=en
-expect "gallery: window title names the page" '^AXWindow\|choscorui gallery — Slider'
-expect "gallery: theme button" '^AXButton\|.*Dark'
-expect "gallery: Enabled toggle" '^AXCheckBox\|.*Enabled'
-expect "gallery: sidebar filter" '^AXTextField\|.*Filter pages'
-expect "gallery: new window button" '^AXButton\|.*Open in new window'
-expect "gallery: slider page control" '^AXSlider\|'
-
-dump "$root/target/release/choscorui-gallery" slider CHOSCORUI_GALLERY_SETTINGS="$settings" \
-    CHOSCORUI_GALLERY_AUTOCLOSE_MS=120000 CHOSCORUI_GALLERY_LANG=vi
-expect "gallery (vi): Vietnamese window title" '^AXWindow\|choscorui gallery — Thanh trượt'
-expect "gallery (vi): Vietnamese theme button" '^AXButton\|.*Tối'
-expect "gallery (vi): Vietnamese Enabled toggle" '^AXCheckBox\|.*Bật'
-expect "gallery (vi): Vietnamese sidebar filter" '^AXTextField\|.*Lọc trang'
+cargo build --quiet --release -p choscorui-luau-ui --manifest-path "$root/Cargo.toml"
+dump "$root/target/release/choscorui-run" --quit-after 120000 \
+    "$root/crates/choscorui-luau-ui/examples/todos.luau"
+expect "window title" '^AXWindow\|Todos'
+expect "count" '^AXStaticText\|.*1 todos'
+expect "text field" '^AXTextField\|.*New todo'
+expect "button" '^AXButton\|.*Add'
+expect "checkbox" '^AXCheckBox\|.*Try Luau'
 
 if [ "$failures" = 0 ]; then
     echo "OK (0 failures)"

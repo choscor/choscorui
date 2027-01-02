@@ -33,20 +33,18 @@ smoke() {
     $session cargo test -p choscorui-linux --test modal_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui-linux --test menu_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui-linux --test atspi_smoke --locked -- --test-threads=1
-    $session cargo test -p choscorui-linux --test gallery_atspi_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui --test app_smoke --locked
+    $session cargo test -p choscorui --test controls_smoke --locked
     $session cargo test -p choscorui --lib --locked documents:: -- --test-threads=1
     $session cargo test -p choscorui --test chrome_smoke --locked
     $session env CHOSCORUI_DECORATIONS=client cargo test -p choscorui --test chrome_smoke --locked
     $session cargo test -p choscorui --test dialog_smoke --locked -- --test-threads=1
     $session cargo test -p choscorui --test errors_and_capabilities --locked
     $session cargo test -p choscorui --test display_lost_smoke --locked
-    $session env CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
     unset CHOSCORUI_BACKEND CHOSCORUI_PAINTER CHOSCORUI_RUN_LINUX_SMOKE
 }
 
 native() {
-    cargo build -p choscorui-gallery --locked
     for backend in wayland x11; do
         for painter in gles cairo; do
             smoke "$backend" "$painter"
@@ -59,25 +57,14 @@ native() {
     env -u WAYLAND_DISPLAY -u DISPLAY CHOSCORUI_BACKEND=x11 \
         cargo test -p choscorui --test errors_and_capabilities --locked
     for backend in wayland x11; do
-        echo "== autopilot: CHOSCORUI_BACKEND=$backend"
-        CHOSCORUI_BACKEND=$backend $session env \
-            CHOSCORUI_GALLERY_SETTINGS="$(mktemp -d)/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 \
-            cargo run -p choscorui-gallery --locked
-        echo "== autopilot: CHOSCORUI_BACKEND=$backend CHOSCORUI_PAINTER=cairo"
-        CHOSCORUI_BACKEND=$backend CHOSCORUI_PAINTER=cairo $session env \
-            CHOSCORUI_GALLERY_SETTINGS="$(mktemp -d)/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 \
-            cargo run -p choscorui-gallery --locked
+        echo "== performance: CHOSCORUI_BACKEND=$backend"
+        CHOSCORUI_BACKEND=$backend CHOSCORUI_RUN_LINUX_SMOKE=1 \
+            $session cargo test -p choscorui --test performance_smoke --locked -- --nocapture
     done
     for backend in wayland x11; do
         echo "== Luau app: CHOSCORUI_BACKEND=$backend"
         CHOSCORUI_BACKEND=$backend $session cargo run -p choscorui-luau-ui --locked -- \
             --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
-    done
-    cargo build --release -p choscorui-gallery -p choscorui-bench --locked
-    for backend in wayland x11; do
-        echo "== bench: CHOSCORUI_BACKEND=$backend"
-        CHOSCORUI_BACKEND=$backend $session \
-            target/release/choscorui-bench --check bench/budgets-linux.txt
     done
 }
 

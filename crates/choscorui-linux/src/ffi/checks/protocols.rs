@@ -293,7 +293,7 @@ fn tables_match_the_protocol_xml() {
             let Some(path) = find(table.file) else {
                 failures.push(format!(
                     "{} is missing. Install libwayland-dev and wayland-protocols 1.38 or later, \
-                     as CONTRIBUTING.md lists",
+                     as in scripts/linux/Dockerfile",
                     table.file
                 ));
                 files.insert(table.file, HashMap::new());

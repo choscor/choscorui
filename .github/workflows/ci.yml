@@ -72,9 +72,9 @@ jobs:
       - name: Minimum supported Rust version
         run: |
           cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin
-          cargo +1.88 check -p choscorui-windows -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-pc-windows-gnu
+          cargo +1.88 check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu
       - name: Portable app layer
-        run: cargo check -p choscorui -p choscorui-gallery --all-targets --locked --target x86_64-unknown-freebsd
+        run: cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
       - name: Crate packages
         run: cargo publish --workspace --dry-run --locked --target aarch64-apple-darwin
 
@@ -217,7 +217,7 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal
       - name: Tests
-        run: cargo test ${{ github.event_name == 'pull_request' && '-p choscorui -p choscorui-macos -p choscorui-bench' || '--workspace --exclude choscorui-windows --exclude choscorui-linux' }} --locked
+        run: cargo test ${{ github.event_name == 'pull_request' && '-p choscorui -p choscorui-macos' || '--workspace --exclude choscorui-windows --exclude choscorui-linux' }} --locked
       - name: Smoke tests
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"
@@ -228,18 +228,10 @@ jobs:
           cargo test -p choscorui-macos --test menu_smoke --locked
           NSDeallocateZombies=YES cargo test -p choscorui-macos --test lifetime_smoke --locked
           cargo test -p choscorui --test app_smoke --locked
+          cargo test -p choscorui --test controls_smoke --locked
+          cargo test -p choscorui --test performance_smoke --locked -- --nocapture
           cargo test -p choscorui --test journey_smoke --locked
           CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
-      - name: Gallery first frame
-        env:
-          NSZombieEnabled: "YES"
-          MallocScribble: "1"
-        run: CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
-      - name: Gallery autopilot
-        env:
-          NSZombieEnabled: "YES"
-          MallocScribble: "1"
-        run: CHOSCORUI_GALLERY_SETTINGS="$RUNNER_TEMP/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 cargo run -p choscorui-gallery --locked
       - name: Luau app in a window
         env:
           NSZombieEnabled: "YES"
@@ -272,7 +264,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component clippy
       - name: Lint and tests
         run: scripts/windows/jobs.sh check
-      - name: Smoke tests, gallery, and autopilot
+      - name: Smoke tests
         if: ${{ !cancelled() }}
         run: scripts/windows/jobs.sh native
 
@@ -307,7 +299,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Smoke tests, gallery, autopilot, and performance budgets on Wayland and X11
+      - name: Smoke tests on Wayland and X11
         run: scripts/linux/run-in-container.sh native
 
   passed:

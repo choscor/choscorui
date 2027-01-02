@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/../.."
-packages=(-p choscorui-windows -p choscorui -p choscorui-gallery)
+packages=(-p choscorui-windows -p choscorui)
 
 check() {
     cargo clippy "${packages[@]}" --all-targets --locked -- -D warnings
@@ -17,9 +17,8 @@ native() {
     cargo test -p choscorui --test app_smoke --locked
     cargo test -p choscorui --test errors_and_capabilities --locked
     cargo test -p choscorui --lib --locked documents:: -- --test-threads=1
-    CHOSCORUI_GALLERY_AUTOCLOSE_MS=1000 cargo run -p choscorui-gallery --locked
-    CHOSCORUI_GALLERY_SETTINGS="$(mktemp -d)/gallery.txt" CHOSCORUI_GALLERY_AUTOPILOT=1 \
-        cargo run -p choscorui-gallery --locked
+    cargo test -p choscorui --test controls_smoke --locked
+    cargo test -p choscorui --test performance_smoke --locked -- --nocapture
 }
 
 case "${1:-}" in

@@ -1,9 +1,16 @@
 ---
 name: verify-app
-description: Check that ChoscorUI works as a real application, with native smoke tests, the gallery, and the performance budgets. Use after a change to a backend, a control, text, paint, layout, or input, and before a release.
+description: Check that ChoscorUI works as a real application, with native smoke tests on macOS, Linux, and Windows. Use after a change to a backend, a control, text, paint, layout, or input, and before a release.
 ---
 
 # Verify the application
+
+> **Caution:** The native tests open windows and use the focus. Run them one at a time, and do not use the keyboard or the mouse.
+
+Two tests use the whole toolkit in a real window on each system:
+
+- `controls_smoke` shows each group of controls, reads their roles and names, and changes the theme. On Linux, a client in a different process also reads and operates them through AT-SPI.
+- `performance_smoke` scrolls a list of 100,000 rows, types, resizes, and changes the theme. Each change must paint. The idle app must not paint or use the processor, and closed windows must leave nothing open.
 
 ## On any computer
 
@@ -26,24 +33,48 @@ This command does not run the backend. Get the result of the native tests from t
 
 ## On a Mac with a display
 
-> **Caution:** These commands open windows and use the focus. Run them one at a time, and do not use the keyboard or the mouse.
-
-1. Run the native commands from [CONTRIBUTING.md](../../../CONTRIBUTING.md#before-submitting-a-maintainer-change). They include the smoke tests, the gallery, and its autopilot.
-2. Start the gallery with `cargo run -p choscorui-gallery --locked`.
-3. Open the pages that the change affects. Examine them in the light theme, in the dark theme, and in a right-to-left language.
-4. Use each changed control with the keyboard only.
-
-## On the reference machine
-
-Run the benchmark check when paint, layout, text, or input changed:
+With these variables, a message to a released object crashes with a report. The lifetime test also needs freed memory back.
 
 ```sh
-cargo build --release -p choscorui-gallery -p choscorui-bench --locked
-target/release/choscorui-bench --check bench/budgets.txt
+export NSZombieEnabled=YES MallocScribble=1 CHOSCORUI_RUN_MACOS_SMOKE=1
+cargo test -p choscorui-macos --test window_smoke --locked
+cargo test -p choscorui-macos --test menu_smoke --locked
+NSDeallocateZombies=YES cargo test -p choscorui-macos --test lifetime_smoke --locked
+cargo test -p choscorui --test app_smoke --locked
+cargo test -p choscorui --test controls_smoke --locked
+cargo test -p choscorui --test performance_smoke --locked
+cargo test -p choscorui --test journey_smoke --locked
+cargo test -p choscorui --test metal_parity_smoke --locked
+CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
 ```
 
-The budgets have no meaning on a different computer. Do not report them from there.
+Then open an app with `cargo run -p choscorui-luau-ui -- crates/choscorui-luau-ui/examples/todos.luau`. Use it with the keyboard only.
+
+## On Linux
+
+`scripts/linux/run-in-container.sh` needs Docker. It runs the jobs of CI in the image of `scripts/linux/Dockerfile`:
+
+- `check` runs the lints and the tests.
+- `native` runs each smoke test in a headless session, on Wayland and X11, with the GLES painter and the Cairo painter.
+- `-- COMMAND` runs one command in a headless session.
+
+A pull request runs only `check`. To run `native` on a branch, start the `ci` workflow by hand on that branch.
+
+On a Linux machine with the packages of the Dockerfile, run `scripts/linux/jobs.sh` with the same names.
+
+## On Windows
+
+Run `scripts/windows/jobs.sh check` and `scripts/windows/jobs.sh native` in Git Bash. The binding check needs MinGW-w64 `g++` on the path, or its path in `CHOSCORUI_WINDOWS_CXX`.
 
 ## What these checks cannot show
 
-Read the [scope of desktop evidence](../../../CONTRIBUTING.md#scope-of-desktop-evidence). Ask the maintainer to do those checks by hand before a release.
+Ask the maintainer to check these items by hand before a release. Do not report them as verified from automated evidence:
+
+- text input with real input methods
+- VoiceOver, Orca, Narrator, and NVDA
+- real GPU drivers on Linux and Windows
+- GNOME and KDE, including client-side decorations
+- HiDPI and fractional scaling on real monitors
+- a notarized installation on a clean machine
+- Intel hardware
+- frame times, memory, and binary size. `performance_smoke` prints the frame times, but no check limits them.

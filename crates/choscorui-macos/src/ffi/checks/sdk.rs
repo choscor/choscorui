@@ -413,14 +413,14 @@ fn sdk_path() -> Result<String, String> {
         .map_err(|error| {
             format!(
                 "xcrun did not start ({error}). The SDK header check needs the Xcode \
-                 Command Line Tools; see the prerequisites in CONTRIBUTING.md."
+                 Command Line Tools. Run xcode-select --install."
             )
         })?;
     let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     if !output.status.success() || path.is_empty() {
         return Err(format!(
             "xcrun found no macOS SDK ({}). The SDK header check needs the Xcode \
-             Command Line Tools; see the prerequisites in CONTRIBUTING.md.",
+             Command Line Tools. Run xcode-select --install.",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
@@ -457,7 +457,7 @@ pub(crate) fn compile(source: &str) -> Result<(), String> {
     let output = output.map_err(|error| {
         format!(
             "xcrun clang++ did not start ({error}). The SDK header check needs the Xcode \
-             Command Line Tools; see the prerequisites in CONTRIBUTING.md."
+             Command Line Tools. Run xcode-select --install."
         )
     })?;
     if output.status.success() {

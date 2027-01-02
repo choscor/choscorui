@@ -114,4 +114,4 @@ The bridge saturates each value to `NSInteger`. VoiceOver can then report the po
 
 ### Diagnostic
 
-[`scripts/macos/ax-check.sh`](../../scripts/macos/ax-check.sh) reads the accessibility tree of the gallery and the notes sample from outside the process. It compares the roles and names with the mapping above. No live session has confirmed the expected roles and names in the script, so a mismatch can be an error in the script. The script needs the Accessibility permission for the terminal.
+[`scripts/macos/ax-check.sh`](../../scripts/macos/ax-check.sh) reads the accessibility tree of the Luau example [`todos.luau`](../choscorui-luau-ui/examples/todos.luau) from outside the process. It compares the roles and names with the mapping above. No live session has confirmed the expected roles and names in the script, so a mismatch can be an error in the script. The script needs the Accessibility permission for the terminal.

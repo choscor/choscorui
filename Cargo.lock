@@ -535,17 +535,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "choscorui-bench"
-version = "0.2.0"
-dependencies = [
- "choscorui-compose",
- "choscorui-controls",
- "choscorui-core",
- "choscorui-linux",
- "choscorui-macos",
-]
-
-[[package]]
 name = "choscorui-compose"
 version = "0.2.0"
 dependencies = [
@@ -565,13 +554,6 @@ name = "choscorui-core"
 version = "0.2.0"
 dependencies = [
  "unicode-segmentation",
-]
-
-[[package]]
-name = "choscorui-gallery"
-version = "0.2.0"
-dependencies = [
- "choscorui",
 ]
 
 [[package]]

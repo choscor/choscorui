@@ -135,7 +135,7 @@ impl Renderer {
             return Ok(None);
         }
         let size = (region.right - region.left, region.bottom - region.top);
-        let bitmap = self.canvas.bitmap(size, None, BitmapUse::Draw)?;
+        let bitmap = self.canvas.bitmap(size, None, BitmapUse::TargetCopy)?;
         self.canvas.copy_target(&bitmap, region)?;
         let at = D2D_POINT_2F {
             x: region.left as f32,

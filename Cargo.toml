@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/choscorui", "crates/choscorui-core", "crates/choscorui-controls", "crates/choscorui-compose", "crates/choscorui-linux", "crates/choscorui-luau", "crates/choscorui-luau-ui", "crates/choscorui-macos", "crates/choscorui-windows", "crates/choscorui-render", "gallery", "tools/bench", "tools/tidy"]
+members = ["crates/choscorui", "crates/choscorui-core", "crates/choscorui-controls", "crates/choscorui-compose", "crates/choscorui-linux", "crates/choscorui-luau", "crates/choscorui-luau-ui", "crates/choscorui-macos", "crates/choscorui-windows", "crates/choscorui-render", "tools/tidy"]
 resolver = "3"
 
 [workspace.package]
@@ -24,7 +24,3 @@ opt-level = "z"
 
 [profile.release.package.choscorui-linux]
 opt-level = "s"
-
-[profile.release.package.choscorui-gallery]
-opt-level = "z"
-strip = "symbols"
