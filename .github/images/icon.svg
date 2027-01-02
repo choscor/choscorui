@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>ChoscorUI icon: a dog looking over an app window</title>
+<defs>
+<clipPath id="t">
+<rect x="32" y="32" width="448" height="448" rx="100"/>
+</clipPath>
+</defs>
+<rect x="32" y="32" width="448" height="448" rx="100" fill="#63300F"/>
+<g clip-path="url(#t)">
+<g transform="translate(-58 -22) scale(1.226)">
+<path d="M256 118C275 118 293 120 306 124C326 98 352 72 378 58C394 50 406 58 409 74C417 118 412 168 398 210C402 232 418 262 418 290C418 350 330 402 256 402C182 402 94 350 94 290C94 262 110 232 114 210C100 168 95 118 103 74C106 58 118 50 134 58C160 72 186 98 206 124C219 120 237 118 256 118Z" fill="#F59A23"/>
+<path d="M94 290C130 306 168 302 196 284C216 270 232 258 256 258C280 258 296 270 316 284C344 302 382 306 418 290C418 350 330 402 256 402C182 402 94 350 94 290Z" fill="#FFE3AE"/>
+<path d="M380 94C386 130 382 162 372 192C362 172 350 156 334 146C343 126 360 106 380 94ZM132 94C126 130 130 162 140 192C150 172 162 156 178 146C169 126 152 106 132 94Z" fill="#D9691A"/>
+<path d="M256 268C280 268 294 276 294 290C294 306 272 320 256 320C240 320 218 306 218 290C218 276 232 268 256 268Z" fill="#4A2208"/>
+<path d="M166 250C168 212 218 212 220 250M292 250C294 212 344 212 346 250" fill="none" stroke="#4A2208" stroke-width="20" stroke-linecap="round"/>
+</g>
+<path d="M32 356H480V480H32Z" fill="#FFF8EA"/>
+<g fill="#F4711B">
+<circle cx="208" cy="418" r="17"/>
+<circle cx="256" cy="418" r="17"/>
+<circle cx="304" cy="418" r="17"/>
+</g>
+<rect x="72" y="312" width="92" height="88" rx="42" fill="#F59A23"/>
+<path d="M104 366V386M132 366V386" stroke="#D9691A" stroke-width="11" stroke-linecap="round"/>
+<rect x="348" y="312" width="92" height="88" rx="42" fill="#F59A23"/>
+<path d="M380 366V386M408 366V386" stroke="#D9691A" stroke-width="11" stroke-linecap="round"/>
+</g>
+</svg>

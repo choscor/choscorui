@@ -1,4 +1,7 @@
-<h1 align="center">ChoscorUI</h1>
+<h1 align="center">
+  <img src=".github/images/icon.svg" alt="ChoscorUI icon, a dog looking over an app window" width="128">
+  <br>ChoscorUI
+</h1>
 <p align="center">
   Native desktop apps for macOS, Linux and Windows, written in Rust or Luau.
   <br />
