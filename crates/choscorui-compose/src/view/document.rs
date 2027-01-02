@@ -13,22 +13,46 @@ use std::time::{Duration, Instant, SystemTime};
 const UNDO_STEPS: usize = 200;
 const ONE_EDIT: Duration = Duration::from_millis(800);
 
-pub trait DocumentContent: Clone + PartialEq + Default + 'static {
-    const TYPES: &'static [&'static str];
+type Read<C> = Box<dyn Fn(&[u8]) -> Result<C, String>>;
+type Write<C> = Box<dyn Fn(&C) -> Result<Vec<u8>, String>>;
 
-    fn read(bytes: &[u8]) -> Result<Self, String>;
-    fn write(&self) -> Result<Vec<u8>, String>;
+pub trait DocumentContent: Clone + PartialEq + Default + 'static {}
+
+impl<C: Clone + PartialEq + Default + 'static> DocumentContent for C {}
+
+pub struct DocumentFormat<C> {
+    types: Vec<String>,
+    blank: C,
+    read: Read<C>,
+    write: Write<C>,
 }
 
-impl DocumentContent for String {
-    const TYPES: &'static [&'static str] = &["txt"];
-
-    fn read(bytes: &[u8]) -> Result<Self, String> {
-        Self::from_utf8(bytes.to_vec()).map_err(|error| error.to_string())
+impl<C> DocumentFormat<C> {
+    pub fn new(
+        types: impl IntoIterator<Item = impl Into<String>>,
+        blank: C,
+        read: impl Fn(&[u8]) -> Result<C, String> + 'static,
+        write: impl Fn(&C) -> Result<Vec<u8>, String> + 'static,
+    ) -> Self {
+        Self {
+            types: types.into_iter().map(Into::into).collect(),
+            blank,
+            read: Box::new(read),
+            write: Box::new(write),
+        }
     }
 
-    fn write(&self) -> Result<Vec<u8>, String> {
-        Ok(self.clone().into_bytes())
+    pub fn types(&self) -> &[String] {
+        &self.types
+    }
+
+    pub fn opens(&self, path: &Path) -> bool {
+        self.types.is_empty()
+            || path.extension().is_some_and(|extension| {
+                self.types
+                    .iter()
+                    .any(|kind| extension.eq_ignore_ascii_case(kind))
+            })
     }
 }
 
@@ -75,6 +99,7 @@ struct History<C> {
 }
 
 struct Parts<C> {
+    format: Rc<DocumentFormat<C>>,
     content: State<C>,
     path: State<Option<PathBuf>>,
     edited: State<bool>,
@@ -106,6 +131,10 @@ fn history<C>() -> History<C> {
 }
 
 impl<C: DocumentContent> Document<C> {
+    pub fn is_open(&self) -> bool {
+        Runtime::untracked(|| self.0.content.try_get()).is_ok()
+    }
+
     pub fn get(&self) -> C {
         self.0.content.get()
     }
@@ -212,7 +241,7 @@ impl<C: DocumentContent> Document<C> {
         };
         let written = modified(path);
         let bytes = std::fs::read(path).map_err(|error| failed(error.to_string()))?;
-        let content = C::read(&bytes).map_err(failed)?;
+        let content = (self.0.format.read)(&bytes).map_err(failed)?;
         self.0.content.set(content);
         self.0.path.set(Some(path.to_owned()));
         self.0.written.set(written);
@@ -243,9 +272,8 @@ impl<C: DocumentContent> Document<C> {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), DocumentError> {
-        let bytes = Runtime::untracked(|| self.get())
-            .write()
-            .map_err(DocumentError::Content)?;
+        let content = Runtime::untracked(|| self.get());
+        let bytes = (self.0.format.write)(&content).map_err(DocumentError::Content)?;
         replace_file(path, &bytes).map_err(|error| DocumentError::Write {
             path: path.to_owned(),
             message: error.to_string(),
@@ -259,12 +287,12 @@ impl<C: DocumentContent> Document<C> {
 
     pub fn ask_and_save(&self) -> Result<bool, DocumentError> {
         let title = Runtime::untracked(|| self.title());
-        let name = match C::TYPES.first() {
+        let name = match self.0.format.types.first() {
             Some(extension) => format!("{title}.{extension}"),
             None => title,
         };
         let request = FileDialogRequest::new(FileDialogKind::Save)
-            .allowed_types(C::TYPES.iter().copied())
+            .allowed_types(self.0.format.types.iter().cloned())
             .suggested_name(name);
         let Some(path) = self.0.services.choose_files(&request)?.into_iter().next() else {
             return Ok(false);
@@ -274,12 +302,13 @@ impl<C: DocumentContent> Document<C> {
 }
 
 impl Cx<'_> {
-    pub fn document<C: DocumentContent>(&mut self) -> Document<C> {
+    pub fn document<C: DocumentContent>(&mut self, format: &Rc<DocumentFormat<C>>) -> Document<C> {
         let env: &Env = self.env();
         let services = env.services().clone();
         let untitled = env.text("choscorui.document.untitled", &[]);
         Document(Rc::new(Parts {
-            content: self.state(C::default()),
+            format: format.clone(),
+            content: self.state(format.blank.clone()),
             path: self.state(None),
             edited: self.state(false),
             steps: self.state((false, false)),

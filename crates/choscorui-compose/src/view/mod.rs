@@ -11,7 +11,7 @@ mod control;
 mod control_ref;
 mod dialogs;
 mod document;
-pub use document::{Document, DocumentContent, DocumentError};
+pub use document::{Document, DocumentContent, DocumentError, DocumentFormat};
 mod drag;
 pub use drag::{DragRequest, Dropped};
 mod adapt;

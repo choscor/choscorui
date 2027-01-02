@@ -1,10 +1,11 @@
 use crate::node::Node;
 use crate::parse::{self, Parsed, field};
+use crate::script::Phase;
 use choscorui::compose::view::{
     AnyView, Binding, Checkbox, ColorPicker, DecimalSpinBox, Dial, InputOtp, KeySequenceEdit, Live,
     RangeSlider, Slider, View, ViewExt,
 };
-use choscorui::controls::{Shortcut, parse_sequence, shortcut_text};
+use choscorui::controls::{self, InputMask, Shortcut, parse_sequence, shortcut_text};
 use choscorui_luau::mlua::{self, IntoLua, Lua, Value};
 use std::rc::Rc;
 
@@ -207,4 +208,51 @@ pub(crate) fn shortcut_field(node: &Node) -> Option<AnyView> {
             .clear_button()
             .into_any(),
     )
+}
+
+type Accepts = Rc<dyn Fn(&str) -> bool>;
+
+#[derive(Clone)]
+pub(crate) struct Rules {
+    length: Option<usize>,
+    mask: Option<InputMask>,
+    accepts: Option<Accepts>,
+}
+
+impl Rules {
+    pub fn of(node: &Node) -> Self {
+        let place = node.place.part("accepts");
+        let accepts = node.optional("accepts", parse::function).map(|accepts| {
+            let accepted =
+                move |text: &str| match place.script.call(Phase::Live, &accepts, text.to_owned()) {
+                    Ok(answer) => parse::truthy(&answer).unwrap_or(true),
+                    Err(problem) => {
+                        place.script.report(problem);
+                        true
+                    }
+                };
+            Rc::new(accepted) as Accepts
+        });
+        Self {
+            length: node.optional("maxLength", parse::count),
+            mask: node.optional("mask", |value| {
+                InputMask::parse(&parse::text(value)?).map_err(|error| error.to_string())
+            }),
+            accepts,
+        }
+    }
+}
+
+pub(crate) fn ruled(input: controls::Input, rules: &Rules) -> controls::Input {
+    if let Some(mask) = &rules.mask {
+        return input.masked(mask.clone());
+    }
+    let mut filter = input.field().filter().clone();
+    if let Some(length) = rules.length {
+        filter = filter.max_length(length);
+    }
+    if let Some(accepts) = rules.accepts.clone() {
+        filter = filter.rule(move |text| accepts(text));
+    }
+    input.with_filter(filter)
 }

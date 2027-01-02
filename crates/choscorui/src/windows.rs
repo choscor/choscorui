@@ -175,15 +175,15 @@ impl AppContext {
         }
         let entry = &mut self.windows[index];
         if let Err(error) = entry.native.run(command) {
+            let level = match command {
+                WindowCommand::SetEdited(_) | WindowCommand::SetDocument(_) => LogLevel::Debug,
+                _ => LogLevel::Warn,
+            };
             self.log().write(
-                &LogRecord::new(
-                    LogLevel::Warn,
-                    "choscorui.window",
-                    "a window command failed",
-                )
-                .field("window", id.0)
-                .field("command", command.name())
-                .field("error", error),
+                &LogRecord::new(level, "choscorui.window", "a window command failed")
+                    .field("window", id.0)
+                    .field("command", command.name())
+                    .field("error", error),
             );
         } else if *command == WindowCommand::BeginDrag {
             entry.host.cancel_interaction();

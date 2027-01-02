@@ -86,6 +86,14 @@ pub(crate) fn popover(view: Dressed, call: &Call) -> Dressed {
     view.popover(open, move || build(&script, Phase::Build, &content, ()))
 }
 
+pub(crate) fn hover_card(view: Dressed, call: &Call) -> Dressed {
+    let Some(content) = call.value(1, parse::function) else {
+        return view;
+    };
+    let script = call.place.script.clone();
+    view.hover_card(move || build(&script, Phase::Build, &content, ()))
+}
+
 pub(crate) fn sheet(view: Dressed, call: &Call, drawer: bool) -> Dressed {
     let (Some((open, content)), Some(options)) = (shown(call, 2), call.value(4, options)) else {
         return view;

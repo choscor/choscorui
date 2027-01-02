@@ -3,6 +3,7 @@ use crate::live::Place;
 use crate::menus;
 use crate::parse::{self, Parsed, field};
 use crate::script::Script;
+use choscorui::Documents;
 use choscorui::compose::LoweredMenus;
 use choscorui::compose::view::{CommandMenu, Env, Live};
 use choscorui::core::{Image, MenuCommandId, MenuSpec, Rect, StatusItemSpec};
@@ -207,17 +208,18 @@ impl Trays {
     }
 }
 
-type Standard = fn() -> CommandMenu;
-
 fn bar_menu(place: &Place, value: &Value) -> Parsed<CommandMenu> {
     match value {
         Value::String(_) => {
-            let names = [
-                ("app", CommandMenu::app as Standard),
-                ("edit", CommandMenu::edit),
-                ("window", CommandMenu::window),
-            ];
-            parse::name("menu", value, &names).map(|standard| standard())
+            let [app, edit, window] = CommandMenu::standard();
+            let names = [("app", 0), ("edit", 1), ("window", 2), ("file", 3)];
+            let index = parse::name("menu", value, &names)?;
+            let file = place.script.documents.get().map(Documents::file_menu);
+            [Some(app), Some(edit), Some(window), file]
+                .into_iter()
+                .nth(index)
+                .flatten()
+                .ok_or_else(|| "the \"file\" menu needs the documents option".to_owned())
         }
         Value::Table(table) => {
             parse::only(table, &["title", "items"])?;
@@ -226,7 +228,8 @@ fn bar_menu(place: &Place, value: &Value) -> Parsed<CommandMenu> {
             Ok(menu(&place.part(&title), title, items))
         }
         _ => Err(
-            "expected \"app\", \"edit\", \"window\", or { title = ..., items = ... }".to_owned(),
+            "expected \"app\", \"file\", \"edit\", \"window\", or { title = ..., items = ... }"
+                .to_owned(),
         ),
     }
 }

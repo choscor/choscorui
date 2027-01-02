@@ -58,7 +58,7 @@ impl IntoLua for Event {
 }
 
 impl Event {
-    fn at(position: Point) -> Self {
+    pub fn at(position: Point) -> Self {
         Self(Vec::new()).point("x", "y", position)
     }
 

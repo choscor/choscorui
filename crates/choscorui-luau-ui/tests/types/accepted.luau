@@ -300,6 +300,25 @@ local function Notes(): ui.View
 	end)
 end
 
+type Lines = { items: { string } }
+local lists: ui.Documents = ui.documents({
+	types = { "list" },
+	blank = { items = {} } :: Lines,
+	read = function(file): Lines
+		return { items = { file } }
+	end,
+	write = function(list: Lines)
+		return table.concat(list.items)
+	end,
+	body = function(document: ui.Document<Lines>, window: ui.Window): ui.Child
+		document.content:update(function(list)
+			table.insert(list.items, document.title())
+		end)
+		return ui.Button("Close", window.close)
+	end,
+})
+lists.open(lists.recent()[1])
+
 return ui.App({
 	title = "Todos",
 	developerTools = true,
@@ -309,8 +328,46 @@ return ui.App({
 	end,
 	onSleep = function() end,
 	theme = theme,
+	locale = ui.stored("language", "default"),
+	translations = {
+		default = { hello = "Hello {name}", files = { one = "{count} file", other = "{count} files" } },
+	},
 	window = { titleBar = "overlay", backdrop = "sidebar" },
 	body = function()
+		ui.Text("Card"):focusable():onKey("space", function() end):accessibilityRole("button"):anchor("topLeft"):matched(4)
+		ui.animate("snappy", function() end)
+		local page = ui.state("inbox")
+		ui.Sidebar("Places", page, { { title = "Mail", items = { { id = "inbox", label = "Inbox" } } } }, { side = "right" })
+		ui.NavigationMenu("Site", { { label = "Help", action = function() end } })
+		ui.InputGroup("Address", page, { before = { "https://" }, placeholder = "Site" })
+		ui.Messages("Chat", { { author = "Ana", bubbles = { "Hello" } } })
+		ui.Messages("Chat", function()
+			return { { author = "Bo", bubbles = { "Hi" } } :: ui.Message }
+		end)
+		ui.StatusBar("Ready", function()
+			return { { text = "UTF-8" } :: ui.StatusSection }
+		end)
+		ui.Attachment("photo.png", { state = "done" })
+		ui.Questions("Survey", { { title = "Why?" } }, function(answers)
+			print(answers["Why?"])
+		end)
+		ui.WindowBar(ui.Text("Top"))
+		ui.StatusBar("Ready", { { text = "UTF-8" } })
+		ui.NumericDisplay("Count", 4, { base = "octal" })
+		ui.AvatarGroup("Team", { "Ana" })
+		ui.Marker("Today", { kind = "border" })
+		ui.PageBreak()
+		local places = { { id = "asia", title = "Asia" } }
+		ui.ColumnBrowser("Places", places, { path = ui.state({ "asia" }) })
+		ui.Toolbar("Format", { { label = "Bold", action = function() end, checked = true }, "separator" }, { vertical = true })
+		ui.RichText({ "Read ", { text = "this", bold = true, link = "https://example.com" } })
+		ui.Text("Lan"):hoverCard(function()
+			return ui.TextField("Phone", ui.state(""), { kind = "phone", maxLength = 12, mask = "00 00" })
+		end)
+		local width = ui.stored("width", 4)
+		width.value += 1
+		local text: () -> string = ui.translated("files", { count = width })
+		ui.Text(ui.formatNumber(4.5, 2) .. ui.formatDate("2026-10-12", "long") .. ui.formatTime("09:30") .. text())
 		return ui.VStack({ Todos(), Values(), Canvas(), Notes() })
 	end,
 })

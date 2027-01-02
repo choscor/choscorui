@@ -107,7 +107,7 @@ impl From<&str> for ValidationError {
     }
 }
 
-pub(crate) fn format_number(locale: &Locale, value: f64) -> String {
+pub fn format_number(locale: &Locale, value: f64) -> String {
     let digits = (0..6)
         .find(|digits| {
             let scale = 10f64.powi(*digits as i32);

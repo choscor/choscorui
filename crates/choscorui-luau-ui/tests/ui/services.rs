@@ -436,6 +436,17 @@ fn a_view_prints_on_pages_with_a_footer() {
 }
 
 #[test]
+fn a_page_break_starts_a_new_page() {
+    let mut desk = action(
+        "return tostring(desktop.print({ content = function() return VStack({ Text('one'), ui.PageBreak(), Text('two') }) end }))",
+        Permissions::none(),
+    );
+    assert_eq!(desk.said(), "true");
+    assert_eq!(desk.machine.printed.borrow()[0].pages.len(), 2);
+    desk.app.assert_clean();
+}
+
+#[test]
 fn a_share_button_gives_its_content_now() {
     let mut desk = desk(
         "local name = ui.state('old')

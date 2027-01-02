@@ -1,8 +1,8 @@
 use crate::{AppContext, CloseReply, Scene};
 use choscorui_compose::view::{
     AnyView, AppActions, Binding, Button, CommandMenu, Cx, Document, DocumentContent,
-    DocumentError, Env, HStack, IntoLive, MenuChoice, Spacer, State, Text, TextContent, VStack,
-    View, ViewExt, WindowActions,
+    DocumentError, DocumentFormat, Env, HStack, IntoLive, MenuChoice, Spacer, State, Storage, Text,
+    TextContent, VStack, View, ViewExt, WindowActions,
 };
 use choscorui_compose::{Property, Runtime, t};
 use choscorui_controls::{ButtonVariant, ShortcutModifiers};
@@ -11,7 +11,7 @@ use choscorui_core::{
     Space, WindowOptions,
 };
 use std::cell::{Cell, OnceCell, RefCell};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -104,6 +104,7 @@ type Content<C> = Rc<dyn Fn(&Document<C>) -> AnyView>;
 
 struct Hub<C> {
     options: WindowOptions,
+    format: Rc<DocumentFormat<C>>,
     content: Content<C>,
     autosave: bool,
     requests: RefCell<Vec<Request>>,
@@ -125,10 +126,12 @@ impl<C> Clone for Documents<C> {
 impl<C: DocumentContent> Documents<C> {
     pub fn new<V: View>(
         options: WindowOptions,
+        format: DocumentFormat<C>,
         content: impl Fn(&Document<C>) -> V + 'static,
     ) -> Self {
         Self(Rc::new(Hub {
             options,
+            format: Rc::new(format),
             content: Rc::new(move |document| content(document).into_any()),
             autosave: false,
             requests: RefCell::default(),
@@ -256,6 +259,19 @@ impl<C: DocumentContent> Documents<C> {
         ]
     }
 
+    pub fn restore(&self, runtime: &Runtime, storage: &Storage) {
+        let saved = match storage.get(RECENT_KEY) {
+            Some(SettingValue::List(paths)) => paths.into_iter().map(PathBuf::from).collect(),
+            _ => Vec::new(),
+        };
+        let _ = self.0.recent.set(runtime.property(saved));
+        let _ = self.0.active.set(runtime.property(0));
+    }
+
+    pub fn blank(&self) -> Scene {
+        self.scene(None)
+    }
+
     fn scene(&self, path: Option<PathBuf>) -> Scene {
         let number = self.0.next.get();
         self.0.next.set(number + 1);
@@ -329,17 +345,9 @@ impl<C: DocumentContent> Documents<C> {
     }
 }
 
-fn is_openable<C: DocumentContent>(path: &Path) -> bool {
-    C::TYPES.is_empty()
-        || path.extension().is_some_and(|extension| {
-            C::TYPES
-                .iter()
-                .any(|kind| extension.eq_ignore_ascii_case(kind))
-        })
-}
-
 pub(crate) trait DocumentApp {
-    fn start(&self, context: &mut AppContext);
+    fn first(&self) -> Scene;
+    fn start(&self, context: &AppContext);
     fn menu(&self) -> CommandMenu;
     fn tick(&self, context: &mut AppContext);
     fn desktop(&self, event: &DesktopEvent);
@@ -347,13 +355,12 @@ pub(crate) trait DocumentApp {
 }
 
 impl<C: DocumentContent> DocumentApp for Documents<C> {
-    fn start(&self, context: &mut AppContext) {
-        let saved = match context.storage().get(RECENT_KEY) {
-            Some(SettingValue::List(paths)) => paths.into_iter().map(PathBuf::from).collect(),
-            _ => Vec::new(),
-        };
-        let _ = self.0.recent.set(context.runtime().property(saved));
-        let _ = self.0.active.set(context.runtime().property(0));
+    fn first(&self) -> Scene {
+        self.blank()
+    }
+
+    fn start(&self, context: &AppContext) {
+        self.restore(&context.runtime, context.storage());
     }
 
     fn menu(&self) -> CommandMenu {
@@ -368,7 +375,7 @@ impl<C: DocumentContent> DocumentApp for Documents<C> {
                 Request::ForgetRecent => self.remember(context, Vec::clear),
                 Request::Choose => {
                     let request = FileDialogRequest::new(FileDialogKind::OpenMany)
-                        .allowed_types(C::TYPES.iter().copied());
+                        .allowed_types(self.0.format.types().iter().cloned());
                     match context.services().choose_files(&request) {
                         Ok(paths) => {
                             for path in paths {
@@ -406,7 +413,7 @@ impl<C: DocumentContent> DocumentApp for Documents<C> {
 
     fn desktop(&self, event: &DesktopEvent) {
         if let DesktopEvent::OpenFiles(paths) = event {
-            for path in paths.iter().filter(|path| is_openable::<C>(path)) {
+            for path in paths.iter().filter(|path| self.0.format.opens(path)) {
                 self.open(path);
             }
         }
@@ -589,7 +596,7 @@ impl<C: DocumentContent> View for Page<C> {
     fn body(&self, cx: &mut Cx) -> impl View {
         let window = Window {
             number: self.number,
-            document: cx.document(),
+            document: cx.document(&self.documents.0.format),
             actions: cx.env().window().clone(),
             ask: cx.state(None),
             failure: cx.state(None),
@@ -680,7 +687,13 @@ mod tests {
 
     fn start(folder: &Folder) -> (AppContext, Documents<String>) {
         let options = WindowOptions::new("Notes", 480.0, 320.0);
-        let notes = Documents::new(options, |note: &Document<String>| {
+        let text = DocumentFormat::new(
+            ["txt"],
+            String::new(),
+            |bytes| String::from_utf8(bytes.to_vec()).map_err(|error| error.to_string()),
+            |text: &String| Ok(text.clone().into_bytes()),
+        );
+        let notes = Documents::new(options, text, |note: &Document<String>| {
             Textarea::new("Note", note.content())
         });
         let app = App::new()

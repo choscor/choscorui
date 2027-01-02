@@ -6,13 +6,13 @@ use choscorui::controls::{self, CalendarMode, ControlValue, DateTimeKind};
 use choscorui::core::{CivilDate, CivilDateTime, CivilTime};
 use choscorui_luau::mlua::Value;
 
-fn date(value: &Value) -> Parsed<CivilDate> {
+pub(crate) fn date(value: &Value) -> Parsed<CivilDate> {
     let text = parse::text(value)?;
     CivilDate::parse_iso(&text)
         .map_err(|_| format!("\"{text}\" is not a date; write it like \"2026-10-12\""))
 }
 
-fn time(text: &str) -> Parsed<CivilTime> {
+pub(crate) fn time(text: &str) -> Parsed<CivilTime> {
     CivilTime::parse(text).map_err(|_| format!("\"{text}\" is not a time; write it like \"09:30\""))
 }
 
