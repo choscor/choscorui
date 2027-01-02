@@ -97,9 +97,6 @@ pub struct Combobox {
     widest: Vec<(TypeSpec, f64)>,
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `Combobox`")]
-pub type ComboBox = Combobox;
-
 fn trigger_parts(bounds: Rect, trigger: &ResolvedStyle, rtl: bool) -> (Rect, Rect) {
     let inner = content_rect(bounds, trigger, rtl);
     let icon_width = trigger.icon_size.min(inner.size.width);

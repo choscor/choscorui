@@ -1,5 +1,6 @@
-use choscorui::core::{SemanticAction, WindowCommand};
-use choscorui::prelude::*;
+use choscorui::compose::view::*;
+use choscorui::core::{SemanticAction, Size, WindowCommand, WindowOptions, WindowState};
+use choscorui::{App, AppContext, AppError, Scene, WindowEnv, WindowId};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -100,7 +101,7 @@ fn a_view_controls_its_window_and_sees_the_result(settings: &Path) {
         until(&mut app, "the maximum limits the size", |app| {
             state(app, page).content == Size::new(600.0, 500.0)
         });
-        let steps: &[bool] = match capabilities().backend {
+        let steps: &[bool] = match choscorui::capabilities().backend {
             "wayland" | "windows" => &[true, false],
             _ => &[],
         };

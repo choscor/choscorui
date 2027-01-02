@@ -70,12 +70,6 @@ pub enum ResizableInput {
     Cancel,
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `ResizableInput`")]
-pub type SplitterInput = ResizableInput;
-
-#[deprecated(since = "0.1.0", note = "renamed to `Resizable`")]
-pub type Splitter = Resizable;
-
 pub struct Resizable {
     label: String,
     orientation: SplitOrientation,

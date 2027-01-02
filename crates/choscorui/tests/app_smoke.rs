@@ -48,15 +48,20 @@ mod windows;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod smoke {
     use choscorui::compose::view::StorageError;
-    use choscorui::core::MenuShortcutModifiers;
+    use choscorui::compose::view::*;
+    use choscorui::controls::ShortcutModifiers;
     #[cfg(target_os = "macos")]
     use choscorui::core::Service;
+    #[cfg(target_os = "linux")]
+    use choscorui::core::{ColorScheme, SystemAppearance};
     use choscorui::core::{
-        LogBuffer, LogFile, LogFileOptions, LogSink, LogValue, Point, Rect, SemanticAction, Size,
-        WindowGeometry,
+        Log, LogBuffer, LogFile, LogFileOptions, LogLevel, LogSink, LogValue,
+        MenuShortcutModifiers, Point, Rect, SemanticAction, Size, WindowGeometry, WindowOptions,
     };
+    #[cfg(target_os = "macos")]
+    use choscorui::core::{ServiceError, SystemNotification};
     use choscorui::platform::NativeAccess;
-    use choscorui::prelude::*;
+    use choscorui::{App, AppContext, CloseReply, Scene, WindowId};
     use std::cell::{Cell, RefCell};
     use std::path::Path;
     use std::rc::Rc;

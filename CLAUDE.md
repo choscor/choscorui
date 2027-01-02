@@ -30,6 +30,15 @@
   clean install, Intel hardware, real GPU drivers, GNOME or KDE,
   HiDPI monitors, or frame times on other computers. Do not claim it.
 
+## Apps
+
+- Luau is the only language for apps. The Rust crates are the internal engine,
+  so do not write docs or examples for apps in Rust.
+- Give a new feature for apps a typed Luau API in
+  `crates/choscorui-luau/luau`, with a test in `choscorui-luau-ui` or
+  `choscorui-luau`.
+- Give a new permission an option of the command that runs apps.
+
 ## Architecture
 
 Read the layer rules in [bylaw.toml](bylaw.toml) before a cross-crate change.

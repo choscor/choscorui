@@ -1,6 +1,9 @@
-<h1 align="center">ChoscorUI</h1>
+<h1 align="center">
+  <img src=".github/images/icon.svg" alt="ChoscorUI icon, a dog looking over an app window" width="128">
+  <br>ChoscorUI
+</h1>
 <p align="center">
-  Native desktop apps for macOS, Linux and Windows, written in Rust or Luau.
+  Native desktop apps for macOS, Linux and Windows, written in Luau.
   <br />
   <a href="#about">About</a>
   ·
@@ -11,51 +14,59 @@
 
 ## About
 
-ChoscorUI is a desktop UI toolkit for Rust.
+ChoscorUI makes desktop apps from [Luau](https://luau.org), a small and fast scripting language with types.
 You describe a window with views and state, and ChoscorUI does the layout, the paint, the input and the accessibility.
-It has the controls of a desktop app, from buttons and text editors to tables, charts and docks.
+It has the controls of a desktop app, from buttons and text fields to lists, menus and dialogs.
 
-ChoscorUI talks to each system directly, through hand-written bindings. It has no web view.
-An app uses only the safe `choscorui` crate, which contains no `unsafe` code.
-Formal proofs and models cover the undo history, the state updates, the frame timing and the date arithmetic.
+ChoscorUI talks to each system directly. It has no web view.
+An app runs in a sandbox, and it opens only the files and the hosts that you permit.
+When you save a file, the open window shows the change.
 
 ## Use
 
+Install the `choscorui-run` command with [Cargo](https://rustup.rs) and a C++ compiler:
+
 ```sh
-cargo add choscorui --git https://github.com/choscor/choscorui
+cargo install --git https://github.com/choscor/choscorui choscorui-luau-ui
 ```
 
-```rust
-use choscorui::prelude::*;
+Write an app in `main.luau`:
 
-struct Counter;
+```luau
+local ui = require("@choscorui/ui")
 
-impl View for Counter {
-    fn body(&self, cx: &mut Cx) -> impl View {
-        let count = cx.state(0);
-        VStack::new((
-            Text::new(move || format!("{} clicks", count.get())),
-            Button::new("Click", move || count.update(|n| *n += 1)),
-        ))
-    }
-}
+local function Counter()
+	local count = ui.state(0)
 
-fn main() -> Result<(), AppError> {
-    App::new()
-        .window(WindowOptions::new("Counter", 320.0, 240.0), || Counter)
-        .run()
-}
+	return ui.VStack({
+		spacing = 12,
+		ui.Text(function()
+			return `{count.value} clicks`
+		end):font("title"),
+		ui.Button("Click", function()
+			count.value += 1
+		end):padding(10):border("foreground"):radius(8),
+	}):padding(20)
+end
+
+return ui.App({ title = "Counter", width = 320, height = 240, body = Counter })
 ```
 
-ChoscorUI needs Rust 1.88 or later. It supports these systems:
+Run it:
+
+```sh
+choscorui-run main.luau
+```
+
+The [guide](crates/choscorui-luau-ui/README.md) describes the views, the state, the themes and the desktop functions. [todos.luau](crates/choscorui-luau-ui/examples/todos.luau) is a larger app.
+
+ChoscorUI supports these systems:
 
 | System | Needs |
 | --- | --- |
 | macOS 15 or later | The Xcode Command Line Tools |
 | Linux | Wayland or X11, and the [system libraries](crates/choscorui-linux/README.md#system-libraries) |
-| Windows 10 version 1903 or later | Nothing more |
-
-To write an app in Luau, see [choscorui-luau-ui](crates/choscorui-luau-ui/README.md).
+| Windows 10 version 1903 or later | The Visual Studio C++ build tools |
 
 ## Contribute
 

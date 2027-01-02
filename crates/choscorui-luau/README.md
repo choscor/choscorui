@@ -2,7 +2,9 @@
 
 This crate runs app logic in Luau. It owns the sandboxed virtual machine, the task scheduler, the module loader, and the libraries. It depends on no other ChoscorUI crate.
 
-## Use
+The crate is internal. Write an app in Luau, and run it with [choscorui-luau-ui](../choscorui-luau-ui/README.md).
+
+## Engine
 
 1. Build a `Runtime` with the folder of the app, a wake callback, and an error callback.
 2. Load a file with `Runtime::load` and start it with `Runtime::spawn`.
@@ -59,17 +61,9 @@ An app loads a library with `require("@choscorui/<name>")`.
 
 ## Permissions
 
-An app starts without access to files, hosts, programs, or environment variables. The host gives access with `RuntimeBuilder::permissions`. A call without access throws an error of the kind `permission`.
+An app starts without access to files, hosts, programs, or environment variables. The [options of the command](../choscorui-luau-ui/README.md#access) give access. A call without access throws an error of the kind `permission`.
 
-| Method of `Permissions` | Access |
-|---|---|
-| `allow_read`, `allow_write` | The files below a folder, after links are resolved |
-| `allow_host` | A host, with an optional port. `*.example.com` allows each subdomain |
-| `allow_program` | A program, by its exact name or path |
-| `allow_variable` | An environment variable |
-| `allow` | A `Feature`: shortcuts, start at login, or updates |
-
-`RuntimeBuilder::identifier` names the app, for example `com.example.notes`. The app can then always use its own data and cache folders. The libraries `instance`, `secrets`, `startup`, and `updater` need the identifier.
+The `--id` option names the app, for example `com.example.notes`. The app can then always use its own data and cache folders. The libraries `instance`, `secrets`, `startup`, and `updater` need the identifier.
 
 ## Updates
 

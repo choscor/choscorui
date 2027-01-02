@@ -1,4 +1,4 @@
-use choscorui_luau::Permissions;
+use choscorui_luau::{Feature, Permissions};
 use choscorui_luau_ui::{LuauApp, LuauAppError, Problem, Severity, print_problem};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -16,7 +16,10 @@ options:
   --id <identifier>            name the app, which gives it a data folder and a log file
   --allow-host <host>          let the app connect to a host
   --allow-read <folder>        let the app read the files in a folder
-  --allow-write <folder>       let the app change the files in a folder";
+  --allow-write <folder>       let the app change the files in a folder
+  --allow-program <program>    let the app run a program
+  --allow-variable <name>      let the app read an environment variable
+  --allow <feature>            let the app use shortcuts, startup, updates, or links";
 
 struct Arguments {
     check: bool,
@@ -43,6 +46,9 @@ impl Arguments {
                 "--allow-host" => permissions = permissions.allow_host(given.next()?),
                 "--allow-read" => permissions = permissions.allow_read(folder(&given.next()?)?),
                 "--allow-write" => permissions = permissions.allow_write(folder(&given.next()?)?),
+                "--allow-program" => permissions = permissions.allow_program(given.next()?),
+                "--allow-variable" => permissions = permissions.allow_variable(given.next()?),
+                "--allow" => permissions = permissions.allow(feature(&given.next()?)?),
                 option if option.starts_with("--") => return None,
                 file => break file.into(),
             }
@@ -54,6 +60,16 @@ impl Arguments {
             permissions,
             file,
         })
+    }
+}
+
+fn feature(name: &str) -> Option<Feature> {
+    match name {
+        "shortcuts" => Some(Feature::Shortcuts),
+        "startup" => Some(Feature::Startup),
+        "updates" => Some(Feature::Updates),
+        "links" => Some(Feature::Links),
+        _ => None,
     }
 }
 

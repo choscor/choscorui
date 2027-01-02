@@ -1,15 +1,13 @@
 [package]
 name = "choscorui-luau-ui"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version = "1.89"
 license.workspace = true
-repository.workspace = true
-publish = false
-description = "Luau views, state, and themes for ChoscorUI"
+publish.workspace = true
 
 [dependencies]
-choscorui = { path = "../choscorui", version = "0.2.0" }
+choscorui = { path = "../choscorui" }
 choscorui-luau = { path = "../choscorui-luau" }
 
 [[bin]]

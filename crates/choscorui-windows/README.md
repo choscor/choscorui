@@ -1,6 +1,6 @@
 # choscorui-windows
 
-`choscorui-windows` is the Windows backend of ChoscorUI. The `choscorui` facade re-exports it as `choscorui::platform`. The crate is an implementation detail, so applications depend on the facade and not on this crate.
+`choscorui-windows` is the Windows backend of ChoscorUI. The crate is internal. Only the `choscorui` engine uses it, as `choscorui::platform`.
 
 `Application` and `Window` are not `Send` and not `Sync`. Create and use them on one UI thread. `Poster` is the handle for worker threads.
 

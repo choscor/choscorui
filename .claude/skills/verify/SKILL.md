@@ -16,7 +16,7 @@ Read the diff first. Then run each row that applies to it.
 | Any Rust code | The [fast checks](#fast-checks) |
 | `choscorui-core`, `choscorui-compose`, `crates/choscorui-macos/src/metal`, or `verification` | The [verify-models](../verify-models/SKILL.md) skill |
 | A backend, a control, text, paint, or input | The [verify-app](../verify-app/SKILL.md) skill |
-| `choscorui-luau` | `cargo test -p choscorui-luau --locked` and `scripts/check-luau.sh` |
+| `choscorui-luau` or `choscorui-luau-ui` | `cargo test -p choscorui-luau -p choscorui-luau-ui --locked` and `scripts/check-luau.sh` |
 | Markdown | `scripts/check-docs.sh` |
 | A new file, a script, or a workflow | `cargo run -p choscorui-tidy --locked` |
 
@@ -36,7 +36,6 @@ cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --l
 cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
 cargo check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu
 cargo check -p choscorui-linux -p choscorui --all-targets --locked --target x86_64-unknown-linux-gnu
-cargo publish --workspace --dry-run --locked
 ```
 
 On a computer without macOS, also exclude `choscorui-macos`, and lint it with `--target aarch64-apple-darwin`.
@@ -49,7 +48,7 @@ Put a new test in the lowest layer that can find the fault:
 
 1. Use a proof or a model when the fault needs a rare order of events or a rare value.
 2. Use a unit test for one function.
-3. Use an integration test in the `tests` folder of a crate for behavior that users of the crate see.
+3. Use an integration test in the `tests` folder of a crate for behavior that other crates or Luau apps see.
 4. Use a smoke test for AppKit, Metal, or accessibility behavior that a headless test cannot see.
 5. Use `crates/choscorui/tests/scaling.rs` for work that must not grow with the model. Use `performance_smoke` for frames, idle work, and closed windows.
 

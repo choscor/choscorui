@@ -1,16 +1,16 @@
 #[path = "controls_smoke/pages.rs"]
 mod pages;
 
-use choscorui::Property;
+use choscorui::compose::view::*;
 use choscorui::controls::{
     CommandId, EstimatedText, ListEntry, MenuItem, NavigationLink, SheetSide, ShortcutModifiers,
     ToggleItem,
 };
 use choscorui::core::{
-    Catalog, CivilDate, Key, KeyEvent, LayoutDirection, Locale, NodeId, SemanticAction,
-    SemanticRole,
+    Catalog, CivilDate, DesignTokens, Key, KeyEvent, LayoutDirection, Locale, NodeId,
+    SemanticAction, SemanticRole, Size,
 };
-use choscorui::prelude::*;
+use choscorui::{Property, Runtime};
 use pages::{ENABLED, PAGES, Probe, Showcase};
 use std::fmt::Debug;
 use std::rc::Rc;
