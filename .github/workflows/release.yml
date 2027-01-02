@@ -107,7 +107,7 @@ jobs:
         env:
           CHOSCORUI_RELEASE: http://127.0.0.1:8000
         run: |
-          (cd download && shasum -a 256 -- * >"$RUNNER_TEMP/SHA256SUMS")
+          (cd download && sha256sum * | tr -d '*' >"$RUNNER_TEMP/SHA256SUMS")
           mv "$RUNNER_TEMP/SHA256SUMS" scripts/install.* download/
           python3 -m http.server 8000 --bind 127.0.0.1 --directory download &
           server=$!
