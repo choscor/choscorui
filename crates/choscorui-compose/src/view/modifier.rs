@@ -1156,31 +1156,31 @@ fn apply(
         Modifier::Ring(fill, width) => {
             add_fill(cx, env, target, fill, move |fill| Layer::Ring(fill, width));
         }
-        Modifier::Foreground(fill) if on_control => {
+        Modifier::Foreground(fill) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, fill, |patch, fill| {
                 patch.foreground = Some(fill);
             });
         }
-        Modifier::TextStyle(preset) if on_control => {
+        Modifier::TextStyle(preset) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, preset, |patch, preset| {
                 patch.preset = Some(preset);
             });
         }
-        Modifier::Family(family) if on_control => {
+        Modifier::Family(family) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, family, |patch, family| {
                 patch.family = Some(family);
             });
         }
-        Modifier::Weight(weight) if on_control => {
+        Modifier::Weight(weight) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, weight, |patch, weight| {
                 patch.weight = Some(weight);
             });
         }
-        Modifier::Tracking(tracking) if on_control => {
+        Modifier::Tracking(tracking) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, tracking, |patch, tracking| {
                 patch.tracking = Some(tracking);
