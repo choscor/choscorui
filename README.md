@@ -24,10 +24,10 @@ When you save a file, the open window shows the change.
 
 ## Use
 
-Install the `choscorui-run` command with [Cargo](https://rustup.rs) and a C++ compiler:
+Install the `choscorui` command with [Cargo](https://rustup.rs) and a C++ compiler:
 
 ```sh
-cargo install --git https://github.com/choscor/choscorui choscorui-luau-ui
+cargo install --locked --git https://github.com/choscor/choscorui choscorui-cli
 ```
 
 Write an app in `main.luau`:
@@ -55,8 +55,10 @@ return ui.App({ title = "Counter", width = 320, height = 240, body = Counter })
 Run it:
 
 ```sh
-choscorui-run main.luau
+choscorui run main.luau
 ```
+
+To give the app to other people, [build it](crates/choscorui-luau-ui/README.md#build). They install nothing else.
 
 The [guide](crates/choscorui-luau-ui/README.md) describes the views, the state, the themes and the desktop functions. [todos.luau](crates/choscorui-luau-ui/examples/todos.luau) is a larger app.
 

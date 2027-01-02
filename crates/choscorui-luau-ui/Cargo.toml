@@ -9,7 +9,3 @@ publish.workspace = true
 [dependencies]
 choscorui = { path = "../choscorui" }
 choscorui-luau = { path = "../choscorui-luau" }
-
-[[bin]]
-name = "choscorui-run"
-path = "src/main.rs"

@@ -5,18 +5,66 @@ Write ChoscorUI apps in Luau. A Luau file describes the views, the state, and th
 ## Use
 
 1. Write a file that returns `ui.App`. [`examples/todos.luau`](examples/todos.luau) is a full app.
-2. Do a check without a window: `cargo run -p choscorui-luau-ui -- --check main.luau`.
-3. Run the app: `cargo run -p choscorui-luau-ui -- main.luau`.
+2. Do a check without a window: `choscorui run --check main.luau`.
+3. Run the app: `choscorui run main.luau`.
 
-[`examples/repositories`](examples/repositories/main.luau) is an app with more than one file. It gets data from GitHub, saves it, and refreshes it. Run it with its permissions:
+[`examples/repositories`](examples/repositories/main.luau) is an app with more than one file. It gets data from GitHub, saves it, and refreshes it. Its [`choscorui.toml`](examples/repositories/choscorui.toml) file has its name and its permissions.
+
+To use the command from this repository, write `cargo run -p choscorui-cli --` in place of `choscorui`.
+
+## Build
+
+`choscorui build` makes an app that runs on a computer without ChoscorUI.
+
+1. Write `choscorui.toml` beside the main file.
+2. Run `choscorui build` in that folder. The command checks the app first.
+3. Get the app from the `build` folder.
+
+```toml
+name = "Notes"
+id = "com.example.notes"
+version = "1.0.0"
+icon = "icon.png"
+exclude = ["drafts"]
+links = ["notes"]
+
+[permissions]
+hosts = ["api.example.com"]
+read = ["~/Documents"]
+```
+
+| Setting | Use |
+|---|---|
+| `name`, `id`, `version` | The name, the identifier, and the three numbers of the version. An app needs them. |
+| `main` | The main file. The default is `main.luau`. |
+| `icon` | A PNG image of 1024 by 1024 pixels |
+| `exclude` | Files and folders that the app does not contain |
+| `links` | The links that the app can claim, such as `notes:` |
+| `permissions` | The lists `hosts`, `read`, `write`, `programs`, and `variables`, and the switches `shortcuts`, `startup`, and `updates` |
+
+The app contains each file in the folder, except `build`, the `exclude` list, and names that start with a dot. People can read these files, so keep passwords out of the folder.
+
+The command makes an app for the system on which it runs:
+
+| System | Result |
+|---|---|
+| macOS | `Notes.app`, for Apple silicon and Intel if you use the downloaded command |
+| Windows | The folder `Notes` with `Notes.exe`. Keep the files of the folder together. |
+| Linux | The folder `Notes` with the program `Notes`, a desktop entry, and the icon |
+
+An app from the internet shows a warning until you sign it. On macOS, sign it with your Developer ID, then send it to Apple for notarization:
 
 ```sh
-cargo run -p choscorui-luau-ui -- --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
+codesign --force --options runtime --timestamp --sign "Developer ID Application: Your Name" build/Notes.app
 ```
+
+On Windows, sign `Notes.exe` with `signtool`.
+
+Give people the `THIRD-PARTY-NOTICES.txt` file of the download together with your app.
 
 ## Access
 
-An app starts without access to files, hosts, programs, or environment variables. These options of the command give access:
+An app starts without access to files, hosts, programs, or environment variables. The `permissions` of `choscorui.toml` give access, and so do these options of `choscorui run`:
 
 | Option | Result |
 |---|---|
@@ -32,7 +80,7 @@ The [libraries](../choscorui-luau/README.md#libraries) do work that waits, such 
 
 ## Log
 
-An app with the `--id` option writes a log file. Each line is one JSON object with the time, level, target, message, and run.
+An app with an `id` writes a log file. Each line is one JSON object with the time, level, target, message, and run.
 
 | System | File |
 | --- | --- |
@@ -43,6 +91,7 @@ An app with the `--id` option writes a log file. Each line is one JSON object wi
 - The log records starts, stops, windows, view errors, panics, slow frames, and slow updates.
 - It does not record typed text, file paths, or URLs that the user opens.
 - Set `CHOSCORUI_LOG` to `trace`, `debug`, `info`, `warn`, or `error` to change the level. The `trace` level records the time of each frame.
+- A built app also records its [problems](#errors), and a problem can contain a file path.
 - The library `@choscorui/log` writes your own records to the same file.
 - `desktop.lastCrash()` gives the records of the last run, if that run did not stop correctly. Show them or send them only when the user agrees.
 
@@ -54,7 +103,7 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 |---|---|
 | `copy(text)`, `paste()` | Write and read the text of the clipboard |
 | `open(url)` | Open an `http`, `https`, or `mailto` link |
-| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. The app needs `--allow links`. |
+| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. The app needs the scheme in `links`, or `--allow links`. |
 | `reveal(path)` | Show a file that the app can read in the file manager |
 | `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
@@ -161,7 +210,7 @@ The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120
 
 A gradient has two or more `colors`, and optional `stops` from 0 to 1. It goes `from` one place `to` another place, or starts at a `center`. Use it in a shape or with `:gradient(gradient)`.
 
-The `playing` and `position` options of a film are states. Write to them to control the film. They also follow the film. An address on the internet needs `--allow-host`.
+The `playing` and `position` options of a film are states. Write to them to control the film. They also follow the film. An address on the internet needs access to the host.
 
 | Modifier | Result |
 |---|---|
@@ -226,11 +275,11 @@ The `parts` table of a style changes one part of a control:
 | `Tooltip` | `arrow` |
 | `Menu` | `item`, `separator` |
 
-The command `choscorui-run` reads a theme file again when you save it, and the views do not start again. Put the theme in a different file from the main file.
+The command `choscorui run` reads a theme file again when you save it, and the views do not start again. Put the theme in a different file from the main file.
 
 ## Saved changes
 
-The command `choscorui-run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error.
+The command `choscorui run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error.
 
 A state keeps its value when its line did not change and the line ran one time. A state in a row of a list starts again. The size and the style of the window do not change until you start the app again.
 

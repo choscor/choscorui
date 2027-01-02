@@ -1,0 +1,6 @@
+name = "Repositories"
+id = "com.example.repositories"
+version = "1.0.0"
+
+[permissions]
+hosts = ["api.github.com"]

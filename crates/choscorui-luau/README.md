@@ -63,7 +63,7 @@ An app loads a library with `require("@choscorui/<name>")`.
 
 An app starts without access to files, hosts, programs, or environment variables. The [options of the command](../choscorui-luau-ui/README.md#access) give access. A call without access throws an error of the kind `permission`.
 
-The `--id` option names the app, for example `com.example.notes`. The app can then always use its own data and cache folders. The libraries `instance`, `secrets`, `startup`, and `updater` need the identifier.
+The `id` names the app, for example `com.example.notes`. The app can then always use its own data and cache folders. The libraries `instance`, `secrets`, `startup`, and `updater` need the identifier.
 
 ## Updates
 

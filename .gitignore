@@ -15,6 +15,7 @@
 
 *.[pP][nN][gG]
 !crates/choscorui-linux/tests/fixtures/*.png
+!crates/choscorui-cli/tests/apps/*/icon.png
 
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

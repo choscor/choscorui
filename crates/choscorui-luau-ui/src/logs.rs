@@ -1,3 +1,4 @@
+use crate::problem::{Problem, Severity};
 use choscorui::core::{Log, LogLevel, LogRecord, LogValue};
 use choscorui_luau::{Field, Level, Record};
 use std::cell::RefCell;
@@ -17,7 +18,18 @@ impl Logs {
     }
 
     pub fn write(&self, record: &Record) {
-        let record = converted(record);
+        self.send(converted(record));
+    }
+
+    pub fn write_problem(&self, problem: &Problem) {
+        let level = match problem.severity {
+            Severity::Warning => LogLevel::Warn,
+            Severity::Error => LogLevel::Error,
+        };
+        self.send(LogRecord::new(level, "choscorui.luau", problem.to_string()));
+    }
+
+    fn send(&self, record: LogRecord) {
         match &mut *self.0.borrow_mut() {
             State::Waiting(early) => early.push(record),
             State::Open(log) => log.write(&record),

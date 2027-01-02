@@ -159,7 +159,9 @@ fn content(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -> mlua::Res
     table.raw_set(
         "about",
         runtime.function("desktop.about", move |_, ()| {
-            Ok(About(at.services()?.app_info()))
+            let mut info = at.services()?.app_info();
+            info.version = at.version.clone().or(info.version);
+            Ok(About(info))
         })?,
     )
 }

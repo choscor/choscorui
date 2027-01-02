@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 exclude=(
     --exclude choscorui-windows --exclude choscorui-macos
-    --exclude choscorui-luau --exclude choscorui-luau-ui
+    --exclude choscorui-luau --exclude choscorui-luau-ui --exclude choscorui-cli
 )
 session=scripts/linux/headless-session.sh
 
@@ -63,8 +63,8 @@ native() {
     done
     for backend in wayland x11; do
         echo "== Luau app: CHOSCORUI_BACKEND=$backend"
-        CHOSCORUI_BACKEND=$backend $session cargo run -p choscorui-luau-ui --locked -- \
-            --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+        CHOSCORUI_BACKEND=$backend $session cargo run -p choscorui-cli --locked -- \
+            run --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
     done
 }
 

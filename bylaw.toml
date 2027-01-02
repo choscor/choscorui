@@ -2,7 +2,7 @@ version = 1
 
 [analysis]
 manifest_path = "Cargo.toml"
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-tidy"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-cli", "choscorui-tidy"]
 incomplete = "deny"
 
 [selectors.core]
@@ -25,14 +25,18 @@ packages = ["choscorui"]
 packages = ["choscorui-luau"]
 [selectors.luau-ui]
 packages = ["choscorui-luau-ui"]
+[selectors.cli]
+packages = ["choscorui-cli"]
 [selectors.luau-and-libraries]
 packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau"]
+[selectors.crates]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui"]
 [selectors.libraries]
 packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui"]
 [selectors.tidy]
 packages = ["choscorui-tidy"]
 [selectors.workspace]
-packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-tidy"]
+packages = ["choscorui-core", "choscorui-controls", "choscorui-compose", "choscorui-render", "choscorui-macos", "choscorui-windows", "choscorui-linux", "choscorui", "choscorui-luau", "choscorui-luau-ui", "choscorui-cli", "choscorui-tidy"]
 
 [[rule]]
 id = "library-layers"
@@ -103,6 +107,13 @@ id = "only-apps-depend-on-the-luau-views"
 kind = "forbid-dependencies"
 from = "luau-and-libraries"
 to = "luau-ui"
+scope = "both"
+
+[[rule]]
+id = "no-crate-depends-on-the-command"
+kind = "forbid-dependencies"
+from = "crates"
+to = "cli"
 scope = "both"
 
 [[rule]]
