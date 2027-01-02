@@ -7,6 +7,7 @@ use super::graphics::{DXGI_FORMAT_B8G8R8A8_UNORM, GraphicsDevice, SwapChain};
 use super::imaging::Codecs;
 use super::macros::{constants, functions, interfaces, structs};
 use super::printing::Printout;
+use std::cell::Cell;
 use std::ffi::c_void;
 
 functions! {
@@ -354,7 +355,7 @@ impl super::checks::CValue for PrintPropertiesPointer {
 pub(crate) struct Brush(ID2D1Brush);
 
 #[derive(Clone)]
-pub(crate) struct Bitmap(ID2D1Bitmap1);
+pub(crate) struct Bitmap(ID2D1Bitmap1, u32);
 
 #[derive(Clone)]
 pub(crate) struct Geometry(ID2D1PathGeometry);
@@ -367,6 +368,7 @@ pub(crate) struct GeometrySink(ID2D1GeometrySink);
 pub(crate) enum BitmapUse {
     Draw,
     Target,
+    TargetCopy,
     Read,
 }
 
@@ -400,6 +402,7 @@ pub(crate) struct Canvas {
     device: ID2D1Device,
     factory: ID2D1Factory1,
     context: ID2D1DeviceContext,
+    target_alpha: Cell<u32>,
 }
 
 fn properties(options: u32, alpha: u32) -> D2D1_BITMAP_PROPERTIES1 {
@@ -446,6 +449,7 @@ impl Canvas {
             device,
             factory,
             context,
+            target_alpha: Cell::new(D2D1_ALPHA_MODE_PREMULTIPLIED),
         })
     }
 
@@ -464,7 +468,7 @@ impl Canvas {
             )
         };
         // SAFETY: a successful call stores a new bitmap.
-        unsafe { created(call) }.map(Bitmap)
+        unsafe { created(call) }.map(|bitmap| Bitmap(bitmap, D2D1_ALPHA_MODE_IGNORE))
     }
 
     pub(crate) fn bitmap(
@@ -481,11 +485,15 @@ impl Canvas {
             None => std::ptr::null(),
         };
         let options = match purpose {
-            BitmapUse::Draw => D2D1_BITMAP_OPTIONS_NONE,
+            BitmapUse::Draw | BitmapUse::TargetCopy => D2D1_BITMAP_OPTIONS_NONE,
             BitmapUse::Target => D2D1_BITMAP_OPTIONS_TARGET,
             BitmapUse::Read => D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
         };
-        let properties = properties(options, D2D1_ALPHA_MODE_PREMULTIPLIED);
+        let alpha = match purpose {
+            BitmapUse::TargetCopy => self.target_alpha.get(),
+            _ => D2D1_ALPHA_MODE_PREMULTIPLIED,
+        };
+        let properties = properties(options, alpha);
         // SAFETY: the data is null or has the stated rows.
         let call = |bitmap: *mut *mut c_void| unsafe {
             self.context.CreateBitmap(
@@ -497,10 +505,11 @@ impl Canvas {
             )
         };
         // SAFETY: a successful call stores a new bitmap.
-        unsafe { created(call) }.map(Bitmap)
+        unsafe { created(call) }.map(|bitmap| Bitmap(bitmap, alpha))
     }
 
     pub(crate) fn begin(&self, target: &Bitmap) {
+        self.target_alpha.set(target.1);
         // SAFETY: the bitmap is a target of the device of this context.
         unsafe { self.context.SetTarget(target.0.as_raw()) };
         // SAFETY: the call has no conditions.

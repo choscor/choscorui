@@ -75,6 +75,16 @@ fn a_window_shows_paints_retitles_and_closes() {
         window.set_display_list(square(f64::from(step) * 20.0, Color::BLACK));
         assert!(pump_until(&application, || window.paint_count() > before));
     }
+    let before = window.paint_count();
+    let mut blurred = square(60.0, Color::BLACK);
+    blurred
+        .backdrop_blur(Rect::from_xywh(0.0, 0.0, 320.0, 200.0), 0.0, 4.0)
+        .unwrap();
+    window.set_display_list(blurred);
+    assert!(
+        pump_until(&application, || window.paint_count() > before),
+        "a window paints a backdrop blur"
+    );
     window.set_title("Renamed").unwrap();
     assert_eq!(window.title(), "Renamed");
     assert_eq!(window.set_title("bad\0title"), Err(Error::InvalidTitle));
