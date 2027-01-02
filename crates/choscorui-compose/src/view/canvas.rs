@@ -5,9 +5,9 @@ use choscorui_controls::{
     PaintContext,
 };
 use choscorui_core::{
-    DesignTokens, DisplayList, EventPhase, EventReply, KeyEvent, Measured, Point, PointerButton,
-    PointerEvent, Rect, Scene, SemanticAction, SemanticNode, SemanticRole, SemanticState, Size,
-    WheelUnit,
+    DesignTokens, Dirty, DisplayList, EventPhase, EventReply, KeyEvent, Measured, Point,
+    PointerButton, PointerEvent, Rect, Scene, SemanticAction, SemanticNode, SemanticRole,
+    SemanticState, Size, WheelUnit,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -191,6 +191,7 @@ pub struct Canvas {
     draw: Draw,
     label: String,
     zoomable: bool,
+    watched: Option<Rc<dyn Fn()>>,
 }
 
 impl Canvas {
@@ -199,7 +200,14 @@ impl Canvas {
             draw: Rc::new(draw),
             label: String::new(),
             zoomable: false,
+            watched: None,
         }
+    }
+
+    #[must_use]
+    pub fn redraw_after(mut self, read: impl Fn() + 'static) -> Self {
+        self.watched = Some(Rc::new(read));
+        self
     }
 
     #[must_use]
@@ -225,6 +233,12 @@ impl View for Canvas {
             zoomable: self.zoomable,
             drag: None,
         }));
+        if let Some(read) = self.watched {
+            cx.react(move |inner| {
+                read();
+                inner.touch(node, Dirty::PAINT);
+            });
+        }
         if hidden {
             cx.inner.data(node).access.hidden = true;
         }

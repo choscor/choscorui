@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub(crate) const CONTROLS: [(&str, ControlKind); 26] = [
+pub(crate) const CONTROLS: [(&str, ControlKind); 44] = [
     ("Button", ControlKind::Button),
     ("TextField", ControlKind::Input),
     ("TextEditor", ControlKind::Textarea),
@@ -33,6 +33,24 @@ pub(crate) const CONTROLS: [(&str, ControlKind); 26] = [
     ("ColorPicker", ControlKind::ColorPicker),
     ("Calendar", ControlKind::Calendar),
     ("DatePicker", ControlKind::DatePicker),
+    ("Badge", ControlKind::Badge),
+    ("Avatar", ControlKind::Avatar),
+    ("Keys", ControlKind::Kbd),
+    ("Skeleton", ControlKind::Skeleton),
+    ("Alert", ControlKind::Alert),
+    ("EmptyState", ControlKind::Empty),
+    ("Breadcrumb", ControlKind::Breadcrumb),
+    ("Pagination", ControlKind::Pagination),
+    ("Carousel", ControlKind::Carousel),
+    ("Accordion", ControlKind::Accordion),
+    ("GroupBox", ControlKind::Card),
+    ("Field", ControlKind::Field),
+    ("SplitView", ControlKind::Resizable),
+    ("Toast", ControlKind::Toast),
+    ("Table", ControlKind::Table),
+    ("Tree", ControlKind::ListView),
+    ("Chart", ControlKind::Chart),
+    ("CommandList", ControlKind::Command),
     ("Progress", ControlKind::Progress),
     ("Spinner", ControlKind::Spinner),
     ("Divider", ControlKind::Separator),
@@ -647,6 +665,12 @@ impl Recipe for SheetRecipe {
         if query.kind == ControlKind::Select && query.slot == Slot::Trigger {
             let value = self.style(&query.slot(Slot::Value), tokens);
             let line = value.text.line_height + style.padding.vertical();
+            style.min_height = style.min_height.max(line);
+        }
+        if matches!(query.kind, ControlKind::Button | ControlKind::Input)
+            && query.slot == Slot::Root
+        {
+            let line = style.text.line_height + style.padding.vertical();
             style.min_height = style.min_height.max(line);
         }
         Some(style)

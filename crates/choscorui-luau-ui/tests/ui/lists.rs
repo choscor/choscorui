@@ -134,6 +134,7 @@ end)"#);
     assert!(
         snapshot
             .iter()
+            .filter(|entry| entry.node.name != "Notifications")
             .all(|entry| entry.node.role == SemanticRole::StaticText)
     );
     app.assert_clean();

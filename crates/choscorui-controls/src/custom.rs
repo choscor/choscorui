@@ -280,6 +280,16 @@ pub trait CustomControl {
         false
     }
 
+    fn perform_item(
+        &mut self,
+        context: &mut ControlContext<'_>,
+        index: usize,
+        action: SemanticAction,
+    ) -> bool {
+        let _ = (context, index, action);
+        false
+    }
+
     fn hit(&self, point: Point) -> bool {
         let _ = point;
         true
@@ -1420,6 +1430,14 @@ impl ControlHost {
             return false;
         };
         if action != SemanticAction::Activate {
+            let item = part.item_index;
+            if item.is_some_and(|index| {
+                self.act(tree, node, |control, context| {
+                    control.perform_item(context, index, action)
+                })
+            }) {
+                return true;
+            }
             return focused == Some(part.key) && self.perform(tree, node, action, None);
         }
         let position = part.bounds.center();
@@ -1436,15 +1454,23 @@ impl ControlHost {
         action: SemanticAction,
         value: Option<&str>,
     ) -> bool {
+        self.act(tree, node, |control, context| {
+            control.semantics().actions.contains(&action) && control.perform(context, action, value)
+        })
+    }
+
+    fn act(
+        &mut self,
+        tree: &mut Tree,
+        node: NodeId,
+        act: impl FnOnce(&mut dyn CustomControl, &mut ControlContext<'_>) -> bool,
+    ) -> bool {
         if self.disabled.contains(&node) {
             return false;
         }
         let Some(control) = self.controls.get_mut(&node) else {
             return false;
         };
-        if !control.semantics().actions.contains(&action) {
-            return false;
-        }
         let mut context = ControlContext {
             node,
             tree,
@@ -1460,7 +1486,7 @@ impl ControlHost {
             strings: &self.strings.0,
             focus_from: None,
         };
-        let done = control.perform(&mut context, action, value);
+        let done = act(control.as_mut(), &mut context);
         self.sync_modal(tree);
         done
     }

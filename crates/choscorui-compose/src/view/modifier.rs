@@ -466,6 +466,7 @@ modifiers! {
     fn context_menu(items: impl Items<MenuChoice>) => menus::context_menu(items);
     fn dropdown_menu(presented: Binding<bool>, items: impl Items<MenuChoice>) => menus::dropdown_menu(presented, items);
     fn toaster<M, N>(position: ToastPosition, name: impl IntoLive<TextContent, M>, close: impl IntoLive<TextContent, N>) => Modifier::Toaster(ToasterSpec::new(position, name.into_live(), close.into_live()));
+    fn toast_stack(toasts: choscorui_controls::Toasts, on_message: impl Fn(&ControlMessage) + 'static) => Modifier::Toaster(ToasterSpec::showing(toasts, Rc::new(on_message)));
     fn toast(presented: Binding<bool>, toast: impl Fn(&Env) -> Toast + 'static) => Modifier::Toast(presented, Rc::new(toast));
     fn file_importer(presented: Binding<bool>, types: &[&str], on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Open).allowed_types(types.iter().copied()), Rc::new(on_result));
     fn file_dialog(presented: Binding<bool>, request: FileDialogRequest, on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, request, Rc::new(on_result));

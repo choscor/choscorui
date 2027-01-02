@@ -9,15 +9,15 @@ use choscorui::controls::{ListEntry, ToggleItem};
 use choscorui::core::Icon;
 use choscorui_luau::mlua::Value;
 
-type Names = Live<Vec<String>>;
+pub(crate) type Names = Live<Vec<String>>;
 
-fn names(node: &Node) -> Option<Names> {
-    if node.get("choices").is_nil() {
+pub(crate) fn names(node: &Node, prop: &str) -> Option<Names> {
+    if node.get(prop).is_nil() {
         node.place.report("pass the choices as a list of text");
         return None;
     }
-    let place = node.place.part("choices");
-    Some(place.live(&node.get("choices"), Vec::new(), |value| {
+    let place = node.place.part(prop);
+    Some(place.live(&node.get(prop), Vec::new(), |value| {
         parse::list(value, parse::text)
     }))
 }
@@ -53,7 +53,7 @@ fn required(node: &Node, names: &Names) -> Option<Binding<usize>> {
     )
 }
 
-fn several(node: &Node, names: &Names) -> Option<Binding<Vec<usize>>> {
+pub(crate) fn several(node: &Node, names: &Names) -> Option<Binding<Vec<usize>>> {
     let (read, write) = (names.clone(), names.clone());
     node.state(
         move |value| {
@@ -69,13 +69,13 @@ fn several(node: &Node, names: &Names) -> Option<Binding<Vec<usize>>> {
     )
 }
 
-fn listed(names: &Names) -> impl Fn(&Env) -> Vec<String> + 'static + use<> {
+pub(crate) fn listed(names: &Names) -> impl Fn(&Env) -> Vec<String> + 'static + use<> {
     let names = names.clone();
     move |_| names.get()
 }
 
 pub(crate) fn picker(node: &Node) -> Option<AnyView> {
-    let names = names(node)?;
+    let names = names(node, "choices")?;
     let selection = optional(node, &names)?;
     let entries = move |_: &Env| names.get().into_iter().map(ListEntry::option).collect();
     let mut picker = Select::new(node.label(), entries, selection);
@@ -86,13 +86,13 @@ pub(crate) fn picker(node: &Node) -> Option<AnyView> {
 }
 
 pub(crate) fn radio_group(node: &Node) -> Option<AnyView> {
-    let names = names(node)?;
+    let names = names(node, "choices")?;
     let selection = required(node, &names)?;
     Some(RadioGroup::new(node.label(), listed(&names), selection).into_any())
 }
 
 pub(crate) fn tabs(node: &Node) -> Option<AnyView> {
-    let names = names(node)?;
+    let names = names(node, "choices")?;
     let selection = required(node, &names)?;
     let tabs = Tabs::new(node.label(), listed(&names), selection);
     if node.get("content").is_nil() {
@@ -112,7 +112,7 @@ pub(crate) fn tabs(node: &Node) -> Option<AnyView> {
 }
 
 pub(crate) fn combo_box(node: &Node) -> Option<AnyView> {
-    let names = names(node)?;
+    let names = names(node, "choices")?;
     let items = listed(&names);
     let combo = if node.optional("custom", parse::boolean) == Some(true) {
         Combobox::editable(node.label(), items, node.state(parse::text, |text| text)?)
@@ -131,7 +131,7 @@ pub(crate) fn toggle_button(node: &Node) -> Option<AnyView> {
 }
 
 pub(crate) fn toggle_group(node: &Node) -> Option<AnyView> {
-    let names = names(node)?;
+    let names = names(node, "choices")?;
     let icons: Vec<Icon> = node
         .optional("icons", |value| parse::list(value, parse::icon))
         .unwrap_or_default();

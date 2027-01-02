@@ -125,6 +125,7 @@ pub struct ItemView {
     reveal: bool,
     source: Option<ItemSource>,
     styled_rows: bool,
+    by_key: bool,
     caption: String,
     footer: Vec<Vec<String>>,
     bar: crate::OverlayScrollBar,
@@ -170,6 +171,7 @@ impl ItemView {
             reveal: false,
             source: None,
             styled_rows: false,
+            by_key: false,
             caption: String::new(),
             footer: Vec::new(),
             bar: crate::OverlayScrollBar::new(crate::ScrollOrientation::Vertical),
@@ -221,6 +223,27 @@ impl ItemView {
             columns: Vec::new(),
         });
         self
+    }
+
+    #[must_use]
+    pub fn reporting_keys(mut self) -> Self {
+        self.by_key = true;
+        self
+    }
+
+    pub fn replace_model(&mut self, model: Box<dyn ItemModel>) {
+        if let Some(source) = &mut self.source {
+            source.model = model;
+            self.dirty = true;
+        }
+    }
+
+    fn reported(&self, key: ItemKey) -> Option<usize> {
+        if self.by_key {
+            usize::try_from(key.0).ok()
+        } else {
+            self.index_of(key)
+        }
     }
 
     pub fn model(&self) -> Option<&dyn ItemModel> {
@@ -1054,7 +1077,7 @@ impl ItemView {
                 self.selected_indices(),
             )));
         }
-        if let Some(index) = response.activated.and_then(|key| self.index_of(key)) {
+        if let Some(index) = response.activated.and_then(|key| self.reported(key)) {
             cx.emit(ControlMessage::ItemActivated(index));
         }
         if response.selection_changed || response.current_changed || response.expansion_changed {
@@ -1075,7 +1098,7 @@ impl ItemView {
         let mut indices: Vec<usize> = self
             .selection
             .keys()
-            .filter_map(|key| self.index_of(key))
+            .filter_map(|key| self.reported(key))
             .collect();
         indices.sort_unstable();
         indices
@@ -1330,11 +1353,34 @@ impl CustomControl for ItemView {
         true
     }
 
+    fn perform_item(
+        &mut self,
+        cx: &mut ControlContext<'_>,
+        index: usize,
+        action: SemanticAction,
+    ) -> bool {
+        let known = matches!(
+            action,
+            SemanticAction::Focus | SemanticAction::Expand | SemanticAction::Collapse
+        );
+        let key = self.order.get(index).copied().filter(|_| known);
+        key.and_then(|key| self.hosted_input(cx, ItemViewInput::Semantic { key, action }))
+            .is_some()
+    }
+
     fn set_value(&mut self, value: &ControlValue) -> bool {
         let ControlValue::Indices(indices) = value else {
             return false;
         };
         self.sync_source();
+        let shown: Vec<usize>;
+        let indices = if self.by_key {
+            let keys = indices.iter().map(|key| ItemKey(*key as u64));
+            shown = keys.filter_map(|key| self.index_of(key)).collect();
+            &shown
+        } else {
+            indices
+        };
         let fits = match self.mode {
             SelectionMode::None => indices.is_empty(),
             SelectionMode::Single => indices.len() <= 1,

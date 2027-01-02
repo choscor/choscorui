@@ -133,6 +133,44 @@ The choices of a control are a list of text, or a state with the list. `custom =
 
 `ui.Tabs(label, state, choices, content)` shows the result of `content(tab)` below the tabs. The `choose` option of a calendar is `"one"`, `"range"`, or `"several"`. The `kind` option of a time field is `"time"`, `"date"`, or `"dateTime"`.
 
+These controls show information or hold other views:
+
+| Control | Use |
+|---|---|
+| `ui.Badge(label)`, `ui.Avatar(name, initials)`, `ui.Keys(shortcut)` | Show a short label, a person, or a shortcut |
+| `ui.Alert(title, text)`, `ui.EmptyState(title, text)` | Show a message with an `icon` and `actions` |
+| `ui.Skeleton(label, options)` | Keep the place of content that loads |
+| `ui.Breadcrumb(label, names, action)` | Show the path to the current page |
+| `ui.Pagination(label, page, pages)`, `ui.Carousel(label, current, slides)` | Move through pages, with a state for the number |
+| `ui.Accordion(label, open, items)` | Open and close sections, with a state for the list of open titles |
+| `ui.GroupBox(title, content)` | Put a title above a group of views |
+| `ui.Form(rows)`, `ui.FormRow(label, control)` | Align labels and controls in two columns |
+| `ui.Field(label, control, options)` | Add a `description` and an `error` to a control |
+| `ui.SplitView(label, sizes, content)` | Let people change the sizes of panes |
+| `ui.CommandList(label, groups, options)` | Find and run a command |
+
+`ui.toast(content)` shows a short message above the window. Call `update` or `dismiss` on its result to change or close the message:
+
+```luau
+local saving = ui.toast({ title = "Saving", kind = "loading" })
+saving.update({ title = "Saved", kind = "success" })
+```
+
+## Tables, trees, and charts
+
+```luau
+ui.Table("People", people, {
+	{ title = "Name", value = "name" },
+	{ title = "Age", value = function(person) return person.age end },
+}, { selection = chosen, filter = "Find a person" })
+```
+
+People sort a table with its column titles. The `selection` state has a list of ids. The other options are `id`, `where`, `empty`, `columnMenu`, and `pageSize`.
+
+`ui.Tree(label, roots, options)` shows rows inside rows. Each item has an `id`, a `title`, and `children`. Use the options with the same names to read them from other fields. The `selected` state has one id, and `onActivate(id)` runs for a double-click or Enter.
+
+`ui.Chart(kind, label, categories, series, options)` draws a `bar`, `line`, `area`, `pie`, `radar`, or `radial` chart. Each series has a `label` and its `values`.
+
 ## Lists
 
 `ui.ForEach` builds each row. `ui.List` scrolls and builds only the visible rows. Each row gets a state, and a write to it changes the original list. A table item needs an `id` field or the `id` option. The `where` option filters the rows.
@@ -178,6 +216,7 @@ The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120
 | View | Result |
 |---|---|
 | `ui.Shape(name, options)` | A `rectangle`, `rounded`, `capsule`, `ellipse`, or `circle` with a `fill`, `gradient`, or `stroke` |
+| `ui.Canvas(draw, options)` | The marks that `draw(size)` returns |
 | `ui.Svg(source, label, options)` | A vector image from a file or from `{ text = ... }` |
 | `ui.Video(source, label, options)` | A film with the controls of the system |
 | `ui.Audio(source, options)` | Sound without a view |
@@ -185,6 +224,19 @@ The `stops` option of a sheet has the sizes at which it can rest, such as `{ 120
 | `ui.ShareButton(label, content)` | The share menu of the system |
 
 A gradient has two or more `colors`, and optional `stops` from 0 to 1. It goes `from` one place `to` another place, or starts at a `center`. Use it in a shape or with `:gradient(gradient)`.
+
+A mark of a canvas is a table with a `shape`. The shapes are `line`, `path`, `rectangle`, `ellipse`, `circle`, and `text`:
+
+```luau
+ui.Canvas(function(size)
+	return {
+		{ shape = "line", points = { { 0, 0 }, { size.width, level.value } }, stroke = "#FF8800", width = 2 },
+		{ shape = "circle", x = 20, y = 20, radius = 8, fill = "foreground" },
+	}
+end, { label = "Level", zoomable = true })
+```
+
+The canvas draws again when its size or a state that `draw` reads changes. Each step of a `path` has 2 numbers for a line, or 4 or 6 numbers for a curve.
 
 The `playing` and `position` options of a film are states. Write to them to control the film. They also follow the film. An address on the internet needs `--allow-host`.
 
@@ -256,6 +308,20 @@ The `parts` table of a style changes one part of a control:
 | `Dialog`, `Sheet`, `Drawer` | `backdrop` |
 | `Tooltip` | `arrow` |
 | `Menu` | `item`, `separator` |
+| `Avatar` | `initials` |
+| `Alert` | `title`, `text`, `icon` |
+| `EmptyState` | `title`, `text`, `icon` |
+| `Breadcrumb` | `link`, `current`, `separator` |
+| `Pagination` | `page`, `previous`, `next` |
+| `Carousel` | `previous`, `next` |
+| `Accordion` | `title`, `text`, `icon` |
+| `GroupBox` | `title` |
+| `Field` | `label`, `description`, `error` |
+| `SplitView` | `handle`, `grip` |
+| `Table` | `header`, `row`, `cell` |
+| `Tree` | `row`, `arrow` |
+| `CommandList` | `field`, `title`, `item`, `shortcut` |
+| `Toast` | `title`, `text`, `icon`, `action`, `close` |
 
 `ui.NumberField`, `ui.TimeField`, and `ui.ShortcutField` use the style of `TextField`. `ui.RangeSlider` uses the style of `Slider`.
 

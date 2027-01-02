@@ -2,11 +2,13 @@ use super::configured::Configured;
 use super::env::Env;
 use super::host::{Cx, ViewError};
 use super::state::{Binding, Live};
-use super::text::TextContent;
+use super::text::{Localized, TextContent};
 use super::widgets::text;
 use crate::reactive::Runtime;
-use choscorui_controls::{ControlKind, Toast, ToastPosition, Toaster, Toasts};
+use choscorui_controls::{ControlKind, ControlMessage, Toast, ToastPosition, Toaster, Toasts};
 use std::rc::Rc;
+
+type Answer = Rc<dyn Fn(&ControlMessage)>;
 
 pub(crate) type MakeToast = Rc<dyn Fn(&Env) -> Toast>;
 
@@ -15,6 +17,7 @@ pub(crate) struct ToasterSpec {
     position: ToastPosition,
     name: Live<TextContent>,
     close: Live<TextContent>,
+    answer: Option<Answer>,
 }
 
 impl ToasterSpec {
@@ -28,6 +31,19 @@ impl ToasterSpec {
             position,
             name,
             close,
+            answer: None,
+        }
+    }
+
+    pub(crate) fn showing(toasts: Toasts, answer: Answer) -> Self {
+        Self {
+            toasts,
+            position: ToastPosition::default(),
+            name: Live::Value(TextContent::Localized(Localized::new("choscorui.toasts"))),
+            close: Live::Value(TextContent::Localized(Localized::new(
+                "choscorui.find.close",
+            ))),
+            answer: Some(answer),
         }
     }
 
@@ -51,9 +67,15 @@ pub(super) fn mount_toaster(cx: &mut Cx, env: &Env, spec: ToasterSpec) {
         position,
         name,
         close,
+        answer,
     } = spec;
     let stack = Configured::custom(ControlKind::Toast, move |env| {
         Toaster::new(text(&name, env), toasts.clone(), text(&close, env)).with_position(position)
+    })
+    .on_message(move |message| {
+        if let Some(answer) = &answer {
+            answer(message);
+        }
     });
     let mut stack_cx = Cx {
         inner: &mut *cx.inner,

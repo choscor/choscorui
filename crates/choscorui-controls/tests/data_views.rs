@@ -6,8 +6,8 @@ use choscorui_controls::{
 };
 use choscorui_core::{
     ColorRole, DesignTokens, DisplayCommand, DisplayList, EditableModel, ItemKey, ItemModel, Key,
-    ModelChange, ModelError, Point, PointerEvent, Role, SemanticRole, SortOrder, StringListModel,
-    TreeStore, Value, WheelUnit,
+    ModelChange, ModelError, Point, PointerEvent, Role, SemanticAction, SemanticRole, SortOrder,
+    StringListModel, TreeStore, Value, WheelUnit,
 };
 use hosted::{Harness, rect, texts};
 use std::cell::Cell;
@@ -261,4 +261,62 @@ fn a_lazy_column_fetches_its_children_when_it_opens() {
     h.click(Point::new(origin.x + 20.0, origin.y + 10.0));
     assert_eq!(fetched.get(), 1);
     assert!(texts(&h.paint()).contains(&"Loaded".to_string()));
+}
+
+fn family(names: &[&str]) -> Box<TreeStore<String>> {
+    let mut store = TreeStore::new(1);
+    let parent = store.push(None, "Parent".to_owned()).unwrap();
+    for name in names {
+        store.push(Some(parent), (*name).to_owned()).unwrap();
+    }
+    store.push(None, "Other".to_owned()).unwrap();
+    Box::new(store)
+}
+
+fn names(h: &Harness) -> Vec<String> {
+    let parts = h.parts();
+    let parts = parts.parts().iter();
+    parts.map(|part| part.node.name.clone()).collect()
+}
+
+#[test]
+fn assistive_technology_opens_closes_and_focuses_any_row_of_a_tree() {
+    let view = ItemView::new("Rows", SemanticRole::Tree, 20.0)
+        .with_model(family(&["Child"]), Box::new(TextItemDelegate::default()));
+    let mut h = Harness::new(view);
+    let (first, second) = (h.parts().parts()[0].key, h.parts().parts()[1].key);
+    assert!(h.perform_part(second, SemanticAction::Focus));
+    assert_eq!(h.focused_part(), "Other");
+    assert!(h.perform_part(first, SemanticAction::Expand));
+    assert_eq!(names(&h), ["Parent", "Child", "Other"]);
+    assert!(h.perform_part(first, SemanticAction::Collapse));
+    assert_eq!(names(&h), ["Parent", "Other"]);
+    assert!(h.messages().is_empty());
+    h.set_enabled(false);
+    assert!(!h.perform_part(first, SemanticAction::Expand));
+    assert_eq!(names(&h), ["Parent", "Other"]);
+}
+
+#[test]
+fn a_view_that_reports_keys_names_the_same_row_after_a_parent_opens() {
+    let store = family(&["A", "B"]);
+    let other = ControlValue::Indices(vec![store.key(None, 1).unwrap().0 as usize]);
+    let view = ItemView::new("Rows", SemanticRole::Tree, 20.0)
+        .with_model(store, Box::new(TextItemDelegate::default()))
+        .reporting_keys();
+    let mut h = Harness::new(view);
+    h.focus();
+    h.key(Key::End);
+    let first = h.parts().parts()[0].key;
+    assert!(h.perform_part(first, SemanticAction::Expand));
+    h.key(Key::Home);
+    h.key(Key::End);
+    let messages = h.messages();
+    assert_eq!(messages.len(), 3);
+    for message in [&messages[0], &messages[2]] {
+        assert_eq!(*message, ControlMessage::Changed(other.clone()));
+    }
+    h.key(Key::Home);
+    assert!(h.host.set_value(&mut h.tree, h.node, &other));
+    assert_eq!(h.selected_part(), "Other");
 }

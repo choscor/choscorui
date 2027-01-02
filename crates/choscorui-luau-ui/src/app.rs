@@ -9,7 +9,9 @@ use crate::script::{Host, Phase, Script, site_of};
 use crate::theme::Sheet;
 use crate::window;
 use choscorui::compose::Subscription;
-use choscorui::compose::view::{AnyView, Branch, Cx, Env, Live, View, ViewError, ViewHost};
+use choscorui::compose::view::{
+    AnyView, Branch, Cx, Env, Live, View, ViewError, ViewExt, ViewHost,
+};
 use choscorui::controls::{EstimatedText, TextMeasure};
 use choscorui::core::{DesignTokens, Log, RecipeSet, Size, SystemAppearance, WindowStyle};
 use choscorui::{App, AppContext, AppError, CloseReply, Property, Scene, Waker, WindowOptions};
@@ -300,6 +302,7 @@ impl View for Root {
         self.desktop.attach(cx, &self.script);
         let (script, options) = (self.script.clone(), self.options.clone());
         let starts = self.starts.clone();
+        let (notices, answering) = (script.notices.clone(), script.clone());
         Branch::new(
             move || starts.get(),
             move |_| {
@@ -307,6 +310,9 @@ impl View for Root {
                 build(&script, Phase::Build, &body, ())
             },
         )
+        .toast_stack(notices.queue.clone(), move |message| {
+            notices.answered(&answering, message);
+        })
     }
 }
 
