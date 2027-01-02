@@ -115,6 +115,7 @@ impl NativeAccess for AppContext {
 }
 
 pub(crate) trait WindowChrome {
+    fn is_drawn(&self, window: &Window) -> bool;
     fn pointer(&mut self, window: &Window, host: &ViewHost, event: PointerEvent) -> bool;
     fn set_active(&mut self, active: bool);
     fn sync(&self, window: &Window, host: &ViewHost) -> bool;
@@ -319,7 +320,8 @@ impl NativeWindow {
 
     pub(crate) fn paint(&self, host: &mut ViewHost) -> DisplayList {
         let mut list = DisplayList::new();
-        if let Some(chrome) = &self.chrome {
+        let drawn = (self.chrome.as_ref()).filter(|chrome| chrome.is_drawn(&self.window));
+        if let Some(chrome) = drawn {
             chrome.paint(&self.window, host, &mut list);
         } else {
             let bounds = Rect::new(Point::new(0.0, 0.0), self.window.content_size());
