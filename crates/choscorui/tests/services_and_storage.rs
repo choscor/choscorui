@@ -1,12 +1,14 @@
 use choscorui::Condition;
 use choscorui::compose::Runtime;
+use choscorui::compose::view::*;
 use choscorui::compose::view::{Storage, StorageError};
 use choscorui::controls::EstimatedText;
 use choscorui::core::{
-    BackendCapabilities, MenuCommandId, SemanticAction, Service, ServiceBackend, SettingValue,
-    SettingsSchema, Support,
+    Attention, BackendCapabilities, DesignTokens, DesktopEvent, DesktopListener, FileDialogKind,
+    FileDialogRequest, Log, LogLevel, MenuCommandId, NotificationDelivery, NotificationPermission,
+    SemanticAction, Service, ServiceBackend, ServiceError, Services, SettingValue, SettingsSchema,
+    Size, StatusItemSpec, Support, SystemNotification,
 };
-use choscorui::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -523,9 +525,13 @@ mod linux {
     use super::support::watcher::FakeWatcher;
     use super::support::{in_child, pump_until, run_child};
     use choscorui::Condition;
+    use choscorui::compose::view::*;
+    use choscorui::core::{
+        DesktopEvent, DesktopListener, NotificationDelivery, NotificationPermission, ServiceError,
+        Services, StatusItemSpec, SystemNotification,
+    };
     use choscorui::core::{Service, SettingValue, SettingsSchema, Support, user_settings_path};
     use choscorui::platform::services::{DesktopError, NativeServices, ServiceOptions};
-    use choscorui::prelude::*;
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;

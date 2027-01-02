@@ -643,7 +643,9 @@ impl<C: DocumentContent> View for Page<C> {
 
 #[cfg(all(test, not(target_os = "macos")))]
 mod tests {
-    use crate::prelude::*;
+    use crate::compose::view::*;
+    use crate::core::WindowOptions;
+    use crate::{App, AppContext, Documents, WindowId};
     use choscorui_core::{SemanticAction, Support};
     use std::fs;
     use std::path::PathBuf;

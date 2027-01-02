@@ -11,21 +11,11 @@ pub use text_field::{
 mod input_text;
 pub use input_text::InputText;
 mod range_controls;
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `ProgressBar` alias for one release"
-)]
-pub use range_controls::ProgressBar;
 pub use range_controls::{
     INDETERMINATE_PERIOD, IntegerRange, Progress, RangeError, STEPPER_WIDTH, Slider, SliderInput,
     SliderOrientation, SliderSemanticAction, SpinBox, SpinBoxInput, SpinBoxSemanticAction,
 };
 mod selection_controls;
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `TabSet` alias for one release"
-)]
-pub use selection_controls::TabSet;
 pub use selection_controls::{
     HostedRadioGroup, HostedTabs, RadioGroup, RadioInput, RadioOption, SelectionError, Tab,
     TabInput, Tabs,
@@ -36,11 +26,6 @@ pub use containers::{
     ContainerError, GroupBox, Resizable, ResizableInput, SplitOrientation, StackPage,
     StackedContainer,
 };
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `Splitter` and `SplitterInput` aliases for one release"
-)]
-pub use containers::{Splitter, SplitterInput};
 mod input_rules;
 pub use input_rules::{DateInput, InputMask, MaskError, MaskedText, NumberInput};
 mod input_filter;
@@ -66,18 +51,8 @@ pub use popup::{
     TooltipController, VisibleTooltip, place_popup, popup_bounds,
 };
 mod menu;
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `PopupMenu` alias for one release"
-)]
-pub use menu::PopupMenu;
 pub use menu::{DropdownMenu, MenuCheck, MenuItem, MenuResponse};
 mod combo;
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `ComboBox` alias for one release"
-)]
-pub use combo::ComboBox;
 pub use combo::{
     ComboChange, ComboInput, ComboItem, Combobox, CompletionMode, FontChooser, text_key,
 };
@@ -97,11 +72,6 @@ pub use datetime_controls::{
     DateTimeField, DateTimeKind,
 };
 mod dialogs;
-#[expect(
-    deprecated,
-    reason = "re-exports the deprecated `MessageDialog` alias for one release"
-)]
-pub use dialogs::MessageDialog;
 pub use dialogs::{
     AlertDialog, ColorChannel, ColorPicker, DialogButton, DialogButtonRole, DialogId, DialogStack,
     FontDialog, InputDialog, InputKind, InputValue, Modality, dialog_key_button,

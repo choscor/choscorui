@@ -33,10 +33,9 @@ fn main() {
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod smoke {
     use super::pages::{ENABLED, PAGES, Probe, Showcase};
-    use choscorui::core::SemanticAction;
+    use choscorui::core::{ColorScheme, DesignTokens, SemanticAction, WindowOptions};
     use choscorui::platform::NativeAccess;
-    use choscorui::prelude::*;
-    use choscorui::{Property, SemanticEntry};
+    use choscorui::{App, AppContext, Property, Scene, SemanticEntry, WindowId};
     use std::time::{Duration, Instant};
 
     const PATIENCE: Duration = Duration::from_secs(5);

@@ -18,12 +18,14 @@ fn main() {}
 
 #[cfg(target_os = "linux")]
 mod smoke {
-    use choscorui::controls::{ControlKind, Slot, StyleQuery, Styles};
+    use choscorui::compose::view::*;
+    use choscorui::controls::{ControlKind, ShortcutModifiers, Slot, StyleQuery, Styles};
     use choscorui::core::{
-        DesignTokens, MenuCommandId, MenuEntry, MenuItemState, MenuSpec, Point, Rect,
+        DesignTokens, DragFormat, DragItem, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
+        Point, Rect, WindowOptions,
     };
     use choscorui::platform::{ContextMenu, NativeAccess, Timer};
-    use choscorui::prelude::*;
+    use choscorui::{App, AppContext, CloseReply, WindowId};
     use std::cell::{Cell, RefCell};
     use std::process::Command;
     use std::rc::Rc;

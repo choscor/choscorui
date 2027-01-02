@@ -1,12 +1,15 @@
 #![cfg(target_os = "linux")]
 
 use choscorui::compose::view::ViewHost;
+use choscorui::compose::view::*;
 use choscorui::controls::{ControlKind, EditCommand, ShortcutModifiers};
-use choscorui::core::{Key, KeyEvent, SemanticRole};
+use choscorui::core::{
+    FileDialogKind, FileDialogRequest, Key, KeyEvent, SemanticRole, WindowOptions,
+};
 use choscorui::platform::{
     AlertButton, AlertResponse, AlertSpec, DrawnDialogs, ModalTurn, NativeAccess,
 };
-use choscorui::prelude::*;
+use choscorui::{App, AppContext};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

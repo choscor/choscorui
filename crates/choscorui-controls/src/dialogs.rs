@@ -961,9 +961,6 @@ pub struct AlertDialog {
     pub media: Option<Icon>,
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `AlertDialog`")]
-pub type MessageDialog = AlertDialog;
-
 impl AlertDialog {
     pub fn new(
         title: impl Into<String>,
