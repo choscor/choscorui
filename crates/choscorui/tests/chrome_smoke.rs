@@ -21,8 +21,8 @@ mod smoke {
     use choscorui::compose::view::*;
     use choscorui::controls::{ControlKind, ShortcutModifiers, Slot, StyleQuery, Styles};
     use choscorui::core::{
-        DesignTokens, DragFormat, DragItem, MenuCommandId, MenuEntry, MenuItemState, MenuSpec,
-        Point, Rect, WindowOptions,
+        DesignTokens, DragFormat, DragItem, Insets, MenuCommandId, MenuEntry, MenuItemState,
+        MenuSpec, Point, Rect, WindowOptions,
     };
     use choscorui::platform::{ContextMenu, NativeAccess, Timer};
     use choscorui::{App, AppContext, CloseReply, WindowId};
@@ -93,6 +93,11 @@ mod smoke {
                 "the buttons are at the edge: {close:?}"
             );
             assert!(bounds(&mut running, window, "Minimize").size.width > 0.0);
+        } else {
+            let host = running.host(window).unwrap();
+            assert!(host.find("Close").is_none(), "one title bar");
+            let margin = running.native_window(window).unwrap().frame_margin();
+            assert_eq!(margin, Insets::default());
         }
         let bar = bounds(&mut running, window, "Menu bar");
         assert_eq!((bar.origin.x, bar.size.width), (0.0, 400.0));
