@@ -78,7 +78,7 @@ fn choice(place: &Place, item: &Table) -> Parsed<MenuChoice> {
         (checked, _) => {
             let checked = place
                 .part(&label)
-                .binding(&checked, parse::boolean, |value| value)
+                .binding(&checked, false, parse::boolean, |value| value)
                 .ok_or("checked must be a state that holds true or false")?;
             MenuChoice::checkbox(label, checked)
         }

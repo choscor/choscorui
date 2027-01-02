@@ -67,6 +67,7 @@ pub(crate) fn all() -> Vec<Module> {
     ]
 }
 
+pub use datetime::today;
 pub use log::{Field, Level, Record};
 pub(crate) use os::AppFolders;
 pub(crate) use path::normalize;

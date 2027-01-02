@@ -254,7 +254,7 @@ pub(crate) fn modify(view: Dressed, name: &str, call: &Call) -> Result<Dressed, 
             };
             let mut view = view.on_drop(&formats, handler(place, &call.arg(2), dropped));
             if !matches!(call.arg(3), Value::Nil)
-                && let Some(over) = place.binding(&call.arg(3), parse::boolean, |over| over)
+                && let Some(over) = place.binding(&call.arg(3), false, parse::boolean, |over| over)
             {
                 view = view.on_drop_hover(move |inside| over.set(inside));
             }

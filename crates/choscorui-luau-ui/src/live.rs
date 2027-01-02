@@ -117,11 +117,12 @@ impl Place {
     pub fn binding<T, W>(
         &self,
         value: &Value,
+        fallback: T,
         parse: impl Fn(&Value) -> Parsed<T> + 'static,
         write: impl Fn(T) -> W + 'static,
     ) -> Option<Binding<T>>
     where
-        T: Clone + PartialEq + Default + 'static,
+        T: Clone + PartialEq + 'static,
         W: IntoLua + 'static,
     {
         let Value::Table(state) = value else {
@@ -132,7 +133,7 @@ impl Place {
             self.report(needs_state(value));
             return None;
         }
-        let read = self.live(value, T::default(), parse);
+        let read = self.live(value, fallback, parse);
         let state = state.clone();
         let script = self.script.clone();
         Some(Binding::new(

@@ -157,6 +157,31 @@ A state freezes its table. Use `state:update` to change it.
 
 `ui.gathered()` is a state with a list of values from the views below. Each view adds one value with `:gives(state, value)`, and the list has the order of the views.
 
+## Controls
+
+Each control writes to the state that you give it. The label is also the name for a screen reader.
+
+| Control | State | Options |
+|---|---|---|
+| `ui.TextField`, `ui.TextEditor` | Text | `kind`, `placeholder`, `maxHeight`, `spellCheck` |
+| `ui.NumberField` | A number | `min`, `max`, `step`, `digits` |
+| `ui.CodeField` | The digits of a code | `length` |
+| `ui.ShortcutField` | A shortcut, such as `"cmd+k"` | `placeholder`, `chords` |
+| `ui.Checkbox` | `true`, `false`, or `"mixed"` | |
+| `ui.Toggle`, `ui.ToggleButton` | `true` or `false` | `icon` for the button |
+| `ui.Slider`, `ui.Dial` | A number | `min`, `max`, `step`, `vertical`, `wraps` |
+| `ui.RangeSlider` | `{ low = 2, high = 6 }` | `min`, `max`, `step` |
+| `ui.Picker`, `ui.ComboBox` | One choice, or `nil` | `placeholder`, `custom` |
+| `ui.RadioGroup`, `ui.Tabs` | One choice | |
+| `ui.ToggleGroup` | One choice, or a list with `multiple = true` | `icons`, `multiple` |
+| `ui.ColorPicker` | A color, such as `"#FF8800"` | |
+| `ui.DatePicker`, `ui.Calendar` | A date, such as `"2026-10-12"`, or a list of dates | `choose`, `min`, `max`, `placeholder` |
+| `ui.TimeField` | A time, such as `"09:30"` | `kind` |
+
+The choices of a control are a list of text, or a state with the list. `custom = true` lets people write text that is not in the list of a `ui.ComboBox`.
+
+`ui.Tabs(label, state, choices, content)` shows the result of `content(tab)` below the tabs. The `choose` option of a calendar is `"one"`, `"range"`, or `"several"`. The `kind` option of a time field is `"time"`, `"date"`, or `"dateTime"`.
+
 ## Lists
 
 `ui.ForEach` builds each row. `ui.List` scrolls and builds only the visible rows. Each row gets a state, and a write to it changes the original list. A table item needs an `id` field or the `id` option. The `where` option filters the rows.
@@ -270,10 +295,18 @@ The `parts` table of a style changes one part of a control:
 | `Toggle` | `thumb`, `label` |
 | `Slider` | `fill`, `thumb` |
 | `Picker` | `value`, `placeholder`, `icon`, `menu`, `item`, `check`, `scrollUp`, `scrollDown` |
+| `ComboBox` | `value`, `placeholder`, `menu`, `item`, `check` |
+| `RadioGroup` | `mark`, `label` |
+| `Tabs` | `tab`, `indicator` |
+| `Dial` | `track`, `fill`, `thumb` |
+| `Calendar` | `caption`, `weekday`, `day`, `range`, `previous`, `next` |
+| `DatePicker` | `placeholder`, `menu` |
 | `Progress` | `fill` |
-| `Dialog` | `backdrop` |
+| `Dialog`, `Sheet`, `Drawer` | `backdrop` |
 | `Tooltip` | `arrow` |
 | `Menu` | `item`, `separator` |
+
+`ui.NumberField`, `ui.TimeField`, and `ui.ShortcutField` use the style of `TextField`. `ui.RangeSlider` uses the style of `Slider`.
 
 The command `choscorui run` reads a theme file again when you save it, and the views do not start again. Put the theme in a different file from the main file.
 

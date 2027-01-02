@@ -56,6 +56,14 @@ pub(crate) fn count(value: &Value) -> Parsed<usize> {
     Ok(count as usize)
 }
 
+pub(crate) fn digits(value: &Value) -> Parsed<usize> {
+    let digits = number(value)?;
+    if !(0.0..=9.0).contains(&digits) || digits.fract() != 0.0 {
+        return Err(format!("expected a whole number from 0 to 9, got {digits}"));
+    }
+    Ok(digits as usize)
+}
+
 pub(crate) fn share(value: &Value) -> Parsed<f64> {
     let share = number(value)?;
     if !(0.0..=1.0).contains(&share) {
@@ -261,7 +269,16 @@ pub(crate) fn hex(text: &str) -> Parsed<Color> {
 pub(crate) fn shortcut(text: &str) -> Parsed<(Key, ShortcutModifiers)> {
     let mut modifiers = ShortcutModifiers::default();
     let mut key = None;
-    for part in text.split('+').map(str::trim) {
+    let (named, plus) = match text.strip_suffix('+') {
+        Some("") => ("", true),
+        Some(rest) if rest.ends_with('+') => (&rest[..rest.len() - 1], true),
+        _ => (text, false),
+    };
+    if plus {
+        key = Some(Key::Character('+'));
+    }
+    let parts = named.split('+').map(str::trim);
+    for part in parts.filter(|part| !(plus && part.is_empty())) {
         let lower = part.to_lowercase();
         match lower.as_str() {
             "cmd" => modifiers.command = true,
@@ -280,6 +297,45 @@ pub(crate) fn shortcut(text: &str) -> Parsed<(Key, ShortcutModifiers)> {
         .ok_or_else(|| format!("the shortcut \"{text}\" names no key"))
 }
 
+const KEYS: [(&str, Key); 15] = [
+    ("tab", Key::Tab),
+    ("enter", Key::Enter),
+    ("space", Key::Space),
+    ("escape", Key::Escape),
+    ("up", Key::ArrowUp),
+    ("down", Key::ArrowDown),
+    ("left", Key::ArrowLeft),
+    ("right", Key::ArrowRight),
+    ("home", Key::Home),
+    ("end", Key::End),
+    ("pageup", Key::PageUp),
+    ("pagedown", Key::PageDown),
+    ("backspace", Key::Backspace),
+    ("delete", Key::Delete),
+    ("menu", Key::ContextMenu),
+];
+
+pub(crate) fn shortcut_name(key: Key, modifiers: ShortcutModifiers) -> String {
+    let named = KEYS.iter().find(|(_, known)| *known == key);
+    let key = match (key, named) {
+        (_, Some((name, _))) => (*name).to_owned(),
+        (Key::Character(character), None) => character.to_lowercase().collect(),
+        (Key::F(number), None) => format!("f{number}"),
+        _ => String::new(),
+    };
+    [
+        (modifiers.command, "cmd"),
+        (modifiers.control, "ctrl"),
+        (modifiers.option, "alt"),
+        (modifiers.shift, "shift"),
+    ]
+    .into_iter()
+    .filter_map(|(held, name)| held.then_some(name))
+    .chain([key.as_str()])
+    .collect::<Vec<_>>()
+    .join("+")
+}
+
 fn named_key(name: &str) -> Option<Key> {
     let mut characters = name.chars();
     if let (Some(character), None) = (characters.next(), characters.next()) {
@@ -288,23 +344,9 @@ fn named_key(name: &str) -> Option<Key> {
     if let Some(number) = name.strip_prefix('f').and_then(|rest| rest.parse().ok()) {
         return (1..=24).contains(&number).then_some(Key::F(number));
     }
-    Some(match name {
-        "tab" => Key::Tab,
-        "enter" => Key::Enter,
-        "space" => Key::Space,
-        "escape" => Key::Escape,
-        "up" => Key::ArrowUp,
-        "down" => Key::ArrowDown,
-        "left" => Key::ArrowLeft,
-        "right" => Key::ArrowRight,
-        "home" => Key::Home,
-        "end" => Key::End,
-        "pageup" => Key::PageUp,
-        "pagedown" => Key::PageDown,
-        "backspace" => Key::Backspace,
-        "delete" => Key::Delete,
-        _ => return None,
-    })
+    KEYS.iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, key)| *key)
 }
 
 pub(crate) fn check_fields(what: &str, table: &Table, known: &[&str]) -> Vec<String> {
@@ -344,7 +386,7 @@ pub(crate) fn axis(value: &Value) -> Parsed<Axis> {
 
 #[cfg(test)]
 mod tests {
-    use super::{hex, shortcut};
+    use super::{hex, shortcut, shortcut_name};
     use choscorui::core::{Color, Key};
 
     #[test]
@@ -363,8 +405,19 @@ mod tests {
         assert_eq!(key, Key::Character('n'));
         assert!(modifiers.command && modifiers.shift && !modifiers.control);
         assert_eq!(shortcut("f5").map(|(key, _)| key), Ok(Key::F(5)));
-        for bad in ["cmd", "a+b", "cmd+foo", ""] {
+        for bad in ["cmd", "a+b", "cmd+foo", "", "a++", "cmd+"] {
             assert!(shortcut(bad).is_err(), "{bad}");
+        }
+        for text in [
+            "cmd+k",
+            "ctrl+alt+shift+f12",
+            "cmd++",
+            "+",
+            "cmd+,",
+            "shift+pageup",
+        ] {
+            let (key, modifiers) = shortcut(text).expect("valid");
+            assert_eq!(shortcut_name(key, modifiers), text);
         }
     }
 }

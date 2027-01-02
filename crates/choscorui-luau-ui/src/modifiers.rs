@@ -11,7 +11,7 @@ use crate::problem::Site;
 use crate::rows::RowKey;
 use crate::script::{Phase, focused_value, gathered};
 use crate::sheets;
-use crate::theme::{CONTROLS, PLAIN, PlainStyle};
+use crate::theme::{CONTROLS, PLAIN, PlainStyle, styled_as};
 use choscorui::compose::view::{
     AnyView, Corner, Edges, Elevation, Fill, Frame, Live, Styled, TextContent, View,
 };
@@ -78,6 +78,7 @@ pub(crate) fn apply(place: &Place, kind: &str, table: &Table, view: AnyView) -> 
             (name, call)
         })
         .collect();
+    let kind = styled_as(kind);
     let named = calls
         .iter()
         .rfind(|(name, _)| name == "style")
@@ -248,7 +249,7 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
             view.accessibility_action(call.live(String::new(), parse::text), move || action())
         }
         "accessibilityLabel" => view.accessibility_label(call.live(String::new(), parse::text)),
-        "focused" => match place.binding(&call.arg(1), parse::boolean, |value| value) {
+        "focused" => match place.binding(&call.arg(1), false, parse::boolean, |value| value) {
             Some(focused) => view.focused(focused),
             None => view,
         },
@@ -294,7 +295,7 @@ fn modify(view: Dressed, name: &str, call: &Call) -> Dressed {
         }
         "menu" => {
             menus::check(place, &call.arg(2));
-            match place.binding(&call.arg(1), parse::boolean, |value| value) {
+            match place.binding(&call.arg(1), false, parse::boolean, |value| value) {
                 Some(open) => view.dropdown_menu(open, menus::items(place, call.arg(2))),
                 None => view,
             }
