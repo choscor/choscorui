@@ -1,8 +1,8 @@
 use choscorui::Property;
-use choscorui::controls::TextMeasure;
+use choscorui::controls::{CanvasView, CommandItem, TextMeasure};
 use choscorui::core::{
-    ItemData, Key, KeyEvent, ListStore, PointerEvent, Role, SemanticAction, TextRun, TypeSpec,
-    Value, WheelUnit,
+    ItemData, ItemShape, ItemStyle, Key, KeyEvent, ListStore, PointerEvent, Role, Scene, SceneItem,
+    SemanticAction, SemanticRole, TextRun, TypeSpec, Value, WheelUnit,
 };
 use choscorui::prelude::*;
 use std::cell::Cell;
@@ -209,4 +209,61 @@ fn a_key_in_a_text_editor_measures_the_same_text_in_a_ten_times_longer_document(
         })
     };
     assert_eq!(measure(100).measured_bytes, measure(1_000).measured_bytes);
+}
+
+fn walk(view: impl View, name: &str, key: Key) -> (usize, usize) {
+    let mut window = Window::open(Runtime::new(), &Meter::default(), view);
+    let host = &mut window.host;
+    let node = host.find(name).unwrap();
+    host.perform(node, SemanticAction::Focus, None);
+    let mut focused = Vec::new();
+    let mut published = 0;
+    for _ in 0..60 {
+        press(host, key);
+        let (snapshot, _) = host.semantics();
+        published = published.max(snapshot.len());
+        let part = snapshot
+            .into_iter()
+            .find(|entry| entry.id == node && entry.part.is_some() && entry.focused);
+        focused.push(part.map(|entry| entry.node.name));
+    }
+    assert_eq!(host.take_errors(), []);
+    focused.dedup();
+    (published, focused.len())
+}
+
+#[test]
+fn a_command_palette_publishes_the_shown_items_of_a_ten_times_longer_list() {
+    let measure = |count: usize| {
+        let items: Vec<_> = (0..count)
+            .map(|index| CommandItem::new(format!("Command {index:05}")))
+            .collect();
+        let view = Command::new("Commands", "Search", vec![("All".to_owned(), items)]);
+        walk(view, "Commands", Key::ArrowDown)
+    };
+    let (published, moves) = measure(1_000);
+    assert_eq!((published, moves), measure(10_000));
+    assert!(published <= 40 && moves == 60, "{published}, {moves}");
+}
+
+#[test]
+fn a_canvas_publishes_the_shown_items_of_a_ten_times_larger_scene() {
+    let measure = |count: usize| {
+        let view = Configured::custom(ControlKind::Canvas, move |_| {
+            let mut scene = Scene::new();
+            for index in 0..count {
+                let (x, y) = ((index % 50) as f64 * 40.0, (index / 50) as f64 * 40.0);
+                let shape = ItemShape::Rect(Rect::from_xywh(x, y, 28.0, 28.0));
+                let style = ItemStyle::filled(Color::BLACK);
+                let item = SceneItem::new(shape, style)
+                    .named(format!("Node {index}"), SemanticRole::Button);
+                scene.add(item).unwrap();
+            }
+            CanvasView::new("Canvas", Rect::from_xywh(0.0, 0.0, 400.0, 300.0)).hosted(scene)
+        });
+        walk(view, "Canvas", Key::Tab)
+    };
+    let (published, moves) = measure(1_000);
+    assert_eq!((published, moves), measure(10_000));
+    assert!(published <= 200 && moves == 60, "{published}, {moves}");
 }

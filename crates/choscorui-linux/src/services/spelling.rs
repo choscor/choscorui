@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn a_wrong_word_is_marked_and_gets_its_correction() {
         let speller = Speller::open(&["en_US".to_owned()])
-            .expect("install libenchant-2-dev and hunspell-en-us, as CONTRIBUTING.md lists");
+            .expect("install libenchant-2-dev and hunspell-en-us, as in scripts/linux/Dockerfile");
         let text = "We don’t recieve the letter";
         let wrong = speller.misspelled(text);
         let wrong: Vec<&str> = wrong.into_iter().map(|word| &text[word]).collect();

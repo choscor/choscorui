@@ -9,8 +9,6 @@ const ALLOWED_FILES: &[&str] = &[
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
-    "bench/budgets-linux.txt",
-    "bench/budgets.txt",
 ];
 
 const ALLOWED_CRATE_FILES: &[&str] = &["README.md", "THIRD-PARTY-NOTICES.txt"];

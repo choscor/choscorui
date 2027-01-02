@@ -1,4 +1,4 @@
-<!-- Keep the useful sections and delete prompts or empty sections. See CONTRIBUTING.md for title and testing guidance. -->
+<!-- Keep the useful sections and delete prompts or empty sections. See the verify skill for the checks. -->
 
 ## Why
 
@@ -10,7 +10,7 @@
 
 ## Verification
 
-<!-- List commands or manual checks you actually ran and their results. Name relevant checks not run and why. Do not call unit, smoke, or autopilot runs an IME, VoiceOver, or notarized-install check. -->
+<!-- List commands or manual checks you actually ran and their results. Name relevant checks not run and why. Do not call unit or smoke runs an IME, VoiceOver, or notarized-install check. -->
 
 ## Review notes
 

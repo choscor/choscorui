@@ -88,8 +88,6 @@ fn hash_comments_are_found_except_the_shebang() {
     let source = "#!/bin/sh\n# a\nb=${#c} # d\necho \"e # f\" 'g # h'\n  # i\n#!j\n";
     assert_eq!(lines("a.sh", source), [2, 3, 5, 6]);
     assert_eq!(lines("a.toml", "a = \"# b\"\nc = 1 # d\n"), [2]);
-    assert_eq!(lines("bench/budgets.txt", "# a\nb <= 1\n"), [1]);
-    assert_eq!(lines("bench/budgets-linux.txt", "# a\nb <= 1\n"), [1]);
     assert_eq!(lines("scripts/linux/Dockerfile", "FROM a\n# b\n"), [2]);
     assert_eq!(lines(".gitignore", "a\n# b\n"), [2]);
 }
@@ -133,9 +131,8 @@ fn only_the_named_documents_are_allowed() {
         "crates/choscorui-core/THIRD-PARTY-NOTICES.txt",
         "crates/choscorui/tests/golden/views.txt",
         "crates/choscorui-controls/tests/catalog/files/report.md",
-        "bench/budgets-linux.txt",
         "LICENSE-MIT",
-        "gallery/src/main.rs",
+        "crates/choscorui/src/lib.rs",
     ] {
         assert!(is_allowed(path), "{path}");
     }

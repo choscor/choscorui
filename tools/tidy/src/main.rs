@@ -65,7 +65,7 @@ fn main() -> ExitCode {
                 eprintln!("{line}");
             }
             eprintln!(
-                "{} findings; see \"Comments and documents\" in CONTRIBUTING.md",
+                "{} findings; see \"Code\" and \"Docs\" in CLAUDE.md",
                 report.len()
             );
             ExitCode::from(1)

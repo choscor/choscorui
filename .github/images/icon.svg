@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>ChoscorUI icon: an app window with the face of a dog</title>
+  <defs>
+    <linearGradient id="orange" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4511E"/>
+      <stop offset="0.48" stop-color="#FF8A18"/>
+      <stop offset="1" stop-color="#FFD05A"/>
+    </linearGradient>
+    <clipPath id="window">
+      <rect x="112" y="150" width="288" height="250" rx="44"/>
+    </clipPath>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="100" fill="url(#orange)"/>
+  <g clip-path="url(#window)">
+    <rect x="112" y="150" width="288" height="250" fill="#FFF6E3"/>
+    <rect x="112" y="150" width="288" height="58" fill="#63300F"/>
+  </g>
+  <path d="M130 202C112 168 112 118 124 98C132 84 146 86 158 94C184 110 208 134 224 160ZM382 202C400 168 400 118 388 98C380 84 366 86 354 94C328 110 304 134 288 160Z" fill="#63300F"/>
+  <g fill="#FFD05A">
+    <circle cx="152" cy="179" r="11"/>
+    <circle cx="186" cy="179" r="11"/>
+    <circle cx="220" cy="179" r="11"/>
+  </g>
+  <path d="M170 278C172 244 214 244 216 278M296 278C298 244 340 244 342 278" fill="none" stroke="#4A2208" stroke-width="18" stroke-linecap="round"/>
+  <path d="M256 292C280 292 294 300 294 314C294 330 272 344 256 344C240 344 218 330 218 314C218 300 232 292 256 292Z" fill="#4A2208"/>
+  <path d="M256 344V354M218 352C222 374 250 374 256 354C262 374 290 374 294 352" fill="none" stroke="#4A2208" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

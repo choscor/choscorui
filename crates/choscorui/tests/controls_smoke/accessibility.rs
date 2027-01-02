@@ -1,9 +1,7 @@
-#![cfg(target_os = "linux")]
-
-use choscorui_core::SemanticRole;
+use super::pages::{ENABLED, PAGES, Probe};
+use choscorui::core::SemanticRole;
 use choscorui_linux::dbus::{Connection, MatchRule, Subscription, Value};
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -15,14 +13,10 @@ const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const EVENTS: &str = "org.a11y.atspi.Event.Object";
 const BUS: &str = "org.freedesktop.DBus";
 
-const APP_ID: &str = "com.choscor.gallery";
-const TITLE: &str = "choscorui gallery — ";
+pub const SERVED: &str = "CHOSCORUI_SMOKE_SERVED";
+const APP_ID: &str = "com.choscor.controls";
 const CHECKED: u32 = 4;
 const PATIENCE: Duration = Duration::from_secs(20);
-
-fn enabled() -> bool {
-    std::env::var("CHOSCORUI_RUN_LINUX_SMOKE").is_ok_and(|value| value == "1")
-}
 
 const ALL: &[SemanticRole] = &[
     SemanticRole::Application,
@@ -121,166 +115,8 @@ const NOT_SHOWN: &[(SemanticRole, &str)] = &[
     ),
     (
         SemanticRole::TreeItem,
-        "the column browser shows its levels as lists, and no page shows a tree item view",
+        "the column browser shows its levels as lists, and no view makes a tree item",
     ),
-];
-
-#[derive(Clone, Copy, Debug)]
-enum Probe {
-    Look,
-    Click(&'static str),
-    Focus(&'static str),
-}
-
-struct Visit {
-    page: &'static str,
-    probe: Probe,
-    expect: &'static [(SemanticRole, &'static str)],
-}
-
-const VISITS: &[Visit] = &[
-    Visit {
-        page: "Label",
-        probe: Probe::Look,
-        expect: &[
-            (SemanticRole::Application, APP_ID),
-            (SemanticRole::Group, ""),
-            (SemanticRole::Button, "Separator"),
-            (SemanticRole::Checkbox, "Enabled"),
-            (SemanticRole::TextField, "Filter pages"),
-            (SemanticRole::StaticText, "Static"),
-            (SemanticRole::ScrollArea, ""),
-            (SemanticRole::MenuBar, "Menu bar"),
-            (SemanticRole::MenuBarItem, "File"),
-        ],
-    },
-    Visit {
-        page: "Button group",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::RadioButton, "Left")],
-    },
-    Visit {
-        page: "Toggle group",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::RadioGroup, "Alignment")],
-    },
-    Visit {
-        page: "Switch",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Switch, "Wi-Fi")],
-    },
-    Visit {
-        page: "Select",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::ComboBox, "Fruit")],
-    },
-    Visit {
-        page: "Native select",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::PopUpButton, "Status")],
-    },
-    Visit {
-        page: "Input",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::PasswordField, "Password")],
-    },
-    Visit {
-        page: "Tabs",
-        probe: Probe::Look,
-        expect: &[
-            (SemanticRole::TabList, "Settings"),
-            (SemanticRole::Tab, "General"),
-            (SemanticRole::TabPanel, "Name, icon, and startup behavior."),
-        ],
-    },
-    Visit {
-        page: "Slider",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Slider, "Volume")],
-    },
-    Visit {
-        page: "Spin box",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::SpinButton, "Copies (1–99)")],
-    },
-    Visit {
-        page: "Progress",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::ProgressIndicator, "Download")],
-    },
-    Visit {
-        page: "Scroll bar",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::ScrollBar, "Vertical scroll")],
-    },
-    Visit {
-        page: "Item view",
-        probe: Probe::Look,
-        expect: &[
-            (SemanticRole::List, "Records"),
-            (SemanticRole::ListItem, "Record 000000 · Hà Nội · 0.00 ₫"),
-        ],
-    },
-    Visit {
-        page: "Header view",
-        probe: Probe::Look,
-        expect: &[
-            (SemanticRole::Table, "Products"),
-            (SemanticRole::ColumnHeader, "Name"),
-            (SemanticRole::Row, "Bánh mì"),
-        ],
-    },
-    Visit {
-        page: "Column browser",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Tree, "Places")],
-    },
-    Visit {
-        page: "Data table",
-        probe: Probe::Look,
-        expect: &[
-            (SemanticRole::SearchField, "Filter emails..."),
-            (SemanticRole::Cell, "success"),
-        ],
-    },
-    Visit {
-        page: "Avatar",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Image, "Ana Lee")],
-    },
-    Visit {
-        page: "Breadcrumb",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Link, "Home")],
-    },
-    Visit {
-        page: "Toolbar",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Toolbar, "Editor")],
-    },
-    Visit {
-        page: "Status bar",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::StatusBar, "Status")],
-    },
-    Visit {
-        page: "Alert dialog",
-        probe: Probe::Look,
-        expect: &[(SemanticRole::Dialog, "Unsaved changes")],
-    },
-    Visit {
-        page: "Dropdown menu",
-        probe: Probe::Click("Edit ▾"),
-        expect: &[
-            (SemanticRole::Menu, "Edit ▾"),
-            (SemanticRole::MenuItem, "Cut"),
-        ],
-    },
-    Visit {
-        page: "Tooltip",
-        probe: Probe::Focus("Bold"),
-        expect: &[(SemanticRole::Tooltip, "Make the selection bold (⌘B)")],
-    },
 ];
 
 #[derive(Clone, Debug)]
@@ -298,47 +134,20 @@ impl Object {
     }
 }
 
-fn gallery_binary() -> PathBuf {
-    let test = std::env::current_exe().expect("the test knows its path");
-    test.ancestors()
-        .skip(1)
-        .map(|directory| directory.join("choscorui-gallery"))
-        .find(|binary| binary.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "build the gallery first: cargo build -p choscorui-gallery ({})",
-                test.display()
-            )
-        })
-}
+struct Served(Child);
 
-struct Gallery {
-    child: Child,
-    settings: PathBuf,
-}
-
-impl Gallery {
-    fn start(page: &str) -> Self {
-        let settings = std::env::temp_dir().join(format!(
-            "choscorui-gallery-atspi-{}.txt",
-            std::process::id()
-        ));
-        let child = Command::new(gallery_binary())
-            .arg(page)
-            .env("CHOSCORUI_GALLERY_SETTINGS", &settings)
-            .env("CHOSCORUI_GALLERY_LANG", "en")
-            .env("CHOSCORUI_GALLERY_AUTOCLOSE_MS", "300000")
-            .spawn()
-            .expect("the gallery starts");
-        Self { child, settings }
+impl Served {
+    fn start() -> Self {
+        let test = std::env::current_exe().expect("the test knows its path");
+        let child = Command::new(test).env(SERVED, "1").spawn();
+        Self(child.expect("the app starts"))
     }
 }
 
-impl Drop for Gallery {
+impl Drop for Served {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_file(&self.settings);
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -384,7 +193,7 @@ impl Client {
     fn find(pid: u32) -> Self {
         let bus = accessibility_bus();
         let app = wait_for(
-            || format!("the registry does not list the gallery (process {pid})"),
+            || format!("the registry does not list the app (process {pid})"),
             || {
                 let desktop = bus
                     .call_method(REGISTRY, ROOT, ACCESSIBLE, "GetChildren", &[])
@@ -468,15 +277,9 @@ impl Client {
     }
 
     fn wait_title(&self, page: &str) {
-        let title = format!("{TITLE}{page}");
         let last = RefCell::new(Vec::new());
         wait_for(
-            || {
-                format!(
-                    "no window is {title:?}; the windows are {:?}",
-                    last.borrow()
-                )
-            },
+            || format!("no window is {page:?}; the windows are {:?}", last.borrow()),
             || {
                 let windows = self.call(ROOT, ACCESSIBLE, "GetChildren", &[])?;
                 let names: Vec<String> = windows[0]
@@ -488,7 +291,7 @@ impl Client {
                         name.ok()?.as_str().map(str::to_owned)
                     })
                     .collect();
-                let shown = names.contains(&title);
+                let shown = names.iter().any(|name| name == page);
                 *last.borrow_mut() = names;
                 shown.then_some(())
             },
@@ -547,14 +350,11 @@ fn path_of(found: &[Object], role: SemanticRole, name: &str) -> String {
         .unwrap_or_else(|| panic!("no {role:?} named {name:?}: {found:#?}"))
 }
 
-#[test]
 fn each_role_is_walked_or_has_a_reason() {
+    let app = (SemanticRole::Application, APP_ID);
     for &role in ALL {
-        let walked = VISITS
-            .iter()
-            .flat_map(|visit| visit.expect)
-            .filter(|(expected, _)| *expected == role)
-            .count();
+        let shown = PAGES.iter().flat_map(|page| page.shows).chain([&app]);
+        let walked = shown.filter(|(expected, _)| *expected == role).count();
         let skipped = NOT_SHOWN
             .iter()
             .filter(|(skipped, _)| *skipped == role)
@@ -565,29 +365,24 @@ fn each_role_is_walked_or_has_a_reason() {
     }
 }
 
-#[test]
-fn a_client_walks_the_gallery_and_invokes_actions() {
-    if !enabled() {
-        return;
-    }
-    let gallery = Gallery::start("label");
-    let client = Client::find(gallery.child.id());
-    let first = VISITS[0].page;
-    client.wait_title(first);
-    let mut found = client.walk_until("the sidebar has no buttons", |found| {
+pub fn a_client_in_another_process_reads_and_invokes_every_role() {
+    each_role_is_walked_or_has_a_reason();
+    let served = Served::start();
+    let client = Client::find(served.0.id());
+    client.wait_title(PAGES[0].title);
+    let mut found = client.walk_until("the application has no name", |found| {
         found
             .iter()
-            .any(|object| object.is(SemanticRole::Button, VISITS[1].page))
+            .any(|object| object.is(SemanticRole::Application, APP_ID))
     });
-
-    for visit in VISITS {
-        if visit.page != first {
-            client.click(&path_of(&found, SemanticRole::Button, visit.page));
-            client.wait_title(visit.page);
+    for (index, page) in PAGES.iter().enumerate() {
+        if index > 0 {
+            client.click(&path_of(&found, SemanticRole::Button, page.title));
+            client.wait_title(page.title);
         }
-        match visit.probe {
+        match page.probe {
             Probe::Look => {}
-            Probe::Click(name) => {
+            Probe::Activate(name) => {
                 let found = client.walk_until(&format!("no button {name:?}"), |found| {
                     found
                         .iter()
@@ -607,17 +402,16 @@ fn a_client_walks_the_gallery_and_invokes_actions() {
             }
         }
         found = client.walk_until(
-            &format!("the {} page lacks {:?}", visit.page, visit.expect),
+            &format!("the {} page lacks {:?}", page.title, page.shows),
             |found| {
-                visit
-                    .expect
+                page.shows
                     .iter()
                     .all(|(role, name)| found.iter().any(|object| object.is(*role, name)))
             },
         );
     }
 
-    let checkbox = path_of(&found, SemanticRole::Checkbox, "Enabled");
+    let checkbox = path_of(&found, SemanticRole::Checkbox, ENABLED);
     assert!(client.has_state(&checkbox, CHECKED));
     let events = client.events();
     client.click(&checkbox);

@@ -183,7 +183,7 @@ fn header_flags(libraries: &[LibraryItems]) -> Result<Vec<String>, String> {
             Err(error) => {
                 return Err(format!(
                     "pkg-config did not start ({error}). Install pkg-config and the -dev \
-                     packages that CONTRIBUTING.md lists"
+                     packages in scripts/linux/Dockerfile"
                 ));
             }
         }
@@ -193,7 +193,7 @@ fn header_flags(libraries: &[LibraryItems]) -> Result<Vec<String>, String> {
     } else {
         Err(format!(
             "pkg-config does not find these modules. Install the -dev packages that \
-             CONTRIBUTING.md lists: {}",
+             scripts/linux/Dockerfile lists: {}",
             missing.join(", ")
         ))
     }
