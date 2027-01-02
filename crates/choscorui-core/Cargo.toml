@@ -1,11 +1,10 @@
 [package]
 name = "choscorui-core"
-version = "0.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
-description = "Platform-independent contracts of the ChoscorUI UI tree: layout, text, semantics, themes, and display lists"
+publish.workspace = true
 
 [dependencies]
 unicode-segmentation = "1.13.3"

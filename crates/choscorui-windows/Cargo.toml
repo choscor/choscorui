@@ -1,14 +1,13 @@
 [package]
 name = "choscorui-windows"
-version = "0.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
-description = "Windows backend of the ChoscorUI desktop UI toolkit"
+publish.workspace = true
 
 [dependencies]
-choscorui-core = { path = "../choscorui-core", version = "0.2.0" }
+choscorui-core = { path = "../choscorui-core" }
 
 [lints.rust]
 unsafe_code = "deny"

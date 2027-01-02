@@ -1,35 +1,24 @@
 [package]
 name = "choscorui"
-version = "0.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
-description = "Safe facade of the ChoscorUI desktop UI toolkit"
-
-[package.metadata.docs.rs]
-default-target = "aarch64-apple-darwin"
-targets = [
-    "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-pc-windows-msvc",
-]
+publish.workspace = true
 
 [dependencies]
-choscorui-compose = { path = "../choscorui-compose", version = "0.2.0" }
-choscorui-controls = { path = "../choscorui-controls", version = "0.2.0" }
-choscorui-core = { path = "../choscorui-core", version = "0.2.0" }
+choscorui-compose = { path = "../choscorui-compose" }
+choscorui-controls = { path = "../choscorui-controls" }
+choscorui-core = { path = "../choscorui-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-choscorui-macos = { path = "../choscorui-macos", version = "0.2.0" }
+choscorui-macos = { path = "../choscorui-macos" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-choscorui-linux = { path = "../choscorui-linux", version = "0.2.0" }
+choscorui-linux = { path = "../choscorui-linux" }
 
 [target.'cfg(windows)'.dependencies]
-choscorui-windows = { path = "../choscorui-windows", version = "0.2.0" }
+choscorui-windows = { path = "../choscorui-windows" }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dev-dependencies]
 choscorui-render = { path = "../choscorui-render" }

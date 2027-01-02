@@ -1,10 +1,10 @@
 [package]
 name = "choscorui-luau"
-version = "0.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version = "1.89"
 license.workspace = true
-publish = false
+publish.workspace = true
 
 [dependencies]
 aes-gcm = "0.11"

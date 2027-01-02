@@ -16,12 +16,10 @@ if ! git merge-base --is-ancestor "$tag^{commit}" origin/main; then
     status=1
 fi
 
-crates=$(cargo metadata --no-deps --locked --format-version 1 |
-    jq -r '.packages[] | select(.publish != []) | "\(.name) \(.version)"')
-while read -r name actual; do
-    if [ "$actual" != "$version" ]; then
-        echo "check-release-tag: $name is $actual, the tag is $version" >&2
-        status=1
-    fi
-done <<<"$crates"
+actual=$(cargo metadata --no-deps --locked --format-version 1 |
+    jq -r '.packages[] | select(.name == "choscorui") | .version')
+if [ "$actual" != "$version" ]; then
+    echo "check-release-tag: the workspace is $actual, the tag is $version" >&2
+    status=1
+fi
 exit "$status"
