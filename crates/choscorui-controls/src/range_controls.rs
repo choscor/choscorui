@@ -685,9 +685,6 @@ pub(crate) fn paint_stepper_box(
     });
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `Progress`")]
-pub type ProgressBar = Progress;
-
 pub struct Progress {
     label: String,
     value: Option<(u32, u32)>,

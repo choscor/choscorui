@@ -283,9 +283,6 @@ pub enum TabInput {
     Semantic(SemanticAction),
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `Tabs`")]
-pub type TabSet = Tabs;
-
 pub struct Tabs {
     label: String,
     tabs: Vec<Tab>,

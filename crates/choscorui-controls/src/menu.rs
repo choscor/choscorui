@@ -147,9 +147,6 @@ pub struct DropdownMenu {
     typed: TypeAhead,
 }
 
-#[deprecated(since = "0.1.0", note = "renamed to `DropdownMenu`")]
-pub type PopupMenu = DropdownMenu;
-
 impl DropdownMenu {
     pub fn new(items: Vec<MenuItem>) -> Self {
         Self {

@@ -25,9 +25,14 @@ fn main() {
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod smoke {
-    use choscorui::core::{ItemModel, PointerEvent, SemanticAction, StringListModel, WheelUnit};
+    use choscorui::compose::view::*;
+    use choscorui::controls::ShortcutModifiers;
+    use choscorui::core::{
+        DesignTokens, ItemModel, Point, PointerEvent, SemanticAction, Size, StringListModel,
+        WheelUnit, WindowOptions,
+    };
     use choscorui::platform::NativeAccess;
-    use choscorui::prelude::*;
+    use choscorui::{App, AppContext, Scene, WindowId};
     use std::path::Path;
     use std::time::{Duration, Instant};
 

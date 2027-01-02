@@ -338,7 +338,8 @@ fn executable_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::{App, AppError};
-    use crate::prelude::{Text, WindowOptions};
+    use crate::compose::view::Text;
+    use crate::core::WindowOptions;
     use choscorui_core::BackendCapabilities;
 
     #[test]

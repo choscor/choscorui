@@ -1,13 +1,13 @@
+use choscorui::compose::view::*;
 use choscorui::controls::{
     ChartKind, ChartSeries, CommandId, CommandItem, DialogButton, DialogButtonRole, DockArea,
     DockLayout, DockPanel, DockTarget, HeaderColumn, ListEntry, MenuItem, NavigationLink, PanelId,
     ScrollOrientation, SidebarItem, StatusSection, ToggleItem, ToolbarArea, ToolbarItem,
 };
 use choscorui::core::{
-    CivilDate, Image, ItemData, ItemModel, ListStore, Role, SemanticRole, StringListModel,
-    TreeStore, Value,
+    CivilDate, ColorRole, Icon, Image, ItemData, ItemModel, ListStore, Role, SemanticRole,
+    StringListModel, TreeStore, Value,
 };
-use choscorui::prelude::*;
 
 pub struct Page {
     pub title: &'static str,

@@ -1,6 +1,6 @@
 # choscorui-luau-ui
 
-This crate makes ChoscorUI apps from Luau. A Luau file describes the views, the state, and the theme. The Rust engine does the layout, the paint, and the input.
+Write ChoscorUI apps in Luau. A Luau file describes the views, the state, and the theme. The Rust engine does the layout, the paint, and the input.
 
 ## Use
 
@@ -14,20 +14,37 @@ This crate makes ChoscorUI apps from Luau. A Luau file describes the views, the 
 cargo run -p choscorui-luau-ui -- --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
 ```
 
-An app in Rust opens the same file with `LuauApp::builder().open(file)`. `LuauApp::run` opens a window where `choscorui` has a backend. `LuauApp::headless` needs no window.
-
 ## Access
 
-An app starts without access to files and hosts. The command gives access with these options, and `LuauAppBuilder` has a method for each of them:
+An app starts without access to files, hosts, programs, or environment variables. These options of the command give access:
 
-| Option | Method | Result |
-|---|---|---|
-| `--id` | `identifier` | The app has its own data folder and a log file |
-| `--allow-host` | `permissions` | The app can connect to this host |
-| `--allow-read` | `permissions` | The app can read the files in this folder |
-| `--allow-write` | `permissions` | The app can change the files in this folder |
+| Option | Result |
+|---|---|
+| `--id` | The app has its own data folder and a log file |
+| `--allow-host` | The app can connect to this host, with an optional port. `*.example.com` allows each subdomain. |
+| `--allow-read` | The app can read the files in this folder |
+| `--allow-write` | The app can change the files in this folder |
+| `--allow-program` | The app can run this program, by its exact name or path |
+| `--allow-variable` | The app can read this environment variable |
+| `--allow` | The app can use `shortcuts`, `startup`, `updates`, or `links` |
 
-The [libraries](../choscorui-luau/README.md#libraries) do work that waits, such as `http` and `fs`. Call them in an action of a control or in `ui.task`, and the window continues to respond. Records of the `log` library go to the same log as the records of the engine.
+The [libraries](../choscorui-luau/README.md#libraries) do work that waits, such as `http` and `fs`. Call them in an action of a control or in `ui.task`, and the window continues to respond.
+
+## Log
+
+An app with the `--id` option writes a log file. Each line is one JSON object with the time, level, target, message, and run.
+
+| System | File |
+| --- | --- |
+| macOS | `~/Library/Logs/<app id>/app.log` |
+| Linux | `~/.local/state/<app id>/app.log` |
+| Windows | `%LOCALAPPDATA%\<app id>\Logs\app.log` |
+
+- The log records starts, stops, windows, view errors, panics, slow frames, and slow updates.
+- It does not record typed text, file paths, or URLs that the user opens.
+- Set `CHOSCORUI_LOG` to `trace`, `debug`, `info`, `warn`, or `error` to change the level. The `trace` level records the time of each frame.
+- The library `@choscorui/log` writes your own records to the same file.
+- `desktop.lastCrash()` gives the records of the last run, if that run did not stop correctly. Show them or send them only when the user agrees.
 
 ## Desktop
 
@@ -37,7 +54,7 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 |---|---|
 | `copy(text)`, `paste()` | Write and read the text of the clipboard |
 | `open(url)` | Open an `http`, `https`, or `mailto` link |
-| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. Rust gives the permission with `Permissions::allow(Feature::Links)`. |
+| `claimLinks(scheme)`, `claimsLinks(scheme)` | Make the app the default for links such as `notes:`, and ask if it is the default. The app needs `--allow links`. |
 | `reveal(path)` | Show a file that the app can read in the file manager |
 | `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
@@ -213,10 +230,10 @@ The command `choscorui-run` reads a theme file again when you save it, and the v
 
 ## Saved changes
 
-The command `choscorui-run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error. In Rust, `LuauAppBuilder::watch` starts this.
+The command `choscorui-run` reads the Luau files of the app again when you save one. The window stays open and shows the new views. If a file has an error, the earlier views continue, and the command prints the error.
 
 A state keeps its value when its line did not change and the line ran one time. A state in a row of a list starts again. The size and the style of the window do not change until you start the app again.
 
 ## Errors
 
-Each problem has the file, the line, and the correction. A part of the view with an error shows the message in its place, and the other parts continue. `LuauAppBuilder::on_problem` gets each problem.
+Each problem has the file, the line, and the correction. A part of the view with an error shows the message in its place, and the other parts continue.

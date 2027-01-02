@@ -15,8 +15,10 @@ fn main() {}
 
 #[cfg(target_os = "linux")]
 mod smoke {
+    use choscorui::compose::view::*;
+    use choscorui::core::WindowOptions;
     use choscorui::platform::NativeAccess;
-    use choscorui::prelude::*;
+    use choscorui::{App, AppError};
     use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};

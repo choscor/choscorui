@@ -1,6 +1,6 @@
 # choscorui-linux
 
-`choscorui-linux` is the Linux backend of ChoscorUI, for Wayland and X11. The `choscorui` facade re-exports it as `choscorui::platform`. The crate is an implementation detail, so applications depend on the facade and not on this crate.
+`choscorui-linux` is the Linux backend of ChoscorUI, for Wayland and X11. The crate is internal. Only the `choscorui` engine uses it, as `choscorui::platform`.
 
 The backend uses Wayland when `WAYLAND_DISPLAY` is set, and X11 otherwise. Set `CHOSCORUI_BACKEND` to `wayland` or `x11` to select one. Set `CHOSCORUI_PAINTER=cairo` to paint without the GPU.
 

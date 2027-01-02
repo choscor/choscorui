@@ -62,6 +62,8 @@ fn a_file_that_cannot_open_and_wrong_arguments_fail() {
         &["--chekc", "a"],
         &["--quit-after", "soon", "a"],
         &["--id", "a"],
+        &["--allow", "everything", "a"],
+        &["--allow-program", "a"],
     ] {
         assert_eq!(runner(arguments).status.code(), Some(2));
     }
@@ -93,4 +95,54 @@ fn an_app_reads_only_the_folders_that_the_command_allows() {
     ]);
     let text = String::from_utf8_lossy(&allowed.stderr);
     assert!(allowed.status.success(), "{text}");
+}
+
+#[test]
+fn an_app_runs_programs_and_reads_variables_only_when_the_command_allows_it() {
+    let program = env!("CARGO_BIN_EXE_choscorui-run");
+    let file = file(
+        "helper",
+        &format!(
+            "local os = require(\"@choscorui/os\")\nlocal process = require(\"@choscorui/process\")\nlocal ui = require(\"@choscorui/ui\")\nreturn ui.App({{ title = \"x\", body = function()\n\tui.task(function()\n\t\tos.variable(\"PATH\")\n\t\tprocess.start({program:?})\n\tend)\n\treturn nil\nend }})\n"
+        ),
+    );
+    let main = file.to_string_lossy();
+    let check = ["--check", "--quit-after"];
+    let variable = ["--allow-variable", "PATH"];
+    for (given, problem) in [
+        (&[][..], "the app is not allowed to read the variable"),
+        (&variable[..], "the app is not allowed to run"),
+    ] {
+        let refused = runner(&[&check[..], &["20000"], given, &[&main]].concat());
+        assert_eq!(refused.status.code(), Some(1));
+        let text = String::from_utf8_lossy(&refused.stderr);
+        assert!(text.contains(problem), "{text}");
+    }
+    let granted = ["--allow-program", program];
+    let allowed = runner(&[&check[..], &["300"], &variable, &granted, &[&main]].concat());
+    let text = String::from_utf8_lossy(&allowed.stderr);
+    assert!(allowed.status.success(), "{text}");
+}
+
+#[test]
+fn an_app_uses_a_system_feature_only_when_the_command_allows_it() {
+    let file = file(
+        "shortcut",
+        "local shortcuts = require(\"@choscorui/shortcuts\")\nlocal ui = require(\"@choscorui/ui\")\nreturn ui.App({ title = \"x\", body = function()\n\tui.task(function()\n\t\tshortcuts.register(\"not a shortcut\")\n\tend)\n\treturn nil\nend })\n",
+    );
+    let main = file.to_string_lossy();
+    for (feature, allowed) in [("startup", false), ("shortcuts", true)] {
+        let output = runner(&[
+            "--check",
+            "--quit-after",
+            "20000",
+            "--allow",
+            feature,
+            &main,
+        ]);
+        assert_eq!(output.status.code(), Some(1));
+        let text = String::from_utf8_lossy(&output.stderr);
+        let refused = text.contains("the app is not allowed to register global shortcuts");
+        assert_eq!(refused, !allowed, "{text}");
+    }
 }

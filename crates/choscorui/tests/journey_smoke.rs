@@ -24,8 +24,9 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod smoke {
     use super::native::{self, Id, NativePoint, NativeRange};
-    use choscorui::core::{Point, Size};
-    use choscorui::prelude::*;
+    use choscorui::compose::view::*;
+    use choscorui::core::{Point, Size, WindowOptions};
+    use choscorui::{App, AppContext, WindowId};
     use std::ffi::CStr;
     use std::path::Path;
 
