@@ -122,6 +122,15 @@ impl<C: CustomControl> CustomControl for Shared<C> {
         self.change(|control| control.perform(cx, action, value))
     }
 
+    fn perform_item(
+        &mut self,
+        cx: &mut ControlContext<'_>,
+        index: usize,
+        action: SemanticAction,
+    ) -> bool {
+        self.change(|control| control.perform_item(cx, index, action))
+    }
+
     fn hit(&self, point: Point) -> bool {
         self.control.borrow().hit(point)
     }

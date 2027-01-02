@@ -1,5 +1,7 @@
 mod controls;
+mod data;
 mod desktop;
+mod display;
 mod drawing;
 mod errors;
 mod harness;

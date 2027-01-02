@@ -157,3 +157,6 @@ choscorui.menu.minimize = Thu nhỏ
 choscorui.menu.zoom = Thu phóng
 choscorui.menu.full_screen = Bật/tắt toàn màn hình
 choscorui.menu.bring_all_to_front = Đưa tất cả ra trước
+choscorui.toasts = Thông báo
+choscorui.page.previous = Trước
+choscorui.page.next = Tiếp

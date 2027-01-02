@@ -115,6 +115,16 @@ impl DataTable {
         table
     }
 
+    pub fn replace_model(&mut self, model: Box<dyn ItemModel>) {
+        self.hidden.resize(model.column_count(), false);
+        self.model = model;
+        self.sync();
+        let model = &self.model;
+        self.selection
+            .retain_existing(|key| model.row(key).is_some());
+        self.count_selected();
+    }
+
     #[must_use]
     pub fn with_filter(mut self, placeholder: impl Into<String>, column: Option<usize>) -> Self {
         let field = TextField::new(self.name.clone(), "").with_placeholder(placeholder);

@@ -466,6 +466,7 @@ modifiers! {
     fn context_menu(items: impl Items<MenuChoice>) => menus::context_menu(items);
     fn dropdown_menu(presented: Binding<bool>, items: impl Items<MenuChoice>) => menus::dropdown_menu(presented, items);
     fn toaster<M, N>(position: ToastPosition, name: impl IntoLive<TextContent, M>, close: impl IntoLive<TextContent, N>) => Modifier::Toaster(ToasterSpec::new(position, name.into_live(), close.into_live()));
+    fn toast_stack(toasts: choscorui_controls::Toasts, on_message: impl Fn(&ControlMessage) + 'static) => Modifier::Toaster(ToasterSpec::showing(toasts, Rc::new(on_message)));
     fn toast(presented: Binding<bool>, toast: impl Fn(&Env) -> Toast + 'static) => Modifier::Toast(presented, Rc::new(toast));
     fn file_importer(presented: Binding<bool>, types: &[&str], on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, FileDialogRequest::new(FileDialogKind::Open).allowed_types(types.iter().copied()), Rc::new(on_result));
     fn file_dialog(presented: Binding<bool>, request: FileDialogRequest, on_result: impl Fn(Result<Vec<PathBuf>, ServiceError>) + 'static) => file_dialog::modifier(presented, request, Rc::new(on_result));
@@ -1155,31 +1156,31 @@ fn apply(
         Modifier::Ring(fill, width) => {
             add_fill(cx, env, target, fill, move |fill| Layer::Ring(fill, width));
         }
-        Modifier::Foreground(fill) if on_control => {
+        Modifier::Foreground(fill) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, fill, |patch, fill| {
                 patch.foreground = Some(fill);
             });
         }
-        Modifier::TextStyle(preset) if on_control => {
+        Modifier::TextStyle(preset) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, preset, |patch, preset| {
                 patch.preset = Some(preset);
             });
         }
-        Modifier::Family(family) if on_control => {
+        Modifier::Family(family) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, family, |patch, family| {
                 patch.family = Some(family);
             });
         }
-        Modifier::Weight(weight) if on_control => {
+        Modifier::Weight(weight) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, weight, |patch, weight| {
                 patch.weight = Some(weight);
             });
         }
-        Modifier::Tracking(tracking) if on_control => {
+        Modifier::Tracking(tracking) if control => {
             *patched = true;
             patch_value(cx, inner_node, patch, tracking, |patch, tracking| {
                 patch.tracking = Some(tracking);

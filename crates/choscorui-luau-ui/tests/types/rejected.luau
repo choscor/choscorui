@@ -25,6 +25,11 @@ local _rejectedRoute = ui.NavigationStack(name, { title = "a", content = print }
 local _rejectedTabs = ui.Tabs("Pages", ui.state(1), { "a" })
 local _rejectedRange = ui.RangeSlider("Span", ui.state({ low = 1 }))
 local _rejectedChoose = ui.Calendar("Day", name, { choose = "all" })
+local _rejectedChart = ui.Chart("dots", "Sales", {}, {})
+local _rejectedTable = ui.Table("People", { { id = 1 } }, { { title = "Name" } })
+local _rejectedToast = ui.toast({ text = "a" })
+local _rejectedSelection = ui.Table("People", { { id = 1 } }, {}, { selection = name })
+local _rejectedCommands = ui.CommandList("Commands", { { items = { { label = "Save" } } } })
 ui.window.restyle({ level = "rejected" })
 ui.window.setFullScreen("rejected")
 name.value = #"rejected"

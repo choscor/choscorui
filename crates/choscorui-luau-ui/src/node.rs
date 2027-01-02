@@ -1,13 +1,17 @@
 use crate::arrange;
+use crate::canvas;
+use crate::charts;
 use crate::choices;
 use crate::content;
 use crate::dates;
 use crate::desktop::openable;
+use crate::display;
 use crate::drawing;
 use crate::gestures;
 use crate::kinds::known;
 use crate::live::Place;
 use crate::media::Player;
+use crate::models;
 use crate::modifiers;
 use crate::parse::{self, Parsed, check_fields, kind_of};
 use crate::problem::Problem;
@@ -16,11 +20,12 @@ use crate::screens;
 use crate::script::{Leaving, Phase, Registered, Script, is_ref, site_of};
 use crate::scrolling::Scroller;
 use crate::sheets;
+use crate::structure;
 use crate::values;
 use choscorui::compose::view::{
     AnyView, Binding, Branch, Button, Cx, Divider, Dynamic, Empty, HStack, Input, Link, Live,
-    Progress, ShareButton, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea, VStack,
-    View, ViewExt, ZStack,
+    Localized, Progress, ShareButton, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea,
+    VStack, View, ViewExt, ZStack,
 };
 use choscorui::core::{ColorRole, MainAlign};
 use choscorui_luau::mlua::{self, Function, IntoLuaMulti, Table, Value};
@@ -228,6 +233,24 @@ impl Node {
             .map(TextContent::from)
     }
 
+    pub fn words(&self, name: &str) -> Live<TextContent> {
+        match self.get(name) {
+            Value::Nil => Live::Value(TextContent::from("")),
+            value => self
+                .place
+                .part(name)
+                .live(&value, String::new(), parse::text)
+                .map(TextContent::from),
+        }
+    }
+
+    pub fn words_or(&self, name: &str, key: &str) -> Live<TextContent> {
+        match self.get(name) {
+            Value::Nil => Live::Value(TextContent::Localized(Localized::new(key))),
+            _ => self.words(name),
+        }
+    }
+
     pub fn children(&self) -> Vec<AnyView> {
         children(&self.place.script, &self.props, Some(&self.place))
     }
@@ -353,6 +376,14 @@ impl Node {
             "SidePanel" => sheets::side_panel(self)?,
             "Searchable" => sheets::searchable(self)?,
             "NavigationStack" => screens::stack(self)?,
+            "GroupBox" => structure::group_box(self),
+            "Form" => structure::form(self),
+            "FormRow" => structure::form_row(self),
+            "Field" => structure::labelled(self),
+            "SplitView" => structure::split_view(self)?,
+            "Canvas" => canvas::canvas(self)?,
+            "Keyframes" => structure::keyframes(self)?,
+            "Timeline" => structure::timeline(self)?,
             "Video" => Player::of(self, true)?.into_any(),
             "Audio" => Player::of(self, false)?.into_any(),
             "Show" => self.show()?,
@@ -440,6 +471,20 @@ impl Node {
             }
             "Checkbox" => values::checkbox(self)?,
             "Toggle" => Switch::new(self.label(), self.state(parse::boolean, |v| v)?).into_any(),
+            "Badge" => display::badge(self),
+            "Avatar" => display::avatar(self),
+            "Keys" => display::keys(self)?,
+            "Skeleton" => display::skeleton(self),
+            "Alert" => display::alert(self),
+            "EmptyState" => display::empty_state(self),
+            "Breadcrumb" => display::breadcrumb(self)?,
+            "Pagination" => display::pagination(self)?,
+            "Carousel" => display::carousel(self)?,
+            "Accordion" => display::accordion(self)?,
+            "Table" => models::table(self)?,
+            "Tree" => models::tree(self)?,
+            "Chart" => charts::chart(self)?,
+            "CommandList" => charts::command_list(self),
             "ToggleButton" => choices::toggle_button(self)?,
             "ToggleGroup" => choices::toggle_group(self)?,
             "Picker" => choices::picker(self)?,
