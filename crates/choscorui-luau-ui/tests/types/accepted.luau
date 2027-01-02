@@ -356,6 +356,7 @@ return ui.App({
 		ui.NumericDisplay("Count", 4, { base = "octal" })
 		ui.AvatarGroup("Team", { "Ana" })
 		ui.Marker("Today", { kind = "border" })
+		ui.PageBreak()
 		local places = { { id = "asia", title = "Asia" } }
 		ui.ColumnBrowser("Places", places, { path = ui.state({ "asia" }) })
 		ui.Toolbar("Format", { { label = "Bold", action = function() end, checked = true }, "separator" }, { vertical = true })

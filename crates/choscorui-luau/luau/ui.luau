@@ -1033,6 +1033,10 @@ local function Spacer(minLength: number?): View
 	return node("Spacer", { minLength = minLength })
 end
 
+local function PageBreak(): View
+	return node("PageBreak", {})
+end
+
 local function Divider(): View
 	return node("Divider", {})
 end
@@ -2193,6 +2197,7 @@ return {
 	ScrollView = ScrollView,
 	Spacer = Spacer,
 	Divider = Divider,
+	PageBreak = PageBreak,
 	Text = Text,
 	Button = Button,
 	TextField = TextField,

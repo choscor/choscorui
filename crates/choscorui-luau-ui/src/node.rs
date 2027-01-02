@@ -27,8 +27,8 @@ use crate::structure;
 use crate::values;
 use choscorui::compose::view::{
     AnyView, Binding, Branch, Button, Cx, Divider, Dynamic, Empty, HStack, Input, Link, Live,
-    Localized, Progress, ShareButton, Spacer, Spinner, Styled, Switch, Text, TextContent, Textarea,
-    VStack, View, ViewExt, ZStack,
+    Localized, PageBreak, Progress, ShareButton, Spacer, Spinner, Styled, Switch, Text,
+    TextContent, Textarea, VStack, View, ViewExt, ZStack,
 };
 use choscorui::core::{ColorRole, MainAlign};
 use choscorui_luau::mlua::{self, Function, IntoLuaMulti, Table, Value};
@@ -360,6 +360,7 @@ impl Node {
                 Some(length) => Spacer::new().min_length(length).into_any(),
                 None => Spacer::new().into_any(),
             },
+            "PageBreak" => PageBreak.into_any(),
             "Divider" => Divider.into_any(),
             "Text" => {
                 let text = self

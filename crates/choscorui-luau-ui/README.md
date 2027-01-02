@@ -126,7 +126,7 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `usage()` | The processor time and the memory that the app uses |
 | `lastCrash()` | The last log records of the previous run, if it stopped with a crash |
 
-A printed page uses the colors that the theme had when the window opened.
+A printed page uses the colors that the theme had when the window opened. `ui.PageBreak()` in a `VStack` starts a new page.
 
 After the user chooses a file or a folder, the app can read and change it until the app quits.
 
