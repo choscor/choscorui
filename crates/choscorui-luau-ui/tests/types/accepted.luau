@@ -52,6 +52,32 @@ local function Todos(): ui.View
 	}):padding(20)
 end
 
+local function Values(): ui.View
+	local one, names = ui.state("a"), ui.state({ "a", "b" })
+	local maybe: ui.State<string?> = ui.state(nil :: string?)
+	local all: ui.State<boolean | "mixed"> = ui.state("mixed" :: boolean | "mixed")
+	return ui.VStack({
+		ui.Checkbox("All", all),
+		ui.Picker("Pick", maybe, names),
+		ui.ComboBox("City", one, { "Hue" }, { custom = true }),
+		ui.RadioGroup("Plan", one, names),
+		ui.Tabs("Pages", one, names, function(tab)
+			return ui.Text(string.upper(tab))
+		end),
+		ui.ToggleGroup("Marks", names, { "a", "b" }, { multiple = true, icons = { "check" } }),
+		ui.ToggleButton("Bold", ui.state(false), { icon = "check" }),
+		ui.RangeSlider("Span", ui.state({ low = 1, high = 2 }), { max = 4 }),
+		ui.Dial("Turn", ui.state(1), { wraps = true, step = 5 }),
+		ui.NumberField("Price", ui.state(1), { digits = 2, min = 0 }),
+		ui.CodeField("Code", one, { length = 4 }),
+		ui.ShortcutField("Keys", one, { chords = 2 }),
+		ui.ColorPicker("Color", one),
+		ui.DatePicker("Day", maybe, { min = "2026-01-01", placeholder = "Choose" }),
+		ui.Calendar("Days", names, { choose = "range" }),
+		ui.TimeField("Time", one, { kind = "dateTime" }),
+	})
+end
+
 local desktop = require("@choscorui/desktop")
 local file: string? = desktop.chooseFile({ title = "Open", extensions = { "md" } })
 local id: string = desktop.notify({ title = "Done", actions = { { id = "show", title = "Show" } } })
@@ -208,6 +234,6 @@ return ui.App({
 	theme = theme,
 	window = { titleBar = "overlay", backdrop = "sidebar" },
 	body = function()
-		return ui.VStack({ Todos(), Canvas(), Notes() })
+		return ui.VStack({ Todos(), Values(), Canvas(), Notes() })
 	end,
 })

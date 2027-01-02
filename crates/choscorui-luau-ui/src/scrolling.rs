@@ -56,7 +56,7 @@ impl Scroller {
             target => node
                 .place
                 .part("target")
-                .binding(&target, RowKey::optional, |key| key),
+                .binding(&target, None, RowKey::optional, |key| key),
         };
         Self {
             content,

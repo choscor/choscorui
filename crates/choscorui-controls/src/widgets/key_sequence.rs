@@ -512,7 +512,7 @@ fn localized_key(name: &str) -> Option<Key> {
         })
 }
 
-fn parse_sequence(text: &str) -> Option<Vec<Shortcut>> {
+pub fn parse_sequence(text: &str) -> Option<Vec<Shortcut>> {
     if text.is_empty() {
         return Some(Vec::new());
     }

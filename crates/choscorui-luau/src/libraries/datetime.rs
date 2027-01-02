@@ -8,6 +8,13 @@ use mlua::{Lua, Table};
 
 const LOCAL: &str = "local";
 
+pub fn today() -> (i32, u8, u8) {
+    let date = Timestamp::now()
+        .to_zoned_datetime(TimeZone::system())
+        .date();
+    (i32::from(date.year()), date.month() as u8, date.day() as u8)
+}
+
 pub(super) fn module() -> Module {
     Module::new(
         "datetime",
