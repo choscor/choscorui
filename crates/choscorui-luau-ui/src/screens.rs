@@ -47,7 +47,7 @@ fn broken(place: &Place, problem: Problem) -> Screen {
 
 pub(crate) fn stack(node: &Node) -> Option<AnyView> {
     let path = node.place.part("path");
-    let path = path.binding(&node.get("path"), RowKey::many, |path| path)?;
+    let path = path.binding(&node.get("path"), Vec::new(), RowKey::many, |path| path)?;
     let make = node.function("screen")?;
     let root = screen(&node.place.part("root"), &node.get("root"))
         .unwrap_or_else(|message| broken(&node.place, node.place.part("root").problem(message)));

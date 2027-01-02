@@ -64,7 +64,7 @@ fn shown(call: &Call, open: usize) -> Option<(Binding<bool>, Function)> {
     };
     let open = call
         .place
-        .binding(&call.arg(open), parse::boolean, |value| value)?;
+        .binding(&call.arg(open), false, parse::boolean, |value| value)?;
     Some((open, content))
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn sheet(view: Dressed, call: &Call, drawer: bool) -> Dressed {
         state => call
             .place
             .part("stop")
-            .binding(state, place_of_stop, |stop| stop + 1),
+            .binding(state, 0, place_of_stop, |stop| stop + 1),
     };
     let side = options.side.unwrap_or(if options.stops.is_empty() {
         SheetSide::Right
@@ -132,7 +132,7 @@ impl View for Resting {
 pub(crate) fn side_panel(node: &Node) -> Option<AnyView> {
     let open = node
         .place
-        .binding(&node.get("open"), parse::boolean, |on| on)?;
+        .binding(&node.get("open"), false, parse::boolean, |on| on)?;
     let panel = node.function("panel")?;
     let script = node.place.script.clone();
     let view = SidePanel::new(node.content(), open, move || {
@@ -147,7 +147,7 @@ pub(crate) fn side_panel(node: &Node) -> Option<AnyView> {
 pub(crate) fn searchable(node: &Node) -> Option<AnyView> {
     let query = node
         .place
-        .binding(&node.get("query"), parse::text, |text| text)?;
+        .binding(&node.get("query"), String::new(), parse::text, |text| text)?;
     let name = node
         .place
         .live(&node.get("label"), String::new(), parse::text)

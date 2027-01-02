@@ -78,7 +78,9 @@ pub(crate) fn first_that_fits(node: &Node) -> AnyView {
 }
 
 pub(crate) fn size_reader(node: &Node) -> Option<AnyView> {
-    let size = node.place.binding(&node.get("size"), extent, Extent)?;
+    let size = node
+        .place
+        .binding(&node.get("size"), Default::default(), extent, Extent)?;
     let content = node.function("content")?;
     let script = node.place.script.clone();
     Some(

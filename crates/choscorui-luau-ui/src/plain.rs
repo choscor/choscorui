@@ -1,6 +1,8 @@
 use choscorui::ControlKind;
-use choscorui::controls::{Cursor, Edges, ResolvedStyle, Ring, Slot, StyleQuery};
-use choscorui::core::{BaseColor, Color, ColorRole, ColorScheme, DesignTokens};
+use choscorui::controls::{
+    Corners, Cursor, DefaultRecipe, Edges, Recipe, ResolvedStyle, Ring, Slot, StyleQuery,
+};
+use choscorui::core::{BaseColor, Color, ColorRole, ColorScheme, DesignTokens, ShadowLayers};
 
 pub(crate) const COLORS: [(&str, ColorRole); 4] = [
     ("background", ColorRole::Background),
@@ -34,8 +36,31 @@ pub(crate) fn parts(control: &str) -> &'static [(&'static str, Slot)] {
             ("scrollUp", Slot::Previous),
             ("scrollDown", Slot::Next),
         ],
+        "ComboBox" => &[
+            ("value", Slot::Value),
+            ("placeholder", Slot::Placeholder),
+            ("menu", Slot::Content),
+            ("item", Slot::Item),
+            ("check", Slot::ItemIndicator),
+        ],
+        "RadioGroup" => &[("mark", Slot::Indicator), ("label", Slot::Label)],
+        "Tabs" => &[("tab", Slot::Trigger), ("indicator", Slot::Indicator)],
+        "Dial" => &[
+            ("track", Slot::Track),
+            ("fill", Slot::Range),
+            ("thumb", Slot::Thumb),
+        ],
+        "Calendar" => &[
+            ("caption", Slot::Caption),
+            ("weekday", Slot::Weekday),
+            ("day", Slot::Day),
+            ("range", Slot::Range),
+            ("previous", Slot::Previous),
+            ("next", Slot::Next),
+        ],
+        "DatePicker" => &[("placeholder", Slot::Placeholder), ("menu", Slot::Content)],
         "Progress" => &[("fill", Slot::Indicator)],
-        "Dialog" => &[("backdrop", Slot::Overlay)],
+        "Dialog" | "Sheet" | "Drawer" => &[("backdrop", Slot::Overlay)],
         "Tooltip" => &[("arrow", Slot::Indicator)],
         "Menu" => &[("item", Slot::Item), ("separator", Slot::Separator)],
         _ => &[],
@@ -44,7 +69,9 @@ pub(crate) fn parts(control: &str) -> &'static [(&'static str, Slot)] {
 
 pub(crate) fn root(kind: ControlKind) -> Slot {
     match kind {
-        ControlKind::Select => Slot::Trigger,
+        ControlKind::Select | ControlKind::Combobox => Slot::Trigger,
+        ControlKind::ToggleGroup | ControlKind::InputOtp => Slot::Item,
+        ControlKind::Tabs => Slot::Group,
         ControlKind::Progress | ControlKind::Slider => Slot::Track,
         _ => Slot::Root,
     }
@@ -91,7 +118,42 @@ pub(crate) fn tokens(scheme: ColorScheme, custom: impl Fn(&str) -> Option<Color>
     tokens
 }
 
+const fn has_own_shape(kind: ControlKind) -> bool {
+    matches!(
+        kind,
+        ControlKind::Button
+            | ControlKind::Input
+            | ControlKind::Textarea
+            | ControlKind::Checkbox
+            | ControlKind::Switch
+            | ControlKind::Slider
+            | ControlKind::Select
+            | ControlKind::Progress
+            | ControlKind::Spinner
+            | ControlKind::Separator
+            | ControlKind::Dialog
+            | ControlKind::Tooltip
+            | ControlKind::Menu
+    )
+}
+
+fn bare(query: &StyleQuery, tokens: &DesignTokens) -> ResolvedStyle {
+    let mut style = DefaultRecipe
+        .resolve(query, tokens)
+        .unwrap_or_else(|| ResolvedStyle::new(tokens));
+    let round = matches!(query.kind, ControlKind::RadioGroup | ControlKind::Dial);
+    if !round {
+        style.radius = Corners::ZERO;
+    }
+    style.shadow = ShadowLayers::NONE;
+    style.motion_ms = 0;
+    style
+}
+
 pub(crate) fn resolve(query: &StyleQuery, tokens: &DesignTokens) -> ResolvedStyle {
+    if !has_own_shape(query.kind) {
+        return bare(query, tokens);
+    }
     let mut style = ResolvedStyle::new(tokens);
     style.motion_ms = 0;
     shape(query, tokens, &mut style);
