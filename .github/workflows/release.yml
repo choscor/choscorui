@@ -8,6 +8,8 @@ on:
       - .github/workflows/release.yml
       - scripts/check-build.sh
       - scripts/check-release-tag.sh
+      - scripts/install.ps1
+      - scripts/install.sh
       - scripts/package.sh
       - scripts/release-notes.sh
       - scripts/third-party-notices.sh
@@ -101,21 +103,34 @@ jobs:
         with:
           name: package-${{ matrix.package }}
           path: download
-      - name: Unpack the program
+      - name: Install the program with the command of the README
+        env:
+          CHOSCORUI_RELEASE: http://127.0.0.1:8000
         run: |
-          mkdir program
+          (cd download && sha256sum * | tr -d '*' >"$RUNNER_TEMP/SHA256SUMS")
+          mv "$RUNNER_TEMP/SHA256SUMS" scripts/install.* download/
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory download &
+          server=$!
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null "$CHOSCORUI_RELEASE/SHA256SUMS"
           case $RUNNER_OS in
-            Windows) 7z x -bso0 -oprogram download/*.zip ;;
-            *) tar -xzf download/*.tar.gz -C program ;;
+            Windows)
+              powershell -NoProfile -Command "irm $CHOSCORUI_RELEASE/install.ps1 | iex"
+              cygpath "$LOCALAPPDATA/Programs/choscorui" >"$RUNNER_TEMP/folder"
+              ;;
+            *)
+              curl -fsSL "$CHOSCORUI_RELEASE/install.sh" | sh
+              echo "$HOME/.local/bin" >"$RUNNER_TEMP/folder"
+              ;;
           esac
-          program/choscorui --version
+          kill "$server"
+          "$(cat "$RUNNER_TEMP/folder")/choscorui" --version
       - name: System libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xvfb xauth libxkbcommon-x11-0 libcairo2 libfontconfig1 libharfbuzz0b libpng16-16t64 libturbojpeg
       - name: Build an app, and run it without its sources
-        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} scripts/check-build.sh program/choscorui
+        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} scripts/check-build.sh "$(cat "$RUNNER_TEMP/folder")/choscorui"
 
   publish:
     name: ${{ github.ref_type == 'tag' && 'publish' || 'dry run' }}
@@ -136,6 +151,7 @@ jobs:
           merge-multiple: true
       - name: Checksums and notes
         run: |
+          cp scripts/install.* download/
           (cd download && sha256sum -- * >"$RUNNER_TEMP/SHA256SUMS")
           mv "$RUNNER_TEMP/SHA256SUMS" download/
           previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)

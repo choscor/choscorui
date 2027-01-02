@@ -24,10 +24,16 @@ When you save a file, the open window shows the change.
 
 ## Use
 
-Install the `choscorui` command with [Cargo](https://rustup.rs) and a C++ compiler:
+Install the `choscorui` command on macOS or Linux:
 
 ```sh
-cargo install --locked --git https://github.com/choscor/choscorui choscorui-cli
+curl -fsSL https://github.com/choscor/choscorui/releases/latest/download/install.sh | sh
+```
+
+On Windows, use PowerShell:
+
+```powershell
+irm https://github.com/choscor/choscorui/releases/latest/download/install.ps1 | iex
 ```
 
 Write an app in `main.luau`:
@@ -66,9 +72,9 @@ ChoscorUI supports these systems:
 
 | System | Needs |
 | --- | --- |
-| macOS 15 or later | The Xcode Command Line Tools |
+| macOS 15 or later | Nothing more |
 | Linux | Wayland or X11, and the [system libraries](crates/choscorui-linux/README.md#system-libraries) |
-| Windows 10 version 1903 or later | The Visual Studio C++ build tools |
+| Windows 10 version 1903 or later | Nothing more |
 
 ## Contribute
 
