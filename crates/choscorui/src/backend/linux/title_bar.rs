@@ -1,11 +1,12 @@
 use crate::backend::desktop::{WindowChrome, menus::bar};
-use choscorui_compose::view::{AnyView, TitleBar, ViewExt, ViewHost};
+use choscorui_compose::view::{AnyView, Dynamic, TitleBar, ViewExt, ViewHost};
+use choscorui_compose::{Property, Runtime};
 use choscorui_controls::{
     EstimatedText, PaintContext, ResizeEdge as FrameEdge, TitleBarHandle, TitleBarRequest,
     WindowFrame, WindowRegion,
 };
 use choscorui_core::{
-    CursorShape, DesignTokens, DisplayList, Point, PointerButton, PointerEvent, Rect,
+    CursorShape, DesignTokens, DisplayList, Insets, Point, PointerButton, PointerEvent, Rect,
 };
 use choscorui_linux::{ResizeEdge, Window};
 
@@ -13,20 +14,30 @@ pub(super) struct DrawnTitleBar {
     handle: TitleBarHandle,
     hover: Option<ResizeEdge>,
     active: bool,
+    drawn: Property<bool>,
 }
 
 impl DrawnTitleBar {
-    pub(super) fn for_window(window: &Window) -> Option<(Box<dyn WindowChrome>, AnyView)> {
+    pub(super) fn for_window(
+        window: &Window,
+        runtime: &Runtime,
+    ) -> Option<(Box<dyn WindowChrome>, AnyView)> {
         if window.has_server_decorations() {
             return None;
         }
         let handle = TitleBarHandle::new();
         handle.set_title(window.title());
-        let view = TitleBar::new(handle.title(), handle.clone()).frame(bar());
+        let drawn = runtime.property(true);
+        let (shown, shown_handle) = (drawn.clone(), handle.clone());
+        let view = Dynamic::new(move || {
+            let handle = shown_handle.clone();
+            (shown.get()).then(|| TitleBar::new(handle.title(), handle).frame(bar()))
+        });
         let chrome = Self {
             handle,
             hover: None,
             active: true,
+            drawn,
         };
         Some((Box::new(chrome), AnyView::new(view)))
     }
@@ -45,7 +56,15 @@ fn window_frame(window: &Window, tokens: &DesignTokens) -> WindowFrame {
 }
 
 impl WindowChrome for DrawnTitleBar {
+    fn is_drawn(&self, window: &Window) -> bool {
+        !window.has_server_decorations()
+    }
+
     fn pointer(&mut self, window: &Window, host: &ViewHost, event: PointerEvent) -> bool {
+        if !self.is_drawn(window) {
+            self.hover = None;
+            return false;
+        }
         let frame = window_frame(window, &host.themes().application());
         self.hover = match frame.region(event.position()) {
             WindowRegion::Resize(edge) => Some(native_edge(edge)),
@@ -71,6 +90,15 @@ impl WindowChrome for DrawnTitleBar {
     }
 
     fn sync(&self, window: &Window, host: &ViewHost) -> bool {
+        let drawn = self.is_drawn(window);
+        if Runtime::untracked(|| self.drawn.get()) != drawn {
+            self.drawn.set(drawn);
+        }
+        if !drawn {
+            let content = Rect::new(Point::new(0.0, 0.0), window.content_size());
+            window.set_frame_margin(Insets::default(), content);
+            return false;
+        }
         let handle = &self.handle;
         let tokens = host.themes().application();
         let frame = window_frame(window, &tokens);

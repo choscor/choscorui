@@ -1,0 +1,6 @@
+name = "Build Proof"
+id = "com.choscor.build-proof"
+version = "1.2.3"
+icon = "icon.png"
+exclude = ["notes"]
+links = ["build-proof"]

@@ -66,12 +66,12 @@ jobs:
       - name: No comments or stray documents
         run: cargo run -p choscorui-tidy --locked
       - name: Lint for Apple silicon
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --exclude choscorui-cli --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Lint for Intel
-        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --exclude choscorui-cli --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Minimum supported Rust version
         run: |
-          cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked --target aarch64-apple-darwin
+          cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --exclude choscorui-cli --all-targets --locked --target aarch64-apple-darwin
           cargo +1.88 check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu
       - name: Portable app layer
         run: cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
@@ -140,26 +140,34 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy
           rustup toolchain install 1.89 --profile minimal
       - name: Lint
-        run: cargo clippy -p choscorui-luau -p choscorui-luau-ui --all-targets --locked -- -D warnings
+        run: cargo clippy -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --all-targets --locked -- -D warnings
       - name: Tests
         if: runner.os != 'Linux'
         env:
           CHOSCORUI_RUN_WINDOWS_SMOKE: "1"
-        run: cargo test -p choscorui-luau -p choscorui-luau-ui --locked
-      - name: Luau apps in a window
+        run: cargo test -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --locked
+      - name: Luau apps in a window, and a built app without its sources
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
-          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
+          cargo run -p choscorui-cli --locked -- run --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+          cargo run -p choscorui-cli --locked -- run --quit-after 2000 crates/choscorui-luau-ui/examples/repositories/main.luau
+          scripts/check-build.sh target/debug/choscorui
       - name: Tests with an X11 display
         if: runner.os == 'Linux'
         env:
           CHOSCORUI_RUN_LINUX_SMOKE: "1"
-        run: xvfb-run --auto-servernum cargo test -p choscorui-luau -p choscorui-luau-ui --locked
+        run: xvfb-run --auto-servernum cargo test -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --locked
+      - name: A built app without its sources
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libturbojpeg
+          cargo build -p choscorui-cli --locked
+          xvfb-run --auto-servernum scripts/check-build.sh target/debug/choscorui
       - name: Minimum supported Rust version
         if: runner.os == 'Linux'
-        run: cargo +1.89 check -p choscorui-luau -p choscorui-luau-ui --locked
+        run: cargo +1.89 check -p choscorui-luau -p choscorui-luau-ui -p choscorui-cli --locked
       - name: Luau types
         if: runner.os == 'Linux'
         env:
@@ -219,7 +227,7 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal
       - name: Tests
-        run: cargo test ${{ github.event_name == 'pull_request' && '-p choscorui -p choscorui-macos' || '--workspace --exclude choscorui-windows --exclude choscorui-linux' }} --locked
+        run: cargo test ${{ github.event_name == 'pull_request' && '-p choscorui -p choscorui-macos -p choscorui-cli' || '--workspace --exclude choscorui-windows --exclude choscorui-linux' }} --locked
       - name: Smoke tests
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"
@@ -234,13 +242,15 @@ jobs:
           cargo test -p choscorui --test performance_smoke --locked -- --nocapture
           cargo test -p choscorui --test journey_smoke --locked
           CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
-      - name: Luau app in a window
+          cargo test -p choscorui-cli --test windows --locked
+      - name: Luau apps in a window, and a built app without its sources
         env:
           NSZombieEnabled: "YES"
           MallocScribble: "1"
         run: |
-          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
-          cargo run -p choscorui-luau-ui --locked -- --quit-after 2000 --id com.example.repositories --allow-host api.github.com crates/choscorui-luau-ui/examples/repositories/main.luau
+          cargo run -p choscorui-cli --locked -- run --quit-after 2000 crates/choscorui-luau-ui/examples/todos.luau
+          cargo run -p choscorui-cli --locked -- run --quit-after 2000 crates/choscorui-luau-ui/examples/repositories/main.luau
+          scripts/check-build.sh target/debug/choscorui
       - name: Metal and software painters agree
         env:
           CHOSCORUI_RUN_MACOS_SMOKE: "1"

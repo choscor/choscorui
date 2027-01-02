@@ -69,6 +69,22 @@ fn a_modifier_on_the_control_wins_over_its_named_style() {
 }
 
 #[test]
+fn a_text_color_reaches_a_button_before_and_after_a_modifier_that_wraps_it() {
+    for modifiers in [
+        ":foreground(\"danger\"):padding(4)",
+        ":padding(4):foreground(\"danger\")",
+        ":frame({ width = 200 }):foreground(\"danger\")",
+    ] {
+        let mut app = run(&format!(
+            "{}return App(function() return Button(\"Delete\", print){modifiers} end, {{ theme = theme }})",
+            theme(STYLED)
+        ));
+        assert!(paints(&mut app, DANGER), "{modifiers}");
+        app.assert_clean();
+    }
+}
+
+#[test]
 fn text_and_stacks_take_named_styles() {
     let mut app = run(&format!(
         "{}return App(function() return VStack({{ Text(\"Hi\"):style(\"loud\") }}):style(\"card\") end, {{ theme = theme }})",

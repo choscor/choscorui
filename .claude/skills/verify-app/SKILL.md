@@ -48,7 +48,7 @@ cargo test -p choscorui --test metal_parity_smoke --locked
 CHOSCORUI_RUN_MACOS_CLIPBOARD=1 cargo test -p choscorui-macos --test clipboard_smoke --locked
 ```
 
-Then open an app with `cargo run -p choscorui-luau-ui -- crates/choscorui-luau-ui/examples/todos.luau`. Use it with the keyboard only.
+Then open an app with `cargo run -p choscorui-cli -- run crates/choscorui-luau-ui/examples/todos.luau`. Use it with the keyboard only.
 
 ## On Linux
 

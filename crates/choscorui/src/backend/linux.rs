@@ -201,7 +201,8 @@ impl Platform {
         content: AnyView,
         runtime: &Runtime,
     ) -> AnyView {
-        native.compose(&self.menus, runtime, DrawnTitleBar::for_window, content)
+        let title_bar = |window: &Window| DrawnTitleBar::for_window(window, runtime);
+        native.compose(&self.menus, runtime, title_bar, content)
     }
 
     pub(crate) fn install_menu(&self, model: MenuBarModel) -> Result<NativeMenu, MenuError> {

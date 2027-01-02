@@ -69,8 +69,8 @@ fn an_app_opens_closes_and_shows_its_windows_again() {
     std::fs::create_dir_all(&folder).expect("the folder is created");
     let file = folder.join("main.luau");
     std::fs::write(&file, APP).expect("the file is written");
-    let output = Command::new(env!("CARGO_BIN_EXE_choscorui-run"))
-        .args(["--quit-after", "4000"])
+    let output = Command::new(env!("CARGO_BIN_EXE_choscorui"))
+        .args(["run", "--quit-after", "4000"])
         .arg(&file)
         .output()
         .expect("the runner starts");

@@ -44,10 +44,18 @@ pub(crate) struct Desktop {
     numbered: Cell<u64>,
     trays: Rc<Trays>,
     following: RefCell<Vec<Subscription>>,
+    pub version: Option<String>,
     pub reactions: Rc<RefCell<Reactions>>,
 }
 
 impl Desktop {
+    pub fn new(version: Option<String>) -> Self {
+        Self {
+            version,
+            ..Self::default()
+        }
+    }
+
     pub fn attach(&self, cx: &Cx, script: &Rc<Script>, options: &Live<Rc<Options>>) {
         *self.printer.borrow_mut() = Some((cx.printer(), Rc::downgrade(script)));
         let env = cx.env();

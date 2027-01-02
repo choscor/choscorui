@@ -176,15 +176,23 @@ fn picture(
     (!handle.is_null()).then(|| Owned(handle))
 }
 
+pub(super) fn icons_of_program() -> (*mut c_void, *mut c_void) {
+    let (mut large, mut small) = (std::ptr::null_mut(), std::ptr::null_mut());
+    if let Ok(program) = std::env::current_exe() {
+        let program = path_units(&program);
+        // SAFETY: the path ends with a zero, and there is storage for one
+        // icon of each size.
+        unsafe { ExtractIconExW(program.as_ptr(), 0, &raw mut large, &raw mut small, 1) };
+    }
+    (large, small)
+}
+
 pub(crate) struct Icon(Owned);
 
 impl Icon {
     pub(crate) fn of_program() -> Option<Self> {
-        let program = path_units(&std::env::current_exe().ok()?);
-        let mut small = std::ptr::null_mut();
-        // SAFETY: the path ends with a zero, and there is storage for one
-        // small icon.
-        unsafe { ExtractIconExW(program.as_ptr(), 0, std::ptr::null_mut(), &raw mut small, 1) };
+        let (large, small) = icons_of_program();
+        let _large = (!large.is_null()).then(|| Owned(large));
         if !small.is_null() {
             return Some(Self(Owned(small)));
         }
