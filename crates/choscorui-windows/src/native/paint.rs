@@ -138,7 +138,7 @@ impl WindowShared {
                     self.paint.borrow_mut().painted(start);
                     return;
                 }
-                Err(error) => eprintln!("DIAGNOSIS paint failed: {error:?}"),
+                Err(_) => {}
             }
         }
         self.invalidate();
