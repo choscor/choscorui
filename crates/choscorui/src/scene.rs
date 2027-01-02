@@ -1,5 +1,5 @@
 use crate::context::{CloseHandler, Root};
-use choscorui_compose::view::{Env, IntoLive, Live, View};
+use choscorui_compose::view::{AnyView, Env, IntoLive, Live, View};
 use choscorui_core::WindowOptions;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -87,6 +87,20 @@ impl Scene {
         self
     }
 
+    pub fn options(&self) -> &WindowOptions {
+        &self.options
+    }
+
+    pub fn view(&self) -> AnyView {
+        (self.root)()
+    }
+
+    pub fn close_reply(&self) -> CloseReply {
+        self.on_close_request
+            .as_ref()
+            .map_or(CloseReply::Close, |ask| ask())
+    }
+
     #[must_use]
     pub fn on_close_request(mut self, ask: impl Fn() -> CloseReply + 'static) -> Self {
         self.on_close_request = Some(Rc::new(ask));
@@ -95,10 +109,10 @@ impl Scene {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Openings(Rc<RefCell<Vec<Scene>>>);
+pub struct Openings(Rc<RefCell<Vec<Scene>>>);
 
 impl Openings {
-    pub(crate) fn take(&self) -> Vec<Scene> {
+    pub fn take(&self) -> Vec<Scene> {
         self.0.take()
     }
 }

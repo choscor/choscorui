@@ -5,8 +5,8 @@ use crate::printing::Paper;
 use crate::reply::reply;
 use choscorui::compose::view::PrintError;
 use choscorui::core::{
-    AlertKind, AlertRequest, AppInfo, AppUsage, Awake, CrashReport, DragFormat, DragItem,
-    PowerState,
+    AlertKind, AlertRequest, AppInfo, AppUsage, Attention, Awake, CrashReport, DragFormat,
+    DragItem, NotificationPermission, Point, PowerState, Rect, Screen,
 };
 use choscorui_luau::mlua::{self, Buffer, IntoLua, Lua, Table, Value};
 use choscorui_luau::{Fault, Kind, Runtime};
@@ -112,6 +112,7 @@ pub(crate) fn natives(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -
     files(runtime, desktop, table)?;
     power(runtime, desktop, table)?;
     questions(runtime, desktop, table)?;
+    presence(runtime, desktop, table)?;
     paper(runtime, desktop, table)
 }
 
@@ -275,6 +276,94 @@ fn questions(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -> mlua::R
                 .authenticate(&reason, move |granted| reply.send(Ok(granted)))
                 .map_err(refused)?;
             Ok(answer)
+        })?,
+    )
+}
+
+fn rect(lua: &Lua, rect: Rect) -> mlua::Result<Table> {
+    let table = Place(rect.origin).table(lua)?;
+    table.raw_set("width", rect.size.width)?;
+    table.raw_set("height", rect.size.height)?;
+    Ok(table)
+}
+
+struct Place(Point);
+
+impl Place {
+    fn table(&self, lua: &Lua) -> mlua::Result<Table> {
+        let table = lua.create_table()?;
+        table.raw_set("x", self.0.x)?;
+        table.raw_set("y", self.0.y)?;
+        Ok(table)
+    }
+}
+
+impl IntoLua for Place {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        self.table(lua).map(Value::Table)
+    }
+}
+
+struct Display(Screen);
+
+impl IntoLua for Display {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        let table = rect(lua, self.0.frame)?;
+        table.raw_set("name", self.0.name)?;
+        table.raw_set("usable", rect(lua, self.0.usable)?)?;
+        table.raw_set("scale", self.0.scale)?;
+        table.raw_set("primary", self.0.primary)?;
+        Ok(Value::Table(table))
+    }
+}
+
+fn presence(runtime: &Runtime, desktop: &Rc<Desktop>, table: &Table) -> mlua::Result<()> {
+    let at = desktop.clone();
+    table.raw_set(
+        "requestAttention",
+        runtime.function("desktop.requestAttention", move |_, until: Option<bool>| {
+            let attention = match until {
+                Some(true) => Attention::UntilActive,
+                _ => Attention::Once,
+            };
+            at.services()?.request_attention(attention).map_err(refused)
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "notificationPermission",
+        runtime.function("desktop.notificationPermission", move |_, ()| {
+            let permission = at.services()?.notification_permission().map_err(refused)?;
+            Ok(match permission {
+                NotificationPermission::NotRequested => "ask",
+                NotificationPermission::Pending => "pending",
+                NotificationPermission::Granted => "granted",
+                NotificationPermission::Denied => "denied",
+            })
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "askForNotifications",
+        runtime.function("desktop.askForNotifications", move |_, ()| {
+            at.services()?
+                .request_notification_permission()
+                .map_err(refused)
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "screens",
+        runtime.function("desktop.screens", move |_, ()| {
+            let screens = at.services()?.screens();
+            Ok(screens.into_iter().map(Display).collect::<Vec<_>>())
+        })?,
+    )?;
+    let at = desktop.clone();
+    table.raw_set(
+        "pointer",
+        runtime.function("desktop.pointer", move |_, ()| {
+            Ok(at.services()?.pointer_position().map(Place))
         })?,
     )
 }

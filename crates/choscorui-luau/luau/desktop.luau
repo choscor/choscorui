@@ -92,6 +92,17 @@ export type Paper = {
 	margins: Margins?,
 }
 
+export type Screen = {
+	name: string,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	usable: { x: number, y: number, width: number, height: number },
+	scale: number,
+	primary: boolean,
+}
+
 local nativeKeepAwake = native.keepAwake :: (reason: string, what: string?) -> number
 local nativeAllowSleep = native.allowSleep :: (id: number) -> ()
 local nativeChoose = native.choose :: (kind: string, options: (OpenOptions | SaveOptions)?) -> { string }
@@ -117,6 +128,16 @@ desktop.removeNotification = native.removeNotification :: (id: string) -> ()
 desktop.setBadge = native.setBadge :: (text: string?) -> ()
 
 desktop.setProgress = native.setProgress :: (fraction: number?) -> ()
+
+desktop.requestAttention = native.requestAttention :: (untilActive: boolean?) -> ()
+
+desktop.notificationPermission = native.notificationPermission :: () -> "ask" | "pending" | "granted" | "denied"
+
+desktop.askForNotifications = native.askForNotifications :: () -> ()
+
+desktop.screens = native.screens :: () -> { Screen }
+
+desktop.pointer = native.pointer :: () -> { x: number, y: number }?
 
 desktop.copyContent = native.copyContent :: (content: Content) -> ()
 

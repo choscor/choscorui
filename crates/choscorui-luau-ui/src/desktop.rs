@@ -1,15 +1,18 @@
+use crate::app::Options;
 use crate::parse::{self, Parsed, field};
 use crate::printing::Paper;
 use crate::reply::reply;
 use crate::script::Script;
 use crate::system;
-use choscorui::compose::view::{Cx, Env, Printer, View};
+use crate::trays::Trays;
+use choscorui::compose::Subscription;
+use choscorui::compose::view::{Cx, Env, Live, Printer, View};
 use choscorui::core::{
     DesktopEvent, DesktopListener, FileDialogKind, FileDialogRequest, KeepAwake,
     NotificationAction, NotificationSound, ServiceError, Services, SystemNotification,
 };
 use choscorui_luau::mlua::{self, Function, Table, Value};
-use choscorui_luau::{Fault, Feature, Kind, Module, Runtime, TaskHandle};
+use choscorui_luau::{Fault, Feature, Kind, Module, Runtime};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -27,28 +30,34 @@ pub(crate) struct Reactions {
     pub on_open: Option<Function>,
     pub on_sleep: Option<Function>,
     pub on_wake: Option<Function>,
+    pub on_activate: Option<Function>,
+    pub on_deactivate: Option<Function>,
 }
 
 #[derive(Default)]
 pub(crate) struct Desktop {
     env: OnceCell<Env>,
     listener: OnceCell<DesktopListener>,
-    printer: OnceCell<(Printer, Weak<Script>)>,
+    printer: RefCell<Option<(Printer, Weak<Script>)>>,
     waiting: RefCell<Vec<Show>>,
     awake: RefCell<BTreeMap<u64, KeepAwake>>,
     numbered: Cell<u64>,
-    closing: RefCell<Option<TaskHandle>>,
+    trays: Rc<Trays>,
+    following: RefCell<Vec<Subscription>>,
     pub reactions: Rc<RefCell<Reactions>>,
 }
 
 impl Desktop {
-    pub fn attach(&self, cx: &Cx, script: &Rc<Script>) {
+    pub fn attach(&self, cx: &Cx, script: &Rc<Script>, options: &Live<Rc<Options>>) {
+        *self.printer.borrow_mut() = Some((cx.printer(), Rc::downgrade(script)));
         let env = cx.env();
         if self.env.set(env.clone()).is_err() {
             return;
         }
-        let _ = self.printer.set((cx.printer(), Rc::downgrade(script)));
+        self.follow(env, script, options);
+        let trays = self.trays.clone();
         let (script, log) = (Rc::downgrade(script), env.log().clone());
+        let clicked = script.clone();
         let reactions = self.reactions.clone();
         let react = move |pick: fn(&Reactions) -> &Option<Function>,
                           run: &dyn Fn(&Script, &Function)| {
@@ -75,6 +84,19 @@ impl Desktop {
                 script.act(act, ());
             }),
             DesktopEvent::Woke => react(|on| &on.on_wake, &|script, act| script.act(act, ())),
+            DesktopEvent::Activated => react(|on| &on.on_activate, &|script, act| {
+                script.act(act, ());
+            }),
+            DesktopEvent::Deactivated => react(|on| &on.on_deactivate, &|script, act| {
+                script.act(act, ());
+            }),
+            DesktopEvent::StatusMenu(id) => trays.choose(*id, false),
+            DesktopEvent::DockMenu(id) => trays.choose(*id, true),
+            DesktopEvent::StatusClicked { identifier, frame } => {
+                if let Some(script) = clicked.upgrade() {
+                    trays.click(&script, identifier, *frame);
+                }
+            }
             DesktopEvent::NotificationPosted {
                 identifier,
                 result: Err(error),
@@ -86,6 +108,33 @@ impl Desktop {
         });
         env.services().listen(&listener);
         let _ = self.listener.set(listener);
+    }
+
+    fn follow(&self, env: &Env, script: &Script, options: &Live<Rc<Options>>) {
+        let (trays, shown, now) = (self.trays.clone(), env.clone(), options.clone());
+        let tray = script.reactive.effect(move || {
+            let items = now.get().trays.as_ref().map(Live::get);
+            trays.show_trays(&shown, &items.unwrap_or_default());
+        });
+        let (trays, shown, now) = (self.trays.clone(), env.clone(), options.clone());
+        let dock = script.reactive.effect(move || {
+            trays.show_dock(&shown, now.get().dock_menu.clone());
+        });
+        let (log, services, now) = (env.log().clone(), env.services().clone(), options.clone());
+        let visible = script.reactive.effect(move || {
+            let result = now.get().in_dock.as_ref().map(Live::get);
+            if let Some(Err(error)) = result.map(|on| services.set_dock_visible(on)) {
+                log.warn(
+                    "choscorui.luau",
+                    &format!("the Dock icon did not change: {error}"),
+                );
+            }
+        });
+        self.following.borrow_mut().extend([tray, dock, visible]);
+    }
+
+    pub fn stop_following(&self) -> Vec<Subscription> {
+        self.following.take()
     }
 
     pub fn env(&self) -> Result<&Env, Fault> {
@@ -131,7 +180,8 @@ impl Desktop {
     pub fn paper(&self, paper: Paper) -> Result<(Printer, impl View + use<>), Fault> {
         let (printer, script) = self
             .printer
-            .get()
+            .borrow()
+            .as_ref()
             .and_then(|(printer, script)| Some((printer.clone(), script.upgrade()?)))
             .ok_or_else(|| invalid("the app has no window yet; call this in an action"))?;
         Ok(paper.on(printer, &script))
@@ -146,26 +196,6 @@ impl Desktop {
     pub fn release(&self, id: u64) {
         let released = self.awake.borrow_mut().remove(&id);
         drop(released);
-    }
-
-    pub fn ask_to_close(&self, script: &Script, ask: &Function) {
-        let mut closing = self.closing.borrow_mut();
-        if closing.is_none() {
-            *closing = script.start(ask, ());
-        }
-    }
-
-    pub fn finish_closing(&self) {
-        let outcome = self.closing.borrow().as_ref().and_then(TaskHandle::outcome);
-        let Some(outcome) = outcome else {
-            return;
-        };
-        self.closing.replace(None);
-        let stay =
-            outcome.is_ok_and(|values| matches!(values.front(), Some(Value::Boolean(false))));
-        if let (false, Ok(env)) = (stay, self.env()) {
-            env.app().quit();
-        }
     }
 
     fn number(&self) -> u64 {

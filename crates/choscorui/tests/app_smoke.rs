@@ -138,7 +138,7 @@ mod smoke {
             ]
         });
         let mut running = app
-            .commands([menu])
+            .commands(move || vec![menu.clone()])
             .window(WindowOptions::new("commands", 320.0, 240.0), || {
                 Text::new("commands")
             })

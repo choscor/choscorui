@@ -4,7 +4,8 @@ use crate::problem::{Problem, Severity, Site};
 use crate::theme::{Look, Sheet};
 use crate::toasts::{self, Notices};
 use crate::watch::Themes;
-use choscorui::compose::view::{FocusedValue, Gathered, WindowActions};
+use crate::windows::Windows;
+use choscorui::compose::view::{FocusedValue, Gathered};
 use choscorui::{Property, Runtime};
 use choscorui_luau::mlua::{
     self, AnyUserData, Function, IntoLuaMulti, Lua, Table, UserData, Value,
@@ -48,7 +49,7 @@ pub(crate) struct Script {
     pub themes: Themes,
     pub kept: Option<Kept>,
     pub root: PathBuf,
-    pub window: RefCell<Option<WindowActions>>,
+    pub windows: Windows,
     pub notices: Rc<Notices>,
     reloads: Property<u64>,
     drawn: Cell<u64>,
@@ -100,7 +101,7 @@ impl Script {
             themes: Themes::default(),
             kept: watch.then(|| Kept::new(root.clone())),
             root,
-            window: RefCell::default(),
+            windows: Windows::default(),
             notices: Rc::default(),
             reloads: reactive.property(0),
             drawn: Cell::new(0),

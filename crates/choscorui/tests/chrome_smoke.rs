@@ -64,7 +64,7 @@ mod smoke {
             ]
         });
         let mut running = app
-            .commands([CommandMenu::app(), menu, CommandMenu::window()])
+            .commands(move || vec![CommandMenu::app(), menu.clone(), CommandMenu::window()])
             .on_quit_request(move || {
                 count_asked.set(count_asked.get() + 1);
                 CloseReply::Keep

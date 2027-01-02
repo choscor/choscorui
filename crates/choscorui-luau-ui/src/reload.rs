@@ -113,6 +113,7 @@ impl LuauApp {
             Ok(options) => {
                 *self.options.borrow_mut() = Rc::new(options);
                 self.follow_options();
+                script.windows.close_opened();
                 self.code.starts.update(|starts| *starts += 1);
             }
             Err(error) => self.report(error),

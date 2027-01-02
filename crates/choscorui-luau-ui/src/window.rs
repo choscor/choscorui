@@ -1,5 +1,7 @@
+use crate::live::Place;
 use crate::parse::{self, Parsed, field};
-use crate::script::{Phase, Script};
+use crate::script::{Phase, Script, site_of};
+use crate::windows::{self, Windows};
 use choscorui::compose::view::WindowActions;
 use choscorui::core::{
     Point, Size, TitleBar, WindowBackdrop, WindowLevel, WindowMaterial, WindowStyle,
@@ -57,11 +59,11 @@ fn set<T>(target: &mut T, value: Option<T>) {
     }
 }
 
-fn point(value: &Value) -> Parsed<Point> {
+pub(crate) fn point(value: &Value) -> Parsed<Point> {
     let Value::Table(table) = value else {
         return Err("expected a table, such as { x = 20, y = 20 }".to_owned());
     };
-    let side = |name| Ok::<f64, String>(field(table, name, parse::length)?.unwrap_or(0.0));
+    let side = |name| Ok::<f64, String>(field(table, name, parse::number)?.unwrap_or(0.0));
     Ok(Point::new(side("x")?, side("y")?))
 }
 
@@ -119,7 +121,7 @@ pub(crate) fn restyle(mut style: WindowStyle, value: &Value) -> Parsed<WindowSty
     Ok(style)
 }
 
-fn run(window: &WindowActions, command: &str, value: &Value) -> Parsed<()> {
+pub(crate) fn run(window: &WindowActions, command: &str, value: &Value) -> Parsed<()> {
     match command {
         "center" => window.center(),
         "show" => window.show(),
@@ -129,6 +131,7 @@ fn run(window: &WindowActions, command: &str, value: &Value) -> Parsed<()> {
         "restore" => window.restore(),
         "zoom" => window.zoom(),
         "close" => window.request_close(),
+        "move" => windows::moved(window, point(value)?),
         "startDrag" => window.begin_drag(),
         "setFullScreen" => window.set_full_screen(parse::boolean(value)?),
         "setEdited" => window.set_edited(parse::boolean(value)?),
@@ -162,6 +165,8 @@ fn run(window: &WindowActions, command: &str, value: &Value) -> Parsed<()> {
 fn state(lua: &Lua, window: &WindowActions) -> mlua::Result<Table> {
     let state = window.state();
     let table = lua.create_table()?;
+    table.raw_set("x", state.frame.origin.x)?;
+    table.raw_set("y", state.frame.origin.y)?;
     table.raw_set("width", state.content.width)?;
     table.raw_set("height", state.content.height)?;
     table.raw_set("focused", state.focused)?;
@@ -179,20 +184,33 @@ pub(crate) fn native(script: &Rc<Script>, lua: &Lua) -> mlua::Result<Table> {
     let acting = script.clone();
     table.raw_set(
         "run",
-        lua.create_function(move |_, (command, value): (String, Value)| {
-            let window = acting.window.borrow().clone();
-            Ok(match window {
-                Some(window) => run(&window, &command, &value).err(),
-                None => Some("the window is not open yet; call this from an action".to_owned()),
+        lua.create_function(
+            move |_, (number, command, value, site): (u64, String, Value, Table)| {
+                let place = Place::new(&acting, site_of(&site), format!("window.{command}"));
+                let result = acting.windows.run(&place, number, &command, &value);
+                Ok(result.err())
+            },
+        )?,
+    )?;
+    let opening = script.clone();
+    table.raw_set(
+        "open",
+        lua.create_function(move |_, (content, site): (Table, Table)| {
+            let place = Place::new(&opening, site_of(&site), "openWindow");
+            Ok(match Windows::open(&opening, &place, &content) {
+                Ok(number) => (Some(number), None),
+                Err(problem) => (None, Some(problem)),
             })
         })?,
     )?;
     let reading = script.clone();
     table.raw_set(
         "state",
-        lua.create_function(move |lua, ()| {
-            let window = reading.window.borrow().clone().unwrap_or_default();
-            Ok((state(lua, &window)?, reading.phase() == Some(Phase::Build)))
+        lua.create_function(move |lua, number: u64| {
+            let window = reading.windows.actions(number);
+            let now = state(lua, &window.clone().unwrap_or_default())?;
+            now.raw_set("open", window.is_some())?;
+            Ok((now, reading.phase() == Some(Phase::Build)))
         })?,
     )?;
     Ok(table)

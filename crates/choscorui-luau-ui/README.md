@@ -59,6 +59,9 @@ The library `@choscorui/desktop` connects an app to the system. An error has a `
 | `chooseFile`, `chooseFiles`, `chooseFolder`, `chooseSaveFile` | Ask the user for a path. `folder` is the first folder, and `confirm` is the label of the button. |
 | `notify(options)`, `removeNotification(id)` | Show and remove a notification |
 | `setBadge(text)`, `setProgress(fraction)` | Change the app icon |
+| `requestAttention(untilActive)` | Move the app icon to ask for attention, once or until the user comes back |
+| `notificationPermission()`, `askForNotifications()` | `ask`, `pending`, `granted`, or `denied`, and the question of the system |
+| `screens()`, `pointer()` | The place of each screen and of the pointer, in the coordinates of a window |
 | `quit()`, `relaunch()` | Quit without a question, or quit and start again |
 | `addFont(path)` | Add a font file before a view uses it. The result is the list of its families for `fontFamily`. |
 | `copyContent(content)`, `pasteContent()` | Write and read `text`, `html`, `url`, and `files` on the clipboard |
@@ -80,11 +83,32 @@ After the user chooses a file or a folder, the app can read and change it until 
 
 `ui.App` has these options for the system:
 
-- `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The app stays open if it returns `false`.
+- `onClose` runs when the user closes the window or quits. It can wait, for example to save a file. The window stays open if it returns `false`.
+- `onQuit` runs before `onClose` when the user quits. The app stays open if it returns `false`.
+- `onActivate` and `onDeactivate` run when the user comes to the app and leaves it.
+- `stayOpen = true` keeps the app open without a window. Then `ui.window.show()` opens the main window again.
 - `onNotification` gets the `id`, the `action`, and the `reply` when the user answers a notification. The action of a click on the notification is `open`.
 - `onOpen` gets the `files` and the `links` that the user opens with the app. The app can read and change these files.
 - `onSleep` and `onWake` run when the computer sleeps and wakes.
 - `developerTools = true` lets Command-Option-I open the view inspector and the frame times.
+
+### Menus and the tray
+
+```luau
+return ui.App({
+	title = "Timer",
+	menus = { "app", { title = "Timer", items = commands }, "edit", "window" },
+	trays = { { title = "Timer", image = "tray.png", items = commands } },
+	dockMenu = commands,
+	body = body,
+})
+```
+
+The `menus` option is the menu bar. The names `app`, `edit`, and `window` are the standard menus. Each item has a `label`, an `action`, and other options such as `shortcut`. An item with a `role`, such as `{ role = "closeWindow" }`, does a standard action of the system.
+
+The `trays` option shows items in the menu bar of macOS or in the tray of other systems. Use `onClick(frame)` instead of `items` to open your own window. An image has one color, except with `colored = true`.
+
+Write the lists as functions to follow states. `showInDock = false` hides the icon of the app in the Dock.
 
 ## State
 
@@ -268,6 +292,33 @@ An animation is a name, such as `"snappy"`, or a table, such as `{ curve = "ease
 ## Window
 
 The `window` option of `ui.App` has the style of the window, such as `titleBar`, `level`, and `backdrop`. An action can call `ui.window`, for example `ui.window.minimize()`. `ui.window.restyle(style)` changes the style, and `ui.window.state()` gives the size and the state of the window.
+
+`ui.openWindow(options)` opens one more window and returns it. The window has the same functions as `ui.window`:
+
+```luau
+local editor = ui.openWindow({
+	id = "editor",
+	title = "Editor",
+	width = 480,
+	height = 320,
+	body = function(window)
+		return ui.Button("Done", window.close)
+	end,
+})
+```
+
+| Option | Result |
+|---|---|
+| `id` | A second call with the same id shows the window that is open |
+| `parent` | The window stays above this window and closes with it |
+| `modal` | The parent, or the main window, waits until this window closes |
+| `position` | The first place of the window: `"center"`, or `{ x = 20, y = 40 }` |
+| `remember` | A name. The window opens again at its last place. The app needs an id. |
+| `hidden` | The window opens without a view on the screen, until you call `show` |
+| `tabs` | A name. On macOS, windows with the same name are tabs of one window. |
+| `onClose` | Runs when the user closes the window. The window stays open if it returns `false`. |
+
+`ui.App` also has `position`, `remember`, `hidden`, and `tabs`.
 
 ## Themes
 

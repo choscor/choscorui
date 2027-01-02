@@ -24,7 +24,7 @@ pub use app::{App, AppError};
 pub use backend::platform;
 pub use context::{AppContext, Waker};
 pub use documents::Documents;
-pub use scene::{CloseReply, Scene, WindowEnv, WindowId};
+pub use scene::{CloseReply, Openings, Scene, WindowEnv, WindowId};
 
 pub use choscorui_core::{
     BackendCapabilities, Condition, DisplayCommand, KeyConvention, MenuCommandId, MenuEntry,
