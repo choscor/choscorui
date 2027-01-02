@@ -359,11 +359,14 @@ fn register() -> bool {
     static REGISTERED: OnceLock<bool> = OnceLock::new();
     *REGISTERED.get_or_init(|| {
         let name = wide(CLASS);
+        let (large, small) = super::input::icons_of_program();
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(procedure),
             hInstance: module(),
             lpszClassName: name.as_ptr(),
+            hIcon: large,
+            hIconSm: small,
             ..WNDCLASSEXW::default()
         };
         // SAFETY: the class and its name are valid for the call, and the

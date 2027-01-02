@@ -38,10 +38,18 @@ pub(crate) struct Desktop {
     awake: RefCell<BTreeMap<u64, KeepAwake>>,
     numbered: Cell<u64>,
     closing: RefCell<Option<TaskHandle>>,
+    pub version: Option<String>,
     pub reactions: Rc<RefCell<Reactions>>,
 }
 
 impl Desktop {
+    pub fn new(version: Option<String>) -> Self {
+        Self {
+            version,
+            ..Self::default()
+        }
+    }
+
     pub fn attach(&self, cx: &Cx, script: &Rc<Script>) {
         let env = cx.env();
         if self.env.set(env.clone()).is_err() {

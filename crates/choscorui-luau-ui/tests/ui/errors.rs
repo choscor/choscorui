@@ -1,4 +1,5 @@
-use crate::harness::{Folder, line_of, open, run};
+use crate::harness::{Folder, PRELUDE, line_of, open, open_with, run};
+use choscorui::core::{Log, LogBuffer, LogLevel, LogSink};
 use choscorui_luau_ui::LuauAppError;
 
 fn first_error(body: &str) -> String {
@@ -246,4 +247,21 @@ fn a_broken_main_file_reports_why_it_cannot_open() {
     }
     let missing = choscorui_luau_ui::LuauApp::builder().open("/nowhere/main.luau");
     assert!(matches!(missing, Err(LuauAppError::NoFile(_))));
+}
+
+#[test]
+fn a_built_app_writes_its_problems_to_the_log() {
+    let source = "return ui.App({ title = \"x\", body = function()\n\treturn Text(\"x\"):font(\"huge\")\nend })\n";
+    let folder = Folder::with(&[("main.luau", &format!("{PRELUDE}{source}"))]);
+    let records = LogBuffer::new(8);
+    let log = Log::new([(
+        LogLevel::Warn,
+        Box::new(records.clone()) as Box<dyn LogSink>,
+    )]);
+    let app = open_with(folder, |app| app.log(log).log_problems()).expect("the app opens");
+    assert!(app.problems.borrow().is_empty());
+    let records = records.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].level, LogLevel::Error);
+    assert!(records[0].message.contains("unknown font \"huge\""));
 }

@@ -3,13 +3,30 @@ name: release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/check-build.sh
+      - scripts/check-release-tag.sh
+      - scripts/package.sh
+      - scripts/release-notes.sh
+      - scripts/third-party-notices.sh
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   version:
     name: tag matches the version and main
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,11 +42,87 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
+  package:
+    name: package (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-22.04, ubuntu-22.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal ${{ runner.os == 'macOS' && '--target aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Package the program
+        env:
+          MACOS_CERTIFICATE: ${{ github.ref_type == 'tag' && secrets.MACOS_CERTIFICATE || '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
+          MACOS_IDENTITY: ${{ github.ref_type == 'tag' && secrets.MACOS_IDENTITY || '' }}
+          APPLE_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_APP_PASSWORD || '' }}
+          WINDOWS_CERTIFICATE: ${{ github.ref_type == 'tag' && secrets.WINDOWS_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+        run: scripts/package.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-${{ matrix.os }}
+          path: target/package/*
+          if-no-files-found: error
+          compression-level: 0
+
+  try:
+    name: build an app with the download (${{ matrix.os }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, package: macos-15 }
+          - { os: macos-15-intel, package: macos-15 }
+          - { os: ubuntu-24.04, package: ubuntu-22.04 }
+          - { os: ubuntu-24.04-arm, package: ubuntu-22.04-arm }
+          - { os: windows-2025, package: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: package-${{ matrix.package }}
+          path: download
+      - name: Unpack the program
+        run: |
+          mkdir program
+          case $RUNNER_OS in
+            Windows) 7z x -bso0 -oprogram download/*.zip ;;
+            *) tar -xzf download/*.tar.gz -C program ;;
+          esac
+          program/choscorui --version
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libxkbcommon-x11-0 libcairo2 libfontconfig1 libharfbuzz0b libpng16-16t64 libturbojpeg
+      - name: Build an app, and run it without its sources
+        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} scripts/check-build.sh program/choscorui
+
   publish:
-    name: publish
-    needs: [version, checks]
+    name: ${{ github.ref_type == 'tag' && 'publish' || 'dry run' }}
+    needs: [version, checks, package, try]
+    if: ${{ !cancelled() && needs.try.result == 'success' && (github.ref_type != 'tag' || (needs.version.result == 'success' && needs.checks.result == 'success')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -37,10 +130,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: download
+          merge-multiple: true
+      - name: Checksums and notes
+        run: |
+          (cd download && sha256sum -- * >"$RUNNER_TEMP/SHA256SUMS")
+          mv "$RUNNER_TEMP/SHA256SUMS" download/
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)
+          scripts/release-notes.sh "$previous" HEAD >"$RUNNER_TEMP/notes.md"
+          cat download/SHA256SUMS "$RUNNER_TEMP/notes.md"
+          ls -l download
       - name: Create the GitHub release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          previous=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^")
-          scripts/release-notes.sh "$previous" "$GITHUB_REF_NAME" >"$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" download/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false

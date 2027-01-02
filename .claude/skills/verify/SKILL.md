@@ -17,6 +17,7 @@ Read the diff first. Then run each row that applies to it.
 | `choscorui-core`, `choscorui-compose`, `crates/choscorui-macos/src/metal`, or `verification` | The [verify-models](../verify-models/SKILL.md) skill |
 | A backend, a control, text, paint, or input | The [verify-app](../verify-app/SKILL.md) skill |
 | `choscorui-luau` or `choscorui-luau-ui` | `cargo test -p choscorui-luau -p choscorui-luau-ui --locked` and `scripts/check-luau.sh` |
+| `choscorui-cli` | `cargo test -p choscorui-cli --locked`, then `cargo build -p choscorui-cli` and `scripts/check-build.sh target/debug/choscorui` |
 | Markdown | `scripts/check-docs.sh` |
 | A new file, a script, or a workflow | `cargo run -p choscorui-tidy --locked` |
 
@@ -31,7 +32,7 @@ scripts/check-docs.sh
 cargo run -p choscorui-tidy --locked
 cargo fmt --all --check
 cargo clippy --workspace --exclude choscorui-windows --exclude choscorui-linux --all-targets --locked -- -D warnings
-cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --all-targets --locked
+cargo +1.88 check --workspace --exclude choscorui-windows --exclude choscorui-linux --exclude choscorui-luau --exclude choscorui-luau-ui --exclude choscorui-cli --all-targets --locked
 cargo test --workspace --exclude choscorui-windows --exclude choscorui-linux --locked
 cargo check -p choscorui --all-targets --locked --target x86_64-unknown-freebsd
 cargo check -p choscorui-windows -p choscorui --all-targets --locked --target x86_64-pc-windows-gnu

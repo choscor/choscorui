@@ -78,8 +78,8 @@ expect() {
     fi
 }
 
-cargo build --quiet --release -p choscorui-luau-ui --manifest-path "$root/Cargo.toml"
-dump "$root/target/release/choscorui-run" --quit-after 120000 \
+cargo build --quiet --release -p choscorui-cli --manifest-path "$root/Cargo.toml"
+dump "$root/target/release/choscorui" run --quit-after 120000 \
     "$root/crates/choscorui-luau-ui/examples/todos.luau"
 expect "window title" '^AXWindow\|Todos'
 expect "count" '^AXStaticText\|.*1 todos'

@@ -1,0 +1,19 @@
+[package]
+name = "choscorui-cli"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+choscorui-luau = { path = "../choscorui-luau" }
+choscorui-luau-ui = { path = "../choscorui-luau-ui" }
+editpe = { version = "0.2.4", default-features = false, features = ["std"] }
+png = "0.18"
+serde = { version = "1.0", features = ["derive"] }
+toml = "1.2"
+
+[[bin]]
+name = "choscorui"
+path = "src/main.rs"

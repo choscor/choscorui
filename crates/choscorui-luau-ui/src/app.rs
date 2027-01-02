@@ -82,6 +82,8 @@ pub struct LuauAppBuilder {
     on_problem: OnProblem,
     watch: bool,
     identifier: Option<String>,
+    version: Option<String>,
+    logs_problems: bool,
     log: Option<Log>,
 }
 
@@ -102,6 +104,18 @@ impl LuauAppBuilder {
     pub fn identifier(mut self, identifier: &str) -> Self {
         self.runtime = self.runtime.identifier(identifier);
         self.identifier = Some(identifier.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn version(mut self, version: &str) -> Self {
+        self.version = Some(version.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn log_problems(mut self) -> Self {
+        self.logs_problems = true;
         self
     }
 
@@ -136,10 +150,16 @@ impl LuauAppBuilder {
         let native = script.clone();
         let waker: Arc<OnceLock<Waker>> = Arc::default();
         let wake = waker.clone();
-        let on_problem = self.on_problem.clone();
-        let desktop: Rc<Desktop> = Rc::default();
+        let desktop = Rc::new(Desktop::new(self.version));
         let logs = Rc::new(Logs::new(self.log.clone()));
         let logged = logs.clone();
+        let on_problem: OnProblem = if self.logs_problems {
+            let logs = logs.clone();
+            Rc::new(move |problem| logs.write_problem(problem))
+        } else {
+            self.on_problem
+        };
+        let reported = on_problem.clone();
         let runtime = self
             .runtime
             .app_root(root)
@@ -155,11 +175,11 @@ impl LuauAppBuilder {
                 }
             })
             .on_log(move |record| logged.write(record))
-            .on_error(move |failure| on_problem(&Problem::from(failure)))
+            .on_error(move |failure| reported(&Problem::from(failure)))
             .build()?;
         let engine = Rc::new(Engine {
             runtime,
-            on_problem: self.on_problem,
+            on_problem,
         });
         let host: Rc<dyn Host> = engine.clone();
         script.set_host(Rc::downgrade(&host));
@@ -349,6 +369,8 @@ impl LuauApp {
             on_problem: Rc::new(print_problem),
             watch: false,
             identifier: None,
+            version: None,
+            logs_problems: false,
             log: None,
         }
     }
