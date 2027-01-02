@@ -186,8 +186,8 @@ fn the_app_can_use_only_the_file_that_the_user_chose() {
     desk.fake.chosen.borrow_mut().push(chosen.clone());
     assert_eq!(desk.press("choose"), "got chosen");
     desk.press("save");
-    let saved = chosen.clone();
-    desk.wait(|_| std::fs::read_to_string(&saved).is_ok_and(|text| text == "new"));
+    desk.wait(|app| app.texts()[0] == "got nil");
+    assert_eq!(std::fs::read_to_string(&chosen).unwrap(), "new");
     desk.app.press("other");
     desk.wait(|app| app.texts()[0].contains("permission: "));
     desk.fake.chosen.borrow_mut().clear();
